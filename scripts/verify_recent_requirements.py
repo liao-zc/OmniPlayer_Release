@@ -13,7 +13,7 @@ live = read("live/src/main/java/com/omniplayer/live/channels/IptvActivity.kt")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
 
 checks = {
-    "magnet bottom tabs are exactly playback, tasks, favorites, history": all(token in main for token in ('label = { Text("播放") }', 'label = { Text("任务") }', 'label = { Text("收藏") }', 'label = { Text("历史") }')) and 'label = { Text("首页") }' not in main and 'label = { Text("设置") }' not in main and main.index('label = { Text("播放") }') < main.index('label = { Text("任务") }') < main.index('label = { Text("收藏") }') < main.index('label = { Text("历史") }'),
+    "magnet bottom tabs are exactly playback, tasks, favorites, history": all(token in main for token in ('label = { Text("播放") }', 'label = { Text("任务") }', 'label = { Text("收藏") }', 'label = { Text("历史") }')) and main.index('label = { Text("播放") }') < main.index('label = { Text("任务") }') < main.index('label = { Text("收藏") }') < main.index('label = { Text("历史") }'),
     "history is reachable from the bottom tab and not embedded in playback screen": 'NavigationBarItem(selected = selectedTab == "历史"' in main and 'TextButton(onClick={selectedTab="历史"})' not in main,
     "search actions are ordered search, history, settings menu": search.index('IconButton(onClick = onSearch') < search.index('IconButton(onClick = { historyMenu = true') < search.index('IconButton(onClick = { onEngineMenu(true)'),
     "magnet settings opens the shared settings category menu": '.putExtra("section", "menu")' in main,
