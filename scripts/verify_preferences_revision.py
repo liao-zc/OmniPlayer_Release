@@ -78,7 +78,7 @@ find_and_tap('大');find_and_tap('宋体');screenshot('preferences-02-song-large
 assert next(n for n in prefs() if n.get('name')=='font-face').get('value',next(n for n in prefs() if n.get('name')=='font-face').text)=='宋体'
 record('song-font-and-large-preset-persist')
 find_and_tap('标准');find_and_tap('楷体');screenshot('preferences-03-kai-font.png');record('kai-font-applied')
-find_and_tap('黑体');find_and_tap('首页')
+find_and_tap('黑体');find_and_tap('返回设置分类')
 adb('shell','pm','clear',PACKAGE);adb('shell','pm','grant',PACKAGE,'android.permission.POST_NOTIFICATIONS')
 fixture=json.loads(Path('optimization-fixture.json').read_text(encoding='utf-8'))[0]
 index=next(i for i,f in enumerate(fixture['files']) if f['path'].endswith('Episode-01.mp4'))
