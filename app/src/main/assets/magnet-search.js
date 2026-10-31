@@ -2,6 +2,27 @@
   if (window.__fmpScan) { window.__fmpScan(); return; }
   const visited = new Set(), emitted = new Set(), failed = new Set();
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
+  function dismissAds() {
+    const closeLabel = /^(close|dismiss|skip(?:\s+ad)?|×|✕|✖|关闭|關閉|跳过广告|跳過廣告|关闭广告|關閉廣告)$/i;
+    const adHint = /(^|[\s_-])(ad|ads|advert|advertisement|popup|popunder)([\s_-]|$)|广告|廣告/i;
+    for (const button of document.querySelectorAll('button,a,[role="button"],[aria-label],[title]')) {
+      const label = clean([button.textContent, button.getAttribute('aria-label'), button.title].join(' '));
+      if (!closeLabel.test(label)) continue;
+      const layer = button.closest('[class],[id],[role="dialog"]');
+      if (layer && adHint.test(`${layer.id || ''} ${layer.className || ''} ${layer.textContent || ''}`)) button.click();
+    }
+    for (const layer of document.querySelectorAll('body *')) {
+      if (!(layer instanceof HTMLElement)) continue;
+      const style = getComputedStyle(layer);
+      if (style.position !== 'fixed' || Number(style.zIndex || 0) < 10) continue;
+      const hint = `${layer.id || ''} ${typeof layer.className === 'string' ? layer.className : ''} ${layer.getAttribute('aria-label') || ''}`;
+      if (adHint.test(hint) && layer !== document.body) layer.remove();
+    }
+    for (const frame of document.querySelectorAll('iframe[src]')) {
+      const style = getComputedStyle(frame);
+      if ((style.position === 'fixed' || style.position === 'absolute') && adHint.test(frame.src)) frame.remove();
+    }
+  }
   const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$|^(?:(?:磁力|magnet)(?:下载|链接)?|下载|复制|播放|查看详[情细]|详情|详细|查看|更多|点击查看|点击下载)$/i.test(t)?'':t;};
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
   let running = false, pending = 0; const linkErrors=[]; const metadata = new Map();
@@ -102,7 +123,7 @@
     while((m=pattern.exec(html))) {if(!emitted.has(decode(m[0])))emit(m[0],fallback,null);}
   }
   window.__fmpScan=function(){
-    if(window.__fmpStopped)return;parse(document,document.title); if(running&&pending>0){info();return;} running=true;
+    if(window.__fmpStopped)return;dismissAds();parse(document,document.title); if(running&&pending>0){info();return;} running=true;
     const links=[...document.querySelectorAll('a[href]')].filter(a=>{
       try{
         const tests={protocol:/^https?:$/.test(a.protocol),origin:a.origin===location.origin,

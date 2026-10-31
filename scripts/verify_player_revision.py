@@ -142,7 +142,7 @@ def main():
     root,_=controller()
     surface=next(n for n in root.iter('node') if n.get('resource-id','').endswith('/video_surface'))
     area=bounds(surface)
-    ids=['exo_rew','exo_play_pause','exo_ffwd','player_speed','player_files','player_pip','player_fullscreen','player_position','player_duration','player_progress']
+    ids=['exo_rew','exo_play_pause','exo_ffwd','player_speed','player_files','player_fullscreen','player_position','player_duration','player_progress']
     actual={}
     for id in ids:
         node=next(n for n in root.iter('node') if n.get('resource-id','').endswith('/'+id))
@@ -174,19 +174,6 @@ def main():
     controller()
     screenshot('revision-04-fullscreen-icons.png')
     record('fullscreen-embedded-small-icons',state=state())
-    control('player_pip'); wait(lambda s:s.get('floating') and s.get('playing'))
-    before=state()['position']; begun=time.monotonic()
-    progressed=wait(lambda s:s.get('floating') and s.get('playing') and s.get('position',0)>before+2000,45)
-    after=progressed['position']; pip_elapsed=time.monotonic()-begun
-    screenshot('revision-05-real-pip.png')
-    windows=adb('shell','dumpsys','window','windows')
-    assert 'mode=pinned' in adb('shell','dumpsys','activity','activities')
-    player=next(s for s in re.split(r'(?m)^  Window #',windows) if 'com.omniplayer.PlayerActivity' in s and 'mWindowingMode=pinned' in s)
-    frame=re.search(r' frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]',player); x1,y1,x2,y2=map(int,frame.groups())
-    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)); time.sleep(.5)
-    adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
-    wait(lambda s:not s.get('floating') and s.get('playing'))
-    record('pip-continues-and-restores',position_before=before,position_after=after,elapsed_seconds=pip_elapsed)
     control('player_fullscreen'); wait(lambda s:not s.get('fullscreen') and s.get('playing'))
     # Switch an unretained file; the previous native writer must stop before deletion.
     first_index=state()['currentFile']

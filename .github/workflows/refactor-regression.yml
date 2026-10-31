@@ -5,7 +5,14 @@ on:
     paths:
       - "app/src/main/**"
       - "app/src/androidTest/**"
+      - "magnet/src/main/**"
+      - "live/src/main/**"
       - "scripts/architecture-smoke-check.py"
+      - "scripts/verify_recent_requirements.py"
+      - "scripts/verify_player_ui.py"
+      - "scripts/verify_player_revision.py"
+      - "scripts/verify_performance.py"
+      - "scripts/player_test_controls.py"
       - ".github/workflows/refactor-regression.yml"
   workflow_dispatch:
 permissions:

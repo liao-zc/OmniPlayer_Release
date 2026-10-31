@@ -17,6 +17,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - [当前主界面截图](docs/screenshots/current-ui/01-home.png)
 - [本轮 CI 实际验证截图](docs/screenshots/current-ci/library-stored-queue.png)
 - [界面使用说明](docs/usage-zh.md)
+- [v0.4.1 播放器交互点检报告](docs/player-ui-v0.4.1.md)
 
 ## 构建信息
 

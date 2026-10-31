@@ -129,7 +129,6 @@ class SettingsActivity : ComponentActivity() {
                         Text(when(section) { "magnet" -> "磁播设置"; "general" -> "通用设置"; "about" -> "软件说明"; else -> "设置" }, style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.weight(1f))
                         if (section == "menu") TextButton(onClick = { section = "about" }) { Text("软件更新") }
-                        TextButton(onClick = { finish() }) { Text("首页") }
                     }
                     when (section) {
                         "menu" -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

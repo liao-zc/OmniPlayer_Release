@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -129,6 +128,12 @@ class IptvPlayerActivity : ComponentActivity() {
                 var channelGroup by remember { mutableStateOf("全部") }
                 var receiveSpeedBps by remember { mutableLongStateOf(0L) }
                 var historyRecordedFor by remember { mutableStateOf("") }
+                val configuration = LocalConfiguration.current
+                val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val videoTop = if (landscape) 8.dp else 90.dp
+                val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
+                val controlsTop = videoTop + videoHeight + 4.dp
+                val channelListTop = controlsTop + 64.dp
                 val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
@@ -201,8 +206,8 @@ class IptvPlayerActivity : ComponentActivity() {
                             useController = false
                             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         }
-                    }, update = { it.player = player }, modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = 90.dp).fillMaxWidth().height(220.dp).align(Alignment.TopCenter))
-                    if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(top = 370.dp).fillMaxWidth().fillMaxHeight().background(DisplaySettings.background(this@IptvPlayerActivity))) {
+                    }, update = { it.player = player }, modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter))
+                    if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(top = channelListTop).fillMaxWidth().fillMaxHeight().background(DisplaySettings.background(this@IptvPlayerActivity))) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("频道列表 · ${channelChoices.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text("按分组快速切换", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
@@ -235,7 +240,7 @@ class IptvPlayerActivity : ComponentActivity() {
                             Button(onClick = { retry++ }) { Text("重试") }
                         }
                     } else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-                    if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(if (fullScreen) Alignment.BottomCenter else Alignment.TopCenter).then(if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier.padding(top = 312.dp)).fillMaxWidth().padding(horizontal = 12.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(Color(0xE6202124), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(if (fullScreen) Alignment.BottomCenter else Alignment.TopCenter).then(if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier.padding(top = controlsTop)).fillMaxWidth().padding(horizontal = 12.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(Color(0xE6202124), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = ::goBack, modifier = Modifier.size(56.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                         Column(Modifier.weight(1f)) {
                             Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -264,16 +269,6 @@ class IptvPlayerActivity : ComponentActivity() {
                         }, modifier = Modifier.size(56.dp)) {
                             Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
                         }
-                        IconButton(onClick = {
-                            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                                val params = android.app.PictureInPictureParams.Builder()
-                                    .setAspectRatio(android.util.Rational(16, 9))
-                                    .build()
-                                enterPictureInPictureMode(params)
-                            }
-                        }, modifier = Modifier.size(56.dp), enabled = android.os.Build.VERSION.SDK_INT >= 26) {
-                            Icon(Icons.Default.PictureInPictureAlt, "悬浮播放", tint = Color.White)
-                        }
                     }
                     if (showChannels) Dialog(
                         onDismissRequest = { showChannels = false },
@@ -290,7 +285,7 @@ class IptvPlayerActivity : ComponentActivity() {
                                         Text("选择频道", style = MaterialTheme.typography.titleLarge, color = Color(0xFF14202B))
                                         Text("${filteredChannelChoices.size} 个频道 · ${channelGroup}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                                     }
-                                    TextButton(onClick = { showChannels = false }) { Text("关闭") }
+                                    IconButton(onClick = { showChannels = false }) { Icon(Icons.Default.ArrowBack, "返回播放器", tint = Color(0xFF14202B)) }
                                 }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     channelGroups.forEach { item -> FilterChip(selected = channelGroup == item, onClick = { channelGroup = item }, label = { Text(item, maxLines = 1) }) }

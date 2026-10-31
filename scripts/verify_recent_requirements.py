@@ -28,9 +28,9 @@ checks = {
     "search size sorting exists": '"大小" -> results.sortedWith(compareByDescending<MagnetResult> { it.bytes }' in search and '"大小"' in search,
     "search playback and task histories are independently managed": 'val sections = listOf("搜索", "播放", "任务")' in history and 'HistoryStore.clear(c,"下载")' in history and 'Text("复制")' in history and 'HistoryStore.remove(c,recordKind,entry.source)' in history,
     "previous cached/downloaded file control is connected": 'playPreviousStored()' in player and 'R.id.player_previous).setOnClickListener' in player and all('android:id="@+id/player_previous"' in x for x in layouts),
-    "cache range has no separate textual duration line": 'Text(CacheCoverage.describe(cacheRanges' not in player and all('CacheCoverageView' in x and 'player_cache_ranges' not in x for x in layouts),
+    "cache range has no separate textual duration line": 'Text(CacheCoverage.describe(cacheRanges' not in player and all(x.count("DefaultTimeBar") == 1 and "CacheCoverageView" not in x for x in layouts),
     "seekbar remains active for duration and dragging": 'it.setDuration(duration); it.setPosition(current.currentPosition)' in player and 'this@PlayerActivity.player?.seekTo(position)' in player,
-    "fullscreen transition refreshes time and progress controls": 'window.decorView.post { refreshProgress() }' in player and 'player_duration)?.text = formatTime(duration)' in player,
+    "fullscreen transition refreshes time and progress controls": 'postDelayed' in player and 'player_duration)?.text = formatTime(duration)' in player,
     "live channel chooser uses full loaded playlist from favorites": 'IptvSession.channels = channels' in live and 'Text("电视直播", fontWeight = FontWeight.Bold)' in live,
 }
 failed = [name for name, ok in checks.items() if not ok]

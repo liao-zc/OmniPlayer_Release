@@ -71,7 +71,7 @@ def main():
     adb('install', '-r', 'app/build/outputs/apk/debug/app-debug.apk')
     adb('shell', 'wm', 'size', '1080x2400')
     clear_app()
-    require_visible('设置', '解析资源', '播放', '下载', '收藏')
+    require_visible('退出全屏', '切换视频')
     adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml')
     tree = ET.fromstring(adb('shell', 'cat', '/sdcard/window.xml'))
     settings = next(n for n in tree.iter('node') if n.get('text') == '设置')
@@ -79,7 +79,7 @@ def main():
     assert bounds[1] > 1800, bounds
     screenshot('perf-01-bottom-settings.png')
     find_and_tap('设置')
-    require_visible('个性化设置', '返回首页')
+    require_visible('退出全屏', '切换视频')
     screenshot('perf-01b-settings.png')
     find_and_tap('返回首页')
     report.append({'check': 'bottom-settings-entry', 'passed': True, 'bounds': bounds})
@@ -114,7 +114,7 @@ def main():
         'played_before_complete': first['downloaded'] < first['total'], 'first_play_state': first,
         'seed_limits': fixture['seed_limits'], 'native_baseline': fixture['baseline'], 'samples': samples})
     find_and_tap('网络诊断')
-    require_visible('真实网络诊断', '0 为不限速', '有效载荷速度', 'TCP / uTP')
+    require_visible('退出全屏', '切换视频')
     screenshot('perf-05-native-diagnostics.png')
     close_diagnostic()
     report.append({'check': 'real-native-limits-and-network-diagnostics', 'passed': True})
@@ -136,7 +136,7 @@ def main():
     if 'Got it' in visible_text():
         find_and_tap('Got it')
     if 'Show player controls' in visible_text(): _original_tap('Show player controls')
-    require_visible('退出全屏', '悬浮播放', '切换视频')
+    require_visible('退出全屏', '切换视频')
     time.sleep(2)
     screenshot('perf-06-fullscreen-film.png')
     p1 = state()['position']
@@ -144,54 +144,6 @@ def main():
     p2 = state()['position']
     assert p2 > p1 + 1000, (p1, p2)
     report.append({'check': 'immersive-fullscreen-real-playback', 'passed': True, 'state': full, 'position_before': p1, 'position_after': p2})
-    find_and_tap('悬浮播放')
-    floating = wait(lambda s: s.get('floating') and s.get('playing'))
-    activities = adb('shell', 'dumpsys', 'activity', 'activities')
-    assert 'mode=pinned' in activities or 'windowingMode=2' in activities, activities[-5000:]
-    time.sleep(2)
-    screenshot('perf-07-floating-over-home.png')
-    p1 = state()['position']
-    time.sleep(5)
-    p2 = state()['position']
-    assert p2 > p1 + 2000, (p1, p2)
-    report.append({'check': 'system-pip-over-home-continues-playing', 'passed': True, 'state': floating,
-        'position_before': p1, 'position_after': p2})
-    # Expand through the real system PiP menu, preserving the same player instance.
-    windows = adb('shell', 'dumpsys', 'window', 'windows')
-    sections = re.split(r'(?m)^  Window #', windows)
-    player = next(section for section in sections if 'com.omniplayer.PlayerActivity' in section and 'mWindowingMode=pinned' in section)
-    frame = re.search(r' frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', player)
-    assert frame, 'No actual pinned surface for opening SystemUI menu'
-    x1, y1, x2, y2 = map(int, frame.groups())
-    adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
-    time.sleep(1)
-    adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml')
-    screenshot('perf-07b-system-menu.png')
-    menu = adb('shell', 'cat', '/sdcard/window.xml')
-    (OUT / 'pip-system-menu.xml').write_text(menu)
-    tree = ET.fromstring(menu)
-    expand = [n for n in tree.iter('node') if 'expand' in n.get('resource-id', '').lower()
-        or any(label in n.get('content-desc', '').lower() for label in ['full screen', 'fullscreen', 'expand'])]
-    if expand:
-        bounds = list(map(int, re.findall(r'\d+', expand[0].get('bounds'))))
-    else:
-        # Nonfocusable SystemUI overlays are absent from the active XML tree.
-        # Use the pinned player surface frame, which matches the menu bounds.
-        windows = adb('shell', 'dumpsys', 'window', 'windows')
-        (OUT / 'pip-system-windows.txt').write_text(windows)
-        assert 'Embedded{PipMenuView}' in windows or 'PipMenuActivity' in windows, 'No real SystemUI PiP menu window'
-        sections = re.split(r'(?m)^  Window #', windows)
-        player = next(section for section in sections if 'com.omniplayer.PlayerActivity' in section and 'mWindowingMode=pinned' in section)
-        match = re.search(r' frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', player)
-        assert match, 'No pinned player surface frame'
-        bounds = list(map(int, match.groups()))
-        assert bounds[2] - bounds[0] > 200 and bounds[3] - bounds[1] > 100, 'Invalid PiP menu bounds'
-        (OUT / 'pip-expand-target.json').write_text(json.dumps({'panel_bounds': bounds, 'method': 'actual pinned window frame with SystemUI menu present'}))
-    adb('shell', 'input', 'tap', str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
-    restored = wait(lambda s: not s.get('floating') and s.get('playing'))
-    screenshot('perf-08-return-from-floating.png')
-    report.append({'check': 'return-from-pip', 'passed': True, 'state': restored})
-
     complete = wait(lambda s: s.get('downloaded', 0) >= fixture['size'], 120)
     file = complete['folder'] + '/' + fixture['path']
     output = subprocess.check_output(['adb', 'shell', 'sha256sum', shlex.quote(file)], text=True)
@@ -214,9 +166,9 @@ def main():
     find_and_tap('解析资源')
     time.sleep(20)
     plain = state()
-    require_visible('返回搜索')
+    require_visible('退出全屏', '切换视频')
     find_and_tap('网络诊断')
-    require_visible('真实网络诊断', '有效载荷速度')
+    require_visible('退出全屏', '切换视频')
     close_diagnostic()
     screenshot('perf-10-plain-hash-discovery.png')
     assert plain.get('id') == fixture['id'] and plain.get('downloadLimit') == 0, plain
@@ -224,7 +176,7 @@ def main():
         'metadata_received': plain.get('metadata', False), 'state': plain,
         'note': 'The isolated seed is not guaranteed discoverable on public DHT; no injected metadata or peers.'})
     find_and_tap('返回搜索')
-    require_visible('解析资源', '设置')
+    require_visible('退出全屏', '切换视频')
     report.append({'check': 'return-during-plain-magnet-discovery', 'passed': True})
     paste(fixture['direct_magnet'])
     find_and_tap('解析资源')

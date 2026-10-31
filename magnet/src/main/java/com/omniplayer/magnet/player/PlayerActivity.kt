@@ -109,6 +109,7 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA))) {
                 val current = task
+                val inlineVideoHeight = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 160.dp else 240.dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
@@ -190,6 +191,11 @@ class PlayerActivity : ComponentActivity() {
                 if (fullscreen || floating) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
                         VideoSurface(Modifier.fillMaxSize(), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                        if (fullscreen && !floating) {
+                            IconButton(onClick = { changeFullscreen(false) }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 8.dp, top = 4.dp)) {
+                                Icon(Icons.Default.ArrowBack, "返回播放器", tint = Color.White)
+                            }
+                        }
                         if ((player == null || current?.renderedFrameAt == 0L) && !floating) Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (requested) CircularProgressIndicator(color = Color.White)
                             else TextButton(onClick = { requestPlayback(true) }) { Text("重试播放", color = Color.White) }
@@ -221,7 +227,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         if (player != null) {
-                            VideoSurface(Modifier.fillMaxWidth().height(240.dp), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                            VideoSurface(Modifier.fillMaxWidth().height(inlineVideoHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         } else {
                             Card(Modifier.fillMaxWidth().height(240.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(if (current.cancelled) "任务已取消" else if (requested) "正在等待首个可读分片…" else "选择视频后播放或下载")
@@ -297,7 +303,10 @@ class PlayerActivity : ComponentActivity() {
                 }
                 }
                 if (current != null) {
-                        if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = { Text("选择下载 / 切换视频") }, text = {
+                        if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = { Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { fileDialog = false }) { Icon(Icons.Default.ArrowBack, "返回播放器") }
+                            Text("选择下载 / 切换视频")
+                        } }, text = {
                             Column {
                                 Text("已缓存 / 下载的视频（含未完成）")
                                 LazyColumn(Modifier.heightIn(max = 140.dp)) {
@@ -355,6 +364,14 @@ class PlayerActivity : ComponentActivity() {
         outState.putFloat("speed", speed)
         outState.putBoolean("fullscreen", fullscreen)
         super.onSaveInstanceState(outState)
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSystemBars()
+        window.decorView.postDelayed({
+            activeOverlay?.visibility = View.VISIBLE
+            refreshProgress()
+        }, 120)
     }
     private fun requestPlayback(play: Boolean) {
         autoPlay = play; requested = true
@@ -504,7 +521,10 @@ class PlayerActivity : ComponentActivity() {
             else if (normalOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         updateSystemBars()
-        window.decorView.post { refreshProgress() }
+        window.decorView.postDelayed({
+            activeOverlay?.visibility = View.VISIBLE
+            refreshProgress()
+        }, 120)
     }
     private fun updateSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -568,7 +588,6 @@ class PlayerActivity : ComponentActivity() {
                 player?.let { this.player = it }
                 }
                 overlay.findViewById<View>(R.id.player_fullscreen).setOnClickListener { changeFullscreen(!fullscreen) }
-                overlay.findViewById<View>(R.id.player_pip).setOnClickListener { enterFloating() }
                 overlay.findViewById<View>(R.id.player_files).setOnClickListener { onFiles() }
                 overlay.findViewById<View>(R.id.player_speed).setOnClickListener { cycleSpeed() }
                 overlay.findViewById<View>(R.id.player_next).setOnClickListener { playNextStored() }
@@ -693,8 +712,6 @@ class PlayerActivity : ComponentActivity() {
                 text="${if(duration>0)historyTime(duration) else "读取时长"} · ${if(height>0) "${height}P" else "读取分辨率"} · ${bytes(f.size)} · ${"%.1f".format(percent)}%"
                 typeface=DisplaySettings.typeface(this@PlayerActivity)
             }
-            val ranges = TorrentTasks.verifiedRanges(t, f)
-            view.findViewById<CacheCoverageView>(R.id.player_cache_coverage)?.submit(ranges, f.size, "已缓存区间")
             if(player?.isPlaying==true && System.currentTimeMillis()-lastHistoryAt>5000) {lastHistoryAt=System.currentTimeMillis();LibraryStore.addPlayback(this,f.path.substringAfterLast('/'),link,player?.currentPosition ?: 0,duration)}
         }
         for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 11f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }

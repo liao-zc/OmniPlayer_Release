@@ -337,6 +337,9 @@ class MainActivity : ComponentActivity() {
                                 NavigationBarItem(selected = selectedTab in setOf("任务", "下载", "缓存"), onClick = { selectedTab = "任务"; reloadLibrary() }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
                                 NavigationBarItem(selected = selectedTab == "收藏", onClick = { selectedTab = "收藏"; reloadLibrary() }, icon = { Icon(Icons.Default.Bookmarks, null) }, label = { Text("收藏") })
                                 NavigationBarItem(selected = selectedTab == "历史", onClick = { selectedTab = "历史" }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
+                        } else NavigationBar(containerColor = Color.White) {
+                            NavigationBarItem(selected = selectedTab == "门户", onClick = { selectedTab = "门户" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("首页") })
+                            NavigationBarItem(selected = false, onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "menu")) }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("设置") })
                         }
                     }
                 ) { insets ->
@@ -490,6 +493,14 @@ class MainActivity : ComponentActivity() {
                                     settings.userAgentString = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
                                     addJavascriptInterface(searchBridge!!, "FreeMagnetResults")
                                     webChromeClient = object : WebChromeClient() {
+                                        override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                                            result.confirm()
+                                            return true
+                                        }
+                                        override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                                            result.cancel()
+                                            return true
+                                        }
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             if (newProgress >= 30 && generation == searchTrigger) {
                                                 scanForMagnets(view, activeQuery)
