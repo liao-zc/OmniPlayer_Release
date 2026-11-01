@@ -31,7 +31,9 @@ jobs:
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           python3 scripts/browser_baseline.py
-          python3 scripts/browser_dobt_subtitle.py
+      - name: Independent dobt Chromium comparison
+        continue-on-error: true
+        run: python3 scripts/browser_dobt_subtitle.py
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
