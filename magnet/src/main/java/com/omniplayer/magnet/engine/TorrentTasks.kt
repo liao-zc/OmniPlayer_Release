@@ -86,6 +86,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     val nativeLock = Any()
     var selectionPaused = false
     var streaming = false
+    @Volatile var playbackFromLocalFile = false
     @Volatile var streamRangeStart = -1
     @Volatile var streamRangeEnd = -1
     @Volatile var sequentialStartupActive = false
@@ -587,11 +588,12 @@ object TorrentTasks {
     }
     fun playLocalFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
-        task.playbackFailed = false; task.playingIndex = index; task.streaming = false; task.lastUsed = System.currentTimeMillis()
+        task.playbackFailed = false; task.playingIndex = index; task.streaming = false; task.playbackFromLocalFile = true; task.lastUsed = System.currentTimeMillis()
         persist()
     }
     fun playFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
+        task.playbackFromLocalFile = false
         task.handle?.let { handle -> synchronized(task.nativeLock) { if (handle.isValid) handle.clearPieceDeadlines() } }
         // Decoder preparation or retry must not erase an explicit multi-file selection.
         // Temporary file switches set their own selection in switchStreamFile.

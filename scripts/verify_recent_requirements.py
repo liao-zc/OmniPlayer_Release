@@ -18,7 +18,7 @@ checks = {
     "search actions are ordered search, history, settings menu": search.index('IconButton(onClick = onSearch') < search.index('IconButton(onClick = { historyMenu = true') < search.index('IconButton(onClick = { onEngineMenu(true)'),
     "magnet settings opens the shared settings category menu": '.putExtra("section", "menu")' in main,
     "magnet settings labels use black": 'Text("设置", color = Color.Black)' in main and 'Icon(Icons.Default.Settings, "设置", tint = Color.Black)' in player,
-    "verified complete cached media uses local file playback": 'CachePlaybackPolicy.useVerifiedLocalFile(file.size, file.done, localFile.isFile, localFile.length())' in player and 'if (verifiedLocalFile) DefaultDataSource.Factory(this)' in player and 'readVerifiedLocalFile' in read("magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt"),
+    "verified complete cached media uses local file playback": 'StoredVideos.verifiedLocalFile(task, file)' in player and 'CachePlaybackPolicy.useVerifiedLocalFile(file.size, file.done, true, localFile.length())' in player and 'if (verifiedLocalFile) DefaultDataSource.Factory(this)' in player and 'StoredVideos.verifiedLocalFile(task, file)' in read("magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt"),
     "bottom navigation omits duplicate search entry": 'label = { Text("搜索") })' not in main and 'selectedTab == "搜索" || selectedTab == "搜索结果"' not in main,
     "download and cache share one task page": '"任务" -> Column' in main and 'FilterChip(selected = taskTab ==' in main and '缓存 (${caches.size})' in main,
     "search history icon and recent query picker": 'Icons.Default.History' in search and 'recentSearches.take(50)' in search,

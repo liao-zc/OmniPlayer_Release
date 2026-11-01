@@ -92,7 +92,7 @@ def scrub_player_timebar(fraction=.62):
     record('manual-timebar-seek-reprioritizes-cache-range',beforePosition=before.get('position'),afterPosition=moved.get('position'),beforePiece=start_piece,afterPiece=moved.get('streamRangeStart'))
 def open_cache(title):
     root=tree();parents={child:parent for parent in root.iter() for child in parent}
-    node=next(n for n in root.iter('node') if n.get('text')==title)
+    node=next(n for n in root.iter('node') if n.get('text')==title or n.get('text','').startswith(title+'  '))
     while node is not None:
         button=next((n for n in node.iter('node') if n.get('text')=='播放 / 打开'),None)
         if button is not None:tap(button);return
@@ -100,7 +100,7 @@ def open_cache(title):
     raise AssertionError('No playback action for cached file '+title)
 def select_cache(title):
     root=tree();parents={child:parent for parent in root.iter() for child in parent}
-    node=next(n for n in root.iter('node') if n.get('text')==title)
+    node=next(n for n in root.iter('node') if n.get('text')==title or n.get('text','').startswith(title+'  '))
     while node is not None:
         checkbox=next((n for n in node.iter('node') if n.get('class')=='android.widget.CheckBox'),None)
         if checkbox is not None:tap(checkbox);return
@@ -180,9 +180,13 @@ find_and_tap('完成');control('player_next');switched=wait(lambda s:s.get('play
 record('next-control-switches-to-partial-video',state=switched);screenshot('library-04-queue-playing.png')
 old_folder=state()['folder'];tap_action('下载');wait(lambda s:s.get('folder')!=old_folder and s.get('playing'));poll(lambda:len(entries('download-entries'))>=2);record('download-library-indexes-individual-files',entries=entries('download-entries'))
 control('player_favorite');record('favorite-file-record',entries=entries('favorite-entries'))
+complete_episode=wait(lambda s:any(f['path'].endswith('Episode-01.mp4') and f['size']>0 and f['done']>=f['size'] for f in s.get('files',[])),timeout=180)
+record('cached-video-reaches-complete-verified-file',state=complete_episode)
 restart();require_visible('缓存视频');find_and_tap('缓存视频');require_visible('Episode-01.mp4',partial_name);screenshot('library-05-cache-after-restart.png')
 record('cache-entry-discoverable-after-process-restart',entries=caches())
-open_cache('Episode-01.mp4');resumed=wait(lambda s:s.get('playing'));record('cached-file-reopens-and-plays',state=resumed)
+open_started=time.monotonic();open_cache('Episode-01.mp4');resumed=wait(lambda s:s.get('playing') and s.get('playbackFromLocalFile'),timeout=30)
+open_seconds=time.monotonic()-open_started;assert open_seconds<8.0,{'startupSeconds':open_seconds,'state':resumed}
+record('completed-cached-file-reopens-from-local-storage-quickly',startupSeconds=round(open_seconds,2),state=resumed)
 control('player_files');find_and_tap('切换播放：MultiQuality.mp4')
 high=wait(lambda s:s.get('playing') and s.get('videoHeight')==720)
 control('player_quality');find_and_tap('480p');low=wait(lambda s:s.get('playing') and s.get('qualityHeight')==480 and s.get('videoHeight')==360)
