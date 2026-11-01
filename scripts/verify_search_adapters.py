@@ -21,6 +21,7 @@ checks = {
     "dobt form-submit gate resets in both progress and page-finished callbacks": main.count('searchNeedsFormSubmit = false') >= 4,
     "dobt trusts source-side keyword matching and does not filter result titles again": 'providerHost.contains("mg.dobt.cc", true)' in main and "parse(document,directProvider?'':document.title)" in js,
     "dobt resource labels are not treated as filenames": "genericResourceName.test(t)" in js and "格式待解析" in js and "磁力地址" in js,
+    "empty square-bracket copy titles are rejected as filenames": "\\[\\s*\\]" in js,
     "resource row is chosen around one magnet instead of the whole article": "function resourceRow(element)" in js and "const count=magnetCount(node)" in js and "if(count>1)break" in js,
     "provider filenames prefer explicit file fields over generic control titles": "function providerFilename(node,uri)" in js and "data-filename" in js and js.index(".map(resourceName).find(Boolean)", js.index("function providerFilename")) < js.index("const titled=", js.index("function providerFilename")) and "filenameText(clone.textContent)" in js,
     "article names do not fall back to the parent article headline": "resourceName(dn)||(!articleProvider?resourceName(title):'')" in js,

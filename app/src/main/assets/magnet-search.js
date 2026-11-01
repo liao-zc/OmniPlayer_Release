@@ -27,7 +27,7 @@
       if ((style.position === 'fixed' || style.position === 'absolute') && adHint.test(frame.src)) frame.remove();
     }
   }
-  const genericResourceName=/^(?:(?:磁力(?:链接|地址)?|magnet(?:\s*link)?|下载(?:链接)?|复制(?:下载链接|磁力链接|链接)?|播放|云播|在线观看|复制下载链接)(?:\s*[·:：|—-]\s*(?:格式待解析|待解析|未知格式))?|格式待解析|待获取文件名|待获取资源名|磁力资源|link_blocked)$/i;
+  const genericResourceName=/^(?:(?:磁力(?:链接|地址)?|magnet(?:\s*link)?|下载(?:链接)?|复制(?:下载链接|磁力链接|链接)?|播放|云播|在线观看|复制下载链接)(?:\s*[·:：|—-]\s*(?:格式待解析|待解析|未知格式))?|格式待解析|待获取文件名|待获取资源名|磁力资源|link_blocked|\[\s*\]|\(\s*\)|（\s*）)$/i;
   const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$/i.test(t)||genericResourceName.test(t)?'':t;};
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
   const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
@@ -45,6 +45,7 @@
   function filenameText(value){
     let text=clean(value).replace(/magnet:\?[^\s<>]+/ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
     text=text.replace(/(?:磁力链接|磁力地址|磁力|magnet\s*link|复制下载链接|复制磁力|复制链接|复制|下载链接|下载|播放|云播|在线观看|格式待解析|待解析|未知格式)/ig,' ');
+    text=text.replace(/(?:文件名|资源名|资源名称|名称)\s*[:：]\s*/ig,' ');
     text=text.replace(/(?:文件)?大小\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B)\b/ig,' ');
     text=text.replace(/[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]/ig,' ');
     text=text.replace(/\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/ig,' ');

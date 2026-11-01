@@ -24,8 +24,8 @@ class SearchAdapterWebViewTest {
         val fixtures = listOf(
             Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
-                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div>""",
-                "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"))
+                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div><div class="result-card"><a class="action" title="[]" href="magnet:?xt=urn:btih:8888888888888888888888888888888888888888">磁力链接</a><span>文件名：中文字幕.第二集.1080p.mkv</span><span>大小：1.20GB</span></div>""",
+                "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"), Expected("中文字幕.第二集.1080p.mkv", "1.20GB"))
             ),
             Fixture(
                 "www.bdflixs.com", "https://www.bdflixs.com/?s=%E8%9C%98%E8%9B%9B%E4%BE%A0",

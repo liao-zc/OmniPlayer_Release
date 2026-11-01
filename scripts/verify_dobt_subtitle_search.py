@@ -28,6 +28,8 @@ while time.monotonic() < deadline:
 
 results = state.get("results", [])
 valid = [row for row in results if row.get("title") and row.get("magnet", "").startswith("magnet:?")]
+placeholder_names = {"[]", "[ ]", "磁力链接", "磁力地址", "格式待解析", "待获取文件名"}
+bad_names = [row.get("title", "") for row in valid if row.get("title", "").strip() in placeholder_names]
 try:
     web_error = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-web-error.json"))
 except Exception:
@@ -39,6 +41,8 @@ except Exception:
 summary = {
     "engine": state.get("engine"), "query": state.get("query"), "state": state.get("state"),
     "complete": state.get("complete"), "result_count": len(valid),
+    "real_filename_count": len(valid) - len(bad_names),
+    "subtitle_filename_count": sum("中文字幕" in row.get("title", "") for row in valid),
     "with_size": sum(bool(r.get("sizeText") or r.get("bytes")) for r in valid),
     "with_date": sum(bool(r.get("publishedAt")) for r in valid),
     "with_heat": sum(bool(r.get("heat")) for r in valid),
@@ -55,6 +59,6 @@ summary["browser_only"] = len(source_hashes - app_hashes)
 summary["app_only"] = len(app_hashes - source_hashes) if source_path.exists() else 0
 (OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
 screenshot("dobt-subtitle-search.png")
-if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid or (source_hashes and app_hashes != source_hashes):
+if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid or bad_names or not summary["subtitle_filename_count"] or (source_hashes and app_hashes != source_hashes):
     raise SystemExit("dobt subtitle search did not return matching in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error, "scan": scan, "browser": source}, ensure_ascii=False))
 print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))

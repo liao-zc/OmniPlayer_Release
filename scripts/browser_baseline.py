@@ -58,8 +58,9 @@ with sync_playwright() as pw:
             (OUT / f"browser-{index}.html").write_text(html, encoding="utf-8")
             page.screenshot(path=str(OUT / f"browser-{index}.png"), full_page=True)
             anchors = page.locator("a[href]").evaluate_all("els=>els.map(a=>({url:a.href,title:a.textContent||a.title||''}))")
-            links = list(dict.fromkeys(a["url"] for a in anchors if QUERY in a["title"] and
-                         urlparse(a["url"]).netloc == urlparse(page.url).netloc and a["url"] != page.url))
+            matching = [a for a in anchors if query in a["title"] and urlparse(a["url"]).netloc == urlparse(page.url).netloc and a["url"] != page.url]
+            row["article_titles"] = list(dict.fromkeys(a["title"].strip() for a in matching if a["title"].strip()))
+            links = list(dict.fromkeys(a["url"] for a in matching))
             texts = [html]
             for link in links:
                 try:
