@@ -1,6 +1,6 @@
 # Local fixes: player controls, rotation, updater, and magnet settings
 
-This report records the current source changes. Release v0.4.2 is pending full CI and Android emulator validation.
+This report records the reviewed local edits and the v0.4.2 result. Release v0.4.2 completed full CI and API 35 UI regression (run 41261484056); additional focused interactive checks are being added for v0.4.3.
 
 ## Review of pre-existing local edits
 
@@ -18,12 +18,12 @@ This report records the current source changes. Release v0.4.2 is pending full C
 |---:|---|---|---|
 | 1 | Controls and time bar remain usable after entering and leaving full screen | Avoid resetting overlay visibility on every AndroidView update; stale view release is identity-guarded; configuration refresh updates time and controls. | Source fix implemented. Device/emulator rotation and seek interaction still need CI/device execution. |
 | 2 | Home layout remains usable after screen rotation | Save selected destination across Activity recreation; show home feature cards side-by-side in landscape. | Source fix implemented. Emulator screenshot/layout validation pending. |
-| 3 | Update launches the installer, relaunches app after replacement, and removes the downloaded APK only after a matching update succeeds | Explicit `ACTION_INSTALL_PACKAGE` with result request; package-replaced receiver checks installed version against pending version, deletes that APK, and launches app. Android still requires the user to confirm installation. | Source fix implemented. End-to-end install cannot be claimed until tested on Android. |
+| 3 | Update launches the installer, relaunches app after replacement, and removes the downloaded APK only after a matching update succeeds | Explicit `ACTION_INSTALL_PACKAGE` intent with URI read access; package-replaced receiver matches the installed version, deletes that update APK, and attempts to launch the app. Android still requires the user to confirm installation. | Source fix implemented. End-to-end install cannot be claimed until tested on Android. |
 | 4 | Magnet settings contain magnet settings only | Magnet module toolbar opens `section=magnet`; home settings navigation continues to open the global menu. | Source fix implemented. |
 
 ## Validation
 
 - `scripts/verify_current_turn.py` adds source checks for these four requirements and the reviewed performance hazards.
 - The full-audit and Android regression workflows now run this verifier.
-- Local Android build and emulator checks were unavailable in this environment because Java/Gradle and Android SDK environment variables are not configured. No local APK build or device verification is claimed here. The GitHub Actions result and final release status will be recorded after CI completes.
+- Local Android build and emulator checks were unavailable in this environment because Java/Gradle and Android SDK environment variables are not configured. No APK was compiled locally. The verified v0.4.2 ARM64 Release APK was downloaded to `dist/`; v0.4.3 build and release remain pending the expanded regression.
 - The user-provided screenshot reference was not available as a readable file in the workspace during this pass. The full-screen diagnosis is based on the player view lifecycle and Compose update code.

@@ -269,7 +269,7 @@ class PlayerActivity : ComponentActivity() {
                                             Text(file.path, maxLines = 1, style = MaterialTheme.typography.bodySmall)
                                             Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
                                         }
-                                        IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制此文件磁力链接") }
+                                        IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制磁力：${file.path.substringAfterLast('/')}") }
                                         if (file.video) TextButton(onClick = { switchVideo(current, file.index) }) { Text("播放此文件") }
                                     }
                                 }
@@ -323,7 +323,7 @@ class PlayerActivity : ComponentActivity() {
                                         }
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Text(file.path.substringAfterLast('/'), Modifier.weight(1f), maxLines = 1)
-                                            IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制此文件磁力链接") }
+                                            IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制磁力：${file.path.substringAfterLast('/')}") }
                                             if (file.video) IconButton(onClick = { switchVideo(current, file.index); fileDialog = false }) { Icon(Icons.Default.PlayArrow, "切换播放：${file.path.substringAfterLast('/')}") }
                                         }
                                     } }

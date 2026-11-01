@@ -18,7 +18,7 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_search_pages.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
           python3 scripts/verify_current_turn.py
           python3 scripts/verify_update_flow.py
       - uses: actions/setup-java@v4
@@ -104,6 +104,7 @@ jobs:
             0.4.0) NOTES='完成 Gradle 架构重构：共享能力归入 core，磁力与直播拆成独立 library modules，由 OmniPlayer 应用壳组合；保留旧安装数据与功能入口。' ;;
             0.4.1) NOTES='Fullscreen seek recovery, one scrubber, PiP button removal, in-app back controls, ad dismissal and landscape layout.' ;;
             0.4.2) NOTES='Fixed magnet player controls across fullscreen and rotation, made the home screen adaptive, separated magnet settings, and improved Android update installation and APK cleanup.' ;;
+            0.4.3) NOTES='Improved accessibility for per-file magnet copying; added Android UI regression coverage for fullscreen seeking, landscape home layout, and magnet-only settings.' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

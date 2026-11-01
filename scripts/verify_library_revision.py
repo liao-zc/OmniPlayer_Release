@@ -69,7 +69,7 @@ def control(name):
     screenshot('library-control-failure.png')
     ui=tree(); raise AssertionError({'control':name,'state':state(),'ui':[n.attrib for n in ui.iter('node')]})
 
-def scrub_player_timebar():
+def scrub_player_timebar(fraction=.62):
     """Exercise the embedded seek bar and confirm BT download reprioritization."""
     before=wait(lambda s:s.get('playing') and s.get('duration',0)>0)
     start_piece=before.get('streamRangeStart',-1)
@@ -85,7 +85,7 @@ def scrub_player_timebar():
     assert bar is not None,'Embedded video time bar is not exposed as an actionable control'
     left,top,right,bottom=map(int,re.findall(r'\d+',bar.get('bounds','')))
     y=(top+bottom)//2
-    target=left+int((right-left)*.62)
+    target=left+int((right-left)*fraction)
     adb('shell','input','swipe',str(left+max(4,(right-left)//12)),str(y),str(target),str(y),'600')
     moved=wait(lambda s:s.get('position',0)>before.get('position',0)+10_000,timeout=15)
     assert moved.get('streamRangeStart',-1)>start_piece,{'beforePiece':start_piece,'afterPiece':moved.get('streamRangeStart'),'before':before,'after':moved}
@@ -137,6 +137,23 @@ assert played['qualityHeight']==0;record('default-original-quality',state=played
 control('player_quality');require_visible('原画质');screenshot('library-01-quality-options.png');find_and_tap('原画质')
 record('quality-control-inside-player-with-no-transcoding-claim')
 scrub_player_timebar()
+control('player_fullscreen')
+full=wait(lambda s:s.get('fullscreen') and s.get('playing') and s.get('duration',0)>0)
+full_tree=tree()
+for control_id in ('player_position','player_duration','player_progress'):
+    node=next((n for n in full_tree.iter('node') if n.get('resource-id','').endswith('/'+control_id) and actionable(n)),None)
+    assert node is not None, {'control':control_id,'state':full,'ui':[n.attrib for n in full_tree.iter('node')]}
+duration_node=next(n for n in full_tree.iter('node') if n.get('resource-id','').endswith('/player_duration'))
+assert duration_node.get('text','').strip() not in ('','00:00','0:00'), duration_node.attrib
+screenshot('library-fullscreen-controls-visible.png')
+record('fullscreen-time-duration-and-controls-visible',duration=full['duration'],durationText=duration_node.get('text'))
+scrub_player_timebar(.82)
+control('player_fullscreen')
+restored=wait(lambda s:not s.get('fullscreen') and s.get('playing') and s.get('duration',0)>0)
+restored_tree=tree()
+for control_id in ('player_position','player_duration','player_progress'):
+    assert any(n.get('resource-id','').endswith('/'+control_id) and actionable(n) for n in restored_tree.iter('node')), control_id
+record('exit-fullscreen-restores-time-duration-and-seekbar',state=restored)
 control('player_files');screenshot('library-selection-before.png');find_and_tap('全选');screenshot('library-selection-after.png');find_and_tap('完成')
 selection=wait(lambda s:len([f for f in s.get('files',[]) if f.get('selected') and f['path'].endswith(('Episode-01.mp4','Episode-02.mp4'))])==2,timeout=15)
 record('multi-file-selection-before-cache',state=selection)
