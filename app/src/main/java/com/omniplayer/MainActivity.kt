@@ -487,12 +487,11 @@ class MainActivity : ComponentActivity() {
                                             else if (row.optBoolean("complete") && row.optString("next").isBlank()) sourcePages = pageNumber
                                             row.optJSONArray("pages")?.let { array -> for(i in 0 until array.length()) {val link=array.getJSONObject(i);pageUrls[link.getInt("page")]=link.getString("url") } }
                                         }
-                                     } }, onMagnet = { title, link ->
+                                     } }, onMagnet = { title, link, sourceMatched ->
                                         runOnUiThread {
                                             val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            val configuredProvider = searchProviders.firstOrNull { it.name == activeProvider }
-                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true) || !configuredProvider?.queryUrl.isNullOrBlank() || selectedUrl.contains("%s")
-                                            if (generation == searchTrigger && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
+                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
+                                            if (generation == searchTrigger && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 val name = title.ifBlank { magnetTitle(link) }
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
                                                 searchState = "results"
@@ -662,7 +661,7 @@ class MainActivity : ComponentActivity() {
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
                                             settings.userAgentString = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-                                            addJavascriptInterface(MagnetSearchBridge { title, link -> runOnUiThread {
+                                            addJavascriptInterface(MagnetSearchBridge { title, link, _ -> runOnUiThread {
                                                 if (results.none { it.magnet == link }) results.add(MagnetResult(title, link))
                                                 searchState = "results"
                                             } }, "FreeMagnetResults")

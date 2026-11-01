@@ -7,7 +7,7 @@ class MagnetSearchBridge(
     private val onResource: (JSONObject) -> Unit = {},
     private val onPagination: (JSONObject) -> Unit = {},
     private val onPage: (String, String, Int, Int) -> Unit = { _, _, _, _ -> },
-    private val onMagnet: (String, String) -> Unit
+    private val onMagnet: (String, String, Boolean) -> Unit
 ) {
     @JavascriptInterface
     fun onPageInfo(json: String) {
@@ -21,7 +21,7 @@ class MagnetSearchBridge(
                 val row = rows.optJSONObject(i) ?: continue
                 val link = normalizeMagnetUri(row.optString("source"))
                 if (link != null) {
-                    onMagnet(row.optString("title"), link); onResource(row)
+                    onMagnet(row.optString("title"), link, row.optBoolean("sourceMatched")); onResource(row)
                 }
             }
         }

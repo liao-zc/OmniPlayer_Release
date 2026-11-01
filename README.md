@@ -19,7 +19,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - [界面使用说明](docs/usage-zh.md)
 - [v0.4.1 播放器交互点检报告](docs/player-ui-v0.4.1.md)
 - [本轮本地修改审阅与点检状态](docs/local-fixes-current-turn.md)
-- [v0.4.15 磁力资源名称与大小解析点检报告](docs/search-adapters-current.md)
+- [v0.4.16 磁力资源名称与大小解析点检报告](docs/search-adapters-current.md)
 - [v0.4.10 搜索适配历史报告](docs/search-adapters-v0.4.10.md)
 - [v0.4.11 本地播放、任务列表与目录选择点检](docs/recent-fixes-v0.4.11.md)
 
@@ -27,7 +27,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 
 - Android application ID：`com.freemangnetplayer`（为覆盖旧版安装并保留数据而保留）
 - 显示名称：OmniPlayer
-- 当前构建版本：`v0.4.15`；本轮点检状态与 Release 资产以[最新报告](docs/search-adapters-current.md)和 [GitHub Releases](https://github.com/liao-zc/OmniPlayer/releases) 为准。
+- 当前构建版本：`v0.4.16`；本轮点检状态与 Release 资产以[最新报告](docs/search-adapters-current.md)和 [GitHub Releases](https://github.com/liao-zc/OmniPlayer/releases) 为准。
 - v0.4.10 修复 dobt 内嵌搜索页请求遗漏 Cookie、Referer、Origin，以及提交搜索后状态门未复位导致的“搜索未完成”；继续展示来源提供的添加时间、热度、文件数、大小和格式，排序规则可再次点击切换方向。
 - v0.4.10 Android 仿真器用 dobt 搜索“中文字幕”实测返回 15 条，大小、日期、热度和文件数均提取 15/15；更新说明为中文。
 - [v0.4.10 APK 下载与更新说明](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10)
@@ -37,6 +37,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - v0.4.13 修复文件名方括号误删、Pomo/高清族大小字段漏读，以及把“4K”误判为文件大小；新增多处复制控件重复同一磁力时的回归验证。
 - v0.4.14 修复 dobt 结果把复制控件标题误读为文件名，并兼容高清族搜索列表容器变化、排除分页链接；新增相应 WebView 回归，实测结果见本轮报告。
 - v0.4.15 增加高清族 HTTP 403 有限重试，并让配置了搜索 URL 模板的自定义引擎保留源站结果；修正 Pomo 文件名回归样本。
+- v0.4.16 区分源站搜索页直接结果与详情页抓取链接；源站匹配结果不会二次过滤，详情页无关磁力仍会过滤，并新增对应分页回归。
 - Gradle 模块：`:app`（应用组合壳）、`:core`（共享能力）、`:magnet`（磁力播放）、`:live`（电视直播）、`:ui-inspector`（独立 UI 回归应用）。`:magnet` 与 `:live` 均为 Android library module，只依赖 `:core`，互不依赖。
 - 核心技术：Kotlin、Jetpack Compose、Media3、LibVLC、libtorrent4j
 
