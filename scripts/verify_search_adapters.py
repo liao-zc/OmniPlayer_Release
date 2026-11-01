@@ -22,7 +22,7 @@ checks = {
     "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
     "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
     "HDZU search result details are selected": 'hdzu\\.org' in js and 'a[href*="/t/"]' in js and '.topic-item' in js,
-    "article results map to app virtual pages": "__fmp_app_page" in js and 'sourcePage-1)*10+i+1' in js and 'withAppPage(pagerNext,current+1)' in js and 'articleResult || isRelevantSearchTitle' in main,
+    "article results map to app virtual pages": "__fmp_app_page" in js and 'sourcePage-1)*10+i+1' in js and 'withAppPage(pagerNext,current+1)' in js and 'siteMatchedResults || isRelevantSearchTitle' in main,
     "magnet values embedded in data-url are extracted": "a.getAttribute('data-url')" in js and "[data-magnet],[data-url]" in js,
     "date size format heat and file count flow to result card": all(x in js for x in ("publishedAt:", "sizeText:sizeText", "heat:", "fileCount:fileCount", "format:")) and "fileCount=row.optInt" in main and "item.fileCount" in ui,
     "partial detail failures do not hide collected search results": 'searchState=if(results.isNotEmpty()) "results" else if(failures>0) "timeout"' in main,
