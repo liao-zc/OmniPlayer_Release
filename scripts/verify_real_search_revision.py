@@ -20,7 +20,10 @@ for i,browser in enumerate(baseline,1):
     assert '查看本页原网页' not in text and '来自' not in text and '正在连接' not in text,text
     screenshot('real-search-app-'+str(i)+'.png')
     assert s.get('engine')==browser['engine'], 'Search ran with the wrong engine: '+str(s.get('engine'))
-    hashes={canonical_hash(r['magnet']) for r in s.get('results',[])}-{None};expected=set(browser['hashes'])
+    hashes={canonical_hash(r['magnet']) for r in s.get('results',[])}-{None}
+    article_provider=browser['engine'] in ['BD电影首发站','Pomo','高清族']
+    detail_hashes=browser.get('detail_hashes',[])
+    expected=set(detail_hashes[0] if article_provider and detail_hashes else browser['hashes'])
     comparable=not browser.get('error') and s.get('state') in ['results','empty'] and s.get('complete')
     # Empty pages with access challenges are not proof of successful search.
     comparable=comparable and (bool(expected) or bool(hashes))

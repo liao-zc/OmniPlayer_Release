@@ -26,7 +26,7 @@ with sync_playwright() as pw:
         user_agent="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
     for index, (name, url, form) in enumerate(ENGINES, 1):
         page = context.new_page()
-        row = {"engine": name, "query": QUERY, "url": url, "hashes": [], "detail_pages": [], "error": ""}
+        row = {"engine": name, "query": QUERY, "url": url, "hashes": [], "detail_pages": [], "detail_hashes": [], "error": ""}
         try:
             response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
             row["http_status"] = response.status if response else None
@@ -65,10 +65,14 @@ with sync_playwright() as pw:
                 try:
                     response = context.request.get(link, timeout=15000)
                     if response.ok:
-                        texts.append(response.text())
+                        detail_html = response.text()
+                        texts.append(detail_html)
                         row["detail_pages"].append(link)
+                        detail_magnets = re.findall(r"magnet:\?[^\s\"<>]+", detail_html, flags=re.I)
+                        row["detail_hashes"].append(sorted(set(h for h in map(canonical_hash, detail_magnets) if h)))
                 except Exception as error:
                     row.setdefault("detail_errors", []).append(str(error))
+                    row["detail_hashes"].append([])
             magnets = re.findall(r"(?i)magnet:\?[^\s\"'<>]+", "\n".join(texts))
             row["hashes"] = sorted(set(h for h in map(canonical_hash, magnets) if h))
             row["page_title"] = page.title()
