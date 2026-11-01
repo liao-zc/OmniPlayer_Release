@@ -98,7 +98,7 @@ def main():
     # Real system clipboard round trip through a focused Android EditText.
     video=next(f for f in state()['files'] if f['index']==state()['currentFile'])
     control('player_files'); find_and_tap('复制磁力：'+video['path'].split('/')[-1]); find_and_tap('完成')
-    find_and_tap('返回搜索'); find_and_tap('磁力链接输入框')
+    find_and_tap('返回上一级'); find_and_tap('磁力链接输入框')
     focused=next(n for n in tree().iter('node') if n.get('class')=='android.widget.EditText' and n.get('focused')=='true')
     adb('shell','input','keycombination','113','29')
     adb('shell','input','keyevent','KEYCODE_DEL')
@@ -190,7 +190,7 @@ def main():
     find_and_tap('缓存'); wait(lambda s:s.get('retainedCache'))
     retained_path=state()['folder']+'/'+other['path']
     screenshot('revision-07-explicit-cache.png')
-    find_and_tap('返回搜索')
+    find_and_tap('返回上一级')
     open_magnet(fixtures[1]['magnet']); wait(lambda s:s.get('id')==fixtures[1]['id'] and s.get('metadata'))
     find_and_tap('▶ 播放'); wait(lambda s:s.get('playing'))
     transient=state(); transient_folder=transient['folder']
@@ -202,7 +202,7 @@ def main():
     screenshot('revision-07b-cache-limit.png')
     record('cache-limit-preserves-explicit-cache',state=denied,retained_path=retained_path)
 
-    find_and_tap('返回搜索')
+    find_and_tap('返回上一级')
     adb('shell','am','force-stop',PACKAGE)
     adb('shell','am','start','-W','-n',PACKAGE+'/com.omniplayer.MainActivity')
     time.sleep(2)
@@ -246,7 +246,7 @@ def main():
     screenshot('revision-09b-media-error.png')
     record('invalid-media-shows-error-without-process-restart',state=failed,pid=process)
 
-    find_and_tap('返回搜索')
+    find_and_tap('返回上一级')
     # Same exact user hash, latest app and previous stable APK, fresh app data.
     import urllib.request
     user_magnet='magnet:?xt=urn:btih:2362347540b27d8a4142af2bbe0a071f26a3b7a1'
@@ -283,9 +283,9 @@ def main():
         samples.append(state()); time.sleep(1)
     screenshot('revision-10-public-magnet.png')
     checks.append({'check':'public-pure-magnet-discovery','measured':True,'state':state(),'samples':samples,'native_baseline':public})
-    find_and_tap('重试解析 / 连接'); require_visible('返回搜索')
+    find_and_tap('重试解析 / 连接'); require_visible('返回上一级')
     screenshot('revision-11-retry-responsive.png')
-    find_and_tap('返回搜索'); require_visible('解析资源')
+    find_and_tap('返回上一级'); require_visible('解析资源')
     record('magnet-retry-and-back-remain-responsive')
 
 try:
