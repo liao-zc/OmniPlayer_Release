@@ -163,7 +163,7 @@
     while((m=pattern.exec(html))) {if(!emitted.has(decode(m[0])))emit(m[0],fallback,null);}
   }
   window.__fmpScan=function(){
-    if(window.__fmpStopped)return;dismissAds();parse(document,document.title); if(running&&pending>0){info();return;} running=true;
+    if(window.__fmpStopped)return;dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;
     if(articleProvider){
       const appPage=parseInt(new URL(location.href).searchParams.get('__fmp_app_page')||'1',10)||1;
       const articles=siteArticleLinks(document), index=(appPage-1)%10, selected=articles[index];

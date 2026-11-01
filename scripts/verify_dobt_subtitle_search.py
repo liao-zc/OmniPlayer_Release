@@ -5,12 +5,13 @@ import time
 from pathlib import Path
 
 from capture_usage_screenshots import adb, screenshot, PACKAGE, OUT
+from magnet_hash import canonical_hash
 
 QUERY = "中文字幕"
 ENGINE = "BT搜索（dobt）"
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("shell", "am", "force-stop", PACKAGE)
-adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json", "files/search-web-error.json")
+adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json", "files/search-web-error.json", "files/search-scan.json")
 adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity",
     "--es", "test-query", shlex.quote(QUERY), "--es", "test-engine", shlex.quote(ENGINE))
 
@@ -43,8 +44,14 @@ summary = {
     "with_heat": sum(bool(r.get("heat")) for r in valid),
     "with_file_count": sum(bool(r.get("fileCount")) for r in valid),
 }
+source_path = OUT / "browser-dobt-subtitle.json"
+source = json.loads(source_path.read_text(encoding="utf-8")) if source_path.exists() else {}
+source_hashes = set(source.get("hashes", []))
+app_hashes = {value for value in (canonical_hash(row.get("magnet", "")) for row in valid) if value}
+summary["browser_result_count"] = len(source_hashes)
+summary["browser_app_overlap"] = len(source_hashes & app_hashes)
 (OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
 screenshot("dobt-subtitle-search.png")
-if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid:
-    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error, "scan": scan}, ensure_ascii=False))
+if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid or source.get("error") or source_path.exists() and (not source_hashes or not summary["browser_app_overlap"]):
+    raise SystemExit("dobt subtitle search did not return matching in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error, "scan": scan, "browser": source}, ensure_ascii=False))
 print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))

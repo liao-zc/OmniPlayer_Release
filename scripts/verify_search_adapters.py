@@ -17,6 +17,8 @@ checks = {
     "dobt iframe URL is navigated only once per search generation": 'var dobtFrameNavigated = false' in main and '!dobtFrameNavigated' in main,
     "dobt form-submit gate resets after the embedded search form is found": bool(re.search(r'if \(value == "true" && generation == searchTrigger\) \{\s*firstPageLoad = false\s*searchNeedsFormSubmit = false\s*injectSearch\(view, activeQuery\)', main)),
     "dobt form-submit gate resets in both progress and page-finished callbacks": main.count('searchNeedsFormSubmit = false') >= 4,
+    "dobt trusts source-side keyword matching and does not filter result titles again": 'providerHost.contains("mg.dobt.cc", true)' in main and "parse(document,directProvider?'':document.title)" in js,
+    "dobt direct magnet names may fall back to the magnet dn filename": "resourceName(dn)||'待获取文件名'" in js,
     "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
     "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
     "HDZU search result details are selected": 'hdzu\\.org' in js and 'a[href*="/t/"]' in js and '.topic-item' in js,
