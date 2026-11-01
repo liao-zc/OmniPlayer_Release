@@ -144,7 +144,7 @@ def main():
     root,_=controller()
     surface=next(n for n in root.iter('node') if n.get('resource-id','').endswith('/video_surface'))
     area=bounds(surface)
-    ids=['exo_rew','exo_play_pause','exo_ffwd','player_speed','player_files','player_fullscreen','player_position','player_duration','player_progress']
+    ids=['player_rewind','player_play_pause','player_forward','player_speed','player_files','player_fullscreen','player_position','player_duration','player_progress']
     actual={}
     for id in ids:
         node=next(n for n in root.iter('node') if n.get('resource-id','').endswith('/'+id))
@@ -154,12 +154,12 @@ def main():
     assert state()['duration']>0
     screenshot('revision-03-integrated-controls.png')
     record('all-player-controls-inside-video',surface=area,controls=actual)
-    control('exo_play_pause'); wait(lambda s:not s.get('playing'))
-    control('exo_play_pause'); wait(lambda s:s.get('playing'))
+    control('player_play_pause'); wait(lambda s:not s.get('playing'))
+    control('player_play_pause'); wait(lambda s:s.get('playing'))
     control('player_speed'); wait(lambda s:s.get('speed')!=1)
     seek_start=state().get('position',0)
-    control('exo_ffwd'); forward=wait(lambda s:s.get('position',0)>seek_start+12000)
-    control('exo_rew'); rewind=wait(lambda s:s.get('position',0)<forward['position']-8000)
+    control('player_forward'); forward=wait(lambda s:s.get('position',0)>seek_start+12000)
+    control('player_rewind'); rewind=wait(lambda s:s.get('position',0)<forward['position']-8000)
     assert rewind['position']<forward['position'],(forward,rewind)
     record('embedded-pause-play-speed-and-seek',forward=forward,rewind=rewind)
     _, bar = controller('player_progress')
@@ -230,9 +230,9 @@ def main():
     real=wait(lambda s:s.get('decoder')=='LibVLC' and s.get('playing') and s.get('position',0)>500)
     controller(); screenshot('revision-09c-realmedia.png')
     record('realmedia-native-decoder-real-playback',state=real)
-    control('exo_play_pause'); wait(lambda s:not s.get('playing'))
-    control('exo_play_pause'); wait(lambda s:s.get('playing'))
-    before=state()['position']; control('exo_ffwd')
+    control('player_play_pause'); wait(lambda s:not s.get('playing'))
+    control('player_play_pause'); wait(lambda s:s.get('playing'))
+    before=state()['position']; control('player_forward')
     advanced=wait(lambda s:s.get('playing') and s.get('position',0)>before+12000)
     control('player_speed'); wait(lambda s:abs(s.get('speed',0)-1.25)<.01)
     control('player_fullscreen'); wait(lambda s:s.get('fullscreen') and s.get('playing'))
