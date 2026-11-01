@@ -117,6 +117,7 @@ def main():
     adb('shell','am','start','-W','-n',PACKAGE+'/com.omniplayer.MainActivity'); time.sleep(2)
     initial_pid=adb('shell','pidof',PACKAGE).strip()
     find_and_tap('设置')
+    find_and_tap('磁播设置')
     root=tree()
     fields=[n.get('text') for n in root.iter('node') if n.get('class')=='android.widget.EditText']
     assert '5' in fields, fields
@@ -124,8 +125,9 @@ def main():
     record('default-maximum-downloads-five',fields=fields)
     from verify_optimization import edit
     edit('最大缓存任务数量（1–100）','1')
-    find_and_tap('保存设置')
-    find_and_tap('返回首页')
+    find_and_tap('保存磁播设置')
+    adb('shell','input','keyevent','KEYCODE_BACK')
+    adb('shell','input','keyevent','KEYCODE_BACK')
     start=time.monotonic()
     open_magnet(fixtures[0]['magnet'])
     parsed=wait(lambda s:s.get('id')==fixtures[0]['id'] and s.get('metadata'))

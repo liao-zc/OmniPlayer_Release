@@ -139,6 +139,7 @@ record('quality-control-inside-player-with-no-transcoding-claim')
 scrub_player_timebar()
 control('player_fullscreen')
 full=wait(lambda s:s.get('fullscreen') and s.get('playing') and s.get('duration',0)>0)
+if any(n.get('text')=='Got it' for n in tree().iter('node')): find_and_tap('Got it')
 full_tree=tree()
 for control_id in ('player_position','player_duration','player_progress'):
     node=next((n for n in full_tree.iter('node') if n.get('resource-id','').endswith('/'+control_id) and actionable(n)),None)
