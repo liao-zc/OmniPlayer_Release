@@ -24,9 +24,9 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 
 - Android application ID：`com.freemangnetplayer`（为覆盖旧版安装并保留数据而保留）
 - 显示名称：OmniPlayer
-- 当前正式版本：`v0.4.7`；版本和下载附件以 [GitHub Releases](https://github.com/liao-zc/OmniPlayer/releases) 为准。
-- v0.4.7 包含播放器控制层交互、全屏进出与横屏主页修复、磁播设置隔离、更新安装流程改进，以及对应的 UI 回归覆盖。Android 系统仍要求用户在安装确认界面确认升级。
-- [v0.4.7 Release 与 APK 下载](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.7)，SHA-256 清单和各 ABI 大小见 Release 附件；[ARM64 APK](https://github.com/liao-zc/OmniPlayer/releases/download/v0.4.7/OmniPlayer-0.4.7-arm64-v8a.apk)。
+- 当前正式版本：`v0.4.8`；版本和下载附件以 [GitHub Releases](https://github.com/liao-zc/OmniPlayer/releases) 为准。
+- v0.4.8 延续播放器全屏控制、横屏主页与磁播设置隔离修复，并改进 Android 后台限制下的更新后重开通知回退；系统安装器仍需用户确认。
+- [v0.4.8 Release 与 APK 下载](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.8)，SHA-256 清单和各 ABI 大小见 Release 附件；[ARM64 APK](https://github.com/liao-zc/OmniPlayer/releases/download/v0.4.8/OmniPlayer-0.4.8-arm64-v8a.apk)，SHA-256：`9c6a90639549f47cef34d96bb79d05c52da0566ac4142298b2d15626e44b8553`。
 - Gradle 模块：`:app`（应用组合壳）、`:core`（共享能力）、`:magnet`（磁力播放）、`:live`（电视直播）、`:ui-inspector`（独立 UI 回归应用）。`:magnet` 与 `:live` 均为 Android library module，只依赖 `:core`，互不依赖。
 - 核心技术：Kotlin、Jetpack Compose、Media3、LibVLC、libtorrent4j
 
