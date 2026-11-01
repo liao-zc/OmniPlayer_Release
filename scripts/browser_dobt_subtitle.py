@@ -33,7 +33,9 @@ with sync_playwright() as pw:
         initial_html = page.content()
         row["initial_page_url"] = outer_url
         row["initial_html_bytes"] = len(initial_html.encode("utf-8"))
-        page.wait_for_timeout(4000)
+        # The wrapper redirects its top-level document to about:blank after a
+        # short delay. Capture/reload its proxy iframe before that timer fires.
+        page.wait_for_timeout(250)
         row["page_url_after_wait"] = page.url
         frame_url = next((frame.url for frame in page.frames[1:] if frame.url.startswith("http")), "")
         if not frame_url:
@@ -57,8 +59,6 @@ with sync_playwright() as pw:
                 parsed_outer = urlparse(outer_url)
                 proxy_path = parsed_outer.path or "/"
                 frame_url = f"{proxy}{proxy_path}?host={parsed_outer.netloc}&v=1"
-                page.evaluate("(src) => { const f=document.querySelector('iframe'); if(f) f.src=src; }", frame_url)
-                page.wait_for_timeout(2000)
             row["proxy_bootstrap_found"] = bool(proxy_match)
             row["cookie_bootstrap_found"] = bool(script_match)
         row["frame_found"] = bool(frame_url)
@@ -79,11 +79,10 @@ with sync_playwright() as pw:
         # URL as the top-level page redirects it to about:blank and yields no
         # browser results, even though the same iframe works in the app.
         proxy_frame_url = frame_url + ("&" if "?" in frame_url else "?") + "fmp_check=" + str(int(time.time()))
-        page.evaluate("""(src) => { const f=document.querySelector('iframe'); if(f) f.src=src; }""", proxy_frame_url)
-        page.wait_for_timeout(6000)
-        target = next((frame for frame in page.frames if frame.url.startswith(frame_url)), None)
-        if target is None:
-            raise RuntimeError("Dobt proxy iframe did not load")
+        with page.expect_event("framenavigated", predicate=lambda frame: frame.url.startswith(frame_url), timeout=20000) as loaded:
+            page.evaluate("""(src) => { const f=document.querySelector('iframe'); if(f) f.src=src; }""", proxy_frame_url)
+        target = loaded.value
+        target.wait_for_load_state("domcontentloaded", timeout=20000)
         row["proxy_status"] = 200
         row["proxy_url"] = target.url
         target.evaluate("""(q) => {
