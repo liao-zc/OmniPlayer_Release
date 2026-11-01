@@ -19,7 +19,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - [界面使用说明](docs/usage-zh.md)
 - [v0.4.1 播放器交互点检报告](docs/player-ui-v0.4.1.md)
 - [本轮本地修改审阅与点检状态](docs/local-fixes-current-turn.md)
-- [v0.4.16 磁力资源名称与大小解析点检报告](docs/search-adapters-current.md)
+- [v0.4.18 磁力搜索真实文件名、大小与来源对照点检报告](docs/search-adapters-current.md)
 - [v0.4.10 搜索适配历史报告](docs/search-adapters-v0.4.10.md)
 - [v0.4.11 本地播放、任务列表与目录选择点检](docs/recent-fixes-v0.4.11.md)
 
@@ -39,7 +39,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - v0.4.15 增加高清族 HTTP 403 有限重试，并让配置了搜索 URL 模板的自定义引擎保留源站结果；修正 Pomo 文件名回归样本。
 - v0.4.16 区分源站搜索页直接结果与详情页抓取链接；源站匹配结果不会二次过滤，详情页无关磁力仍会过滤，并新增对应分页回归。
 - v0.4.17 修正 BT 搜索、BD、Pomo、高清族四站的磁力文件名/大小关联；更新真实资源名验收和播放器控件回归。发布状态见本报告。
-- v0.4.18 将 BT 搜索复制控件的空标题识别为占位符，从同一结果行读取真实文件名；按“中文字幕”和“蜘蛛侠”检查资源名称、大小、磁力及浏览器对照。
+- v0.4.18 修复 dobt 将 `[]` 显示成文件名的问题；Android 35 实搜 dobt“中文字幕”15 条、BD/Pomo/高清族“蜘蛛侠”66/44/20 条，名称、大小和 magnet 字段全部通过。BD/Pomo/高清族浏览器与 App 哈希对照一致；dobt 独立 Chromium 对照因源站 iframe 被分离无法完成，详见[报告](docs/search-adapters-current.md)。
 - Gradle 模块：`:app`（应用组合壳）、`:core`（共享能力）、`:magnet`（磁力播放）、`:live`（电视直播）、`:ui-inspector`（独立 UI 回归应用）。`:magnet` 与 `:live` 均为 Android library module，只依赖 `:core`，互不依赖。
 - 核心技术：Kotlin、Jetpack Compose、Media3、LibVLC、libtorrent4j
 
