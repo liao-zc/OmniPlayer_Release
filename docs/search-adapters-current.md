@@ -1,4 +1,4 @@
-# v0.4.16 磁力资源名称、大小与链接提取点检
+# v0.4.17 磁力资源名称、大小与链接提取点检
 
 更新日期：2026-11-01
 
@@ -19,7 +19,7 @@
 
 | 项目 | 结果 | 验证方式 |
 |---|---|---|
-| dobt 不显示“磁力链接 / 格式待解析”作为文件名，保留 `[视频]` 等原文件名标记 | 复测中 | Android WebView 结果夹具覆盖操作文案、资源名和方括号标记；同时运行 dobt“中文字幕”实搜 |
+| dobt 不显示“磁力链接 / 格式待解析”作为文件名，保留 `[视频]` 等原文件名标记 | 待本轮复测 | Android WebView 结果夹具覆盖操作文案、资源名和方括号标记；同时运行 dobt“中文字幕”实搜 |
 | BD 不把文章标题当磁力文件名，也不把裸 `4K` 当容量 | 复测中 | 搜索页夹具含文章标题，详情页夹具含不同资源名和大小 |
 | Pomo 同一 magnet 在下载、复制控件重复出现时仍提取大小 | 复测中 | 实际页面每条 magnet 可出现三次；大小校验按唯一 BTIH 关联 |
 | 高清族提取资源行标题和大小 | 复测中 | 夹具与公网页使用 `<tr>`、`.open-url[title]`、`data-clipboard-text` 和 `[93.76GB]` 样式 |
@@ -37,7 +37,18 @@ python scripts/verify_search_adapters.py
 
 完整 Android CI 还会运行新加的 `SearchAdapterWebViewTest`。真实公网结果和截图由 `scripts/verify_live_search_metadata.py` 写入 `manual-shots/live-search-metadata.json` 及 `metadata-*.png`。
 
-## Release
+## v0.4.17 当前验收轮次
+
+上一轮公网 Android 实测分别返回 dobt 15 条、BD 66 条、Pomo 44 条、高清族 20 条有效结果；字段完整性由 Android 35 WebView 公网报告核对。完整 CI 仍需通过受控播放器与分页回归后发布 v0.4.17。分页夹具现在断言 magnet `dn` 对应的文件名（`nezha-p1-0.mkv` 等），避免错误要求显示文章标题。播放器检查新增 Android 系统 ANR 提示处理，并点击实际视频视图区域唤出控制条。
+
+| 验收项 | 状态 | 证据 |
+|---|---|---|
+| 四站搜索结果真实文件名/大小/magnet 绑定 | 待完整 CI 与公网重跑 | 四站 WebView fixture + 公网 APK/浏览器对照 |
+| 分页结果显示 magnet 文件名并正确翻页 | 待完整 CI | `verify_search_pages.py` 对照 magnet `dn` 和页面状态 |
+| 播放器画质控件检查不被系统 ANR 遮罩误导 | 待完整 CI | `verify_library_revision.py` 记录播放器视图交互 |
+| v0.4.17 Release 与 APK | 未发布 | 仅完整 CI 成功后由工作流创建四 ABI APK |
+
+## 历史 Release
 
 ## v0.4.14 本轮补充
 

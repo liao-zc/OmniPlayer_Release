@@ -119,6 +119,7 @@ jobs:
             0.4.14) NOTES='修复 BT 搜索把复制控件标题误当文件名的问题；兼容高清族搜索结果列表结构变化，并排除分页链接，补充对应 WebView 回归。' ;;
             0.4.15) NOTES='修复高清族源站临时返回 HTTP 403 时搜索直接失败的问题，最多重试两次；保留错误状态并补充搜索回归检查。' ;;
             0.4.16) NOTES='区分源站搜索页条目与详情页链接：保留源站匹配结果，同时继续过滤详情页无关磁力；修正并补充分页与来源标记回归。' ;;
+            0.4.17) NOTES='修正 BT 搜索、BD、Pomo、高清族四站的资源名、大小和磁力链接提取；补充真实文件名、播放器画质和分页回归验证。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

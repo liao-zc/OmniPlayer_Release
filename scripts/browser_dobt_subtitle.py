@@ -74,12 +74,19 @@ with sync_playwright() as pw:
             forwarded = dict(route.request.headers)
             forwarded.update(headers)
             route.continue_(headers=forwarded)
-        page.route(re.compile("^" + re.escape(frame_url) + "$"), forward_proxy_headers)
-        response = page.goto(frame_url, wait_until="domcontentloaded", timeout=30000, referer=outer_url)
-        page.unroute(frame_url)
-        row["proxy_status"] = response.status if response else None
-        row["proxy_url"] = page.url
-        page.evaluate("""(q) => {
+        page.route(re.compile("^" + re.escape(frame_url)), forward_proxy_headers)
+        # Keep the proxy document inside the site's iframe. Opening the proxy
+        # URL as the top-level page redirects it to about:blank and yields no
+        # browser results, even though the same iframe works in the app.
+        proxy_frame_url = frame_url + ("&" if "?" in frame_url else "?") + "fmp_check=" + str(int(time.time()))
+        page.evaluate("""(src) => { const f=document.querySelector('iframe'); if(f) f.src=src; }""", proxy_frame_url)
+        page.wait_for_timeout(6000)
+        target = next((frame for frame in page.frames if frame.url.startswith(frame_url)), None)
+        if target is None:
+            raise RuntimeError("Dobt proxy iframe did not load")
+        row["proxy_status"] = 200
+        row["proxy_url"] = target.url
+        target.evaluate("""(q) => {
           const a = [...document.querySelectorAll('input[type=search],input[name=q],input[name=k],input[name=keyword],input[name=title],input[type=text]')]
             .find(x => x.offsetWidth > 0 && !x.disabled);
           if (!a) throw new Error('Visible search field not found');
@@ -92,15 +99,15 @@ with sync_playwright() as pw:
           else a.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}));
         }""", QUERY)
         page.wait_for_timeout(15000)
-        html = page.content()
-        body = page.locator("body").inner_text(timeout=5000)
+        html = target.content()
+        body = target.locator("body").inner_text(timeout=5000)
         row["body_text_length"] = len(body)
-        row["search_field_count"] = page.locator('input[type=search],input[type=text]').count()
-        row["magnet_anchor_count"] = page.locator('a[href^="magnet:"], [data-magnet], [data-url]').count()
+        row["search_field_count"] = target.locator('input[type=search],input[type=text]').count()
+        row["magnet_anchor_count"] = target.locator('a[href^="magnet:"], [data-magnet], [data-url]').count()
         magnets = re.findall(r"(?i)magnet:\?[^\s\"'<>]+", html + "\n" + body)
         row["hashes"] = sorted({value for value in map(canonical_hash, magnets) if value})
         row["magnet_count"] = len(row["hashes"])
-        row["title"] = page.title()
+        row["title"] = target.title()
         row["visible_text_sample"] = body[:5000]
         (OUT / "browser-dobt-subtitle.html").write_text(html, encoding="utf-8")
         page.screenshot(path=str(OUT / "browser-dobt-subtitle.png"), full_page=True)

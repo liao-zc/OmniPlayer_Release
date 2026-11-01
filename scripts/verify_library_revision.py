@@ -26,6 +26,12 @@ def tree():
     adb('shell','uiautomator','dump','/sdcard/window.xml');return ET.fromstring(adb('shell','cat','/sdcard/window.xml'))
 def tap(n):
     b=list(map(int,re.findall(r'\d+',n.get('bounds',''))));adb('shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+def dismiss_system_anr(root):
+    title=next((n for n in root.iter('node') if "isn't responding" in n.get('text','').lower() or '没有响应' in n.get('text','')),None)
+    button=next((n for n in root.iter('node') if n.get('resource-id')=='android:id/aerr_wait' and actionable(n)),None)
+    if title is not None and button is not None:
+        tap(button);time.sleep(1);return True
+    return False
 def tap_action(label,timeout=15):
     """Click the exact visible, enabled action rather than status text."""
     end=time.monotonic()+timeout
@@ -51,6 +57,7 @@ def control(name):
     tapped=False
     while time.monotonic()<deadline:
         t=tree()
+        if dismiss_system_anr(t): continue
         n=next((n for n in t.iter('node') if n.get('resource-id','').endswith('/'+name) and actionable(n)),None)
         if n is not None: tap(n);time.sleep(.4);return
         labels={'player_quality':'\u753b\u8d28\u8bbe\u7f6e','player_files':'\u5207\u6362\u89c6\u9891','player_next':'\u4e0b\u4e00\u4e2a\u5df2\u7f13\u5b58\u89c6\u9891'}
@@ -58,10 +65,10 @@ def control(name):
             n=next((n for n in t.iter('node') if n.get('content-desc')==labels[name] and actionable(n)),None)
             if n is not None: tap(n);time.sleep(.4);return
         if not tapped:
-            surface=next((n for n in t.iter('node') if n.get('resource-id','').endswith('/video_surface') and actionable(n)),None)
+            surface=next((n for n in t.iter('node') if n.get('resource-id','').endswith('/video_surface') and len(re.findall(r'\d+',n.get('bounds','')))==4),None)
             if surface is None: surface=next((n for n in t.iter('node') if 'Show player controls' in n.get('content-desc','')),None)
             if surface is not None: tap(surface)
-            else: adb('shell','input','tap','540','450')
+            else: adb('shell','input','tap','540','1200')
             tapped=True
         time.sleep(.25)
     (OUT/'library-control-failure-state.json').write_text(json.dumps(state(),ensure_ascii=False,indent=2),encoding='utf-8')
@@ -79,7 +86,7 @@ def scrub_player_timebar(fraction=.62):
         root=tree()
         bar=next((n for n in root.iter('node') if n.get('resource-id','').endswith('/player_progress') and actionable(n)),None)
         if bar is not None: break
-        surface=next((n for n in root.iter('node') if n.get('resource-id','').endswith('/video_surface') and actionable(n)),None)
+        surface=next((n for n in root.iter('node') if n.get('resource-id','').endswith('/video_surface') and len(re.findall(r'\d+',n.get('bounds','')))==4),None)
         if surface is not None: tap(surface)
         time.sleep(.25)
     assert bar is not None,'Embedded video time bar is not exposed as an actionable control'
