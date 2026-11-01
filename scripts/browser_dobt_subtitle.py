@@ -82,7 +82,7 @@ with sync_playwright() as pw:
         # URL as the top-level page redirects it to about:blank and yields no
         # browser results, even though the same iframe works in the app.
         proxy_frame_url = frame_url + ("&" if "?" in frame_url else "?") + "fmp_check=" + str(int(time.time()))
-        with page.expect_event("framenavigated", predicate=lambda frame: frame.url.startswith(frame_url), timeout=20000) as loaded:
+        with page.expect_event("framenavigated", predicate=lambda frame: frame.url == proxy_frame_url, timeout=20000) as loaded:
             page.evaluate("""(src) => { const f=document.querySelector('iframe'); if(f) f.src=src; }""", proxy_frame_url)
         target = loaded.value
         target.wait_for_load_state("domcontentloaded", timeout=20000)
