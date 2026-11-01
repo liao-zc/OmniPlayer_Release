@@ -9,6 +9,8 @@ main = (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt").read_text(enc
 ui = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt").read_text(encoding="utf-8")
 
 checks = {
+    "configured custom query engines trust the source-filtered results": '|| !configuredProvider?.queryUrl.isNullOrBlank() || selectedUrl.contains("%s")' in main,
+    "HDZU retries transient HTTP 403 twice before failing": 'host.contains("hdzu.org", true) && status == 403 && hdzuHttpRetries < 2' in main and 'view?.loadUrl(retryUrl)' in main,
     "provider identity is injected from configured search host": 'Uri.parse(providerUrl).host' in main and 'replace("__PROVIDER_JSON__", quotedProvider)' in main,
     "dobt is recognized as direct-result provider": 'const directProvider = /dobt\\.cc/i.test(provider)' in js and 'if(directProvider){running=false;info();return;}' in js,
     "dobt wrapper waits for its embedded search frame": 'waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes' in js and '&&!waitingForDobtFrame' in js,

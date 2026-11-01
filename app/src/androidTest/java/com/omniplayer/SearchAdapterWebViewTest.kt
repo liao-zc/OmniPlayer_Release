@@ -37,7 +37,7 @@ class SearchAdapterWebViewTest {
                 "pomo.mom", "https://pomo.mom/?keyword=%E8%9C%98%E8%9B%9B%E4%BE%A0",
                 """<div class="topic-item"><h2 class="topic-title"><a href="/spider-man">蜘蛛侠相关资源</a></h2></div>""",
                 """<div class="download-links"><div class="download-item"><a href="javascript:;" class="x-dbjs-download-link" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">Spider-Man.Brand.New.Day.2026.2160p.WEB-DL.mkv</a><div class="download-info"><span class="file-size">[15.27GB]</span><button class="x-dbjs-copy-btn" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">复制</button><a class="x-dbjs-download-btn" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">下载</a></div></div><div class="download-item"><a href="javascript:;" data-url="magnet:?xt=urn:btih:5555555555555555555555555555555555555555">Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.mp4</a><div class="download-info"><span class="file-size">[7.53GB]</span><button onclick="copy('magnet:?xt=urn:btih:5555555555555555555555555555555555555555')">复制</button></div></div></div>""",
-                listOf(Expected("Spider.Man.Brand.New.Day.2026.2160p.WEB-DL.mkv", "15.27GB"), Expected("Spider.Man.Brand.New.Day.2026.1080p.WEB-DL.mp4", "7.53GB"))
+                listOf(Expected("Spider-Man.Brand.New.Day.2026.2160p.WEB-DL.mkv", "15.27GB"), Expected("Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.mp4", "7.53GB"))
             ),
             Fixture(
                 "hdzu.org", "https://hdzu.org/movie/filter?act=title&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",

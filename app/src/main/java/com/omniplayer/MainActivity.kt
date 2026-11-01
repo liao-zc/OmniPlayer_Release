@@ -467,6 +467,8 @@ class MainActivity : ComponentActivity() {
                                 val generation = searchTrigger
                                 WebView(context).apply {
                                     var dobtFrameNavigated = false
+                                    var hdzuHttpRetries = 0
+                                    var hdzuRetryUrl = ""
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ row -> runOnUiThread {
@@ -488,7 +490,8 @@ class MainActivity : ComponentActivity() {
                                      } }, onMagnet = { title, link ->
                                         runOnUiThread {
                                             val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
+                                            val configuredProvider = searchProviders.firstOrNull { it.name == activeProvider }
+                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true) || !configuredProvider?.queryUrl.isNullOrBlank() || selectedUrl.contains("%s")
                                             if (generation == searchTrigger && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 val name = title.ifBlank { magnetTitle(link) }
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
@@ -542,6 +545,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                            super.onPageStarted(view, url, favicon)
+                                            if (generation == searchTrigger && !url.isNullOrBlank() && url == hdzuRetryUrl) {
+                                                hdzuRetryUrl = ""
+                                                searchNeedsFormSubmit = false
+                                            }
+                                        }
+
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
                                             val url = request.url.toString()
                                             if (url.startsWith("magnet:", true)) {
@@ -616,6 +627,19 @@ class MainActivity : ComponentActivity() {
                                         }
                                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                                             if (request?.isForMainFrame == true && generation == searchTrigger) {
+                                                val host = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
+                                                val status = response?.statusCode ?: 0
+                                                if (host.contains("hdzu.org", true) && status == 403 && hdzuHttpRetries < 2) {
+                                                    hdzuHttpRetries++
+                                                    val retryUrl = request.url.toString()
+                                                    hdzuRetryUrl = retryUrl
+                                                    searchNeedsFormSubmit = true
+                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "hdzu-http-retry").put("url", retryUrl).put("status", status).put("attempt", hdzuHttpRetries).toString())
+                                                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                        if (generation == searchTrigger) view?.loadUrl(retryUrl)
+                                                    }, 2000)
+                                                    return
+                                                }
                                                 if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "http").put("url", request.url.toString()).put("status", response?.statusCode ?: 0).put("reason", response?.reasonPhrase.orEmpty()).toString())
                                                 searchState = if (results.isEmpty()) "error" else "results"
                                                 searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
