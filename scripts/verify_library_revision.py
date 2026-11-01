@@ -164,7 +164,7 @@ record('multi-file-selection-before-cache',state=selection)
 tap_action('缓存');poll(lambda:len(caches())>=2);screenshot('library-02-retained-files.png')
 record('explicit-cache-records-files-before-completion',entries=caches())
 partial=wait(lambda s:any(f['path'].endswith(('Episode-02.mp4','MultiQuality.mp4')) and 0<f['done']<f['size'] for f in s.get('files',[])))
-partial_path=next(f['path'] for f in partial['files'] if f['path'].endswith(('Episode-02.mp4','MultiQuality.mp4')) and 0<f['done']<f['size'])
+partial_path=min((f['path'] for f in partial['files'] if f['index']!=partial['currentFile'] and f['path'].lower().endswith(('.mp4','.rm','.mkv','.avi','.mov','.m4v','.webm')) and 0<f['done']<f['size']),key=lambda path:path.lower())
 partial_name=partial_path.rsplit('/',1)[-1]
 assert any(q['index']==next(f['index'] for f in partial['files'] if f['path']==partial_path) for q in partial['storedQueue'])
 assert all(q['done']>0 for q in partial['storedQueue'])
