@@ -24,7 +24,7 @@ checks = {
     "article names do not fall back to the parent article headline": "resourceName(dn)||(!articleProvider?resourceName(title):'')" in js,
     "dobt direct results use their real row filename or magnet dn": "const siteTitle=articleProvider||directProvider?providerFilename(node,uri):''" in js and "resourceName(dn)" in js,
     "copy controls and embedded magnet attributes are scanned": all(x in js for x in ("data-clipboard-text", "data-clipboard", "onclick", "magnetFrom")),
-    "resource sizes are read from the magnet row and metadata attributes": "function details(node, uri)" in js and "data-file-size" in js and "sizeMatch=labeled||(occurrences<=2?generic:null)" in js,
+    "resource sizes are read from the magnet row and duplicate controls share one BTIH": "function details(node, uri)" in js and "data-file-size" in js and "sizeMatch=labeled||(magnetCount(node)<=1?generic:null)" in js,
     "placeholder result labels can be replaced when metadata arrives": "!it.contains(\"格式待解析\")" in main and "!it.equals(\"磁力链接\",true)" in main,
     "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
     "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
