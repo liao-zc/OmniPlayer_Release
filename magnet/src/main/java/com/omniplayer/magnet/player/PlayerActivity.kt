@@ -171,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("verifiedPieceMilliseconds", if (current.verifiedPieceAt > 0) current.verifiedPieceAt - current.startedAt else -1)
                                         .put("playbackMilliseconds", if (current.playbackAt > 0) current.playbackAt - current.startedAt else -1).put("rebufferCount", current.rebufferCount)
                                         .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
-                                        .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("duration", player?.duration ?: 0).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
+                                        .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration ?: 0).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
                                         .put("payloadRate", current.payloadRate).put("payloadBytes", current.payloadBytes)
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
@@ -628,8 +628,9 @@ class PlayerActivity : ComponentActivity() {
                     refreshProgress()
                 }
                 overlay.findViewById<View>(R.id.player_play_pause).setOnClickListener {
-                    lastEmbeddedControl = if (player?.isPlaying == true) "pause" else "play"
-                    requestPlayback(player?.isPlaying != true)
+                    val shouldPlay = player?.playWhenReady != true
+                    lastEmbeddedControl = if (shouldPlay) "play" else "pause"
+                    requestPlayback(shouldPlay)
                     showEmbeddedControls()
                     refreshProgress()
                 }
@@ -772,8 +773,8 @@ class PlayerActivity : ComponentActivity() {
         view.findViewById<TextView>(R.id.player_position)?.text = formatTime(current.currentPosition)
         view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
         view.findViewById<android.widget.ImageButton>(R.id.player_play_pause)?.apply {
-            setImageResource(if (current.isPlaying) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
-            contentDescription = if (current.isPlaying) "暂停" else "播放"
+            setImageResource(if (current.playWhenReady) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
+            contentDescription = if (current.playWhenReady) "暂停" else "播放"
         }
     }
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {

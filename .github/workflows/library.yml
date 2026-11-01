@@ -108,6 +108,7 @@ jobs:
             0.4.4) NOTES='Fixed the in-player rewind, forward, and play/pause controls; refreshed playback control state while buffering.' ;;
             0.4.5) NOTES='Separated embedded control view IDs from Media3 built-in controls and verified play/pause and seek actions against a controlled video.' ;;
             0.4.6) NOTES='Use explicit Media3 seek commands for embedded rewind and forward buttons; record button actions in playback diagnostics.' ;;
+            0.4.7) NOTES='Handle play/pause using the player intent state during buffering so the icon and repeated button presses stay correct.' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"
