@@ -606,6 +606,27 @@ class PlayerActivity : ComponentActivity() {
                 overlay.findViewById<View>(R.id.player_favorite).setOnClickListener { toggleFavorite() }
                 overlay.findViewById<View>(R.id.player_quality).setOnClickListener { onQuality() }
                 overlay.findViewById<View>(R.id.player_tracks).setOnClickListener { showTrackMenu() }
+                overlay.findViewById<View>(R.id.exo_rew).setOnClickListener {
+                    val current = player ?: return@setOnClickListener
+                    val target = (current.currentPosition - 15_000L).coerceAtLeast(0L)
+                    current.seekTo(target)
+                    task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
+                    showEmbeddedControls()
+                    refreshProgress()
+                }
+                overlay.findViewById<View>(R.id.exo_ffwd).setOnClickListener {
+                    val current = player ?: return@setOnClickListener
+                    val target = current.currentPosition + 15_000L
+                    current.seekTo(if (current.duration > 0) target.coerceAtMost(current.duration) else target)
+                    task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
+                    showEmbeddedControls()
+                    refreshProgress()
+                }
+                overlay.findViewById<View>(R.id.exo_play_pause).setOnClickListener {
+                    requestPlayback(player?.isPlaying != true)
+                    showEmbeddedControls()
+                    refreshProgress()
+                }
                 overlay.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress).addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
                     override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
                         scrubbing = true; resumeAfterScrub = this@PlayerActivity.player?.playWhenReady == true
@@ -744,6 +765,10 @@ class PlayerActivity : ComponentActivity() {
         }
         view.findViewById<TextView>(R.id.player_position)?.text = formatTime(current.currentPosition)
         view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
+        view.findViewById<android.widget.ImageButton>(R.id.exo_play_pause)?.apply {
+            setImageResource(if (current.isPlaying) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
+            contentDescription = if (current.isPlaying) "暂停" else "播放"
+        }
     }
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {
         if (durationCacheKey != source) {
