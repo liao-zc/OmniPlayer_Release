@@ -25,6 +25,9 @@ with sync_playwright() as pw:
         user_agent="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
     )
     page = context.new_page()
+    # The wrapper opens a Baidu advertising redirect in the top-level page,
+    # which destroys its working proxy iframe. The app dismisses this ad.
+    page.route(re.compile(r"^https?://(?:www\.)?baidu\.com/"), lambda route: route.abort())
     row = {"engine": "BT搜索（dobt）", "query": QUERY, "hashes": [], "error": ""}
     try:
         response = page.goto("https://mg.dobt.cc/", wait_until="domcontentloaded", timeout=30000)
