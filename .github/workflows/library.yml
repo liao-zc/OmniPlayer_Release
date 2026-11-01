@@ -115,6 +115,7 @@ jobs:
             0.4.10) NOTES='修复 BT 搜索引擎内嵌页面导航缺少 Cookie 与来源请求头导致的搜索失败；保留添加时间、热度、文件数、大小和格式提取；支持再次点击排序规则切换升序与降序。' ;;
             0.4.11) NOTES='优化已完成下载与缓存文件的本地快速播放；稳定下载任务顺序；精简下载与缓存进度信息；改进存储目录选择的返回和取消操作；调整全屏播放器返回控件。' ;;
             0.4.12) NOTES='修正磁力搜索资源名称与文件大小提取；按每条磁力链接定位对应资源行，支持复制按钮及 data-url 中的磁力链接；为 BT 搜索、BD 电影首发站、Pomo、高清族增加独立解析回归。' ;;
+            0.4.13) NOTES='修复搜索文件名方括号被误删、Pomo 与高清族复制按钮导致的文件大小漏提，以及将 4K 分辨率误识别为文件大小的问题；补充多按钮重复同一磁力的解析回归。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

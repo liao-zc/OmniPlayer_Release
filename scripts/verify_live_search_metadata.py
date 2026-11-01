@@ -41,6 +41,7 @@ for index, (engine, query) in enumerate(CASES, 1):
     report = {
         "engine": engine, "query": query, "complete": bool(state.get("complete")),
         "state": state.get("state", "unavailable"), "resultCount": len(results),
+        "message": state.get("message", ""), "next": state.get("next", ""), "page": state.get("page"),
         "invalidNameCount": len(invalid_names), "missingSizeCount": len(missing_sizes),
         "missingMagnetCount": len(missing_magnets), "results": results,
         "passed": bool(state.get("complete") and results and not invalid_names and not missing_sizes and not missing_magnets),

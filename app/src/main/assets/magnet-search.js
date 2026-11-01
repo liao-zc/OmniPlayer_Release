@@ -49,7 +49,7 @@
     text=text.replace(/[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]/ig,' ');
     text=text.replace(/\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/ig,' ');
     text=text.replace(/(?:发布时间|发布日期|上传时间|添加时间|创建时间|热度|人气|文件数|文件数量|包含文件)\s*[:：]?\s*[^|·,，;；]+/ig,' ');
-    text=text.replace(/[|·•]+/g,' ').replace(/\s+/g,' ').replace(/^[\s:：\-—\[\]()（）]+|[\s:：\-—\[\]()（）]+$/g,'').trim();
+    text=text.replace(/[|·•]+/g,' ').replace(/\s+/g,' ').replace(/^[\s:：\-—()（）]+|[\s:：\-—()（）]+$/g,'').trim();
     return resourceName(text);
   }
   function resourceRow(element){
@@ -62,7 +62,7 @@
       if(count>1)break;
       const candidate=filenameText(text);
       if(candidate){
-        const hasSize=/(?:大小|文件大小|size|file\s*size)\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B)\b|[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]|\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/i.test(text);
+        const hasSize=/(?:大小|文件大小|size|file\s*size)\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B|T|G|M|K)(?![a-z0-9])|[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]|\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/i.test(text);
         const score=(hasSize?100:0)-depth+Math.min(candidate.length,240)/240;
         if(score>bestScore){best=node;bestScore=score;}
         if(hasSize)return node;
@@ -182,7 +182,7 @@
     const attributes=node?[...node.querySelectorAll('[data-size],[data-filesize],[data-file-size],[aria-label],[title],[data-filename],[data-file-name],[data-name]')].map(x=>[x.getAttribute('data-size'),x.getAttribute('data-filesize'),x.getAttribute('data-file-size'),x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('data-filename'),x.getAttribute('data-file-name'),x.getAttribute('data-name')].filter(Boolean).join(' ')).join(' '):'';
     const text=clean(chunks.join(' ')+' '+attributes).replace(/magnet:\?[^\s<>]+/ig,'').replace(/https?:\/\/[^\s<>]+/ig,'');
     const occurrences=node?(node.innerHTML.match(/magnet:\?/ig)||[]).length:0;
-    const m=/(?:[?&])xl=(\d+)/i.exec(uri), labeled=/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), generic=/(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), sizeMatch=labeled||(occurrences<=2?generic:null);
+    const m=/(?:[?&])xl=(\d+)/i.exec(uri), labeled=/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), generic=/(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|\u5b57\u8282)(?![a-z0-9])/i.exec(text), sizeMatch=labeled||(magnetCount(node)<=1?generic:null);
     let bytes=m?+m[1]:0, sizeText='';
     if(sizeMatch){const unit=sizeMatch[2].toUpperCase();const power=unit.startsWith('T')?4:unit.startsWith('G')?3:unit.startsWith('M')?2:unit.startsWith('K')?1:0;
       sizeText=sizeMatch[1].replace(',','.')+sizeMatch[2];if(!bytes)bytes=Math.round(parseFloat(sizeMatch[1].replace(',','.'))*Math.pow(unit.includes('I')?1024:1000,power));}
