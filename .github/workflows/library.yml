@@ -112,6 +112,7 @@ jobs:
             0.4.7) NOTES='Handle play/pause using the player intent state during buffering so the icon and repeated button presses stay correct.' ;;
             0.4.8) NOTES='Improve post-update reopening with a notification fallback when Android blocks background launches; clear the fallback after app launch and retain version-matched APK cleanup.' ;;
             0.4.9) NOTES='修复 BT 搜索结果未完成误判；按站点解析 BD、Pomo、高清族文章详情页并映射分页；补充资源时间、热度、文件数与磁力信息提取；排序支持再次点击切换升降序。' ;;
+            0.4.10) NOTES='修复 BT 搜索引擎内嵌页面导航缺少 Cookie 与来源请求头导致的搜索失败；保留添加时间、热度、文件数、大小和格式提取；支持再次点击排序规则切换升序与降序。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

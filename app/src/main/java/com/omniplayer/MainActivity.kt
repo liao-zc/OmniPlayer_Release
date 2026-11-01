@@ -466,6 +466,7 @@ class MainActivity : ComponentActivity() {
                             factory = { context ->
                                 val generation = searchTrigger
                                 WebView(context).apply {
+                                    var dobtFrameNavigated = false
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ row -> runOnUiThread {
@@ -562,12 +563,30 @@ class MainActivity : ComponentActivity() {
                                                 if (value == "true" && generation == searchTrigger) searchMessage = "网站要求确认访问，正在等待验证返回…"
                                             }
                                             // Wrapper sites host the actual search page in an iframe.
-                                            if (searchProviders.firstOrNull { it.name == activeProvider }?.homepage?.contains("mg.dobt.cc", true) == true && Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true)) view?.evaluateJavascript("Array.from(document.querySelectorAll('iframe[src]')).map(x=>x.src).find(x=>/^https?:/.test(x))||''") { value ->
-                                                val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
-                                                if (generation == searchTrigger && frame.isNotBlank() && frame != url) {
-                                                    firstPageLoad = true
-                                                    searchNeedsFormSubmit = true
-                                                    view.loadUrl(frame)
+                                            if (searchProviders.firstOrNull { it.name == activeProvider }?.homepage?.contains("mg.dobt.cc", true) == true &&
+                                                Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true) && !dobtFrameNavigated) {
+                                                view?.evaluateJavascript("Array.from(document.querySelectorAll('iframe[src]')).map(x=>x.src).find(x=>/^https?:/.test(x))||''") { value ->
+                                                    val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
+                                                    if (generation == searchTrigger && frame.isNotBlank() && frame != url && !dobtFrameNavigated) {
+                                                        dobtFrameNavigated = true
+                                                        firstPageLoad = true
+                                                        searchNeedsFormSubmit = true
+                                                        val outer = Uri.parse(url.orEmpty())
+                                                        val headers = linkedMapOf(
+                                                            "Referer" to url.orEmpty(),
+                                                            "Origin" to "${outer.scheme}://${outer.host}"
+                                                        )
+                                                        android.webkit.CookieManager.getInstance().getCookie(url.orEmpty())
+                                                            ?.takeIf { it.isNotBlank() }
+                                                            ?.let { headers["Cookie"] = it }
+                                                        if (debug) java.io.File(filesDir, "search-web-error.json").writeText(
+                                                            JSONObject().put("kind", "dobt-frame-navigation")
+                                                                .put("hasCookie", headers.containsKey("Cookie"))
+                                                                .put("hasReferer", headers.containsKey("Referer"))
+                                                                .put("hasOrigin", headers.containsKey("Origin")).toString()
+                                                        )
+                                                        view.loadUrl(frame, headers)
+                                                    }
                                                 }
                                             }
                                             scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
@@ -575,6 +594,7 @@ class MainActivity : ComponentActivity() {
                                                 view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
                                                     if (value == "true" && generation == searchTrigger) {
                                                         firstPageLoad = false
+                                                        searchNeedsFormSubmit = false
                                                         injectSearch(view, activeQuery)
                                                     }
                                                 }

@@ -264,4 +264,10 @@ CI 生成的逐项截图与状态文件保存在 run 41220234864 的 `OmniPlayer
 已下载并校验 Release 中的正式 APK：`dist/OmniPlayer-0.4.0-arm64-v8a.apk`，大小 114,751,818 bytes；SHA-256 `59fe9abc10d2b2b23dad49e10a448d8081422bf365ae33ec4ca24bb72f4759d6`，与 GitHub Release 资产摘要一致。
 # 本次发行更新
 
-当前代码版本为 v0.4.9，搜索站点适配、排序切换及限制说明见 [v0.4.9 搜索适配与点检报告](search-adapters-v0.4.9.md) 和[完整需求点检表](requirements-checklist.md)。端到端 Android WebView 点检以本版本 GitHub Actions 结果为准；公网页面 HTTP 可访问不等于 App 解析通过。
+此前 v0.4.9 的搜索适配状态以[搜索适配报告](search-adapters-current.md)和[完整需求点检表](requirements-checklist.md)中的最新复核节为准；公网页面 HTTP 可访问不等于 App 解析通过。
+
+## 2026-11-01 v0.4.10 搜索修复状态
+
+修复 dobt 搜索 WebView iframe 导航请求：向嵌入搜索页转发外层 Cookie、Referer、Origin，并在提交关键词后清除等待表单状态。此前状态未清除会让搜索扫描完成后仍等待 40 秒超时，最终显示“搜索未完成”。站点元数据和文章型搜索来源也已列入本轮点检。
+
+当前验证状态：源码已修改；本机找不到 Java、Gradle、Android SDK 与 ADB，尚无本机编译或 WebView 实测结果。新增静态检查和仿真器公网搜索脚本，CI 通过后再补写真实结果数、日期/热度/文件数覆盖率、截图及 Release 地址。详见[搜索适配报告](search-adapters-current.md)与[需求清单](requirements-checklist.md)。
