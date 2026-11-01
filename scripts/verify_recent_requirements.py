@@ -25,7 +25,7 @@ checks = {
     "search action is icon only": 'IconButton(onClick = onSearch' in search and 'Text("搜索", style = MaterialTheme.typography.titleMedium)' not in search,
     "search results use source pages without app-side ten-item paging": 'localPage' not in search and 'drop((localPage - 1) * 10).take(10)' not in search,
     "search results deduplicate and show magnet links": 'distinctBy { magnetIdentity(it.magnet) }' in search and 'Text(item.magnet' in search,
-    "search size sorting exists": '"大小" -> results.sortedWith(compareByDescending<MagnetResult> { it.bytes }' in search and '"大小"' in search,
+    "search size sorting exists": '"大小" -> compareBy<MagnetResult> { it.bytes }' in search and '"大小"' in search,
     "search playback and task histories are independently managed": 'val sections = listOf("搜索", "播放", "任务")' in history and 'HistoryStore.clear(c,"下载")' in history and 'Text("复制")' in history and 'HistoryStore.remove(c,recordKind,entry.source)' in history,
     "previous cached/downloaded file control is connected": 'playPreviousStored()' in player and 'R.id.player_previous).setOnClickListener' in player and all('android:id="@+id/player_previous"' in x for x in layouts),
     "cache range has no separate textual duration line": 'Text(CacheCoverage.describe(cacheRanges' not in player and all(x.count("DefaultTimeBar") == 1 and "CacheCoverageView" not in x for x in layouts),
