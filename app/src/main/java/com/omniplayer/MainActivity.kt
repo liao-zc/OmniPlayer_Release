@@ -587,6 +587,7 @@ class MainActivity : ComponentActivity() {
                                             super.onReceivedError(view, request, error)
                                             if (request?.isForMainFrame == true) {
                                                 runOnUiThread {
+                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", request.url.toString()).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
                                                     searchState = if (results.isEmpty()) "error" else "results"
                                                     searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
                                                 }
@@ -594,6 +595,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                                             if (request?.isForMainFrame == true && generation == searchTrigger) {
+                                                if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "http").put("url", request.url.toString()).put("status", response?.statusCode ?: 0).put("reason", response?.reasonPhrase.orEmpty()).toString())
                                                 searchState = if (results.isEmpty()) "error" else "results"
                                                 searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
                                             }

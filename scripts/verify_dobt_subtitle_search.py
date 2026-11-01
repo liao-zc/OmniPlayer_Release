@@ -10,7 +10,7 @@ QUERY = "中文字幕"
 ENGINE = "BT搜索（dobt）"
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("shell", "am", "force-stop", PACKAGE)
-adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json")
+adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json", "files/search-web-error.json")
 adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity",
     "--es", "test-query", shlex.quote(QUERY), "--es", "test-engine", shlex.quote(ENGINE))
 
@@ -27,6 +27,10 @@ while time.monotonic() < deadline:
 
 results = state.get("results", [])
 valid = [row for row in results if row.get("title") and row.get("magnet", "").startswith("magnet:?")]
+try:
+    web_error = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-web-error.json"))
+except Exception:
+    web_error = {}
 summary = {
     "engine": state.get("engine"), "query": state.get("query"), "state": state.get("state"),
     "complete": state.get("complete"), "result_count": len(valid),
@@ -37,6 +41,6 @@ summary = {
 }
 (OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
 if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid:
-    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps(summary, ensure_ascii=False))
+    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error}, ensure_ascii=False))
 screenshot("dobt-subtitle-search.png")
 print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))
