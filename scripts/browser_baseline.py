@@ -6,14 +6,14 @@ from urllib.parse import quote, urljoin, urlparse
 from playwright.sync_api import sync_playwright
 from magnet_hash import canonical_hash
 
-QUERY = "哪吒"
+DEFAULT_QUERY = "哪吒"
 ENGINES = [
-    ("clg.im", "https://clg.im/", True),
-    ("BT搜索（dobt）", "https://mg.dobt.cc/", True),
-    ("BD电影首发站", "https://www.bdflixs.com/?s=" + quote(QUERY), False),
-    ("Pomo", "https://pomo.mom/?keyword=" + quote(QUERY), False),
-    ("美剧粉", "https://www.mjf2020.com/ss/?s=" + quote(QUERY), False),
-    ("高清族", "https://hdzu.org/movie/filter?act=title&wd=" + quote(QUERY), False),
+    ("clg.im", "https://clg.im/", True, DEFAULT_QUERY),
+    ("BT搜索（dobt）", "https://mg.dobt.cc/", True, "中文字幕"),
+    ("BD电影首发站", "https://www.bdflixs.com/?s=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
+    ("Pomo", "https://pomo.mom/?keyword=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
+    ("美剧粉", "https://www.mjf2020.com/ss/?s=" + quote(DEFAULT_QUERY), False, DEFAULT_QUERY),
+    ("高清族", "https://hdzu.org/movie/filter?act=title&wd=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
 ]
 OUT = Path("manual-shots")
 OUT.mkdir(exist_ok=True)
@@ -24,9 +24,9 @@ with sync_playwright() as pw:
     # UA triggers access blocks that a user's ordinary browser does not see.
     context = browser.new_context(viewport={"width": 360, "height": 800}, device_scale_factor=3, is_mobile=True,
         user_agent="Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-    for index, (name, url, form) in enumerate(ENGINES, 1):
+    for index, (name, url, form, query) in enumerate(ENGINES, 1):
         page = context.new_page()
-        row = {"engine": name, "query": QUERY, "url": url, "hashes": [], "detail_pages": [], "detail_hashes": [], "error": ""}
+        row = {"engine": name, "query": query, "url": url, "hashes": [], "detail_pages": [], "detail_hashes": [], "error": ""}
         try:
             response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
             row["http_status"] = response.status if response else None
@@ -51,7 +51,7 @@ with sync_playwright() as pw:
                     page.goto(frame_url, wait_until="domcontentloaded", timeout=30000)
             if form:
                 field = page.locator('input[type=search],input[type=text]').filter(visible=True).first
-                field.fill(QUERY, timeout=10000)
+                field.fill(query, timeout=10000)
                 field.press("Enter")
                 page.wait_for_timeout(7000)
             html = page.content()

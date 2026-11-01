@@ -121,6 +121,15 @@ with sync_playwright() as pw:
             pass
     finally:
         (OUT / "browser-dobt-subtitle.json").write_text(json.dumps(row, ensure_ascii=False, indent=2), encoding="utf-8")
+        baseline_path = OUT / "browser-baseline.json"
+        if baseline_path.exists():
+            baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+            for item in baseline:
+                if item.get("engine") == "BT搜索（dobt）":
+                    item.update(query=QUERY, hashes=row.get("hashes", []), error=row.get("error", ""),
+                                final_url=row.get("proxy_url", row.get("final_url", "")))
+                    break
+            baseline_path.write_text(json.dumps(baseline, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps({key: value for key, value in row.items() if key != "visible_text_sample"}, ensure_ascii=False), flush=True)
         browser.close()
 
