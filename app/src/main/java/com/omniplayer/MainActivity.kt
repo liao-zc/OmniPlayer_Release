@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdateInstallNotice.clear(this)
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()
         val updateState = SettingsStore.prefs(this).getString("update-state", "")
         if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this)
