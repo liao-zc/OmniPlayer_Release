@@ -79,11 +79,24 @@ with sync_playwright() as pw:
         page.unroute(frame_url)
         row["proxy_status"] = response.status if response else None
         row["proxy_url"] = page.url
-        page.locator('input[type=search],input[type=text]').filter(visible=True).first.fill(QUERY, timeout=20000)
-        page.locator('input[type=search],input[type=text]').filter(visible=True).first.press("Enter")
-        page.wait_for_timeout(8000)
+        page.evaluate("""(q) => {
+          const a = [...document.querySelectorAll('input[type=search],input[name=q],input[name=k],input[name=keyword],input[name=title],input[type=text]')]
+            .find(x => x.offsetWidth > 0 && !x.disabled);
+          if (!a) throw new Error('Visible search field not found');
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(a, q);
+          a.dispatchEvent(new Event('input', {bubbles:true}));
+          a.dispatchEvent(new Event('change', {bubbles:true}));
+          const b = a.form && a.form.querySelector('button[type=submit],input[type=submit],button[lay-submit]');
+          if (b) b.click(); else if (a.form) (a.form.requestSubmit ? a.form.requestSubmit() : a.form.submit());
+          else a.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}));
+        }""", QUERY)
+        page.wait_for_timeout(15000)
         html = page.content()
         body = page.locator("body").inner_text(timeout=5000)
+        row["body_text_length"] = len(body)
+        row["search_field_count"] = page.locator('input[type=search],input[type=text]').count()
+        row["magnet_anchor_count"] = page.locator('a[href^="magnet:"], [data-magnet], [data-url]').count()
         magnets = re.findall(r"(?i)magnet:\?[^\s\"'<>]+", html + "\n" + body)
         row["hashes"] = sorted({value for value in map(canonical_hash, magnets) if value})
         row["magnet_count"] = len(row["hashes"])
