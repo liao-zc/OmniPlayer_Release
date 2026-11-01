@@ -24,7 +24,7 @@ class SearchAdapterWebViewTest {
         val fixtures = listOf(
             Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
-                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div>""",
+                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div>""",
                 "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"))
             ),
             Fixture(
@@ -41,7 +41,7 @@ class SearchAdapterWebViewTest {
             ),
             Fixture(
                 "hdzu.org", "https://hdzu.org/movie/filter?act=title&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
-                """<div class="topic-item"><a href="/t/1004633">蜘蛛侠：崭新之日</a></div>""",
+                """<div class="result-list"><div class="row"><a href="/t/1004633">蜘蛛侠：崭新之日</a></div><div class="pagination"><a href="/t/999999">2</a></div></div>""",
                 """<table><tbody><tr><td class="url-label">4K</td><td><a class="open-url" href="magnet:?xt=urn:btih:6666666666666666666666666666666666666666" title="蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中">[93.76GB]蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:6666666666666666666666666666666666666666">复制</button></td></tr><tr><td class="url-label">1080P</td><td><a class="open-url" href="magnet:?xt=urn:btih:7777777777777777777777777777777777777777" title="蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕">[7.42GB]蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:7777777777777777777777777777777777777777">复制</button></td></tr></tbody></table>""",
                 listOf(Expected("蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中", "93.76GB"), Expected("蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕", "7.42GB"))
             )

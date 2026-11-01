@@ -74,13 +74,19 @@
   }
   function providerFilename(node,uri){
     if(!node)return '';
-    const explicit=[...node.querySelectorAll('[data-filename],[data-file-name],[data-name],[data-title],[title]')]
-      .map(el=>el.getAttribute('data-filename')||el.getAttribute('data-file-name')||el.getAttribute('data-name')||el.getAttribute('data-title')||el.getAttribute('title'))
+    // Prefer fields that explicitly describe a file. Generic title attributes often
+    // belong to copy buttons (for example title="[]") and are not resource names.
+    const explicit=[...node.querySelectorAll('[data-filename],[data-file-name],[data-name],[data-title]')]
+      .map(el=>el.getAttribute('data-filename')||el.getAttribute('data-file-name')||el.getAttribute('data-name')||el.getAttribute('data-title'))
       .map(resourceName).find(Boolean);
     if(explicit)return explicit;
-    const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name')]
+    const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.file-title,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.resource-name,.result-title,.title,.name,[class*="file-title"],[class*="file-name"],[class*="filename"],[class*="resource-title"]')]
       .map(el=>filenameText(el.textContent)).find(Boolean);
     if(heading)return heading;
+    const titled=[...node.querySelectorAll('[title]')]
+      .filter(el=>!el.matches('button,[role="button"],.copy,[class*="copy"],[class*="action"]'))
+      .map(el=>el.getAttribute('title')).map(resourceName).find(Boolean);
+    if(titled)return titled;
     const clone=node.cloneNode(true);
     clone.querySelectorAll('script,style,noscript,button,[role="button"],.copy,[class*="copy"],[class*="action"]').forEach(el=>el.remove());
     const uriName=(()=>{const match=/(?:[?&])dn=([^&]+)/i.exec(uri||'');if(!match)return '';try{return resourceName(decodeURIComponent(match[1].replace(/\+/g,' ')));}catch(_){return '';}})();
@@ -147,7 +153,8 @@
       rows=[...doc.querySelectorAll('.topic-item .topic-title a[href],.topic-item h2 a[href],main h1 a[href],main a[href]')]
         .filter(a=>!q||clean([a.textContent,a.title,a.closest('article,.card,.movie-item,.topic-item')?.textContent].join(' ')).toLowerCase().includes(q));
     }
-    else if(/hdzu\.org/i.test(provider)) rows=[...doc.querySelectorAll('a[href^="/t/"],a[href*="/t/"]')].filter(a=>a.closest('.topic-item,.movie-item,.media,.panel-body,#list-topic'));
+    else if(/hdzu\.org/i.test(provider)) rows=[...doc.querySelectorAll('a[href^="/t/"],a[href*="/t/"]')]
+      .filter(a=>/^\/t\/\d+(?:\/|$)/.test(new URL(a.href,doc.baseURI).pathname)&&!a.closest(pagerSelector)&&a.rel!=='next'&&a.rel!=='prev'&&clean(a.textContent||a.title).length>0);
     return [...new Map(rows.map(a=>[new URL(a.href,doc.baseURI).href,a])).values()];
   }
   function resourceTime(node, count) {
