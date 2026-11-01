@@ -159,6 +159,7 @@ def main():
     control('player_speed'); wait(lambda s:s.get('speed')!=1)
     seek_start=state().get('position',0)
     control('player_forward'); forward=wait(lambda s:s.get('position',0)>seek_start+12000)
+    record('forward-button-seek',seekStart=seek_start,forward=forward)
     control('player_rewind'); rewind=wait(lambda s:s.get('position',0)<forward['position']-8000)
     assert rewind['position']<forward['position'],(forward,rewind)
     record('embedded-pause-play-speed-and-seek',forward=forward,rewind=rewind)

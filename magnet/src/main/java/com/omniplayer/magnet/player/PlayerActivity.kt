@@ -73,6 +73,7 @@ class PlayerActivity : ComponentActivity() {
     private var activeView: PlayerView? = null
     private var activeOverlay: View? = null
     private var scrubbing = false
+    private var lastEmbeddedControl = "none"
     private var resumeAfterScrub = false
     private var attached = false
     private var superseded = false
@@ -176,7 +177,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
                                         .put("outgoingUtp", current.outgoingUtp).put("fullscreen", fullscreen).put("floating", floating).put("transportFallbackUsed", current.transportFallbackUsed).put("metadataReplacements", current.engine?.metadataReplacements ?: 0).put("restoredTrackers", current.engine?.restoredTrackers ?: 0).put("networkMessage", current.networkMessage)
                                         .put("streaming", current.streaming).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("startupPieces", startupPieces).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
-                                        .put("controllerEnabled", activeOverlay?.visibility == View.VISIBLE).put("controllerFullyVisible", activeOverlay?.isShown == true).put("controllerRootVisibility", activeOverlay?.visibility ?: -1).put("qualityViewVisibility", activeOverlay?.findViewById<View>(R.id.player_quality)?.visibility ?: -1).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: JSONObject())
+                                        .put("controllerEnabled", activeOverlay?.visibility == View.VISIBLE).put("controllerFullyVisible", activeOverlay?.isShown == true).put("controllerRootVisibility", activeOverlay?.visibility ?: -1).put("qualityViewVisibility", activeOverlay?.findViewById<View>(R.id.player_quality)?.visibility ?: -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: JSONObject())
                                         .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
                                     val tasks = JSONArray()
                                     TorrentTasks.tasks.values.forEach { tasks.put(JSONObject().put("id", it.id).put("done", it.done).put("total", it.total).put("paused", it.paused).put("queued", it.queued).put("cancelled", it.cancelled).put("folder", it.folder.absolutePath)) }
@@ -608,21 +609,26 @@ class PlayerActivity : ComponentActivity() {
                 overlay.findViewById<View>(R.id.player_tracks).setOnClickListener { showTrackMenu() }
                 overlay.findViewById<View>(R.id.player_rewind).setOnClickListener {
                     val current = player ?: return@setOnClickListener
-                    val target = (current.currentPosition - 15_000L).coerceAtLeast(0L)
-                    current.seekTo(target)
+                    val before = current.currentPosition
+                    val target = (before - 15_000L).coerceAtLeast(0L)
+                    lastEmbeddedControl = "rewind:$before->$target"
+                    current.seekBack()
                     task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
                     showEmbeddedControls()
                     refreshProgress()
                 }
                 overlay.findViewById<View>(R.id.player_forward).setOnClickListener {
                     val current = player ?: return@setOnClickListener
-                    val target = current.currentPosition + 15_000L
-                    current.seekTo(if (current.duration > 0) target.coerceAtMost(current.duration) else target)
+                    val before = current.currentPosition
+                    val target = if (current.duration > 0) (before + 15_000L).coerceAtMost(current.duration) else before + 15_000L
+                    lastEmbeddedControl = "forward:$before->$target"
+                    current.seekForward()
                     task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
                     showEmbeddedControls()
                     refreshProgress()
                 }
                 overlay.findViewById<View>(R.id.player_play_pause).setOnClickListener {
+                    lastEmbeddedControl = if (player?.isPlaying == true) "pause" else "play"
                     requestPlayback(player?.isPlaying != true)
                     showEmbeddedControls()
                     refreshProgress()
