@@ -24,7 +24,6 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
     private var pieceLength = 0L
     private var lastPrefetched = -1
     private val flushed = mutableSetOf<Int>()
-    private var pieceSnapshot: org.libtorrent4j.TorrentStatus? = null
     @Volatile private var debugFileOffset = -1L
     @Volatile private var debugPiece = -1
     @Volatile private var debugPieceAvailable = false
@@ -76,52 +75,37 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         debugPiece = piece
         val count = minOf(length.toLong(), remaining, pieceLength - pieceOffset).toInt()
         val deadline = SystemClock.elapsedRealtime() + 60_000
-        var pendingFlush = -1L
-        var flushPieces: List<Int> = emptyList()
         while (piece !in flushed) {
             synchronized(nativeLock) {
-            val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
-            if (!handle.isValid || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
-            val info = handle.torrentFile() ?: throw IOException("元数据不可用")
-            if (lastPrefetched != piece) {
-                if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
-                    handle.piecePriority(lastPrefetched, Priority.DEFAULT)
+                val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
+                if (!handle.isValid || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
+                handle.torrentFile() ?: throw IOException("元数据不可用")
+                if (lastPrefetched != piece) {
+                    if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
+                        handle.piecePriority(lastPrefetched, Priority.DEFAULT)
+                    }
+                    handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                    handle.setPieceDeadline(piece, 0)
+                    debugDeadlinePiece = piece
+                    // Keep a wide read-ahead window. A two-piece window made the
+                    // picker deliver roughly one piece at a time, so the decoder
+                    // stalled whenever a piece took more than a few seconds.
+                    val end = minOf(piece + 4, ((torrentEnd - 1) / pieceLength).toInt())
+                    for (next in piece + 1..end) if (!handle.havePiece(next)) {
+                        handle.setPieceDeadline(next, 5_000 * (next - piece))
+                    }
+                    lastPrefetched = piece
                 }
-                handle.piecePriority(piece, Priority.TOP_PRIORITY)
-                handle.setPieceDeadline(piece, 0)
-                debugDeadlinePiece = piece
-                // Request only the current piece urgently. Large simultaneous
-                // windows can leave every piece partial, so the player keeps
-                // waiting for a verified header despite plenty of total bytes.
-                val end = minOf(piece + 2, ((torrentEnd - 1) / pieceLength).toInt())
-                for (next in piece + 1..end) if (!handle.havePiece(next)) {
-                    handle.setPieceDeadline(next, 5_000 * (next - piece))
-                }
-                lastPrefetched = piece
+                debugPieceAvailable = handle.havePiece(piece)
+                debugFlushGeneration = flushGeneration()
+                // libtorrent 2.x removed the 1.x disk cache. havePiece() is only
+                // true after the verified piece has been written, so the bytes are
+                // already readable; waiting for CACHE_FLUSHED only adds latency.
+                if (debugPieceAvailable) flushed.add(piece)
             }
-            debugPieceAvailable = handle.havePiece(piece)
-            debugFlushGeneration = flushGeneration()
-            if (pendingFlush >= 0 && flushGeneration() > pendingFlush) {
-                flushed.addAll(flushPieces)
-                pieceSnapshot = null
-            }
-            if (piece !in flushed && pendingFlush < 0 && handle.havePiece(piece)) {
-                // Snapshot verified pieces before flushing. CACHE_FLUSHED confirms those
-                // bytes are on disk, including files sharing a piece with skipped files.
-                // Do not read skipped neighbors: libtorrent may store them in a partfile.
-                pieceSnapshot = handle.status(TorrentHandle.QUERY_PIECES)
-                val bits = pieceSnapshot!!.pieces()
-                val first = (torrentOffset / pieceLength).toInt()
-                val last = ((torrentEnd - 1) / pieceLength).toInt()
-                flushPieces = (first..last).filter { it < bits.size() && bits.getBit(it) }
-                if (piece !in flushPieces) flushPieces = flushPieces + piece
-                pendingFlush = flushGeneration()
-                handle.flushCache()
-            }
-            }
+            if (piece in flushed) break
             if (SystemClock.elapsedRealtime() >= deadline) {
-                val reason = if (!debugPieceAvailable) "piece 尚未校验" else "piece 已校验但缓存未确认落盘"
-                throw IOException("$reason；piece=$piece，文件偏移=$absolute，flushPending=${pendingFlush >= 0}")
+                throw IOException("piece 尚未校验；piece=$piece，文件偏移=$absolute")
             }
             try { Thread.sleep(50) } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -144,7 +128,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         try { file?.close() } finally {
             file = null
             uri = null
-            flushed.clear(); pieceSnapshot = null; lastPrefetched = -1
+            flushed.clear(); lastPrefetched = -1
             if (opened) { opened = false; transferEnded() }
         }
     }

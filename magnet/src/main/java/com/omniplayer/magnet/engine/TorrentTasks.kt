@@ -410,9 +410,8 @@ object TorrentTasks {
                     if (task.streaming && task.sequentialStartupActive && !task.tailRefillPending && task.streamRangeStart >= 0) {
                         synchronized(task.nativeLock) {
                             if (handle.isValid && handle.havePiece(task.streamRangeStart)) {
-                                // Once the header is verified, honor random-access
-                                // requests (notably MKV cues at EOF) instead of
-                                // forcing the picker to keep downloading in order.
+                                // After startup data is verified, allow random access
+                                // (including MKV cues near EOF) to outrank sequential order.
                                 handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
                                 task.sequentialStartupActive = false
                             }

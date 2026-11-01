@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -137,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 var keyword by remember { mutableStateOf(requestedQuery.orEmpty()) }
                 var magnet by remember { mutableStateOf("") }
                 var searchProviders by remember { mutableStateOf(SearchEngineStore.load(this@MainActivity)) }
-                var selectedTab by remember { mutableStateOf(intent.getStringExtra("open-tab") ?: if (inbound != null || !requestedQuery.isNullOrBlank()) "搜索" else "门户") }
+                var selectedTab by rememberSaveable { mutableStateOf(intent.getStringExtra("open-tab") ?: if (inbound != null || !requestedQuery.isNullOrBlank()) "搜索" else "门户") }
                 var selectedTaskCache by remember { mutableStateOf(false) }
                 SideEffect { navigateHome = { selectedTab = "门户" } }
                 var showEngineMenu by remember { mutableStateOf(false) }
@@ -326,7 +327,7 @@ class MainActivity : ComponentActivity() {
                             title = { Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放") },
                             navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else selectedTab = "门户" }) { Icon(Icons.Default.ArrowBack, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
                             actions = { TextButton(
-                                onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "menu")) },
+                                onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "magnet")) },
                                 modifier = Modifier.semantics { contentDescription = "磁播模块设置" }
                             ) { Text("设置", color = Color.Black) } }
                         )
@@ -345,23 +346,43 @@ class MainActivity : ComponentActivity() {
                 ) { insets ->
                     Box(Modifier.fillMaxSize().background(canvas).padding(insets)) {
                         when (selectedTab) {
-                            "门户" -> Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Spacer(Modifier.height(22.dp))
+                            "门户" -> {
+                                val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                Column(Modifier.fillMaxSize().padding(if (landscape) 12.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 16.dp)) {
+                                Spacer(Modifier.height(if (landscape) 0.dp else 22.dp))
                                 Text("OmniPlayer", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = teal)
                                 Text("万能播放器", style = MaterialTheme.typography.titleMedium, color = ink)
-                                Spacer(Modifier.height(12.dp))
-                                Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                    Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Spacer(Modifier.height(if (landscape) 0.dp else 12.dp))
+                                val cardModifier = if (landscape) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxWidth().height(148.dp)
+                                if (landscape) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                         Text("📺", fontSize = 38.sp)
                                         Column { Text("电视直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodyMedium) }
+                                        }
                                     }
-                                }
-                                Card(Modifier.fillMaxWidth().height(148.dp).clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                    Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    Card(cardModifier.clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                         Text("🧲", fontSize = 38.sp)
                                         Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
+                                        }
                                     }
                                 }
+                                else {
+                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                            Text("📺", fontSize = 38.sp)
+                                            Column { Text("电视直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodyMedium) }
+                                        }
+                                    }
+                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                            Text("🧲", fontSize = 38.sp)
+                                            Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
+                                        }
+                                    }
+                                }
+                            }
                             }
                             "搜索结果" -> SearchResultsScreen(
                                 page = pageNumber,

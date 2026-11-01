@@ -78,6 +78,9 @@ class PlayerActivity : ComponentActivity() {
     private var superseded = false
     private var lastHistoryAt=0L
     private var qualityHeight = 0
+    private var durationCacheKey = ""
+    private var cachedMediaFacts = 0L to 0
+    private var cachedHistoryDuration = 0L
     companion object { private var activePlayer = java.lang.ref.WeakReference<PlayerActivity>(null) }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -114,10 +117,6 @@ class PlayerActivity : ComponentActivity() {
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
                 val cacheRanges = remember(current, activeFile, playbackUiTick) { if (current != null && activeFile != null) TorrentTasks.verifiedRanges(current, activeFile) else emptyList() }
-                val storedDuration = remember(current?.id, activeFile?.index) {
-                    if (current != null && activeFile != null) LibraryStore.playbackDuration(this, current.id, activeFile.index) else 0L
-                }
-                val cacheDuration = player?.duration?.takeIf { it > 0 } ?: storedDuration
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
@@ -397,7 +396,7 @@ class PlayerActivity : ComponentActivity() {
         val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1500, 15000, 300, 750).build())
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 3_000).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 if (verifiedLocalFile) DefaultDataSource.Factory(this)
                 else DataSource.Factory { TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock) }
@@ -409,7 +408,19 @@ class PlayerActivity : ComponentActivity() {
                 if (player === media && task.renderedFrameAt == 0L) task.renderedFrameAt = System.currentTimeMillis()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) { playedOnce = true; if (task.playbackAt == 0L) task.playbackAt = System.currentTimeMillis(); playerMessage = "正在播放：${file.path}"; LibraryStore.addPlayback(this@PlayerActivity, file.path.substringAfterLast('/'), StoredVideos.fileSource(task, file), savedPosition, media.duration.coerceAtLeast(0)) }
+                if (isPlaying) {
+                    playedOnce = true
+                    if (task.playbackAt == 0L) task.playbackAt = System.currentTimeMillis()
+                    playerMessage = "正在播放：${file.path}"
+                    val source = StoredVideos.fileSource(task, file)
+                    MediaFacts.save(this@PlayerActivity, source, media.duration, media.videoSize.height)
+                    durationCacheKey = ""
+                    LibraryStore.addPlayback(this@PlayerActivity, file.path.substringAfterLast('/'), source, savedPosition, media.duration.coerceAtLeast(0))
+                }
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                MediaFacts.save(this@PlayerActivity, StoredVideos.fileSource(task, file), media.duration, videoSize.height)
+                durationCacheKey = ""
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player === media && playedOnce && playbackState == Player.STATE_BUFFERING) task.rebufferCount++
@@ -622,11 +633,16 @@ class PlayerActivity : ComponentActivity() {
                 surface.player = player
                 if (player != null && !floating) showEmbeddedControls()
             }
-            if (player != null && !floating) overlay.visibility = View.VISIBLE
             if (player is VlcTorrentPlayer) surface.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
             overlay.findViewById<TextView>(R.id.player_speed).text = "${speed}×"
             overlay.findViewById<View>(R.id.player_fullscreen).contentDescription = if (fullscreen) "退出全屏" else "全屏播放"
-        }, onRelease = { view -> if (activeView === view.findViewById<PlayerView>(R.id.video_surface)) activeView = null; activeOverlay = null; view.findViewById<PlayerView>(R.id.video_surface).player = null }, modifier = modifier.background(Color.Black))
+        }, onRelease = { view ->
+            val releasedSurface = view.findViewById<PlayerView>(R.id.video_surface)
+            val releasedOverlay = view.findViewById<View>(R.id.player_controls_overlay)
+            if (activeView === releasedSurface) activeView = null
+            if (activeOverlay === releasedOverlay) activeOverlay = null
+            releasedSurface.player = null
+        }, modifier = modifier.background(Color.Black))
     }
     private fun formatTime(value: Long): String {
         val seconds = (value.coerceAtLeast(0) / 1000)
@@ -703,8 +719,7 @@ class PlayerActivity : ComponentActivity() {
         val favorite=LibraryStore.readFavorites(this).any { it.source==link }
         view.findViewById<android.widget.ImageButton>(R.id.player_favorite)?.apply { setImageResource(if(favorite)R.drawable.ic_heart_filled else R.drawable.ic_heart_outline);contentDescription=if(favorite)"取消收藏" else "收藏视频" }
         if(f!=null) {
-            MediaFacts.save(this,link,player?.duration ?: 0,player?.videoSize?.height ?: 0)
-            val known=MediaFacts.read(this,link)
+            val known = mediaFactsFor(link, t, f)
             val duration=player?.duration?.takeIf{it>0} ?: known.first
             val height=player?.videoSize?.height?.takeIf{it>0} ?: known.second
             val percent=(f.done.toDouble()*100/f.size.coerceAtLeast(1)).coerceIn(0.0,100.0)
@@ -717,13 +732,27 @@ class PlayerActivity : ComponentActivity() {
         for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 11f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }
         val current=player ?: return
         if (scrubbing) return
-        val duration = current.duration.takeIf { it > 0 } ?: 0L
+        val file = t?.files?.firstOrNull { it.index == t.playingIndex }
+        val source = if (t != null && file != null) StoredVideos.fileSource(t, file) else t?.source.orEmpty()
+        val known = if (t != null && file != null) mediaFactsFor(source, t, file).first else 0L
+        val duration = current.duration.takeIf { it > 0 }
+            ?: known.takeIf { it > 0 }
+            ?: 0L
         view.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress)?.let {
             it.setDuration(duration); it.setPosition(current.currentPosition); it.setBufferedPosition(current.bufferedPosition)
             it.isEnabled = duration > 0
         }
         view.findViewById<TextView>(R.id.player_position)?.text = formatTime(current.currentPosition)
         view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
+    }
+    private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {
+        if (durationCacheKey != source) {
+            durationCacheKey = source
+            cachedMediaFacts = MediaFacts.read(this, source)
+            cachedHistoryDuration = LibraryStore.playbackDuration(this, task.id, file.index)
+        }
+        return cachedMediaFacts.first.takeIf { it > 0 }?.let { it to cachedMediaFacts.second }
+            ?: (cachedHistoryDuration to cachedMediaFacts.second)
     }
     override fun onStart() {
         super.onStart()
