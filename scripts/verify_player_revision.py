@@ -138,7 +138,7 @@ def main():
     first=wait(lambda s:s.get('playing') and s.get('position',0)>100)
     ratio=first['downloaded']/first['total']
     assert ratio < .20, first
-    record('stream-start-below-twenty-percent',state=first,ratio=ratio,seed_upload_limit=128*1024)
+    record('stream-start-below-twenty-percent',state=first,ratio=ratio,seed_upload_limit=1024*1024)
     process=adb('shell','pidof',PACKAGE).strip()
     assert process==initial_pid, 'Process restarted during initial parsing/playback'
     root,_=controller()
