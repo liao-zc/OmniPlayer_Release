@@ -533,6 +533,7 @@ class MainActivity : ComponentActivity() {
                                                     view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
                                                         if (value == "true" && firstPageLoad && generation == searchTrigger) {
                                                             firstPageLoad = false
+                                                            searchNeedsFormSubmit = false
                                                             injectSearch(view, activeQuery)
                                                         }
                                                     }

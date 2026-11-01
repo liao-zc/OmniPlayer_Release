@@ -16,6 +16,7 @@ checks = {
     "dobt iframe navigation forwards wrapper Cookie, Referer, and Origin": all(x in main for x in ('getCookie(url.orEmpty())', 'headers[\"Cookie\"] = it', '\"Referer\" to url.orEmpty()', '\"Origin\" to "${outer.scheme}://${outer.host}"', 'view.loadUrl(frame, headers)')),
     "dobt iframe URL is navigated only once per search generation": 'var dobtFrameNavigated = false' in main and '!dobtFrameNavigated' in main,
     "dobt form-submit gate resets after the embedded search form is found": bool(re.search(r'if \(value == "true" && generation == searchTrigger\) \{\s*firstPageLoad = false\s*searchNeedsFormSubmit = false\s*injectSearch\(view, activeQuery\)', main)),
+    "dobt form-submit gate resets in both progress and page-finished callbacks": main.count('searchNeedsFormSubmit = false') >= 4,
     "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
     "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
     "HDZU search result details are selected": 'hdzu\\.org' in js and 'a[href*="/t/"]' in js and '.topic-item' in js,

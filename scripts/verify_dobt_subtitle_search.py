@@ -31,6 +31,10 @@ try:
     web_error = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-web-error.json"))
 except Exception:
     web_error = {}
+try:
+    scan = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-scan.json"))
+except Exception:
+    scan = {}
 summary = {
     "engine": state.get("engine"), "query": state.get("query"), "state": state.get("state"),
     "complete": state.get("complete"), "result_count": len(valid),
@@ -40,7 +44,7 @@ summary = {
     "with_file_count": sum(bool(r.get("fileCount")) for r in valid),
 }
 (OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
-if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid:
-    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error}, ensure_ascii=False))
 screenshot("dobt-subtitle-search.png")
+if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid:
+    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error, "scan": scan}, ensure_ascii=False))
 print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))
