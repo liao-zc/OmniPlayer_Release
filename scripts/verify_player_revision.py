@@ -124,7 +124,7 @@ def main():
     screenshot('revision-01-default-settings.png')
     record('default-maximum-downloads-five',fields=fields)
     from verify_optimization import edit
-    edit('最大缓存任务数量（1–100）','1')
+    edit('最大缓存任务数量（1–100，单独计算）','1')
     find_and_tap('保存磁播设置')
     adb('shell','input','keyevent','KEYCODE_BACK')
     adb('shell','input','keyevent','KEYCODE_BACK')
