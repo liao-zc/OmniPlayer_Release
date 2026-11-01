@@ -453,3 +453,19 @@ Actions run 41208267640 已成功；更新流程专项检查、APK/instrumentati
 | 6 | 本地 APK | 未完成 | GitHub Release 已含四 ABI APK、SHA256SUMS；此 Windows 环境缺 Java/Android SDK，且 GitHub APK 下载连接超时，无法取得本地 v0.4.8 APK。 |
 
 CI：[run 41271661430](https://github.com/liao-zc/OmniPlayer/actions/runs/41271661430) 成功；[v0.4.8 Release](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.8)。播放器截图见 [本轮报告](local-fixes-current-turn.md)。受控视频截图不代表公网磁力资源播放效果；本轮没有测试你此前指定的 10 条公网 magnet。
+
+## 2026-11-01 v0.4.9 搜索适配需求点检
+
+| # | 用户需求 | 实现/点检规则 | 当前结果 |
+|---:|---|---|---|
+| 1 | mg.dobt.cc 有结果时 App 不得错误显示搜索未完成 | WebView 等待 iframe 搜索页；有效结果优先完成；详情抓取失败不覆盖已取得的结果；新增“中文字幕”仿真器验证脚本 | 源码及 CI 脚本已改；等待 GitHub Android WebView CI |
+| 2 | 显示添加时间、热度和文件数等结果字段 | 解析来源页面行文本、HTML 属性和详情页元数据；无来源值明确显示“—” | 部分实现；真实数据覆盖依站点字段，等待设备点检 |
+| 3 | 当前排序项再次点击切换正序/倒序 | 匹配度、时间、热度、大小均验证 comparator 方向反转 | 源码已改；等待 Android UI CI |
+| 4 | BD 文章详情作为 App 分页，来源第 2 页第 1 篇为 App 第 11 页 | `post-item-list` 文章列表选择器、虚拟页映射和下一来源页映射 | 静态实现；公网端到端等待仿真器 CI |
+| 5 | Pomo 文章详情磁力项作为对应 App 页 | 文章选择器与详情页 `data-url` magnet 提取 | 静态实现；公网端到端等待仿真器 CI |
+| 6 | 高清族文章详情采用 BD 的逐文章分页语义，且与 dobt 解析隔离 | `/t/` 详情选择器和站点 hostname 独立分支 | 静态实现；公网端到端等待仿真器 CI |
+| 7 | 文章详情中的文件名、大小、磁力链接和格式正确对应 | 按 magnet 所在资源行读取 `data-url`、标题、文件大小和扩展名；同 BTIH 去重沿用现有流程 | 静态实现；页面字段覆盖待公网 UI 验证 |
+| 8 | 软件更新说明使用中文 | v0.4.9 发布脚本提供中文 Release notes | 已配置；发布后需复核 Release 页面 |
+| 9 | 需求表、验证报告、可复用 CI 检查同步维护 | 增加搜索适配检查脚本、接入 full-audit、更新本表及独立报告 | 已配置；CI run 链接待补 |
+
+详情见 [v0.4.9 搜索适配报告](search-adapters-v0.4.9.md)。当前公网抽查仅验证入口/详情 HTTP 200 和 HTML 内含 magnet 字符串；没有 Android WebView 真实运行证据，因此不能把各搜索源功能标成端到端通过。

@@ -72,7 +72,7 @@ data class SearchProvider(
 )
 
 
-data class MagnetResult(val title: String, val magnet: String, val bytes: Long = 0, val sizeText: String = "", val type: String = "视频", val heat: String = "", val publishedAt: String = "", val format: String = "")
+data class MagnetResult(val title: String, val magnet: String, val bytes: Long = 0, val sizeText: String = "", val type: String = "视频", val heat: String = "", val publishedAt: String = "", val format: String = "", val fileCount: Int = 0)
 
 val builtInProviders = listOf(
     SearchProvider("clg.im", "https://clg.im/"),
@@ -177,17 +177,19 @@ fun SearchResultsScreen(
     val context = LocalContext.current
     var sortMenu by remember { mutableStateOf(false) }
     var sortMode by remember(keyword, engine) { mutableStateOf("匹配度") }
+    var sortDescending by remember(keyword, engine) { mutableStateOf(true) }
     var jumpDialog by remember { mutableStateOf(false) }
     var jumpPage by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf("") }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    val sortedResults = remember(results.toList(), sortMode) {
-        when (sortMode) {
-            "时间" -> results.sortedWith(compareByDescending<MagnetResult> { parsePublishedDate(it.publishedAt) }.thenByDescending { it.title.length })
-            "热度" -> results.sortedWith(compareByDescending<MagnetResult> { parseHeat(it.heat) }.thenBy { it.title })
-            "大小" -> results.sortedWith(compareByDescending<MagnetResult> { it.bytes }.thenBy { it.title })
-            else -> results.sortedByDescending { item -> keyword.lowercase().split(' ').count { word -> word.isNotBlank() && item.title.lowercase().contains(word) } }
+    val sortedResults = remember(results.toList(), sortMode, sortDescending) {
+        val comparator: Comparator<MagnetResult> = when (sortMode) {
+            "时间" -> compareBy<MagnetResult> { parsePublishedDate(it.publishedAt) }.thenBy { it.title }
+            "热度" -> compareBy<MagnetResult> { parseHeat(it.heat) }.thenBy { it.title }
+            "大小" -> compareBy<MagnetResult> { it.bytes }.thenBy { it.title }
+            else -> compareBy<MagnetResult> { item -> keyword.lowercase().split(' ').count { word -> word.isNotBlank() && item.title.lowercase().contains(word) } }.thenBy { it.title }
         }
+        (if (sortDescending) results.sortedWith(comparator.reversed()) else results.sortedWith(comparator))
     }
     val visibleResults = sortedResults.distinctBy { magnetIdentity(it.magnet) }
     val canGoPrevious = page > 1
@@ -199,10 +201,11 @@ fun SearchResultsScreen(
             Text(if (totalPages > 0) "第 $page / $totalPages 页" else "第 $page 页", style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { jumpPage = ""; jumpError = ""; jumpDialog = true }.semantics { contentDescription = "跳转结果页；当前第 $page 页，共 $totalPages 页" })
             Box {
-                IconButton(onClick = { sortMenu = true }, modifier = Modifier.semantics { contentDescription = "排序：$sortMode" }) { Icon(Icons.Default.Sort, "排序") }
+                IconButton(onClick = { sortMenu = true }, modifier = Modifier.semantics { contentDescription = "排序：$sortMode ${if (sortDescending) "降序" else "升序"}" }) { Icon(Icons.Default.Sort, "排序") }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                     listOf("匹配度", "时间", "热度", "大小").forEach { option -> DropdownMenuItem(
-                        text = { Text(if (sortMode == option) "✓ $option" else option) }, onClick = { sortMode = option; sortMenu = false }) }
+                        text = { Text(if (sortMode == option) "✓ $option ${if (sortDescending) "↓" else "↑"}" else option) },
+                        onClick = { if (sortMode == option) sortDescending = !sortDescending else { sortMode = option; sortDescending = true }; sortMenu = false }) }
                 }
             }
             IconButton(onClick = onNext, enabled = canGoNext, modifier = Modifier.size(48.dp).semantics { contentDescription = "下一页" }) { Icon(Icons.Default.ArrowForward, "下一页") }
@@ -254,7 +257,7 @@ private fun MagnetResultCard(item: MagnetResult, onParse: (MagnetResult) -> Unit
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)) {
         Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Text("${item.title.ifBlank { "待获取文件名" }} · ${item.format.ifBlank { detectResourceFormat(item.title, item.magnet).ifBlank { "格式待解析" } }}",style=textStyle)
-            Text("${item.sizeText.ifBlank { if(item.bytes>0) formatLibraryBytes(item.bytes) else "大小 —" }} · ${item.format.ifBlank { detectResourceFormat(item.title, item.magnet).ifBlank { "格式 —" } }} · ${item.publishedAt.ifBlank { "时间 —" }}",style=textStyle)
+            Text("${item.sizeText.ifBlank { if(item.bytes>0) formatLibraryBytes(item.bytes) else "大小 —" }} · ${item.format.ifBlank { detectResourceFormat(item.title, item.magnet).ifBlank { "格式 —" } }} · ${item.publishedAt.ifBlank { "时间 —" }} · ${if (item.fileCount > 0) "${item.fileCount} 个文件" else "文件数 —"} · ${item.heat.takeIf { it.isNotBlank() }?.let { "热度 $it" } ?: "热度 —"}",style=textStyle)
             Text(item.magnet, style=textStyle, maxLines=2, overflow=TextOverflow.Ellipsis, modifier=Modifier.semantics { contentDescription = "磁力链接：${item.magnet}" })
             Row {
                 TextButton(onClick={onParse(item)}) { Text("播放",style=textStyle) }

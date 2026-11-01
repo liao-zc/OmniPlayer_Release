@@ -18,7 +18,8 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
+          python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
           python3 scripts/verify_update_flow.py
       - uses: actions/setup-java@v4
@@ -110,6 +111,7 @@ jobs:
             0.4.6) NOTES='Use explicit Media3 seek commands for embedded rewind and forward buttons; record button actions in playback diagnostics.' ;;
             0.4.7) NOTES='Handle play/pause using the player intent state during buffering so the icon and repeated button presses stay correct.' ;;
             0.4.8) NOTES='Improve post-update reopening with a notification fallback when Android blocks background launches; clear the fallback after app launch and retain version-matched APK cleanup.' ;;
+            0.4.9) NOTES='修复 BT 搜索结果未完成误判；按站点解析 BD、Pomo、高清族文章详情页并映射分页；补充资源时间、热度、文件数与磁力信息提取；排序支持再次点击切换升降序。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

@@ -1,0 +1,42 @@
+"""Live Android WebView smoke test for the reported dobt subtitle query."""
+import json
+import shlex
+import time
+from pathlib import Path
+
+from capture_usage_screenshots import adb, screenshot, PACKAGE, OUT
+
+QUERY = "中文字幕"
+ENGINE = "BT搜索（dobt）"
+adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json")
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity",
+    "--es", "test-query", shlex.quote(QUERY), "--es", "test-engine", shlex.quote(ENGINE))
+
+deadline = time.monotonic() + 90
+state = {}
+while time.monotonic() < deadline:
+    try:
+        state = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-check.json"))
+    except Exception:
+        state = {}
+    if state.get("complete"):
+        break
+    time.sleep(1)
+
+results = state.get("results", [])
+valid = [row for row in results if row.get("title") and row.get("magnet", "").startswith("magnet:?")]
+summary = {
+    "engine": state.get("engine"), "query": state.get("query"), "state": state.get("state"),
+    "complete": state.get("complete"), "result_count": len(valid),
+    "with_size": sum(bool(r.get("sizeText") or r.get("bytes")) for r in valid),
+    "with_date": sum(bool(r.get("publishedAt")) for r in valid),
+    "with_heat": sum(bool(r.get("heat")) for r in valid),
+    "with_file_count": sum(bool(r.get("fileCount")) for r in valid),
+}
+(OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
+if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid:
+    raise SystemExit("dobt subtitle search did not return completed in-app magnet results: " + json.dumps(summary, ensure_ascii=False))
+screenshot("dobt-subtitle-search.png")
+print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))

@@ -1,0 +1,31 @@
+"""Static regression checks for provider-specific magnet search adapters."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+js = (ROOT / "app/src/main/assets/magnet-search.js").read_text(encoding="utf-8")
+main = (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt").read_text(encoding="utf-8")
+ui = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt").read_text(encoding="utf-8")
+
+checks = {
+    "provider identity is injected from configured search host": 'Uri.parse(providerUrl).host' in main and 'replace("__PROVIDER_JSON__", quotedProvider)' in main,
+    "dobt is recognized as direct-result provider": 'const directProvider = /dobt\\.cc/i.test(provider)' in js and 'if(directProvider){running=false;info();return;}' in js,
+    "dobt wrapper waits for its embedded search frame": 'waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes' in js and '&&!waitingForDobtFrame' in js,
+    "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
+    "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
+    "HDZU search result details are selected": 'hdzu\\.org' in js and 'a[href*="/t/"]' in js and '.topic-item' in js,
+    "article results map to app virtual pages": "__fmp_app_page" in js and 'sourcePage-1)*10+i+1' in js and 'withAppPage(pagerNext,current+1)' in js and 'articleResult || isRelevantSearchTitle' in main,
+    "magnet values embedded in data-url are extracted": "a.getAttribute('data-url')" in js and "[data-magnet],[data-url]" in js,
+    "date size format heat and file count flow to result card": all(x in js for x in ("publishedAt:", "sizeText:sizeText", "heat:", "fileCount:fileCount", "format:")) and "fileCount=row.optInt" in main and "item.fileCount" in ui,
+    "partial detail failures do not hide collected search results": 'searchState=if(results.isNotEmpty()) "results" else if(failures>0) "timeout"' in main,
+    "search timeout retains already collected results": 'searchState = if (results.isEmpty()) "timeout" else "results"' in main,
+    "all four sort modes reverse when tapped again": 'sortDescending = !sortDescending' in ui and 'results.sortedWith(comparator.reversed())' in ui,
+}
+for key, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + key)
+out = ROOT / "manual-shots" / "search-adapter-static-verification.json"
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps([{"check": k, "passed": v} for k, v in checks.items()], ensure_ascii=False, indent=2), encoding="utf-8")
+failed = [key for key, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))
