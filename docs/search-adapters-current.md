@@ -14,14 +14,16 @@
 
 | 项目 | 结果 | 证据/限制 |
 |---|---|---|
-| dobt iframe 请求带上 Cookie、Referer、Origin | 已加入代码及静态回归 | GitHub CI 待运行；真实站点行为取决于站点响应策略 |
-| dobt 搜索提交后能退出等待状态 | 已加入代码及静态回归 | 修复状态位未复位导致搜索必然等待超时的问题；仿真器搜索待运行 |
-| 搜索“中文字幕”可完成并提取磁力 | 待公网 Android 验收 | 使用 `scripts/verify_dobt_subtitle_search.py` 安装 APK 并从 App 内搜索；只有返回磁力结果才判通过 |
-| 添加时间、热度、文件数、大小、格式可见 | 部分通过 | 结果模型和列表有字段；缺失字段由来源页面未提供或站点结构变化造成，不伪造数值。真实 dobt 字段覆盖率待公网仿真器 artifact |
-| BD / Pomo / 高清族按文章详情分 App 页 | 静态实现；公网验收待补 | 详情页结构适配各自独立；仅 fixture/实际站点回归通过后才能标为端到端通过 |
-| 四种排序再次点选切换方向 | 已有代码；CI 待运行 | 排序菜单 UI 和 comparator 静态回归检查已加入 |
-| 更新说明为中文 | 已配置 | Release 创建成功后需复核 GitHub Release 正文 |
-| Android 构建及 APK | 待 CI | 当前工作站没有 Java、Gradle、Android SDK、ADB，不能本地构建或模拟器验收 |
+| dobt iframe 请求带上 Cookie、Referer、Origin | 通过 | API 35 仿真器诊断三项均为 true；真实搜索不再出现之前的代理协议错误 |
+| dobt 搜索提交后能退出等待状态 | 通过 | 进度回调和页面完成回调都复位状态；搜索正常完成 |
+| App 内搜索“中文字幕”并提取磁力 | 通过 | Android WebView 返回 15 条有效 magnet；截图与完整 JSON 在 [CI run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) artifact |
+| 添加时间、热度、文件数、大小均显示 | 通过（15/15） | 实测大小、日期、热度、文件数分别 15/15；来源未给字段时显示“—”而不伪造数值 |
+| 资源文件名 | 通过 | 优先使用条目标题；没有标题时取 magnet 的 `dn`，不把“BT搜索”外层标题当文件名 |
+| BD / Pomo / 高清族按各自文章结构映射 App 分页 | 静态与受控分页通过；公网逐源对照待补 | 与 dobt 直接结果适配分开；Android fixture 已过，实时网页核对仍在真实搜索 CI 中 |
+| 四种排序再次点选切换方向 | 通过（代码/CI 回归） | 匹配度、时间、热度、大小共用升降序切换；静态检查与完整搜索分页回归通过 |
+| 更新说明为中文 | 通过 | [v0.4.10 Release](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10) 正文已核对为中文 |
+| Android 构建及完整 CI | 通过 | [CI run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 成功；API 35 构建、仪器测试、回归和 Release 完成 |
+| Chromium 与 App 的 dobt BTIH 集合逐项对照 | 进行中 | Chromium 网络未自动创建 dobt iframe；备用代理/Cookie 路径已加入最新真实搜索 CI，结果出来后再更新 |
 
 ## 可复用验证命令
 
@@ -30,4 +32,4 @@ python scripts/verify_search_adapters.py
 python scripts/verify_dobt_subtitle_search.py
 ```
 
-第二条命令要求 Android API 35 仿真器运行、`adb` 可用且当前构建 APK 已安装到 CI 输出路径。完整的 `scripts/run_android_regressions.sh` 已将这条真实公网搜索放入每次 UI 回归。静态检查不能替代真实网页与 Android WebView 搜索闭环。报告会在 CI 结束后补充实际 run 地址和通过/失败结果。
+完整 CI 的 `scripts/run_android_regressions.sh` 已包含真实公网搜索；当前通过证据和截图/JSON artifact 链接在表格中。独立 Chromium 对照额外构造代理 iframe 和 Cookie，避免把静态检查误称为源站端到端通过。

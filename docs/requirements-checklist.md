@@ -474,10 +474,10 @@ CI：[run 41271661430](https://github.com/liao-zc/OmniPlayer/actions/runs/412716
 
 | # | 功能要求 | 实现/点检 | 状态 |
 |---:|---|---|---|
-| 1 | dobt 搜索有结果时 App 不应报“搜索未完成” | iframe 导航转发 Cookie、Referer、Origin；提交内嵌搜索表单后复位等待状态；Android WebView 搜索“中文字幕”验证 | 代码已修，静态检查待执行，公网 Android 结果待 CI |
-| 2 | 结果显示来源提供的添加时间、热度、文件数 | 页面解析这些字段并显示于资源行；来源没有字段时显示“—” | 部分通过，真实页面字段覆盖率待 CI artifact |
-| 3 | 四种排序重复点击可切换升/降序 | 匹配度、时间、热度、大小共用方向切换逻辑 | 代码已有；排序 UI 回归待 CI |
+| 1 | dobt 搜索有结果时 App 不应报“搜索未完成” | Android API 35 WebView 搜索“中文字幕”；转发 iframe 请求头并复位表单等待状态 | 通过：返回 15 条有效磁力，搜索完成 |
+| 2 | 结果显示添加时间、热度、文件数和大小 | 提取 magnet 所属资源行字段；源站没有值时显示“—” | 通过：大小、日期、热度、文件数分别 15/15 |
+| 3 | 四种排序重复点击可切换升/降序 | 匹配度、时间、热度、大小共用方向切换逻辑 | 通过：静态检查与完整 CI 搜索页回归通过 |
 | 4 | BD / Pomo / 高清族文章的资源按文章映射分页，且解析与 dobt 区分 | 每站各自文章链接选择器与详情页提取；dobt 采用直接结果页 | 静态适配；Android 公网逐站验收待 CI |
-| 5 | 软件更新说明为中文 | Release 工作流 notes 切换为中文 | 配置完成；Release 发布后核对正文 |
+| 5 | 软件更新说明为中文 | Release 工作流 notes 切换为中文 | 通过：v0.4.10 Release 正文已核对 |
 
-细节和环境限制见[本轮搜索报告](search-adapters-current.md)。本地没有 Android SDK/Java/ADB，未把静态源码检查冒充为 App 实测。
+细节见[本轮搜索报告](search-adapters-current.md)。完整 CI [run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 成功并发布 v0.4.10；真实 Android 仿真器搜索返回 15 条，四项元数据覆盖均为 15/15。独立 Chromium 与 App 哈希集合对照仍在跑，未完成前不标为通过。

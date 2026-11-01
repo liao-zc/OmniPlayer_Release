@@ -27,6 +27,8 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 - 显示名称：OmniPlayer
 - 当前构建版本：`v0.4.10`；此版本的 APK 与 Release 状态以 [GitHub Releases](https://github.com/liao-zc/OmniPlayer/releases) 为准。
 - v0.4.10 修复 dobt 内嵌搜索页请求遗漏 Cookie、Referer、Origin，以及提交搜索后状态门未复位导致的“搜索未完成”；继续展示来源提供的添加时间、热度、文件数、大小和格式，排序规则可再次点击切换方向。
+- v0.4.10 Android 仿真器用 dobt 搜索“中文字幕”实测返回 15 条，大小、日期、热度和文件数均提取 15/15；更新说明为中文。
+- [v0.4.10 APK 下载与更新说明](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10)
 - [搜索适配、验证结果与限制](docs/search-adapters-current.md)。
 - Gradle 模块：`:app`（应用组合壳）、`:core`（共享能力）、`:magnet`（磁力播放）、`:live`（电视直播）、`:ui-inspector`（独立 UI 回归应用）。`:magnet` 与 `:live` 均为 Android library module，只依赖 `:core`，互不依赖。
 - 核心技术：Kotlin、Jetpack Compose、Media3、LibVLC、libtorrent4j

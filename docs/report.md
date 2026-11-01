@@ -270,4 +270,4 @@ CI 生成的逐项截图与状态文件保存在 run 41220234864 的 `OmniPlayer
 
 修复 dobt 搜索 WebView iframe 导航请求：向嵌入搜索页转发外层 Cookie、Referer、Origin，并在提交关键词后清除等待表单状态。此前状态未清除会让搜索扫描完成后仍等待 40 秒超时，最终显示“搜索未完成”。站点元数据和文章型搜索来源也已列入本轮点检。
 
-当前验证状态：源码已修改；本机找不到 Java、Gradle、Android SDK 与 ADB，尚无本机编译或 WebView 实测结果。新增静态检查和仿真器公网搜索脚本，CI 通过后再补写真实结果数、日期/热度/文件数覆盖率、截图及 Release 地址。详见[搜索适配报告](search-adapters-current.md)与[需求清单](requirements-checklist.md)。
+最终验证：CI run [41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 全部通过，并发布 [OmniPlayer v0.4.10](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10)。Android API 35 仿真器通过 App 内 dobt 搜索“中文字幕”，返回 15 条磁力；大小、添加时间、热度、文件数均为 15/15。CI artifact 含搜索截图和逐条结果 JSON。独立 Chromium 与 App 的哈希集合对照另行跟进，不把它与已通过的 App 内搜索混为一项。详见[搜索适配报告](search-adapters-current.md)与[需求清单](requirements-checklist.md)。
