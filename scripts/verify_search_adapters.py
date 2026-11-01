@@ -11,6 +11,7 @@ checks = {
     "provider identity is injected from configured search host": 'Uri.parse(providerUrl).host' in main and 'replace("__PROVIDER_JSON__", quotedProvider)' in main,
     "dobt is recognized as direct-result provider": 'const directProvider = /dobt\\.cc/i.test(provider)' in js and 'if(directProvider){running=false;info();return;}' in js,
     "dobt wrapper waits for its embedded search frame": 'waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes' in js and '&&!waitingForDobtFrame' in js,
+    "dobt iframe URL is decoded once before navigation": "evaluateJavascript(\"Array.from(document.querySelectorAll('iframe[src]'))" in main and "JSON.stringify(Array.from(document.querySelectorAll('iframe[src]'))" not in main,
     "BD article cards are independently selected": 'bdflixs\\.com' in js and 'article.post-item-list h2.entry-title a[href]' in js,
     "Pomo search results and detail magnets are selected": 'pomo\\.mom' in js and 'main h1 a[href]' in js and '[data-url]' in js and 'searchQuery' in js,
     "HDZU search result details are selected": 'hdzu\\.org' in js and 'a[href*="/t/"]' in js and '.topic-item' in js,
