@@ -7,6 +7,7 @@ navigation just as the Android app does.
 import json
 import base64
 import re
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -48,7 +49,11 @@ with sync_playwright() as pw:
                 proxy = base64.b64decode(proxy_match.group(1)).decode("utf-8")
                 points = re.findall(r"(\d+)[A-Za-z]", script_match.group(1))
                 cookie_script = "".join(chr(int(point)) for point in points)
-                page.evaluate("(source) => (new Function(source))()", cookie_script)
+                cookie_name = re.search(r'document\.cookie="([^=]+)=', cookie_script).group(1)
+                cookie_prefix = re.search(r'document\.cookie="[^=]+="\s*\+\s*"([^"]+)"', cookie_script).group(1)
+                coefficient = float(re.search(r'getTime\(\)\*([0-9.]+)/1000', cookie_script).group(1))
+                cookie_value = f"{cookie_prefix}{int(time.time() * coefficient)}.{int(time.time())}"
+                context.add_cookies([{"name": cookie_name, "value": cookie_value, "url": outer_url}])
                 parsed_outer = urlparse(outer_url)
                 proxy_path = parsed_outer.path or "/"
                 frame_url = f"{proxy}{proxy_path}?host={parsed_outer.netloc}&v=1"
