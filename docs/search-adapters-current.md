@@ -1,37 +1,41 @@
-# v0.4.10 磁力搜索适配与点检报告
+# v0.4.12 磁力资源名称、大小与链接提取点检
 
-> 后续复核：CI [run 41280250487](https://github.com/liao-zc/OmniPlayer/actions/runs/41280250487) 已完成。dobt App 查询“中文字幕”成功返回 15 条且四类元数据均为 15/15；独立 Chromium 页面返回空正文（0 条），因此 dobt 的浏览器集合对照不可比较，原下方“进行中”状态现更新为“源站浏览器基线不可用”。不得将这个结果写成 App 搜索失败，也不能声称该源已完成集合一致性验收。
+更新日期：2026-11-01
 
-## 本轮修改
+## 本轮修复
 
-- **BT 搜索（dobt）**：外层页面发现搜索 iframe 后，导航时转发外层 Cookie、Referer 和 Origin。每次搜索只导航一次，避免重复请求。
-- **搜索状态**：在 iframe 页面检测到搜索框并提交关键词后，清除“等待表单提交”状态。进度回调与页面完成回调都可能先后发现搜索框，现两处都复位状态，避免扫描完成后仍等待超时。
-- **dobt 结果筛选**：站点已按关键词筛选后，App 不再用资源标题做第二次关键词过滤；资源名优先取条目标题或 magnet 的 `dn`，不把外层“BT搜索”页面标题误当作文件名。
-- **独立对照**：真实搜索工作流增加 Chromium 对照搜索“中文字幕”，并要求源站和 App 去重后的 BTIH 集合一致；保存浏览器网页、截图、源站/应用结果数和差集。
-- **站点适配**：dobt 仍按其实际结果页抓取；BD、Pomo、高清族仍按文章详情逐篇抓取并按文章映射 App 页码，不共用 dobt 的页面解析方式。
-- **排序**：匹配度、时间、热度、大小四类排序继续支持重复点选同一规则切换升序/降序。
-- **更新说明**：Release notes 使用中文。
+本轮针对截图中的三类解析错误修改搜索适配器：
 
-## 点检表
+1. **BT 搜索（mg.dobt.cc）**：结果卡片中的“磁力链接”“格式待解析”是操作/状态文案，不再当作资源名。优先从当前磁力所在结果行提取文件标题，没有标题时再取 magnet 的 `dn`；不再使用搜索页标题填充文件名。
+2. **BD 电影首发站**：文章标题只用于搜索结果文章分页；进入文章后按每条磁力所在的资源行提取实际文件名、大小和链接，不将文章标题用作磁力文件名。
+3. **Pomo**：解析 `data-url`、复制按钮上的磁力属性及 `onclick` 中的磁力链接；名称从磁力链接文字读取，大小从同一下载条目及其相邻文件大小字段读取。每条链接独立处理，避免文章中的多条资源只取到部分结果。
+4. **高清族（HDzu）**：解析资源表格每一行的磁力、标题属性/显示名称和方括号大小；同一行中的“复制”按钮链接会去重，不会遗漏或错配大小。
 
-| 项目 | 结果 | 证据/限制 |
+四个来源均按各自页面结构解析。文章型来源仍按文章映射应用分页；磁力资源名称不再受文章标题或搜索关键词二次过滤。仅当源站提供了大小或 magnet 的 `xl` 字段时才报告实际大小，不推算或伪造数值。
+
+## 点检
+
+| 项目 | 结果 | 验证方式 |
 |---|---|---|
-| dobt iframe 请求带上 Cookie、Referer、Origin | 通过 | API 35 仿真器诊断三项均为 true；真实搜索不再出现之前的代理协议错误 |
-| dobt 搜索提交后能退出等待状态 | 通过 | 进度回调和页面完成回调都复位状态；搜索正常完成 |
-| App 内搜索“中文字幕”并提取磁力 | 通过 | Android WebView 返回 15 条有效 magnet；截图与完整 JSON 在 [CI run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) artifact |
-| 添加时间、热度、文件数、大小均显示 | 通过（15/15） | 实测大小、日期、热度、文件数分别 15/15；来源未给字段时显示“—”而不伪造数值 |
-| 资源文件名 | 通过 | 优先使用条目标题；没有标题时取 magnet 的 `dn`，不把“BT搜索”外层标题当文件名 |
-| BD / Pomo / 高清族按各自文章结构映射 App 分页 | 静态与受控分页通过；公网逐源对照待补 | 与 dobt 直接结果适配分开；Android fixture 已过，实时网页核对仍在真实搜索 CI 中 |
-| 四种排序再次点选切换方向 | 通过（代码/CI 回归） | 匹配度、时间、热度、大小共用升降序切换；静态检查与完整搜索分页回归通过 |
-| 更新说明为中文 | 通过 | [v0.4.10 Release](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10) 正文已核对为中文 |
-| Android 构建及完整 CI | 通过 | [CI run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 成功；API 35 构建、仪器测试、回归和 Release 完成 |
-| Chromium 与 App 的 dobt BTIH 集合逐项对照 | 进行中 | Chromium 网络未自动创建 dobt iframe；备用代理/Cookie 路径已加入最新真实搜索 CI，结果出来后再更新 |
+| dobt 不显示“磁力链接 / 格式待解析”作为文件名 | 待 CI | Android WebView 结果夹具含操作文案与独立文件名；同时运行 dobt“中文字幕”实搜 |
+| dobt 文件名取自结果行或 `dn` | 待 CI | 夹具不提供 `dn`，验证从真实结果行读取文件名 |
+| BD 不把文章标题当磁力文件名 | 待 CI | 搜索页夹具含文章标题，详情页夹具含两条不同资源名和大小 |
+| Pomo 读取 `data-url`/复制属性并保留多条磁力 | 待 CI | 夹具使用 `.download-item`、`.file-size`、`data-url` 和 `onclick`，要求两条资源都提取成功 |
+| 高清族提取资源行标题和大小 | 待 CI | 夹具使用真实结构的 `<tr>`、`.open-url[title]`、`data-clipboard-text` 与 `[93.76GB]` 样式 |
+| 四站资源名、大小和 magnet 均关联到同一结果 | 待 CI | 新增 Android WebView 仪器测试，逐条断言标题、大小文本、字节数及磁力条数 |
+| 四站公网 App 实测 | 待 CI | `scripts/verify_live_search_metadata.py` 搜索 dobt“中文字幕”及 BD/Pomo/高清族“蜘蛛侠”，保存截图和逐项 JSON；外部站点拦截或无结果会记录为未通过/不可验，不记作通过 |
 
-## 可复用验证命令
+已核对的公网页面结构：Pomo 搜索页及详情页可读取到 `.download-item`、`.x-dbjs-download-link[data-url]`、`.file-size` 和复制控件；高清族详情页使用含 magnet 和 `[大小]标题` 的表格行。当前执行环境对 BD 详情页请求返回 403，因此不会把该次请求描述为完成公网验收；CI Android 夹具仍会验证 BD 的逐资源提取逻辑。
+
+## 可复用检查
 
 ```powershell
 python scripts/verify_search_adapters.py
-python scripts/verify_dobt_subtitle_search.py
+.\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-完整 CI 的 `scripts/run_android_regressions.sh` 已包含真实公网搜索；当前通过证据和截图/JSON artifact 链接在表格中。独立 Chromium 对照额外构造代理 iframe 和 Cookie，避免把静态检查误称为源站端到端通过。
+完整 Android CI 还会运行新加的 `SearchAdapterWebViewTest`。真实公网结果和截图由 `scripts/verify_live_search_metadata.py` 写入 `manual-shots/live-search-metadata.json` 及 `metadata-*.png`。
+
+## Release
+
+本轮版本为 OmniPlayer v0.4.12。只有全量构建、仪器测试及模拟器回归通过后，才将测试 APK 发布到 GitHub Release；资产链接和最终点检状态以本文件的后续 CI 更新为准。

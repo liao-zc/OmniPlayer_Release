@@ -27,8 +27,65 @@
       if ((style.position === 'fixed' || style.position === 'absolute') && adHint.test(frame.src)) frame.remove();
     }
   }
-  const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$|^(?:(?:磁力|magnet)(?:下载|链接)?|下载|复制|播放|查看详[情细]|详情|详细|查看|更多|点击查看|点击下载)$/i.test(t)?'':t;};
+  const genericResourceName=/^(?:(?:磁力(?:链接|地址)?|magnet(?:\s*link)?|下载(?:链接)?|复制(?:下载链接|磁力链接|链接)?|播放|云播|在线观看|复制下载链接)(?:\s*[·:：|—-]\s*(?:格式待解析|待解析|未知格式))?|格式待解析|待获取文件名|待获取资源名|磁力资源|link_blocked)$/i;
+  const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$/i.test(t)||genericResourceName.test(t)?'':t;};
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
+  const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
+  function magnetFrom(value){const text=decode(String(value||''));const match=magnetPattern.exec(text);return match?match[0].replace(/[),.;\]}]+$/,''):'';}
+  function magnetCount(node){
+    if(!node)return 0;
+    const values=new Set();
+    for(const el of [node,...node.querySelectorAll('[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick]')]){
+      for(const key of ['href','data-magnet','data-url','data-clipboard-text','data-clipboard','onclick']){
+        const uri=magnetFrom(el.getAttribute&&el.getAttribute(key));if(uri){const hash=/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri);values.add(hash?hash[1].toLowerCase():uri);}
+      }
+    }
+    return values.size;
+  }
+  function filenameText(value){
+    let text=clean(value).replace(/magnet:\?[^\s<>]+/ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
+    text=text.replace(/(?:磁力链接|磁力地址|磁力|magnet\s*link|复制下载链接|复制磁力|复制链接|复制|下载链接|下载|播放|云播|在线观看|格式待解析|待解析|未知格式)/ig,' ');
+    text=text.replace(/(?:文件)?大小\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B)\b/ig,' ');
+    text=text.replace(/[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]/ig,' ');
+    text=text.replace(/\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/ig,' ');
+    text=text.replace(/(?:发布时间|发布日期|上传时间|添加时间|创建时间|热度|人气|文件数|文件数量|包含文件)\s*[:：]?\s*[^|·,，;；]+/ig,' ');
+    text=text.replace(/[|·•]+/g,' ').replace(/\s+/g,' ').replace(/^[\s:：\-—\[\]()（）]+|[\s:：\-—\[\]()（）]+$/g,'').trim();
+    return resourceName(text);
+  }
+  function resourceRow(element){
+    if(!element)return null;
+    let node=element,best=null,bestScore=-Infinity;
+    for(let depth=0;node&&node!==node.ownerDocument.body&&depth<10;depth++,node=node.parentElement){
+      const text=clean(node.textContent||'');
+      if(text.length>1800)break;
+      const count=magnetCount(node);
+      if(count>1)break;
+      const candidate=filenameText(text);
+      if(candidate){
+        const hasSize=/(?:大小|文件大小|size|file\s*size)\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B)\b|[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]|\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/i.test(text);
+        const score=(hasSize?100:0)-depth+Math.min(candidate.length,240)/240;
+        if(score>bestScore){best=node;bestScore=score;}
+        if(hasSize)return node;
+      }
+    }
+    if(best)return best;
+    const structural=element.closest('tr,li,dd,.magnet-item,.torrent-item,.download-item,.resource-item,.file-item,[class*="magnet"],[class*="torrent"],[class*="resource"],[class*="download"],[class*="file"]');
+    return structural&&magnetCount(structural)<=1?structural:(element.parentElement||element);
+  }
+  function providerFilename(node,uri){
+    if(!node)return '';
+    const explicit=[...node.querySelectorAll('[data-filename],[data-file-name],[data-name],[data-title],[title]')]
+      .map(el=>el.getAttribute('data-filename')||el.getAttribute('data-file-name')||el.getAttribute('data-name')||el.getAttribute('data-title')||el.getAttribute('title'))
+      .map(resourceName).find(Boolean);
+    if(explicit)return explicit;
+    const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name')]
+      .map(el=>filenameText(el.textContent)).find(Boolean);
+    if(heading)return heading;
+    const clone=node.cloneNode(true);
+    clone.querySelectorAll('script,style,noscript,button,[role="button"],.copy,[class*="copy"],[class*="action"]').forEach(el=>el.remove());
+    const uriName=(()=>{const match=/(?:[?&])dn=([^&]+)/i.exec(uri||'');if(!match)return '';try{return resourceName(decodeURIComponent(match[1].replace(/\+/g,' ')));}catch(_){return '';}})();
+    return filenameText(clone.textContent)||uriName;
+  }
   let running = false, pending = 0; const linkErrors=[]; const metadata = new Map();
   const pagerSelector='.pagination,.pager,.pages,.page-numbers';
   function currentPageNumber() {
@@ -122,7 +179,7 @@
   }
   function details(node, uri) {
     const chunks=[];if(node){const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let part;while((part=walker.nextNode()))if(!part.parentElement.closest('script,style,noscript'))chunks.push(part.textContent);}
-    const attributes=node?[...node.querySelectorAll('[data-size],[data-filesize],[data-file-size],[aria-label],[title]')].map(x=>[x.getAttribute('data-size'),x.getAttribute('data-filesize'),x.getAttribute('data-file-size'),x.getAttribute('aria-label'),x.getAttribute('title')].filter(Boolean).join(' ')).join(' '):'';
+    const attributes=node?[...node.querySelectorAll('[data-size],[data-filesize],[data-file-size],[aria-label],[title],[data-filename],[data-file-name],[data-name]')].map(x=>[x.getAttribute('data-size'),x.getAttribute('data-filesize'),x.getAttribute('data-file-size'),x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('data-filename'),x.getAttribute('data-file-name'),x.getAttribute('data-name')].filter(Boolean).join(' ')).join(' '):'';
     const text=clean(chunks.join(' ')+' '+attributes).replace(/magnet:\?[^\s<>]+/ig,'').replace(/https?:\/\/[^\s<>]+/ig,'');
     const occurrences=node?(node.innerHTML.match(/magnet:\?/ig)||[]).length:0;
     const m=/(?:[?&])xl=(\d+)/i.exec(uri), labeled=/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), generic=/(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), sizeMatch=labeled||(occurrences<=2?generic:null);
@@ -143,24 +200,27 @@
     let dn=''; const m=/(?:[?&])dn=([^&]+)/i.exec(uri);
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
     const data=details(node,uri), old=metadata.get(uri);
-    const validTitle=resourceName(title);
+    const siteTitle=articleProvider||directProvider?providerFilename(node,uri):'';
+    const validTitle=resourceName(siteTitle)||resourceName(dn)||(!articleProvider?resourceName(title):'');
     const value={title:validTitle||resourceName(dn)||'待获取文件名',source:uri,...data};
     if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title==='待获取文件名')value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
     if(old && JSON.stringify(old)===JSON.stringify(value))return;
     emitted.add(uri);metadata.set(uri,value);window.FreeMagnetResults.onResults(JSON.stringify([value]));
   }
   function parse(doc, fallback) {
-    [...doc.querySelectorAll('a[href],[data-magnet],[data-url],input[value],textarea')].forEach(a=>{
-      const uri=a.getAttribute('data-magnet')||a.getAttribute('data-url')||a.getAttribute('href')||a.value||'';
-      let row=a.closest('article,.result,.search-item,.item,.download-item,.magnet-item,.torrent-item,li,tr,.card,.panel');
-      if(!row){let parent=a;for(let depth=0;depth<6&&parent.parentElement;depth++){parent=parent.parentElement;const text=clean(parent.textContent);const magnets=parent.querySelectorAll('a[href^="magnet:"],[data-magnet],[data-url]').length;if(text.length<2400&&magnets<=2&&/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f|\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b)/i.test(text)){row=parent;break;}}}
-      const heading=row && row.querySelector('h1,h2,h3,h4,.title,.name,.item-title,.result-title,.search-title');
-      const name=[heading && heading.textContent,a.textContent,a.title,fallback,doc!==document?doc.title:''].map(resourceName).find(Boolean)||'';
+    [...doc.querySelectorAll('a[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick],input[value],textarea')].forEach(a=>{
+      const values=['data-magnet','data-url','data-clipboard-text','data-clipboard','href','onclick','value'].map(key=>a.getAttribute&&a.getAttribute(key)).filter(Boolean);
+      if(a.value)values.push(a.value);
+      const uri=values.map(magnetFrom).find(Boolean)||'';
+      if(!uri)return;
+      const row=resourceRow(a);
+      const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
+      const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.textContent,fallback].map(resourceName).find(Boolean)||'';
       emit(uri,name,row || (doc!==document?doc.body:null));
     });
     const pattern=/magnet:\?[^"'<>\s]+/ig; let m;
     const html=doc.documentElement?doc.documentElement.outerHTML:'';
-    while((m=pattern.exec(html))) {if(!emitted.has(decode(m[0])))emit(m[0],fallback,null);}
+    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null));}}
   }
   window.__fmpScan=function(){
     if(window.__fmpStopped)return;dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;

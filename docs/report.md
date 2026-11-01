@@ -1,8 +1,8 @@
 # OmniPlayer 重构与全功能点检报告
 
-## 最新状态：v0.4.11（2026-11-01）
+## 最新状态：v0.4.12（2026-11-01，CI 验证中）
 
-本轮实现了完整下载/缓存文件本地快速复播（同时检查任务目录与下载目标目录，并优先播放当前选择文件）、全屏隐藏冗余返回箭头、首次下载时间排序、精简下载/缓存行，以及应用内目录浏览的上级/取消操作。全量 CI [run 41287612854](https://github.com/liao-zc/OmniPlayer/actions/runs/41287612854) 构建与模拟器测试通过，59 项检查全部通过；逐项结果见[本轮点检报告](recent-fixes-v0.4.11.md)。
+本轮修复 dobt、BD、Pomo、高清族四种磁力搜索源的文件名和大小错配/漏抓，新增 Android WebView 站点结构夹具与公网搜索检查。逐项验收状态见[搜索适配点检报告](search-adapters-current.md)；全量 CI 完成后在此更新实际结果和 Release 链接。
 
 更新日期：2026-10-31
 
@@ -275,3 +275,9 @@ CI 生成的逐项截图与状态文件保存在 run 41220234864 的 `OmniPlayer
 修复 dobt 搜索 WebView iframe 导航请求：向嵌入搜索页转发外层 Cookie、Referer、Origin，并在提交关键词后清除等待表单状态。此前状态未清除会让搜索扫描完成后仍等待 40 秒超时，最终显示“搜索未完成”。站点元数据和文章型搜索来源也已列入本轮点检。
 
 最终验证：CI run [41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 全部通过，并发布 [OmniPlayer v0.4.10](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.10)。Android API 35 仿真器通过 App 内 dobt 搜索“中文字幕”，返回 15 条磁力；大小、添加时间、热度、文件数均为 15/15。CI artifact 含搜索截图和逐条结果 JSON。独立 Chromium 与 App 的哈希集合对照另行跟进，不把它与已通过的 App 内搜索混为一项。详见[搜索适配报告](search-adapters-current.md)与[需求清单](requirements-checklist.md)。
+
+## 2026-11-01 v0.4.12 搜索资源名与大小修复
+
+按用户截图定位并修正四种来源的字段抽取：dobt 把磁力操作文案识别成文件名；BD、Pomo 详情磁力复用了文章标题；Pomo 的复制控件/相邻大小字段解析不完整；高清族需从单条资源表格行读取磁力和方括号大小。现在对 magnet 所在资源行单独提取名称、大小、磁力 URI；Pomo 支持 `data-url`、`data-clipboard-text` 和 `onclick`。收到搜索结果后，若先显示的是通用按钮文案，后续有效资源名会替换它。
+
+增加 Android WebView 仪器夹具，覆盖 dobt、BD、Pomo、高清族的 DOM 结构与文件名/大小对应关系；增加可复跑公网检查，搜索 dobt“中文字幕”和其余三站“蜘蛛侠”，每站保留结果 JSON 与截图。公网访问失败单独标记，不当作解析通过。详情见[当前搜索适配点检报告](search-adapters-current.md)和[历史需求清单](requirements-checklist.md)。全量 CI 与 Release 完成后，在本节补充运行链接和实际结果。

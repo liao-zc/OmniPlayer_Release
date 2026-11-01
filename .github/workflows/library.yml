@@ -18,7 +18,7 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
           python3 scripts/verify_update_flow.py
@@ -114,6 +114,7 @@ jobs:
             0.4.9) NOTES='修复 BT 搜索结果未完成误判；按站点解析 BD、Pomo、高清族文章详情页并映射分页；补充资源时间、热度、文件数与磁力信息提取；排序支持再次点击切换升降序。' ;;
             0.4.10) NOTES='修复 BT 搜索引擎内嵌页面导航缺少 Cookie 与来源请求头导致的搜索失败；保留添加时间、热度、文件数、大小和格式提取；支持再次点击排序规则切换升序与降序。' ;;
             0.4.11) NOTES='优化已完成下载与缓存文件的本地快速播放；稳定下载任务顺序；精简下载与缓存进度信息；改进存储目录选择的返回和取消操作；调整全屏播放器返回控件。' ;;
+            0.4.12) NOTES='修正磁力搜索资源名称与文件大小提取；按每条磁力链接定位对应资源行，支持复制按钮及 data-url 中的磁力链接；为 BT 搜索、BD 电影首发站、Pomo、高清族增加独立解析回归。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

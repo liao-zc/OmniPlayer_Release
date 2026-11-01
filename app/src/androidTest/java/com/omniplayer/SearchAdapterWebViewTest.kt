@@ -1,0 +1,115 @@
+package com.omniplayer
+
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class SearchAdapterWebViewTest {
+    private data class Expected(val title: String, val size: String)
+    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>)
+
+    @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
+        val fixtures = listOf(
+            Fixture(
+                "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
+                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div>""",
+                "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"))
+            ),
+            Fixture(
+                "www.bdflixs.com", "https://www.bdflixs.com/?s=%E8%9C%98%E8%9B%9B%E4%BE%A0",
+                """<article class="post-item-list"><h2 class="entry-title"><a href="/2002.html">2002《蜘蛛侠》那篇文章标题</a></h2></article>""",
+                """<table><tr><td>磁力链接 Spider.Man.2002.1080p.BluRay.mkv</td><td>大小：1.80GB</td><td><a href="magnet:?xt=urn:btih:2222222222222222222222222222222222222222">复制</a></td></tr><tr><td>磁力链接 Spider.Man.2002.720p.WEB-DL.mp4</td><td>大小：740MB</td><td><a href="magnet:?xt=urn:btih:3333333333333333333333333333333333333333">复制</a></td></tr></table>""",
+                listOf(Expected("Spider.Man.2002.1080p.BluRay.mkv", "1.80GB"), Expected("Spider.Man.2002.720p.WEB-DL.mp4", "740MB"))
+            ),
+            Fixture(
+                "pomo.mom", "https://pomo.mom/?keyword=%E8%9C%98%E8%9B%9B%E4%BE%A0",
+                """<div class="topic-item"><h2 class="topic-title"><a href="/spider-man">蜘蛛侠相关资源</a></h2></div>""",
+                """<div class="download-links"><div class="download-item"><a href="javascript:;" class="x-dbjs-download-link" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">Spider-Man.Brand.New.Day.2026.2160p.WEB-DL.mkv</a><div class="download-info"><span class="file-size">[15.27GB]</span><button class="x-dbjs-copy-btn" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">复制</button></div></div><div class="download-item"><a href="javascript:;" data-url="magnet:?xt=urn:btih:5555555555555555555555555555555555555555">Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.mp4</a><div class="download-info"><span class="file-size">[7.53GB]</span><button onclick="copy('magnet:?xt=urn:btih:5555555555555555555555555555555555555555')">复制</button></div></div></div>""",
+                listOf(Expected("Spider.Man.Brand.New.Day.2026.2160p.WEB-DL.mkv", "15.27GB"), Expected("Spider.Man.Brand.New.Day.2026.1080p.WEB-DL.mp4", "7.53GB"))
+            ),
+            Fixture(
+                "hdzu.org", "https://hdzu.org/movie/filter?act=title&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
+                """<div class="topic-item"><a href="/t/1004633">蜘蛛侠：崭新之日</a></div>""",
+                """<table><tbody><tr><td class="url-label">4K</td><td><a class="open-url" href="magnet:?xt=urn:btih:6666666666666666666666666666666666666666" title="蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中">[93.76GB]蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:6666666666666666666666666666666666666666">复制</button></td></tr><tr><td class="url-label">1080P</td><td><a class="open-url" href="magnet:?xt=urn:btih:7777777777777777777777777777777777777777" title="蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕">[7.42GB]蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:7777777777777777777777777777777777777777">复制</button></td></tr></tbody></table>""",
+                listOf(Expected("蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中", "93.76GB"), Expected("蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕", "7.42GB"))
+            )
+        )
+        fixtures.forEach { fixture ->
+            val rows = scan(fixture)
+            assertEquals("${fixture.provider} magnet count", fixture.expected.size, rows.size)
+            fixture.expected.forEach { expected ->
+                val actual = rows.firstOrNull { it.optString("title") == expected.title }
+                assertTrue("${fixture.provider} missing filename ${expected.title}; rows=$rows", actual != null)
+                assertEquals("${fixture.provider} size for ${expected.title}", expected.size, actual!!.optString("sizeText"))
+                assertTrue("${fixture.provider} parsed size bytes", actual.optLong("bytes") > 0L)
+            }
+            assertTrue("${fixture.provider} must not use article headline as file name", rows.none { it.optString("title").contains("那篇文章标题") || it.optString("title") == "蜘蛛侠相关资源" })
+        }
+    }
+
+    private fun scan(fixture: Fixture): List<JSONObject> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val expectedCount = fixture.expected.size
+        val done = CountDownLatch(expectedCount)
+        val rows = Collections.synchronizedList(mutableListOf<JSONObject>())
+        val web = arrayOfNulls<WebView>(1)
+        val bridge = object {
+            @JavascriptInterface fun onResults(json: String) {
+                val array = JSONArray(json)
+                for (index in 0 until array.length()) {
+                    val row = array.optJSONObject(index) ?: continue
+                    synchronized(rows) {
+                        if (rows.none { it.optString("source") == row.optString("source") }) {
+                            rows.add(row)
+                            done.countDown()
+                        }
+                    }
+                }
+            }
+            @JavascriptInterface fun onPageInfo(@Suppress("UNUSED_PARAMETER") json: String) = Unit
+        }
+        val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
+            .replace("__PROVIDER_JSON__", JSONObject.quote(fixture.provider))
+        val fetchStub = "window.fetch=function(){return Promise.resolve({ok:true,text:function(){return Promise.resolve(${JSONObject.quote(fixture.detailHtml)})}})};"
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript(fetchStub + script, null)
+                    }
+                }
+                view.loadDataWithBaseURL(fixture.baseUrl, fixture.searchHtml, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("${fixture.provider} WebView parser timed out; got=$rows", done.await(12, TimeUnit.SECONDS))
+            return synchronized(rows) { rows.toList() }
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
+    }
+}
