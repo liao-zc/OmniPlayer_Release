@@ -88,7 +88,8 @@ s=wait(lambda s:s.get('playing') and s.get('duration',0)>0 and s.get('videoHeigh
 control('player_favorite');poll(lambda:bool(entries('favorite-entries')));screenshot('preferences-04-filled-favorite.png');record('favorite-heart-adds-current-video')
 control('player_favorite');poll(lambda:not entries('favorite-entries'));record('favorite-heart-second-tap-removes')
 control('player_favorite')
-tap_exact('缓存');wait(lambda s:s.get('retainedCache'))
+if not state().get('retainedCache'): tap_exact('\u7f13\u5b58')
+wait(lambda s:s.get('retainedCache'))
 control('player_quality');require_visible('原画质');screenshot('preferences-05-supported-quality-menu.png');find_and_tap('原画质')
 time.sleep(6);s=state();assert s['duration']>0 and s['videoHeight']>0
 screenshot('preferences-06-media-cache-information.png');record('actual-duration-resolution-size-and-cache-progress',state=s)

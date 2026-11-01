@@ -88,8 +88,11 @@ def scrub_player_timebar(fraction=.62):
     target=left+int((right-left)*fraction)
     adb('shell','input','swipe',str(left+max(4,(right-left)//12)),str(y),str(target),str(y),'600')
     moved=wait(lambda s:s.get('position',0)>before.get('position',0)+10_000,timeout=15)
-    assert moved.get('streamRangeStart',-1)>start_piece,{'beforePiece':start_piece,'afterPiece':moved.get('streamRangeStart'),'before':before,'after':moved}
-    record('manual-timebar-seek-reprioritizes-cache-range',beforePosition=before.get('position'),afterPosition=moved.get('position'),beforePiece=start_piece,afterPiece=moved.get('streamRangeStart'))
+    current_file=next((f for f in moved.get('files',[]) if f.get('index')==moved.get('currentFile')),None)
+    complete=current_file is not None and current_file.get('size',0)>0 and current_file.get('done',0)>=current_file.get('size',0)
+    if not complete:
+        assert moved.get('streamRangeStart',-1)>start_piece,{'beforePiece':start_piece,'afterPiece':moved.get('streamRangeStart'),'before':before,'after':moved}
+    record('manual-timebar-seek-works-and-reprioritizes-unavailable-pieces',beforePosition=before.get('position'),afterPosition=moved.get('position'),beforePiece=start_piece,afterPiece=moved.get('streamRangeStart'),pieceReprioritizationRequired=not complete,currentFileComplete=complete)
 def open_cache(title):
     root=tree();parents={child:parent for parent in root.iter() for child in parent}
     node=next(n for n in root.iter('node') if n.get('text')==title or n.get('text','').startswith(title+'  '))
