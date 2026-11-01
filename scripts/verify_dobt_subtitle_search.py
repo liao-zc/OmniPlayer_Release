@@ -50,8 +50,10 @@ source_hashes = set(source.get("hashes", []))
 app_hashes = {value for value in (canonical_hash(row.get("magnet", "")) for row in valid) if value}
 summary["browser_result_count"] = len(source_hashes)
 summary["browser_app_overlap"] = len(source_hashes & app_hashes)
+summary["browser_only"] = len(source_hashes - app_hashes)
+summary["app_only"] = len(app_hashes - source_hashes) if source_path.exists() else 0
 (OUT / "dobt-subtitle-search.json").write_text(json.dumps({"summary": summary, "diagnostic": state}, ensure_ascii=False, indent=2), encoding="utf-8")
 screenshot("dobt-subtitle-search.png")
-if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid or source.get("error") or source_path.exists() and (not source_hashes or not summary["browser_app_overlap"]):
+if summary["engine"] != ENGINE or summary["query"] != QUERY or not summary["complete"] or not valid or source.get("error") or source_path.exists() and (not source_hashes or app_hashes != source_hashes):
     raise SystemExit("dobt subtitle search did not return matching in-app magnet results: " + json.dumps({"summary": summary, "web_error": web_error, "scan": scan, "browser": source}, ensure_ascii=False))
 print("PASS dobt subtitle in-app search: " + json.dumps(summary, ensure_ascii=False))
