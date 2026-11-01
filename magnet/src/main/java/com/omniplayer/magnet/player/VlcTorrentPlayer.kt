@@ -22,7 +22,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
     data class TrackChoice(val id: Int, val label: String, val selected: Boolean)
     private val torrentTask = task
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
-    private val mediaUri = stream?.uri ?: Uri.fromFile(java.io.File(task.folder, file.path))
+    private val mediaUri = stream?.uri ?: Uri.fromFile(StoredVideos.verifiedLocalFile(task, file) ?: java.io.File(task.folder, file.path))
     private val subtitleStreams = mutableListOf<TorrentHttpStream>()
     private val library = LibVLC(context.applicationContext, arrayListOf("--network-caching=300", "--file-caching=300", "--no-video-title-show"))
     private val decoder = MediaPlayer(library)
@@ -78,10 +78,10 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
         val directory = file.path.substringBeforeLast('/', "")
         task.files.filter { candidate ->
                 candidate.path.substringBeforeLast('/', "") == directory &&
-                (!readVerifiedLocalFile || (candidate.size > 0 && candidate.done >= candidate.size && java.io.File(task.folder, candidate.path).isFile && java.io.File(task.folder, candidate.path).length() >= candidate.size)) &&
+                (!readVerifiedLocalFile || StoredVideos.verifiedLocalFile(task, candidate) != null) &&
                 candidate.path.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt", "ass", "ssa")
         }.forEachIndexed { index, subtitle ->
-            val subtitleUri = if (readVerifiedLocalFile) Uri.fromFile(java.io.File(task.folder, subtitle.path)) else TorrentHttpStream(task, subtitle).let { stream -> subtitleStreams += stream; stream.uri }
+            val subtitleUri = if (readVerifiedLocalFile) Uri.fromFile(StoredVideos.verifiedLocalFile(task, subtitle)!!) else TorrentHttpStream(task, subtitle).let { stream -> subtitleStreams += stream; stream.uri }
             val added = runCatching {
                 decoder.addSlave(IMedia.Slave.Type.Subtitle, subtitleUri, index == 0)
             }.isSuccess

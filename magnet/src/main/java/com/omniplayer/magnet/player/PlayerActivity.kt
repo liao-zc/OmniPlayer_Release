@@ -127,12 +127,20 @@ class PlayerActivity : ComponentActivity() {
                 if (current != null) {
                         LaunchedEffect(current) {
                             while (true) {
-                                if (attached && requested && player == null && !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
-                                    val file = current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
+                                val completeLocalFile = current.files.firstOrNull { candidate ->
+                                    candidate.video && candidate.index !in current.deletedFiles &&
+                                        (candidate.index == current.playingIndex || candidate.index in current.selected) &&
+                                        StoredVideos.verifiedLocalFile(current, candidate) != null
+                                } ?: current.files.firstOrNull { candidate ->
+                                    candidate.video && candidate.index !in current.deletedFiles && StoredVideos.verifiedLocalFile(current, candidate) != null
+                                }
+                                val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null
+                                if (attached && requested && player == null && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
+                                    val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
                                         ?: current.files.filter { it.video && it.index !in current.deletedFiles }.sortedWith(compareByDescending<TaskFile> { it.index in current.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()
                                     if (file != null) {
                                         if (savedPosition <= 0L) savedPosition = LibraryStore.playbackPosition(this@PlayerActivity, current.id, file.index)
-                                        TorrentTasks.playFile(current, file.index)
+                                        if (completeLocalFile == null) TorrentTasks.playFile(current, file.index) else TorrentTasks.playLocalFile(current, file.index)
                                         runCatching { startPlayback(current, file) }.onFailure { releasePlayer(); playerMessage = "播放器准备失败：${it.localizedMessage}"; retryAfter = System.currentTimeMillis() + 3000 }
                                     } else playerMessage = "该链接没有可识别的视频文件，可选择文件下载"
                                 }
@@ -191,11 +199,6 @@ class PlayerActivity : ComponentActivity() {
                 if (fullscreen || floating) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
                         VideoSurface(Modifier.fillMaxSize(), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
-                        if (fullscreen && !floating) {
-                            IconButton(onClick = { changeFullscreen(false) }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 8.dp, top = 4.dp)) {
-                                Icon(Icons.Default.ArrowBack, "返回播放器", tint = Color.White)
-                            }
-                        }
                         if ((player == null || current?.renderedFrameAt == 0L) && !floating) Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (requested) CircularProgressIndicator(color = Color.White)
                             else TextButton(onClick = { requestPlayback(true) }) { Text("重试播放", color = Color.White) }
@@ -392,8 +395,9 @@ class PlayerActivity : ComponentActivity() {
     private fun startPlayback(task: TorrentTask, file: TaskFile, forceSoftware: Boolean = false) {
         task.playbackFailed = false
         val realMedia = forceSoftware || MediaFormats.useSoftware(file.path)
-        val localFile = File(task.folder, file.path)
-        val verifiedLocalFile = CachePlaybackPolicy.useVerifiedLocalFile(file.size, file.done, localFile.isFile, localFile.length())
+        val verifiedPath = StoredVideos.verifiedLocalFile(task, file)
+        val localFile = verifiedPath ?: File(task.folder, file.path)
+        val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, file.done, true, localFile.length())
         val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
@@ -453,11 +457,12 @@ class PlayerActivity : ComponentActivity() {
             val directory = file.path.substringBeforeLast('/', "")
             val subtitleItems = task.files.filter { candidate ->
                 candidate.path.substringBeforeLast('/', "") == directory &&
-                    (!verifiedLocalFile || (candidate.size > 0 && candidate.done >= candidate.size && File(task.folder, candidate.path).isFile && File(task.folder, candidate.path).length() >= candidate.size)) &&
+                    (!verifiedLocalFile || StoredVideos.verifiedLocalFile(task, candidate) != null) &&
                     candidate.path.substringAfterLast('.', "").lowercase() in setOf("srt", "vtt")
             }.map { subtitle ->
                 val mime = if (subtitle.path.endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
-                MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(File(task.folder, subtitle.path)))
+                val subtitleFile = StoredVideos.verifiedLocalFile(task, subtitle) ?: File(task.folder, subtitle.path)
+                MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subtitleFile))
                     .setMimeType(mime).setLanguage("und").setSelectionFlags(C.SELECTION_FLAG_AUTOSELECT).build()
             }
             val item = MediaItem.Builder().setMediaId(file.path).setUri(Uri.fromFile(localFile))

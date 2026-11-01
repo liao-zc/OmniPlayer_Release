@@ -1,6 +1,7 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -39,14 +40,19 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(entries, key = { it.source }) { entry -> Card {
+                val taskId = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+                val currentRate = taskId?.let { TorrentTasks.tasks[it]?.payloadRate } ?: 0
+                val compactTask = kind == "下载" || kind == "缓存"
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
-                        Text(entry.title, Modifier.weight(1f))
+                        val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
+                        val rowTitle = if (compactTask) "${entry.title}  ${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${percent}%  ${compactRate(currentRate)}" else entry.title
+                        Text(rowTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                    Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
+                    if (!compactTask) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
                     Row {
                         if (entry.unplayableReason.isNotBlank()) TextButton(onClick = {
                             val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
@@ -70,3 +76,15 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             if (error.isEmpty()) { selected = emptySet(); confirm = false; onRefresh() }
         }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
 }
+
+private fun compactBytes(value: Long): String {
+    if (value < 1024L) return value.toString() + "B"
+    val units = listOf("K", "M", "G", "T")
+    var size = value.toDouble()
+    var unit = -1
+    while (size >= 1024.0 && unit < units.lastIndex) { size /= 1024.0; unit++ }
+    val number = String.format(java.util.Locale.US, "%.1f", size).removeSuffix(".0")
+    return number + units[unit]
+}
+
+private fun compactRate(value: Int): String = if (value < 1024) value.coerceAtLeast(0).toString() + "b/s" else compactBytes(value.toLong()).lowercase() + "b/s"

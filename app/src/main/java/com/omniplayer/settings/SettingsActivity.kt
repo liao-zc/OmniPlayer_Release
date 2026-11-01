@@ -14,6 +14,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,11 +38,6 @@ import kotlinx.coroutines.withContext
 class SettingsActivity : ComponentActivity() {
     private var attemptedPendingUpdate = false
     private var directorySelected: ((String) -> Unit)? = null
-    private val directoryPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val folder = uri?.let { DirectoryPicker.resolve(this, it) }
-        if (folder != null) directorySelected?.invoke(folder.absolutePath)
-        else if (uri != null) android.widget.Toast.makeText(this, "请选择设备共享存储中的本地文件夹", android.widget.Toast.LENGTH_LONG).show()
-    }
     private val fontPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
             val temp=java.io.File(filesDir,"font-import.tmp")
@@ -90,6 +88,16 @@ class SettingsActivity : ComponentActivity() {
                 var message by remember { mutableStateOf("") }
                 var directoryMessage by remember { mutableStateOf("") }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
+                var showFolderChooser by remember { mutableStateOf(false) }
+                var folderTarget by remember { mutableStateOf("下载") }
+                var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var folderPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                BackHandler(enabled = showFolderChooser) {
+                    val current = java.io.File(folderPath).canonicalFile
+                    val root = java.io.File(folderRoot).canonicalFile
+                    val parent = current.parentFile
+                    if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else showFolderChooser = false
+                }
                 var updateDownloadPercent by remember { mutableStateOf<Int?>(null) }
                 var updateDownloadDetail by remember { mutableStateOf("") }
                 var deferInstallPrompt by remember { mutableStateOf(false) }
@@ -210,17 +218,49 @@ class SettingsActivity : ComponentActivity() {
                         "magnet" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("存储位置", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(download, { download = it }, label = { Text("下载目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下载目录输入框" })
-                            OutlinedButton(onClick = { chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载目录…") }
+                            OutlinedButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载目录…") }
                             OutlinedTextField(cache, { cache = it }, label = { Text("缓存目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "缓存目录输入框" })
-                            OutlinedButton(onClick = { chooseStorageDirectory({ cache = it; directoryMessage = "已选择缓存目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择缓存目录…") }
+                            OutlinedButton(onClick = { folderTarget = "缓存"; folderPath = cache; chooseStorageDirectory({ cache = it; directoryMessage = "已选择缓存目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择缓存目录…") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
                             if (showDirectoryPickerPrompt) AlertDialog(
-                                onDismissRequest = { showDirectoryPickerPrompt = false },
+                                onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
                                 title = { Text("选择存储文件夹") },
-                                text = { Text("即将打开系统文件夹选择器。点“取消”或按系统返回键可回到设置，不会修改当前路径。") },
-                                confirmButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directoryPicker.launch(null) }) { Text("继续选择") } },
-                                dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false }) { Text("取消并返回") } }
+                                text = { Text("使用应用内文件夹选择器。可按“返回上级”浏览，也可随时取消，不会修改当前路径。") },
+                                confirmButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; folderRoot = Environment.getExternalStorageDirectory().canonicalPath; val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }; folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot; showFolderChooser = true }) { Text("开始浏览") } },
+                                dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directorySelected = null }) { Text("取消并返回") } }
                             )
+                            if (showFolderChooser) {
+                                val currentDir = java.io.File(folderPath)
+                                val rootDir = java.io.File(folderRoot).canonicalFile
+                                val canonicalDir = runCatching { currentDir.canonicalFile }.getOrDefault(rootDir)
+                                val parentDir = canonicalDir.parentFile
+                                val canGoUp = canonicalDir != rootDir && parentDir != null && parentDir.path.startsWith(rootDir.path)
+                                val directories = remember(folderPath, showFolderChooser) { currentDir.listFiles().orEmpty().filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } }
+                                Dialog(onDismissRequest = { showFolderChooser = false; directorySelected = null }) {
+                                    Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
+                                            Text("选择$folderTarget文件夹", style = MaterialTheme.typography.titleLarge)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                TextButton(enabled = canGoUp, onClick = { folderPath = parentDir!!.absolutePath }) { Text("‹ 返回上级") }
+                                                TextButton(onClick = { showFolderChooser = false; directorySelected = null }) { Text("取消") }
+                                            }
+                                            Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                                items(directories, key = { it.absolutePath }) { directory ->
+                                                    TextButton(onClick = { folderPath = directory.absolutePath }, modifier = Modifier.fillMaxWidth()) {
+                                                        Text("📁 ${directory.name}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                                                    }
+                                                }
+                                            }
+                                            Button(onClick = {
+                                                runCatching { SettingsStore.validateRoot(folderPath) }
+                                                    .onSuccess { directorySelected?.invoke(it.absolutePath); directorySelected = null; showFolderChooser = false }
+                                                    .onFailure { directoryMessage = "目录不可用：${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
+                                            }, modifier = Modifier.fillMaxWidth()) { Text("选择此文件夹") }
+                                        }
+                                    }
+                                }
+                            }
                             Text("可填写应用有权写入的真实路径。修改目录用于新任务，旧任务保留原地址。", style = MaterialTheme.typography.bodySmall)
                             getExternalFilesDirs(null).filterNotNull().forEach { base ->
                                 OutlinedButton(onClick = { download = "${base.absolutePath}/MyDownloads"; cache = "${base.absolutePath}/MyCache" }, modifier = Modifier.fillMaxWidth()) { Text("使用 ${base.absolutePath}") }

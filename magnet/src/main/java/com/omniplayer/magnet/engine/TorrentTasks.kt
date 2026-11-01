@@ -59,6 +59,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var downloadLimit by mutableIntStateOf(0)
     var uploadLimit by mutableIntStateOf(0)
     val startedAt = System.currentTimeMillis()
+    var downloadCreatedAt = 0L
     var metadataAt = 0L
     var peerAt = 0L
     var verifiedPieceAt = 0L
@@ -137,6 +138,7 @@ object TorrentTasks {
             val task = TorrentTask(row.getString("id"), row.getString("source"), row.getString("title"),
                 File(row.getString("folder")), row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
+            task.downloadCreatedAt = row.optLong("downloadCreatedAt", if (task.download) task.startedAt else 0L)
             task.paused = row.optBoolean("paused")
             task.complete = row.optBoolean("complete")
             task.unplayableReason = row.optString("unplayableReason")
@@ -194,6 +196,7 @@ object TorrentTasks {
         if (task.cancelled && !task.clearing) { task.cancelled = false; task.paused = false; task.queued = true; task.files = emptyList() }
         if (task.paused && task.files.isEmpty() && !task.clearing) { task.paused = false; task.queued = true }
         if (download) {
+            if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
             recordHistory(task,"下载")
             if (!task.download || task.folder.canonicalPath == SettingsStore.taskFolder(c, false, id).canonicalPath) {
                 task.destination = SettingsStore.taskFolder(c, true, id)
@@ -582,6 +585,11 @@ object TorrentTasks {
         }
         persist()
     }
+    fun playLocalFile(task: TorrentTask, index: Int) {
+        if (index in task.deletedFiles) return
+        task.playbackFailed = false; task.playingIndex = index; task.streaming = false; task.lastUsed = System.currentTimeMillis()
+        persist()
+    }
     fun playFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
         task.handle?.let { handle -> synchronized(task.nativeLock) { if (handle.isValid) handle.clearPieceDeadlines() } }
@@ -665,6 +673,7 @@ object TorrentTasks {
     }
     fun download(task: TorrentTask) {
         recordHistory(task,"下载")
+        if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
         task.download = true; task.retainedCache = true
         val target = SettingsStore.taskFolder(context, true, task.id)
         task.destination = target
@@ -783,7 +792,7 @@ object TorrentTasks {
         tasks.values.filter { it.download && !it.clearing }.forEach { LibraryStore.updateDownload(context, it.title, it.source, it.status, it.done, it.total) }
         tasks.values.filter { !it.clearing }.forEach { rows.put(JSONObject().put("id", it.id).put("source", it.source).put("title", it.title)
             .put("folder", it.folder.absolutePath).put("destination", it.destination?.absolutePath ?: "").put("download", it.download).put("paused", it.paused)
-            .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("cancelled", it.cancelled).put("complete", it.complete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
+            .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
         SettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()
     }
     fun stopAll(reason: String = "后台服务已停止，缓存保留") {

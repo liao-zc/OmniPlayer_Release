@@ -23,7 +23,7 @@ object LibraryStore {
     private const val PLAYBACKS = "playback-entries"
 
     @Synchronized
-    fun readDownloads(context: Context): List<LibraryEntry> = read(context, DOWNLOADS)
+    fun readDownloads(context: Context): List<LibraryEntry> = read(context, DOWNLOADS).sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })
 
     @Synchronized
     fun readFavorites(context: Context): List<LibraryEntry> = read(context, FAVORITES)
@@ -73,18 +73,25 @@ object LibraryStore {
         val hash = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase()
         val task = TorrentTasks.tasks[hash]
         if (task != null && task.files.isNotEmpty()) {
-            val rows = read(context, DOWNLOADS).filterNot { it.source.contains("btih:${task.id}", true) }.toMutableList()
+            val existingRows = read(context, DOWNLOADS)
+            val oldTaskRows = existingRows.filter { it.source.contains("btih:${task.id}", true) }
+            val initialTime = oldTaskRows.map { it.time }.filter { it > 0L }.minOrNull()
+                ?: task.downloadCreatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+            val rows = existingRows.filterNot { it.source.contains("btih:${task.id}", true) }.toMutableList()
             task.files.filter { it.index in task.selected && it.index !in task.deletedFiles }.forEach { file ->
                 val warning = task.unplayableReason
-                rows.add(LibraryEntry(file.path.substringAfterLast('/'), StoredVideos.fileSource(task, file), warning.ifBlank { status }, file.done, file.size, unplayableReason = warning))
+                val source = StoredVideos.fileSource(task, file)
+                val fileTime = oldTaskRows.firstOrNull { it.source == source }?.time?.takeIf { it > 0L } ?: initialTime
+                rows.add(LibraryEntry(file.path.substringAfterLast('/'), source, warning.ifBlank { status }, file.done, file.size, time = fileTime, unplayableReason = warning))
             }
-            write(context, DOWNLOADS, rows); return
+            write(context, DOWNLOADS, rows.sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })); return
         }
         val values = read(context, DOWNLOADS).toMutableList()
         val existing = values.indexOfFirst { it.source == source }
-        val entry = LibraryEntry(title.ifBlank { "磁力资源" }, source, status, downloaded.coerceAtLeast(0), total.coerceAtLeast(0))
+        val stableTime = values.getOrNull(existing)?.time?.takeIf { it > 0L } ?: task?.downloadCreatedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val entry = LibraryEntry(title.ifBlank { "磁力资源" }, source, status, downloaded.coerceAtLeast(0), total.coerceAtLeast(0), time = stableTime)
         if (existing >= 0) values[existing] = entry else values.add(0, entry)
-        write(context, DOWNLOADS, values)
+        write(context, DOWNLOADS, values.sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source }))
     }
 
     @Synchronized
