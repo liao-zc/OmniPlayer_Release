@@ -127,16 +127,20 @@ class PlayerActivity : ComponentActivity() {
                 if (current != null) {
                         LaunchedEffect(current) {
                             while (true) {
-                                val completeLocalFile = current.files.firstOrNull { candidate ->
-                                    candidate.video && candidate.index == current.playingIndex && candidate.index !in current.deletedFiles &&
-                                        StoredVideos.verifiedLocalFile(current, candidate) != null
-                                } ?: current.files.firstOrNull { candidate ->
-                                    candidate.video && candidate.index in current.selected && candidate.index !in current.deletedFiles &&
-                                        StoredVideos.verifiedLocalFile(current, candidate) != null
-                                } ?: current.files.firstOrNull { candidate ->
-                                    candidate.video && candidate.index !in current.deletedFiles &&
-                                        StoredVideos.verifiedLocalFile(current, candidate) != null
+                                val requestedVideo = current.files.firstOrNull { candidate ->
+                                    candidate.video && candidate.index == current.playingIndex && candidate.index !in current.deletedFiles
                                 }
+                                val completeLocalFile = requestedVideo?.takeIf { candidate ->
+                                    StoredVideos.verifiedLocalFile(current, candidate) != null
+                                } ?: if (requestedVideo == null) {
+                                    current.files.firstOrNull { candidate ->
+                                        candidate.video && candidate.index in current.selected && candidate.index !in current.deletedFiles &&
+                                            StoredVideos.verifiedLocalFile(current, candidate) != null
+                                    } ?: current.files.firstOrNull { candidate ->
+                                        candidate.video && candidate.index !in current.deletedFiles &&
+                                            StoredVideos.verifiedLocalFile(current, candidate) != null
+                                    }
+                                } else null
                                 val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null
                                 if (attached && requested && player == null && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
                                     val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
