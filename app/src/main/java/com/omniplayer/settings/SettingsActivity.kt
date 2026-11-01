@@ -239,7 +239,7 @@ class SettingsActivity : ComponentActivity() {
                                 Dialog(onDismissRequest = { showFolderChooser = false; directorySelected = null }) {
                                     Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                                         Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
-                                            Text("选择$folderTarget文件夹", style = MaterialTheme.typography.titleLarge)
+                                            Text("选择${folderTarget}文件夹", style = MaterialTheme.typography.titleLarge)
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 TextButton(enabled = canGoUp, onClick = { folderPath = parentDir!!.absolutePath }) { Text("‹ 返回上级") }
                                                 TextButton(onClick = { showFolderChooser = false; directorySelected = null }) { Text("取消") }
