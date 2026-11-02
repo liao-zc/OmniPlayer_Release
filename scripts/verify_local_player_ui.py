@@ -42,7 +42,7 @@ checks = {
     "local player has seek, pause, speed and fullscreen controls":
         "AspectRatioFrameLayout.RESIZE_MODE_FIT" in local
         and "setPlaybackSpeed(speed)" in local
-        and "setFullscreen(!fullscreen)" in local,
+        and "applyFullscreen(!fullscreen)" in local,
     "local player retains position across configuration recreation":
         'outState.putLong("position", savedPosition)' in local
         and 'savedInstanceState?.getLong("position")' in local

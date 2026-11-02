@@ -82,7 +82,7 @@ class LocalMediaActivity : ComponentActivity() {
             val configuration = LocalConfiguration.current
             val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             val displayName = remember(uri) { documentName(uri) }
-            BackHandler(enabled = fullscreen) { setFullscreen(false) }
+            BackHandler(enabled = fullscreen) { applyFullscreen(false) }
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     Column(Modifier.fillMaxSize().background(Color.Black)) {
@@ -92,7 +92,7 @@ class LocalMediaActivity : ComponentActivity() {
                         ) {
                             IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                             Text(displayName, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { setFullscreen(!fullscreen) }) {
+                            IconButton(onClick = { applyFullscreen(!fullscreen) }) {
                                 Icon(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                                     if (fullscreen) "退出全屏" else "全屏播放", tint = Color.White)
                             }
@@ -126,7 +126,7 @@ class LocalMediaActivity : ComponentActivity() {
                             Modifier.align(Alignment.End).background(Color(0x99000000)),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = { setFullscreen(false) }) {
+                            IconButton(onClick = { applyFullscreen(false) }) {
                                 Icon(Icons.Default.Close, "退出全屏", tint = Color.White)
                             }
                             Icon(Icons.Default.Speed, "播放倍速", tint = Color.White)
@@ -171,7 +171,7 @@ class LocalMediaActivity : ComponentActivity() {
         exo.setPlaybackSpeed(speed)
     }
 
-    private fun setFullscreen(enabled: Boolean) {
+    private fun applyFullscreen(enabled: Boolean) {
         fullscreen = enabled
         requestedOrientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val bars = WindowCompat.getInsetsController(window, window.decorView)
