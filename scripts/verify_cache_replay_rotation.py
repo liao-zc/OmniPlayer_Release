@@ -29,7 +29,7 @@ checks = {
         and "if (verifiedLocalFile) DefaultDataSource.Factory(this)" in player,
     "persisted completed selected files can be reopened from their local copy":
         "task.complete && file.index in task.selected" in stored
-        and "file.length() >= file.size" in stored
+        and "it.length() >= file.size" in stored
         and "val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done" in player,
     "completed cache stops per-torrent peer activity and clears displayed peer counters":
         "if (task.complete)" in tasks
