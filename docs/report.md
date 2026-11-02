@@ -1,11 +1,14 @@
 # OmniPlayer 重构与全功能点检报告
 
-## 最新状态：v0.4.20 点检中（2026-11-02）
+## 最新状态：v0.4.20（2026-11-02，已发布）
 
-本轮处理主页本地视频入口移除、下载状态切换/停止后保留可播放数据、任务列表暂停/继续、dobt 五页分页回归，以及完整缓存二次播放复用。本轮代码已提交到本地分支。本机 UTF-8、差异格式和 7 项 PowerShell 源码断言通过；但本地无 JDK、Gradle、Android SDK 或可用 Python，无法构建/运行 Android 与 Python 回归。推送尝试遇到 GitHub DNS 解析失败和 TLS 连接重置；Actions 派发也因无法连接 api.github.com 失败。因而该提交尚未同步远端，CI 与 v0.4.20 Release 均未发布。各项验收状态见[需求清单 v0.4.20](requirements-checklist.md#2026-11-02-v0420-新增需求点检)。
+本轮修复并发布磁力任务控制、dobt 分页和完整缓存复播：下载/缓存按钮按任务状态切换；取消下载后保留已有数据供播放；任务列表提供暂停/继续；修复 dobt 后续页采集；完整缓存再次播放优先走本地文件，并跳过 BT 节点重连。
 
-完成后应在此记录 Actions run、四 ABI APK、SHA-256 与 Release 链接；任何 CI 未通过的项保持未通过，不以静态源码检查代替运行验证。
+全量 GitHub Actions [run 41407938028](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028) 成功，Android 构建、instrumentation、模拟器回归及四 ABI APK 检查通过。CI 报告与截图 artifact：[OmniPlayer CI report](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028)。Release [v0.4.20](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20) 已发布四种 ABI APK。arm64-v8a APK：114,803,910 bytes，SHA-256 `f01dd777e5cc13f238217d946a9f1f14a7a8f75a66506b37d74a999b3a2c44d7`。
 
+受控回归通过：下载按钮状态切换、取消下载后播放、暂停/继续、dobt 五页 fixture 翻页及完整缓存重播（本地复播启动断言小于 8 秒）。真实 dobt 对照另由 [run 41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926) 检查；第一页可取得结果和后续页链接，但代理访问第 2 页超时，因此实站第 2 页仍记为受上游可达性阻断，不能据受控 fixture 判为实站通过。
+
+完整逐项结果见[本轮报告](recent-fixes-v0.4.20.md)和[需求点检清单](requirements-checklist.md#2026-11-02-v0420-新增需求点检)。固定公网投种的节点可用性、实际起播速度及真机长时后台下载不在本轮 CI 可证明范围内。
 ## 最新状态：v0.4.18（2026-11-01，已发布）
 
 v0.4.17 的 dobt 实测曾把复制按钮的 `title="[]"` 错当成文件名。本轮已修复：读取同一结果行的实际文件名，并将空方括号识别为控件占位符。Android 35 模拟器实搜“中文字幕”返回 15 条，真实名称、大小、日期、热度、文件数和 magnet 均为 15/15；标题均不再是 `[]` 或“磁力链接”。
