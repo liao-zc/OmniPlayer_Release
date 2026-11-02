@@ -12,6 +12,7 @@ on:
       - "scripts/verify_current_turn.py"
       - "scripts/verify_recent_requirements.py"
       - "scripts/verify_player_ui.py"
+      - "scripts/verify_cache_replay_rotation.py"
       - "scripts/verify_player_revision.py"
       - "scripts/verify_performance.py"
       - "scripts/player_test_controls.py"
@@ -39,6 +40,7 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/verify_current_turn.py
+          python3 scripts/verify_cache_replay_rotation.py
       - name: Compile app and instrumentation tests
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
       - name: Enable KVM

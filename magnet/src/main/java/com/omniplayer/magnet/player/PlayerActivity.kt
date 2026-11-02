@@ -35,6 +35,13 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Cached
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -113,11 +120,14 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA))) {
                 val current = task
-                val inlineVideoHeight = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 160.dp else 240.dp
+                val inlineVideoHeight = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 220.dp else 260.dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
-                val cacheRanges = remember(current, activeFile, playbackUiTick) { if (current != null && activeFile != null) TorrentTasks.verifiedRanges(current, activeFile) else emptyList() }
+                val cacheRanges = remember(current, activeFile, playbackUiTick) {
+                    if (current != null && activeFile != null && current.complete && activeFile.index in current.selected && StoredVideos.verifiedLocalFile(current, activeFile) != null) listOf(CacheRange(0L, activeFile.size))
+                    else if (current != null && activeFile != null) TorrentTasks.verifiedRanges(current, activeFile) else emptyList()
+                }
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
@@ -180,7 +190,7 @@ class PlayerActivity : ComponentActivity() {
                                         }
                                     }
                                     File(filesDir, "torrent-check.json").writeText(JSONObject().put("source", current.source).put("id", current.id)
-                                        .put("metadata", current.files.isNotEmpty()).put("peers", current.peers).put("downloaded", current.done).put("total", current.total)
+                                        .put("metadata", current.files.isNotEmpty()).put("complete", current.complete).put("peers", current.peers).put("downloaded", current.done).put("total", current.total)
                                         .put("stage", current.discoveryStage).put("metadataMilliseconds", if (current.metadataAt > 0) current.metadataAt - current.startedAt else -1)
                                         .put("peerMilliseconds", if (current.peerAt > 0) current.peerAt - current.startedAt else -1)
                                         .put("verifiedPieceMilliseconds", if (current.verifiedPieceAt > 0) current.verifiedPieceAt - current.startedAt else -1)
@@ -222,7 +232,6 @@ class PlayerActivity : ComponentActivity() {
                     }
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回上一级") }
                         Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -244,27 +253,44 @@ class PlayerActivity : ComponentActivity() {
                                 Text(playerMessage, style = MaterialTheme.typography.bodySmall)
                             } }
                         }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = {
+                                if (current.retainedCache && !current.download) TorrentTasks.unretainCache(current)
+                                else {
+                                    val retained = TorrentTasks.retainCache(current)
+                                    if (retained && player == null && !requested) requestPlayback(false)
+                                    if (!retained) playerMessage = "已达到最大缓存数量，请先清理缓存或调整设置"
+                                }
+                            }, enabled = !current.cancelled) {
+                                Icon(Icons.Default.Cached, if (current.retainedCache) "取消缓存" else "缓存", tint = if (current.retainedCache) Color(0xFFE53935) else Color(0xFF263238))
+                            }
+                            IconButton(onClick = {
+                                if (current.download) TorrentTasks.cancel(current)
+                                else if (current.selected.isEmpty()) playerMessage = "请至少选择一个要下载的文件"
+                                else { releasePlayer(); TorrentTasks.download(current) }
+                            }, enabled = !current.cancelled) {
+                                Icon(Icons.Default.Download, if (current.download) "取消下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
+                            }
+                            IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Default.Delete, "清除文件", tint = Color(0xFF263238)) }
+                        }
                         activeFile?.let { file ->
-                            val fraction = (file.done.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
+                            val fraction = (displayedDone.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
                             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                                     CacheCoverageTrack(cacheRanges, file.size, Modifier.fillMaxWidth())
-                                    Text("${bytes(file.done)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · ${current.peers} 个节点 · ${bytes(current.payloadRate.toLong())}/秒 · ${player?.duration?.takeIf { it > 0 }?.let(::formatTime) ?: "等待时长"} · ${player?.videoSize?.height?.takeIf { it > 0 }?.let { "${it}P" } ?: "等待分辨率"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
+                                    Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · ${current.peers} 个节点 · ${bytes(current.payloadRate.toLong())}/秒 · ${player?.duration?.takeIf { it > 0 }?.let(::formatTime) ?: "等待时长"} · ${player?.videoSize?.height?.takeIf { it > 0 }?.let { "${it}P" } ?: "等待分辨率"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
                                 }
                             }
                         }
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(if (current.files.isEmpty()) "正在解析磁力资源" else "资源解析完成", style = MaterialTheme.typography.titleMedium)
-                                if (current.unplayableReason.isNotBlank()) Text(current.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                                Text(current.status)
-                                if (current.files.isEmpty() && !current.paused && !current.cancelled) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                else LinearProgressIndicator(progress = { if (current.total == 0L) 0f else (current.done.toFloat() / current.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                                Text("${bytes(current.done)} / ${bytes(current.total)} · ${bytes(current.payloadRate.toLong())}/秒 · ${current.peers} 节点", style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { TorrentTasks.retryDiscovery(current) }) { Text("重试解析 / 连接") }
-                                TextButton(onClick = { networkDialog = true }) { Text("网络诊断 · 不限速 · DHT ${current.dhtNodes}") }
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F3F5))) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(current.unplayableReason.ifBlank { current.status }, Modifier.weight(1f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                if (current.files.isEmpty() || current.peers == 0 && !current.complete) {
+                                    IconButton(onClick = { TorrentTasks.retryDiscovery(current) }) { Icon(Icons.Default.Refresh, "重新解析 / 连接") }
+                                    IconButton(onClick = { networkDialog = true }) { Icon(Icons.Default.Wifi, "网络诊断") }
+                                }
                             }
                         }
                         if (current.files.isNotEmpty()) {
@@ -285,25 +311,6 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                        }
-                        if (current.files.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = {
-                                val retained=TorrentTasks.retainCache(current)
-                                if(retained && player==null && !requested) requestPlayback(false)
-                                playerMessage = if (retained) "已保存为缓存，切换资源后继续保留" else "已达到最大缓存数量，请清理缓存或修改设置"
-                                android.widget.Toast.makeText(this@PlayerActivity, playerMessage, android.widget.Toast.LENGTH_SHORT).show()
-                            }, modifier = Modifier.weight(1f).height(48.dp)) { Text(if (current.retainedCache) "已缓存" else "缓存") }
-                            OutlinedButton(onClick = {
-                                if (current.selected.isEmpty()) playerMessage = "请至少勾选一个下载文件" else {
-                                    releasePlayer(); TorrentTasks.download(current)
-                                }
-                            }, modifier = Modifier.weight(1f).height(48.dp)) { Text("下载") }
-                            if (player == null) Button(onClick = { requestPlayback(true) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("▶ 播放") }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { if (current.paused) TorrentTasks.resume(current) else TorrentTasks.pause(current) }, modifier = Modifier.weight(1f).height(48.dp), enabled = !current.cancelled) { Text(if (current.paused) "继续下载" else "暂停下载") }
-                            OutlinedButton(onClick = { requested = false; releasePlayer(); TorrentTasks.cancel(current) }, modifier = Modifier.weight(1f).height(48.dp), enabled = !current.cancelled) { Text("取消下载") }
-                            OutlinedButton(onClick = { deleteDialog = true }, modifier = Modifier.weight(1f).height(48.dp)) { Text("清空文件") }
                         }
                         Text("${if (current.cancelled) "任务已取消" else if (current.paused) "任务已暂停" else if (current.queued) "任务排队中" else if (current.complete) "文件已校验保存" else "后台任务持续运行"} · ${current.folder.absolutePath}", maxLines = 2, style = MaterialTheme.typography.labelSmall)
                         if (deleteDialog) AlertDialog(onDismissRequest = { deleteDialog = false }, title = { Text("清空当前任务文件？") }, text = { Text("将停止任务并永久删除当前任务的下载 / 缓存文件。") },
@@ -404,7 +411,8 @@ class PlayerActivity : ComponentActivity() {
         val realMedia = forceSoftware || MediaFormats.useSoftware(file.path)
         val verifiedPath = StoredVideos.verifiedLocalFile(task, file)
         val localFile = verifiedPath ?: File(task.folder, file.path)
-        val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, file.done, true, localFile.length())
+        val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
+        val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
         val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)

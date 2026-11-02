@@ -45,6 +45,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var paused by mutableStateOf(false)
     var cancelled by mutableStateOf(false)
     var complete by mutableStateOf(false)
+    @Volatile var completionPaused = false
     var queued by mutableStateOf(true)
     var done by mutableLongStateOf(0)
     var total by mutableLongStateOf(0)
@@ -366,7 +367,7 @@ object TorrentTasks {
                 while (isActive && !task.cancelled && task.engine?.isRunning == true) {
                     delay(500)
                     val handle = task.handle ?: continue
-                    if(ticks%20==0) withContext(Dispatchers.IO) { synchronized(task.nativeLock) { runCatching { if(task.payloadBytes>0) PeerPool.capture(context,task.id,handle); if(task.payloadRate<1024) PeerPool.reconnect(context,task.id,handle) } } }
+                    if(ticks%20==0 && !task.complete) withContext(Dispatchers.IO) { synchronized(task.nativeLock) { runCatching { if(task.payloadBytes>0) PeerPool.capture(context,task.id,handle); if(task.payloadRate<1024) PeerPool.reconnect(context,task.id,handle) } } }
                     val snapshot = withContext(Dispatchers.IO) { synchronized(task.nativeLock) {
                         require(handle.isValid) { "资源会话已结束" }
                         val info = handle.torrentFile()
@@ -428,6 +429,17 @@ object TorrentTasks {
                     val previousPayloadBytes = task.payloadBytes
                     task.payloadRate = snapshot.second.downloadPayloadRate(); task.payloadBytes = snapshot.second.totalPayloadDownload()
                     task.seeds = snapshot.second.numSeeds(); task.connectionCount = snapshot.second.numConnections()
+                    if (task.complete) {
+                        // A completed cache is a local playback asset. Stop this torrent's
+                        // announce/peer churn while keeping the session available for a
+                        // later explicit request to download another selected file.
+                        if (!task.completionPaused) runCatching { if (handle.isValid) handle.pause() }
+                        task.completionPaused = true
+                        task.peers = 0
+                        task.connectionCount = 0
+                        task.seeds = 0
+                        task.payloadRate = 0
+                    } else task.completionPaused = false
                     if (task.peers > 0 && task.peerAt == 0L) task.peerAt = System.currentTimeMillis()
                     if (task.done > 0 && task.verifiedPieceAt == 0L) task.verifiedPieceAt = System.currentTimeMillis()
                     val requestedVideo = task.files.any { it.video && (it.index in task.selected || it.index == task.playingIndex) }
@@ -502,6 +514,13 @@ object TorrentTasks {
         if (task.paused || task.cancelled) resume(task)
         persist()
         return true
+    }
+
+    fun unretainCache(task: TorrentTask) {
+        if (task.download) return
+        task.retainedCache = false
+        LibraryStore.removeTaskCaches(context, task.id)
+        persist()
     }
 
     fun retryUnplayable(c: Context, task: TorrentTask) {
@@ -579,6 +598,7 @@ object TorrentTasks {
             task.status = "未选择文件，任务已暂停"
         } else {
             applyPriorities(task)
+            if (!task.complete && !task.paused && !task.queued) resumeEngine(task)
             if (task.selectionPaused) {
                 task.selectionPaused = false
                 resume(task)
@@ -599,6 +619,7 @@ object TorrentTasks {
         // Temporary file switches set their own selection in switchStreamFile.
         if (!task.download && !task.retainedCache && task.selected.isEmpty()) task.selected = setOf(index)
         task.streaming = true; task.playbackFailed = false; task.playingIndex = index; task.complete = allWantedFilesPresent(task); task.lastUsed = System.currentTimeMillis()
+        if (!task.complete && !task.paused && !task.queued) resumeEngine(task)
         task.tailRefillPending = false
         task.sequentialStartupActive = true
         applyPriorities(task)
@@ -693,6 +714,7 @@ object TorrentTasks {
     }
     private fun resumeEngine(task: TorrentTask) {
         if (task.stopping || task.clearing || task.moving) return
+        task.completionPaused = false
         task.lastPayloadAt = System.currentTimeMillis()
         task.engine?.resume()
         task.handle?.let { handle ->

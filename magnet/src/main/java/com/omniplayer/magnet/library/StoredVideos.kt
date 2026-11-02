@@ -3,9 +3,10 @@ import com.omniplayer.core.*
 import android.content.Context
 
 object StoredVideos {
-    /** Returns a complete local copy only after both the piece map and file length agree. */
+    /** Returns a complete local copy when persisted verified progress or task completion agrees with disk length. */
     fun verifiedLocalFile(task: TorrentTask, file: TaskFile): java.io.File? {
-        if (file.size <= 0L || file.done < file.size) return null
+        val completionWasPersisted = task.complete && file.index in task.selected
+        if (file.size <= 0L || (file.done < file.size && !completionWasPersisted)) return null
         return listOfNotNull(task.folder, task.destination)
             .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
             .asSequence()

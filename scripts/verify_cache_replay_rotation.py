@@ -1,0 +1,81 @@
+"""Regression checks for completed-cache playback, peer shutdown, and adaptive screens."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
+tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
+stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
+managed = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
+main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
+live = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
+manifests = [
+    read("app/src/main/AndroidManifest.xml"),
+    read("magnet/src/main/AndroidManifest.xml"),
+    read("live/src/main/AndroidManifest.xml"),
+]
+inline_file_card = player.split("activeFile?.let { file ->")[2].split("Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F3F5)))")[0]
+
+checks = {
+    "completed cached files are selected for disk playback before torrent streaming":
+        "StoredVideos.verifiedLocalFile(current, candidate) != null" in player
+        and "completeLocalFile != null || torrentReadyForStream" in player
+        and "if (verifiedLocalFile) DefaultDataSource.Factory(this)" in player,
+    "persisted completed selected files can be reopened from their local copy":
+        "task.complete && file.index in task.selected" in stored
+        and "file.length() >= file.size" in stored
+        and "val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done" in player,
+    "completed cache stops per-torrent peer activity and clears displayed peer counters":
+        "if (task.complete)" in tasks
+        and "handle.pause()" in tasks
+        and "if(ticks%20==0 && !task.complete)" in tasks
+        and "task.peers = 0" in tasks
+        and "task.connectionCount = 0" in tasks
+        and '.put("complete", current.complete)' in player,
+    "selecting another unfinished file resumes the torrent session":
+        "if (!task.complete && !task.paused && !task.queued) resumeEngine(task)" in tasks,
+    "player page has one compact cache coverage line and no duplicate title heading":
+        "CacheCoverageTrack(cacheRanges, file.size, Modifier.fillMaxWidth())" in inline_file_card
+        and "LinearProgressIndicator" not in inline_file_card
+        and "Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge)" not in player,
+    "resource status card is compact and uses retry/diagnostic actions without another bar":
+        "Color(0xFFF0F3F5)" in player
+        and "Icons.Default.Refresh" in player
+        and "Icons.Default.Wifi" in player
+        and "current.total).coerceIn(0f, 1f)" not in player,
+    "cache/download state uses compact color-coded player icons":
+        "Icons.Default.Cached" in player
+        and "Icons.Default.Download" in player
+        and "current.retainedCache) Color(0xFFE53935)" in player
+        and "current.download) Color(0xFFE53935)" in player,
+    "pause/resume controls are available from task rows":
+        "TorrentTasks.pause(task)" in managed
+        and "TorrentTasks.resume(task)" in managed
+        and "Icons.Default.Pause" in managed,
+    "home and live playback layouts respond to current configuration":
+        "LocalConfiguration.current.orientation" in main
+        and "configuration.orientation" in live
+        and "onConfigurationChanged" in player,
+    "activities do not pin app screens to portrait or landscape":
+        all("android:screenOrientation" not in manifest for manifest in manifests)
+        and "requestedOrientation = if (enabled) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE" in player,
+}
+
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + name)
+
+out_dir = ROOT / "manual-shots"
+out_dir.mkdir(exist_ok=True)
+(out_dir / "cache-replay-rotation-verification.json").write_text(
+    json.dumps([{"check": name, "passed": passed} for name, passed in checks.items()], ensure_ascii=False, indent=2),
+    encoding="utf-8",
+)
+failed = [name for name, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))

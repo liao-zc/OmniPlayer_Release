@@ -18,9 +18,10 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_update_flow.py scripts/summarize_ci_results.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
+          python3 scripts/verify_cache_replay_rotation.py
           python3 scripts/verify_update_flow.py
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
@@ -120,6 +121,7 @@ jobs:
             0.4.15) NOTES='修复高清族源站临时返回 HTTP 403 时搜索直接失败的问题，最多重试两次；保留错误状态并补充搜索回归检查。' ;;
             0.4.16) NOTES='区分源站搜索页条目与详情页链接：保留源站匹配结果，同时继续过滤详情页无关磁力；修正并补充分页与来源标记回归。' ;;
             0.4.17) NOTES='修正 BT 搜索、BD、Pomo、高清族四站的资源名、大小和磁力链接提取；补充真实文件名、播放器画质和分页回归验证。' ;;
+            0.4.19) NOTES='修复缓存完成后本地快速播放并停止节点重连；精简播放器进度和解析区；任务列表增加暂停与继续；改进屏幕旋转适配。' ;;
             0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
