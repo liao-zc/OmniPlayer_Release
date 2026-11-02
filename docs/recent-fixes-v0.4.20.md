@@ -23,7 +23,7 @@ Release [v0.4.20](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20) �
 f01dd777e5cc13f238217d946a9f1f14a7a8f75a66506b37d74a999b3a2c44d7
 ```
 
-额外实站浏览器/App 对照 run [41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926) 用于记录 dobt 访问情况。站点第一页和下一页入口可读，但代理访问第 2 页超时；这属于外部站点可达性限制，不能由本地解析代码单方面保证。受控 fixture 成功只能证明分页实现逻辑，不代表该站当前真实第 2 页可访问。
+额外实测 run [41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926) 的 Android 35 模拟器实搜通过：dobt“中文字幕”15/15、BD“蜘蛛侠”66/66、Pomo 44/44、高清族 20/20；每项均无错误名称、缺失大小或缺失 magnet。独立 Chromium 对照未完成：clg.im 连接被拒；dobt 首页虽返回 HTTP 200，但代理 iframe 未导航到结果页；Android App 搜索正常。实站 dobt 后续页另受代理请求超时影响，故仅受控五页分页回归通过，不能声称实站第二页已验证。
 
 ## 验收边界
 

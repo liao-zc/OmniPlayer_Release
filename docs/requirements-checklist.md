@@ -11,7 +11,7 @@
 | 5 | 完整缓存再次播放直接读取缓存并快速启动 | 缓存重启模拟器回归；断言本地复播启动小于 8 秒，并确认完整文件走本地播放路径 | 通过（受控本地文件，不代表所有真实磁力均可起播） |
 | 6 | 更新点检表、CI 集并发布 Release | Actions 全量 run `41407938028`；四 ABI APK、instrumentation、模拟器 UI 均通过；Release v0.4.20 已发布 | 通过 |
 
-实站补充测试：[run 41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926)。该运行用于浏览器与 App 搜索对照；dobt 第一页/分页链接可读取，但代理访问第二页超时。不能将受控源 fixture 的五页测试表述为真实站点第二页已通过。
+实站补充测试：[run 41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926)：Android 35 App 实搜 dobt 15/15、BD 66/66、Pomo 44/44、高清族 20/20，名称、大小、magnet 均齐全。独立 Chromium 对照失败于源站行为（clg.im 连接拒绝；dobt iframe 未导航到搜索结果）；这不影响 App 内四源实搜结果。dobt 实站第二页仍因代理超时未验收，五页逻辑来自受控 fixture。
 
 arm64-v8a APK：`artifacts/ci/41407938028/OmniPlayer-0.4.20-arm64-v8a.apk`；SHA-256 `f01dd777e5cc13f238217d946a9f1f14a7a8f75a66506b37d74a999b3a2c44d7`。远程 APK 见 [GitHub Release v0.4.20](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20)。
 

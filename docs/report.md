@@ -6,7 +6,7 @@
 
 全量 GitHub Actions [run 41407938028](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028) 成功，Android 构建、instrumentation、模拟器回归及四 ABI APK 检查通过。CI 报告与截图 artifact：[OmniPlayer CI report](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028)。Release [v0.4.20](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20) 已发布四种 ABI APK。arm64-v8a APK：114,803,910 bytes，SHA-256 `f01dd777e5cc13f238217d946a9f1f14a7a8f75a66506b37d74a999b3a2c44d7`。
 
-受控回归通过：下载按钮状态切换、取消下载后播放、暂停/继续、dobt 五页 fixture 翻页及完整缓存重播（本地复播启动断言小于 8 秒）。真实 dobt 对照另由 [run 41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926) 检查；第一页可取得结果和后续页链接，但代理访问第 2 页超时，因此实站第 2 页仍记为受上游可达性阻断，不能据受控 fixture 判为实站通过。
+受控回归通过：下载按钮状态切换、取消下载后播放、暂停/继续、dobt 五页 fixture 翻页及完整缓存重播（本地复播启动断言小于 8 秒）。Android 35 实站 App 搜索对照 run [41410648926](https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926)：dobt 15/15、BD 66/66、Pomo 44/44、高清族 20/20 的名称/大小/magnet 全部通过。独立 Chromium 对照被 clg.im 连接拒绝及 dobt iframe 跳转阻断；dobt 实站第二页代理访问超时，仍未验收。
 
 完整逐项结果见[本轮报告](recent-fixes-v0.4.20.md)和[需求点检清单](requirements-checklist.md#2026-11-02-v0420-新增需求点检)。固定公网投种的节点可用性、实际起播速度及真机长时后台下载不在本轮 CI 可证明范围内。
 ## 最新状态：v0.4.18（2026-11-01，已发布）
