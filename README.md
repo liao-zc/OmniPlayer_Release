@@ -31,7 +31,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 
 - Android application ID：`com.freemangnetplayer`（为覆盖旧版安装并保留数据而保留）
 - 显示名称：OmniPlayer
-- 当前稳定版本：`v0.4.21`；v0.4.22 为待验证候选版本，发布后将在此更新下载链接。
+- 当前远程 Release 版本暂不可核验；本地候选版本为 `v0.4.22`。CI 通过并完成发布后将在此补充 Release 下载链接。
 - v0.4.20 全量 CI run [41407938028](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028) 通过。dobt 实站第二页独立访问超时，限制和逐项结果见[本轮报告](docs/recent-fixes-v0.4.20.md)。
 - 完整历史需求点检见[需求清单](docs/requirements-checklist.md)，自动化回归入口为 `scripts/run_full_ci.ps1`。
 - v0.4.10 修复 dobt 内嵌搜索页请求遗漏 Cookie、Referer、Origin，以及提交搜索后状态门未复位导致的“搜索未完成”；继续展示来源提供的添加时间、热度、文件数、大小和格式，排序规则可再次点击切换方向。
