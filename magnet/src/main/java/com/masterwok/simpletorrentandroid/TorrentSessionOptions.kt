@@ -85,6 +85,12 @@ data class TorrentSessionOptions constructor(
          * which is no more than one DHT announce every 10 seconds.
          */
         , val dhtNodeLimit: Int = 88
+
+        /**
+         * 会话状态的持久化文件（DHT 路由表 + 会话设置）。
+         * 存在时会先恢复上一次的路由表再启动，避免每次冷启动重新 bootstrap；为 null 时不持久化。
+         */
+        , val sessionStateFile: File? = null
 ) {
     val settingsPack: SettingsPack = SettingsPack()
             .downloadRateLimit(downloadRateLimit)

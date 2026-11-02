@@ -27,6 +27,9 @@ open class TorrentSession(
 ) {
     companion object {
         private const val Tag = "TorrentSession"
+
+        // saveState() 包含 DHT 路由表，多个任务先后结束时会写同一个状态文件，需要串行化。
+        private val stateFileLock = Any()
     }
 
     /**
@@ -37,7 +40,17 @@ open class TorrentSession(
     // Android shared storage may be backed by FUSE. mmap I/O triggered a verified
     // MediaProvider abort and killed clients accessing /storage/emulated/0.
     // The upstream POSIX backend supports Android drivers without mmap.
-    private val sessionParams = SessionParams(torrentSessionOptions.settingsPack).apply { setPosixDiskIO() }
+    private val sessionParams: SessionParams = runCatching {
+        torrentSessionOptions.sessionStateFile
+                ?.takeIf { it.isFile && it.length() > 0 }
+                ?.let { SessionParams(it) }
+    }.getOrNull().let { restored ->
+        (restored ?: SessionParams()).apply {
+            // 旧状态里的监听端口/限速不能覆盖本次配置，只复用其中的 DHT 路由表。
+            setSettings(torrentSessionOptions.settingsPack)
+            setPosixDiskIO()
+        }
+    }
     private val alertListener = TorrentSessionAlertListener(this)
 
     private val sessionManager = SessionManager(torrentSessionOptions.enableLogging)
@@ -570,10 +583,30 @@ open class TorrentSession(
     fun pause() = sessionManager.pause()
 
     fun stop() {
+        persistSessionState()
         sessionManager.stop()
 
         sessionManager.removeListener(alertListener)
     }
 
-}
+    /**
+     * 在 session 销毁前保存会话状态（含 DHT 路由表），下次启动可直接复用已有节点。
+     * 任何失败都不能影响正常的停止流程。
+     */
+    private fun persistSessionState() {
+        val file = torrentSessionOptions.sessionStateFile ?: return
+        val state = runCatching {
+            synchronized(stateFileLock) { sessionManager.saveState() }
+        }.getOrNull() ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeBytes(state)
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
 
+}

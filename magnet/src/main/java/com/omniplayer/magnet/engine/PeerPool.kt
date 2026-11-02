@@ -5,6 +5,7 @@ import org.libtorrent4j.TcpEndpoint
 import org.libtorrent4j.TorrentHandle
 import org.json.JSONArray
 import org.json.JSONObject
+import com.masterwok.simpletorrentandroid.extensions.parsePeerAddress
 
 /** Peers are resource-specific; arbitrary BT peers cannot serve unrelated hashes. */
 object PeerPool {
@@ -19,13 +20,16 @@ object PeerPool {
         if(a.length()>0) SettingsStore.prefs(c).edit().putString("peers-$id",a.toString()).apply()
     }
     @Synchronized fun reconnect(c: Context,id: String,handle: TorrentHandle): Int {
-        val now=System.currentTimeMillis();if(now-(lastAttempt[id] ?: 0)<30000)return 0
+        val now=System.currentTimeMillis();if(now-(lastAttempt[id] ?: 0)<15000)return 0
         lastAttempt[id]=now
         val a=runCatching { JSONArray(SettingsStore.prefs(c).getString("peers-$id","[]")) }.getOrDefault(JSONArray());var added=0
         for(i in 0 until a.length()) runCatching {
             val row=a.getJSONObject(i);if(now-row.getLong("time")>TTL)return@runCatching
-            val endpoint=row.getString("endpoint")
-            handle.swig().connect_peer(TcpEndpoint(endpoint.substringBeforeLast(':').removePrefix("[").removeSuffix("]"),endpoint.substringAfterLast(':').toInt()).swig());added++
+            // peer.ip() may be "host:port" or "tcp://host:port" (bracketed for
+            // IPv6). Reuse the same parser as TorrentSession, otherwise every
+            // restored peer silently fails to parse after an app restart.
+            val (host,port)=parsePeerAddress(row.getString("endpoint")) ?: return@runCatching
+            handle.swig().connect_peer(TcpEndpoint(host,port).swig());added++
         }
         return added
     }

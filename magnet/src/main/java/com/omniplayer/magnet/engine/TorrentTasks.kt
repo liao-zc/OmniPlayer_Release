@@ -112,10 +112,10 @@ object TorrentTasks {
     private var initialized = false
     var serviceRunning = false
     @Volatile private var trackers = listOf(
-        "udp://tracker.opentrackr.org:1337/announce", "https://tracker.tamersunion.org:443/announce",
+        "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce", "udp://tracker.torrent.eu.org:451/announce",
         "udp://exodus.desync.com:6969/announce", "udp://open.demonii.com:1337/announce",
-        "https://tracker.gbitt.info/announce", "http://tracker.opentrackr.org:1337/announce")
+        "http://tracker.opentrackr.org:1337/announce")
 
     fun initialize(c: Context) {
         context = c.applicationContext
@@ -278,7 +278,10 @@ object TorrentTasks {
                     task.files = emptyList()
                     val options = TorrentSessionOptions(downloadLocation = task.folder, onlyDownloadLargestFile = false,
                         shouldStream = false, streamBufferSize = 4, enableLogging = false, dhtNodeMinimum = 0,
-                        downloadRateLimit = 0, uploadRateLimit = 0, connectionsLimit = 300)
+                        downloadRateLimit = 0, uploadRateLimit = 0, connectionsLimit = 300,
+                        // 复用上次保存的 DHT 路由表，跳过冷启动的 bootstrap 空窗期。
+                        // 文件名带 libtorrent 大版本号，升级引擎后自动丢弃旧格式状态。
+                        sessionStateFile = File(context.filesDir, "torrent-session-state-v2.bin"))
                     // Keep several independently operated bootstrap routers. A short
                     // override here used to discard libtorrent's broader defaults.
                     options.settingsPack.setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
@@ -287,14 +290,20 @@ object TorrentTasks {
                     // 16 MiB per active session; queue limits already bound memory usage.
                     // libtorrent 2 uses the OS page cache instead of the removed 1.x cache_size.
                     options.settingsPack.listenInterfaces("0.0.0.0:0,[::]:0")
-                    options.settingsPack.setInteger(settings_pack.int_types.connection_speed.swigValue(), 30)
+                    // 每秒新建连接数从默认 30 提到 50，起播阶段更快铺满连接。
+                    options.settingsPack.setInteger(settings_pack.int_types.connection_speed.swigValue(), 50)
+                    // 连接超时从默认 15s 缩短到 10s，死节点更快释放槽位给活节点。
+                    options.settingsPack.setInteger(settings_pack.int_types.peer_connect_timeout.swigValue(), 10)
+                    // 更多上传槽位换取更多对端互传（公共种子的下载速度主要靠这个）。
+                    options.settingsPack.setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 20)
                     for (flag in listOf(settings_pack.bool_types.enable_dht, settings_pack.bool_types.enable_lsd,
                         settings_pack.bool_types.enable_upnp, settings_pack.bool_types.enable_natpmp,
                         settings_pack.bool_types.enable_incoming_tcp, settings_pack.bool_types.enable_outgoing_tcp,
                         settings_pack.bool_types.enable_incoming_utp, settings_pack.bool_types.enable_outgoing_utp)) {
                         options.settingsPack.setBoolean(flag.swigValue(), true)
                     }
-                    options.settingsPack.setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 5)
+                    // 5s 的重连间隔对公共网络过于激进，频繁重试会挤占新建连接配额。
+                    options.settingsPack.setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 10)
                     options.settingsPack.setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
                     options.settingsPack.setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
                     // Both transports must be available immediately on real mobile networks.
@@ -308,6 +317,9 @@ object TorrentTasks {
                             task.handle = engine.retainHandle(handle)
                             handle.setDownloadLimit(0); handle.setUploadLimit(0)
                             connectExplicitPeers(task, handle)
+                            // Saved endpoints let a restart resume before the fresh
+                            // DHT routing table has warmed up.
+                            PeerPool.reconnect(context, task.id, handle)
                             setMetadataPriorities(handle, task)
                             handle.forceReannounce(); handle.forceDHTAnnounce()
                         }
@@ -354,20 +366,26 @@ object TorrentTasks {
                     }
                 }
                 val peerDiscovery = launch(Dispatchers.IO) {
-                    delay(3000)
+                    // Magnets frequently reach their first peer through DHT, not a
+                    // tracker. Query early instead of waiting five seconds for a
+                    // silent payload window, then back off once a peer is connected.
+                    delay(1500)
                     while (isActive && task.engine === currentEngine && !task.cancelled) {
-                        if (!task.paused && !task.queued && !task.complete &&
-                            System.currentTimeMillis() - task.lastPayloadAt > 5_000) {
-                            task.handle?.takeIf { it.isValid }?.let { handle -> runCatching { currentEngine?.discoverPeers(handle) } }
-                        }
-                        delay(10_000)
+                        if (!task.paused && !task.queued && !task.complete) {
+                            val noPeer = task.peers + task.connectionCount == 0
+                            val stalled = System.currentTimeMillis() - task.lastPayloadAt > 5_000
+                            if (noPeer || stalled) {
+                                task.handle?.takeIf { it.isValid }?.let { handle -> runCatching { currentEngine?.discoverPeers(handle) } }
+                            }
+                            delay(if (noPeer || stalled) 6_000 else 12_000)
+                        } else delay(10_000)
                     }
                 }
                 var ticks = 0
                 while (isActive && !task.cancelled && task.engine?.isRunning == true) {
                     delay(500)
                     val handle = task.handle ?: continue
-                    if(ticks%20==0 && !task.complete) withContext(Dispatchers.IO) { synchronized(task.nativeLock) { runCatching { if(task.payloadBytes>0) PeerPool.capture(context,task.id,handle); if(task.payloadRate<1024) PeerPool.reconnect(context,task.id,handle) } } }
+                    if(ticks%20==0 && !task.complete) withContext(Dispatchers.IO) { synchronized(task.nativeLock) { runCatching { if(task.peers>0) PeerPool.capture(context,task.id,handle); if(task.payloadRate<1024) PeerPool.reconnect(context,task.id,handle) } } }
                     val snapshot = withContext(Dispatchers.IO) { synchronized(task.nativeLock) {
                         require(handle.isValid) { "资源会话已结束" }
                         val info = handle.torrentFile()

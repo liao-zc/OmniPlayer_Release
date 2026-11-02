@@ -120,7 +120,11 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA))) {
                 val current = task
-                val inlineVideoHeight = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 220.dp else 260.dp
+                val configuration = LocalConfiguration.current
+                val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val inlineVideoHeight = if (landscape) {
+                    minOf(configuration.screenHeightDp * 0.58f, configuration.screenWidthDp * 9f / 16f).coerceAtLeast(160f).dp
+                } else (configuration.screenWidthDp * 9f / 16f).coerceAtLeast(180f).dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
@@ -790,7 +794,7 @@ class PlayerActivity : ComponentActivity() {
             }
             if(player?.isPlaying==true && System.currentTimeMillis()-lastHistoryAt>5000) {lastHistoryAt=System.currentTimeMillis();LibraryStore.addPlayback(this,f.path.substringAfterLast('/'),link,player?.currentPosition ?: 0,duration)}
         }
-        for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 11f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }
+        for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 13f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }
         val current=player ?: return
         if (scrubbing) return
         val file = t?.files?.firstOrNull { it.index == t.playingIndex }

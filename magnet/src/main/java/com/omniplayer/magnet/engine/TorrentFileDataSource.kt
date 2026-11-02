@@ -53,6 +53,12 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         position = dataSpec.position
         remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
         uri = dataSpec.uri
+        // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
+        if (position < size) {
+            val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
+            handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
+            handle.setPieceDeadline(firstPiece, 0)
+        }
         }
         val deadline = SystemClock.elapsedRealtime() + 60_000
         while (!local.exists()) {
@@ -90,9 +96,11 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     // Keep a wide read-ahead window. A two-piece window made the
                     // picker deliver roughly one piece at a time, so the decoder
                     // stalled whenever a piece took more than a few seconds.
-                    val end = minOf(piece + 4, ((torrentEnd - 1) / pieceLength).toInt())
+                    // 16 pieces is a few tens of seconds of video for typical
+                    // 1-4 MiB pieces; 1s increments keep the next pieces urgent.
+                    val end = minOf(piece + 16, ((torrentEnd - 1) / pieceLength).toInt())
                     for (next in piece + 1..end) if (!handle.havePiece(next)) {
-                        handle.setPieceDeadline(next, 5_000 * (next - piece))
+                        handle.setPieceDeadline(next, 1_000 * (next - piece))
                     }
                     lastPrefetched = piece
                 }
