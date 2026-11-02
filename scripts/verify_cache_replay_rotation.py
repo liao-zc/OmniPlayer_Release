@@ -58,6 +58,10 @@ checks = {
         "TorrentTasks.pause(task)" in managed
         and "TorrentTasks.resume(task)" in managed
         and "Icons.Default.Pause" in managed,
+    "Media3 seek discontinuities reprioritize the torrent stream from the new playback position":
+        "override fun onPositionDiscontinuity(" in player
+        and "reason == Player.DISCONTINUITY_REASON_SEEK" in player
+        and "TorrentTasks.prioritizeSeek(task, newPosition.positionMs, media.duration.coerceAtLeast(0L))" in player,
     "home and live playback layouts respond to current configuration":
         "LocalConfiguration.current.orientation" in main
         and "configuration.orientation" in live

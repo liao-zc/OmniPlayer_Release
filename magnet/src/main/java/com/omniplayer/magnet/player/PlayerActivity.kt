@@ -445,6 +445,19 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player === media && playedOnce && playbackState == Player.STATE_BUFFERING) task.rebufferCount++
             }
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                // Treat every completed seek as a BT scheduling event too. The
+                // embedded controls and hardware/keyboard seek paths can differ
+                // in how they deliver scrub callbacks, while Media3 reports the
+                // final seek position consistently here.
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !task.playbackFromLocalFile) {
+                    TorrentTasks.prioritizeSeek(task, newPosition.positionMs, media.duration.coerceAtLeast(0L))
+                }
+            }
             override fun onPlayerError(error: PlaybackException) {
                 // Release outside ExoPlayer's callback; stale callbacks must not clear a new player.
                 window.decorView.post {
