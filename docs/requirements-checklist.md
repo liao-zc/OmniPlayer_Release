@@ -617,3 +617,17 @@ CI 入口：`scripts/run_full_ci.ps1 -PublishRelease`；新增 `scripts/verify_t
 | 5 | 重构后架构无回归 | 完整 CI 检查模块依赖方向、manifest 归属和职责目录 | 待 GitHub CI |
 
 版本号已提升为 v0.4.22，中文发布说明已写入 Release 工作流。最终验收与发布链接将在 GitHub 连接及凭据恢复、CI 完成后补入。
+## v0.4.23 数据保留点检
+
+| # | 功能 | 验收方式 | 状态 |
+|---|---|---|---|
+| 1 | 覆盖升级保留当前 app data | applicationId 保持一致、稳定签名配置保持一致；CI APK 检查和升级用例 | 静态检查已加入，待 CI |
+| 2 | 卸载重装保留下载文件 | 默认下载目录迁移到 `Android/media/<包名>/OmniPlayer/Downloads`；测试迁移文件字节一致且旧任务路径能映射 | instrumentation 已加，待 CI |
+| 3 | 卸载重装保留缓存文件 | 默认缓存目录迁移到 `Android/media/<包名>/OmniPlayer/Cache`；测试迁移不丢内容 | instrumentation 已加，待 CI |
+| 4 | 收藏、历史、搜索源和设置恢复 | SharedPreferences 退出时快照、Application 最早期恢复；只补缺失偏好、不覆盖当前偏好；Android Auto Backup 规则覆盖 sharedpref | instrumentation/静态检查已加，待 CI |
+| 5 | 用户导入配置保留 | 自定义字体和导入的 M3U 文件纳入恢复副本与系统备份规则 | 静态检查已加，待 CI |
+| 6 | 更新器不清理用户数据 | 更新协调只清理过时安装 APK 引用；回归检查保留缓存、下载、收藏、任务配置 | instrumentation 已加，待 CI |
+| 7 | 自动测试集已同步 | `verify_user_data_retention.py`、Python 编译和 Android 仪器测试纳入 `library.yml` | 待 GitHub Actions |
+| 8 | Release 与架构复检 | 完整 CI、架构边界脚本、卸载重装测试通过后发布 v0.4.23 | 待远端连接恢复 |
+
+本轮详细说明见 [v0.4.23 数据保留报告](recent-fixes-v0.4.23.md)。首次迁移前已被 Android 卸载删除的旧数据不能由本版本恢复；后续安装必须保持相同包名和发布签名。

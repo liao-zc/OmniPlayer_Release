@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="custom-font.ttf" />
+    <include domain="file" path="iptv-sources/" />
+</full-backup-content>

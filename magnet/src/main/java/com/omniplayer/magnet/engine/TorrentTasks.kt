@@ -138,7 +138,7 @@ object TorrentTasks {
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
             val task = TorrentTask(row.getString("id"), row.getString("source"), row.getString("title"),
-                File(row.getString("folder")), row.getBoolean("download"))
+                SettingsStore.durableTaskPath(c, row.getString("folder")), row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
             task.downloadCreatedAt = row.optLong("downloadCreatedAt", if (task.download) task.startedAt else 0L)
             task.paused = row.optBoolean("paused")
@@ -148,7 +148,7 @@ object TorrentTasks {
             task.playingIndex = row.optInt("playing", -1)
             task.deletedFiles = row.optJSONArray("deletedFiles")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
             task.files = row.optJSONArray("files")?.let { a -> (0 until a.length()).map { n -> a.getJSONObject(n).let { f -> TaskFile(f.getInt("index"), f.getString("path"), f.getLong("size"), f.optLong("done")) } } } ?: emptyList()
-            task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { File(it) }
+            task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { SettingsStore.durableTaskPath(c, it) }
             task.cancelled = row.optBoolean("cancelled")
             if (!task.download && !task.retainedCache) {
                 task.cancelled = true; task.paused = true
@@ -156,6 +156,16 @@ object TorrentTasks {
             task.status = task.unplayableReason.ifBlank { if (task.cancelled) "已取消，已下载文件保留" else if (task.paused) "已暂停" else "正在恢复并校验缓存…" }
             tasks[task.id] = task
         }
+    }
+
+    /** Rebase in-memory task paths after the user grants shared-storage access. */
+    fun migrateStorageRoots(c: Context) {
+        if (!initialized) return
+        tasks.values.forEach { task ->
+            task.folder = SettingsStore.durableTaskPath(context, task.folder.absolutePath)
+            task.destination = task.destination?.let { SettingsStore.durableTaskPath(context, it.absolutePath) }
+        }
+        persist()
     }
     private fun hasData(folder: File) = folder.isDirectory && folder.walkTopDown().any { it.isFile && it.length() > 0 }
     fun obtain(c: Context, raw: String, title: String, download: Boolean): TorrentTask {

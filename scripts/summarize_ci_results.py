@@ -24,6 +24,14 @@ if external_report.exists():
     except Exception as exc:
         external_detail = "Could not parse live-source diagnostic: " + str(exc)
 checks = []
+retention_log = root / "uninstall-retention-verify.log"
+if retention_log.exists():
+    result = retention_log.read_text(encoding="utf-8", errors="replace")
+    passed_roundtrip = "OK (1 test)" in result and "INSTRUMENTATION_CODE: -1" in result
+    detail = "App uninstalled, same APK reinstalled, and media plus preferences checked." if passed_roundtrip else "See uninstall-retention-verify.log for test failure."
+    checks.append(("uninstall-reinstall retention round trip", passed_roundtrip, detail))
+else:
+    checks.append(("uninstall-reinstall retention round trip", False, "No emulator uninstall/reinstall verification log was produced."))
 for filename in ("library-verification.json", "preferences-verification.json", "pagination-verification.json", "recent-requirements-verification.json", "task-replay-controls-verification.json"):
     source = root / filename
     if not source.exists():

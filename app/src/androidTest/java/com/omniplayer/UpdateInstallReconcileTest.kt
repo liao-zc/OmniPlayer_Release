@@ -84,4 +84,43 @@ class UpdateInstallReconcileTest {
             edit.commit()
         }
     }
+
+    @Test fun missingInstallerCleanupNeverDeletesDownloadsCachesOrFavorites() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val retainedKeys = listOf("download-path", "cache-path", "favorite-entries", "cache-entries", "torrent-tasks")
+        val retainedValues = retainedKeys.associateWith { prefs.getString(it, null) }
+        val oldUpdateState = prefs.getString("update-state", null)
+        val oldPending = prefs.getString("pending-update-apk", null)
+        val oldPath = prefs.getString("update-apk-path", null)
+        val mediaRoot = context.externalMediaDirs.first()
+        val mediaFile = File(mediaRoot, "OmniPlayer/Downloads/retention-check.dat").apply {
+            parentFile!!.mkdirs()
+            writeBytes(byteArrayOf(2, 4, 6, 8))
+        }
+        val missingApk = File(context.filesDir, "uninstalled/OmniPlayer-99.0.0.apk")
+        try {
+            prefs.edit().putString("download-path", File(mediaRoot, "OmniPlayer/Downloads").absolutePath)
+                .putString("cache-path", File(mediaRoot, "OmniPlayer/Cache").absolutePath)
+                .putString("favorite-entries", "favorite-preserved")
+                .putString("cache-entries", "cache-preserved")
+                .putString("torrent-tasks", "tasks-preserved")
+                .putString("update-state", "ready").putString("pending-update-apk", missingApk.absolutePath)
+                .putString("update-apk-path", missingApk.absolutePath).commit()
+
+            assertTrue(AppUpdater.reconcileMissingUpdateArtifact(context))
+            assertTrue(mediaFile.isFile)
+            assertEquals("favorite-preserved", prefs.getString("favorite-entries", null))
+            assertEquals("cache-preserved", prefs.getString("cache-entries", null))
+            assertEquals("tasks-preserved", prefs.getString("torrent-tasks", null))
+            assertEquals("idle", prefs.getString("update-state", null))
+        } finally {
+            mediaFile.delete()
+            retainedValues.forEach { (key, value) ->
+                if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
+            }
+            fun restore(key: String, value: String?) { if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply() }
+            restore("update-state", oldUpdateState); restore("pending-update-apk", oldPending); restore("update-apk-path", oldPath)
+        }
+    }
 }

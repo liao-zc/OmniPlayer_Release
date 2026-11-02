@@ -69,6 +69,22 @@ object AppUpdater {
         return true
     }
 
+    /** Forget only updater state whose APK and partial download were removed by reinstall. */
+    fun reconcileMissingUpdateArtifact(context: Context): Boolean {
+        val prefs = SettingsStore.prefs(context)
+        val paths = listOf("pending-update-apk", "update-apk-path").mapNotNull { prefs.getString(it, null) }.distinct()
+        if (paths.isEmpty()) return false
+        val hasInstaller = paths.any { path ->
+            val apk = File(path)
+            apk.isFile || File(apk.parentFile, apk.name + ".part").isFile
+        }
+        if (hasInstaller) return false
+        prefs.edit().remove("pending-update-apk").remove("update-apk-path").remove("update-url")
+            .remove("update-version").remove("update-notes").putString("update-state", "idle")
+            .putLong("update-bytes", 0L).putLong("update-total", 0L).apply()
+        return true
+    }
+
     fun enqueue(context: Context, release: Release) {
         if (compareVersions(installedVersion(context), release.version) >= 0) {
             reconcileInstalledUpdate(context)
@@ -112,6 +128,9 @@ object AppUpdater {
     }
 
     fun install(context: Context, apk: File) {
+        // Preserve preferences, favorites, histories, and task metadata before Android
+        // takes the app to the package installer. Media itself lives in Movies/OmniPlayer.
+        UserDataBackup.snapshot(context)
         val targetVersion = SettingsStore.prefs(context).getString("update-version", null).orEmpty()
         if (targetVersion.isNotBlank() && compareVersions(installedVersion(context), targetVersion) >= 0) {
             reconcileInstalledUpdate(context)
