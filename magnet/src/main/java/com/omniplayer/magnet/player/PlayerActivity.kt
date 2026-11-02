@@ -136,6 +136,7 @@ class PlayerActivity : ComponentActivity() {
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
+                var deleteFromToggle by remember { mutableStateOf(false) }
                 var networkDialog by remember { mutableStateOf(false) }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
                 if (current != null) {
@@ -259,7 +260,10 @@ class PlayerActivity : ComponentActivity() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
-                                if (current.retainedCache && !current.download) TorrentTasks.unretainCache(current)
+                                if (current.retainedCache) {
+                                    if (TorrentTasks.hasCompleteStoredData(current)) { deleteFromToggle = true; deleteDialog = true }
+                                    else if (!current.download) TorrentTasks.unretainCache(current)
+                                }
                                 else {
                                     val retained = TorrentTasks.retainCache(current)
                                     if (retained && player == null && !requested) requestPlayback(false)
@@ -269,13 +273,16 @@ class PlayerActivity : ComponentActivity() {
                                 Icon(Icons.Default.Cached, if (current.retainedCache) "取消缓存" else "缓存", tint = if (current.retainedCache) Color(0xFFE53935) else Color(0xFF263238))
                             }
                             IconButton(onClick = {
-                                if (current.download) TorrentTasks.stopDownload(current)
+                                if (current.download) {
+                                    if (TorrentTasks.hasCompleteStoredData(current)) { deleteFromToggle = true; deleteDialog = true }
+                                    else TorrentTasks.stopDownload(current)
+                                }
                                 else if (current.selected.isEmpty()) playerMessage = "请至少选择一个要下载的文件"
                                 else { releasePlayer(); TorrentTasks.download(current) }
                             }, enabled = !current.moving && !current.stopping && !current.clearing) {
                                 Icon(Icons.Default.Download, if (current.download) "取消下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
                             }
-                            IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Default.Delete, "清除文件", tint = Color(0xFF263238)) }
+                            IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }) { Icon(Icons.Default.Delete, "清除文件", tint = Color(0xFF263238)) }
                         }
                         activeFile?.let { file ->
                             val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
@@ -317,8 +324,11 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                         Text("${if (current.cancelled) "任务已取消" else if (current.paused) "任务已暂停" else if (current.queued) "任务排队中" else if (current.complete) "文件已校验保存" else "后台任务持续运行"} · ${current.folder.absolutePath}", maxLines = 2, style = MaterialTheme.typography.labelSmall)
-                        if (deleteDialog) AlertDialog(onDismissRequest = { deleteDialog = false }, title = { Text("清空当前任务文件？") }, text = { Text("将停止任务并永久删除当前任务的下载 / 缓存文件。") },
-                            confirmButton = { TextButton(onClick = { requested = false; releasePlayer(); TorrentTasks.cancel(current, true); deleteDialog = false; finish() }) { Text("确认清空") } }, dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("取消") } })
+                        if (deleteDialog) AlertDialog(onDismissRequest = { deleteDialog = false; deleteFromToggle = false },
+                            title = { Text(if (deleteFromToggle) "删除已完成文件？" else "清空当前任务文件？") },
+                            text = { Text(if (deleteFromToggle) "该下载或缓存已完成。确认后会删除本机文件和任务记录，收藏记录会保留。" else "将停止任务并永久删除当前任务的下载 / 缓存文件。") },
+                            confirmButton = { TextButton(onClick = { requested = false; releasePlayer(); TorrentTasks.cancel(current, true); deleteDialog = false; deleteFromToggle = false; finish() }) { Text(if (deleteFromToggle) "删除文件" else "确认清空") } },
+                            dismissButton = { TextButton(onClick = { deleteDialog = false; deleteFromToggle = false }) { Text("取消") } })
                     }
                     }
                 }

@@ -719,6 +719,8 @@ object TorrentTasks {
                 .any { folder -> File(folder, file.path).let { it.isFile && it.length() >= file.size } }
         }
     }
+    /** True only when every selected file is present on disk at its complete declared size. */
+    fun hasCompleteStoredData(task: TorrentTask): Boolean = allWantedFilesPresent(task)
     private fun applyPriorities(task: TorrentTask) {
         val handle = task.handle ?: return
         synchronized(task.nativeLock) {

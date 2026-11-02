@@ -644,3 +644,11 @@ CI 入口：`scripts/run_full_ci.ps1 -PublishRelease`；新增 `scripts/verify_t
 | 7 | GitHub 同步和 v0.4.23 Release | 完整 CI 成功后推送并发布 | 尚未完成 |
 
 详见 [v0.4.23 数据保留修复与验收报告](recent-fixes-v0.4.23.md)。
+## 已完成下载/缓存的取消与删除
+
+| # | 功能 | 验收方式 | 状态 |
+|---|---|---|---|
+| 1 | 对已完成下载点击取消 | 按实际选中文件完整性弹出删除确认；确认后删除任务文件与任务记录 | 代码已修改，instrumentation/CI 待执行 |
+| 2 | 对已完成缓存点击取消 | 显示删除确认；确认后删除本地任务文件，收藏记录保留 | 代码已修改，instrumentation/CI 待执行 |
+| 3 | 对未完成任务点击取消 | 下载停止继续保留已收取分片；未完成缓存仍走现有缓存管理流程 | 静态回归已加入，待 CI |
+| 4 | 完成状态核验实际文件 | 所有选中文件必须存在且磁盘长度达到元数据大小，才触发完成内容删除确认 | `CompletedStoredDataTest` instrumentation 与 `verify_task_replay_controls.py` CI 检查，待 CI |
