@@ -14,7 +14,14 @@ def poll(fn,timeout=15):
 
 def record(name,**data):
     checks.append(dict(check=name,passed=True,**data));(OUT/'preferences-verification.json').write_text(json.dumps(checks,ensure_ascii=False,indent=2),encoding='utf-8')
-def prefs():return ET.fromstring(adb('shell','run-as',PACKAGE,'cat','shared_prefs/player-settings.xml'))
+def prefs():
+    try:
+        raw=adb('shell','run-as',PACKAGE,'cat','shared_prefs/player-settings.xml')
+        return ET.fromstring(raw) if raw.strip() else ET.Element('map')
+    except ET.ParseError:
+        # SharedPreferences atomically replaces its XML on apply(); during that
+        # narrow window the file may be empty. Polling callers retry next tick.
+        return ET.Element('map')
 def entries(key):
     n=next((n for n in prefs() if n.get('name')==key),None)
     return json.loads(n.text or '[]') if n is not None else []
