@@ -1,7 +1,7 @@
 # OmniPlayer
-## v0.4.21 本轮更新
+## v0.4.22 候选更新（等待 CI 与 Release）
 
-修复应用更新完成后的重复安装与旧安装包残留；修复 dobt 和 clg63 源站分页识别；补全下载/缓存任务暂停与继续控制；完整缓存播放优先读取本地文件。验收状态和实站访问限制见 [v0.4.21 修复与验收报告](docs/recent-fixes-v0.4.21.md)。
+包含 v0.4.21 的更新安装协调、源站分页、任务暂停/继续和完整缓存本地复播修复；本轮追加直播控制栏嵌入播放器、移除美剧迷搜索引擎、修正背景色样例及字体导入返回路径。当前待 GitHub CI 与 Release 验证，结果见 [v0.4.22 修复与验收报告](docs/recent-fixes-v0.4.22.md)。
 
 
 OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，包含 IPTV 直播与 BitTorrent 磁力播放功能。应用保留本地数据；是否能获取公网 BT 资源取决于种子、Peer、Tracker、网络和设备解码能力。
@@ -31,7 +31,7 @@ OmniPlayer 是面向 Android 手机、平板和电视的本地媒体播放器，
 
 - Android application ID：`com.freemangnetplayer`（为覆盖旧版安装并保留数据而保留）
 - 显示名称：OmniPlayer
-- 当前稳定版本：`v0.4.20`，已发布四种 ABI APK：[下载与更新说明](https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20)。
+- 当前稳定版本：`v0.4.21`；v0.4.22 为待验证候选版本，发布后将在此更新下载链接。
 - v0.4.20 全量 CI run [41407938028](https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028) 通过。dobt 实站第二页独立访问超时，限制和逐项结果见[本轮报告](docs/recent-fixes-v0.4.20.md)。
 - 完整历史需求点检见[需求清单](docs/requirements-checklist.md)，自动化回归入口为 `scripts/run_full_ci.ps1`。
 - v0.4.10 修复 dobt 内嵌搜索页请求遗漏 Cookie、Referer、Origin，以及提交搜索后状态门未复位导致的“搜索未完成”；继续展示来源提供的添加时间、热度、文件数、大小和格式，排序规则可再次点击切换方向。

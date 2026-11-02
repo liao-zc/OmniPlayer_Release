@@ -12,7 +12,6 @@ ENGINES = [
     ("BT搜索（dobt）", "https://mg.dobt.cc/", True, "中文字幕"),
     ("BD电影首发站", "https://www.bdflixs.com/?s=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
     ("Pomo", "https://pomo.mom/?keyword=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
-    ("美剧粉", "https://www.mjf2020.com/ss/?s=" + quote(DEFAULT_QUERY), False, DEFAULT_QUERY),
     ("高清族", "https://hdzu.org/movie/filter?act=title&wd=" + quote("蜘蛛侠"), False, "蜘蛛侠"),
 ]
 OUT = Path("manual-shots")

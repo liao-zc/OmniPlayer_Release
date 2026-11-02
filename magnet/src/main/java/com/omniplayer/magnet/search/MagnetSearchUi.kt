@@ -80,7 +80,6 @@ val builtInProviders = listOf(
     SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/"),
     SearchProvider("BD电影首发站", "https://www.bdflixs.com/", "https://www.bdflixs.com/?s=%s"),
     SearchProvider("Pomo", "https://pomo.mom/", "https://pomo.mom/?keyword=%s"),
-    SearchProvider("美剧粉", "https://www.mjf2020.com/", "https://www.mjf2020.com/ss/?s=%s"),
     SearchProvider("高清族", "https://hdzu.org/", "https://hdzu.org/movie/filter?act=title&wd=%s")
 )
 

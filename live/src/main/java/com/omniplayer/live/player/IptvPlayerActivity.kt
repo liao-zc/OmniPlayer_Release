@@ -132,8 +132,7 @@ class IptvPlayerActivity : ComponentActivity() {
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val videoTop = if (landscape) 8.dp else 90.dp
                 val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
-                val controlsTop = videoTop + videoHeight + 4.dp
-                val channelListTop = controlsTop + 64.dp
+                val channelListTop = videoTop + videoHeight + 8.dp
                 val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
@@ -240,7 +239,10 @@ class IptvPlayerActivity : ComponentActivity() {
                             Button(onClick = { retry++ }) { Text("重试") }
                         }
                     } else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-                    if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(if (fullScreen) Alignment.BottomCenter else Alignment.TopCenter).then(if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier.padding(top = controlsTop)).fillMaxWidth().padding(horizontal = 12.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(Color(0xE6202124), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(if (fullScreen) Alignment.BottomCenter else Alignment.TopCenter).then(
+                        if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp)
+                        else Modifier.padding(top = (videoTop + videoHeight - 56.dp).coerceAtLeast(videoTop))
+                    ).fillMaxWidth().padding(horizontal = 12.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(Color(0xE6202124), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = ::goBack, modifier = Modifier.size(56.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                         Column(Modifier.weight(1f)) {
                             Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

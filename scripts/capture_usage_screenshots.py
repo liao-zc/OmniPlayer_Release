@@ -136,7 +136,7 @@ def main() -> None:
 
     find_and_tap("选择搜索引擎")
     time.sleep(1)
-    require_visible("clg.im", "BT搜索（dobt）", "BD电影首发站", "Pomo", "美剧粉", "高清族", "自定义搜索引擎")
+    require_visible("clg.im", "BT搜索（dobt）", "BD电影首发站", "Pomo", "高清族", "自定义搜索引擎")
     screenshot("03-engine-settings.png")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find_and_tap("执行关键词搜索")

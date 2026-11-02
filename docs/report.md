@@ -306,3 +306,7 @@ CI 生成的逐项截图与状态文件保存在 run 41220234864 的 `OmniPlayer
 ## v0.4.21 更新安装、分页、任务控制与缓存复播
 
 本轮修复自动更新后的版本协调与安装包清理；补充 dobt/clg63 非标准分页识别和源站页码映射；持久化下载/缓存任务始终提供暂停/继续操作并统一行内垂直对齐；完整缓存重播绕过前台 BT 服务启动。新增更新协调 instrumentation 和 dobt/clg63 WebView fixture，并将需求纳入点检清单。当前代码和受控 fixture 结果不代表实站翻页或用户设备秒播已通过；最终 CI、模拟器与 Release 结论待本轮 GitHub Actions 完成后更新。详见 [v0.4.21 报告](recent-fixes-v0.4.21.md) 与 [需求清单](requirements-checklist.md)。
+
+## v0.4.22 候选变更
+
+追加电视直播内嵌控制栏、美剧迷引擎移除及旧设置迁移、背景色示例修正、自定义字体选择器取消/返回。相关静态检查和 instrumentation 已加入测试集，版本号与中文发布说明已更新。当前 GitHub 访问失败且本机缺少 Java/Python，构建、设备回归、架构 CI 和 Release 均未完成；验收状态见 [v0.4.22 报告](recent-fixes-v0.4.22.md)。

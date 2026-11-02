@@ -34,17 +34,24 @@ object SearchEngineStore {
                 (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row ->
                     SearchProvider(row.optString("name"), row.optString("homepage"), row.optString("queryUrl").takeIf(String::isNotBlank))
                 } }
-            }.getOrDefault(emptyList()).filter(::valid).take(10)
+            }.getOrDefault(emptyList()).filter(::valid).filterNot { it.homepage.contains("mjf2020.com", true) }.take(10)
             if (loaded.isNotEmpty()) {
                 val missingClg = builtInProviders.filter { it.name == "clg63.top" && loaded.none { row -> row.homepage.contains("clg63.top", true) } }
                 val upgraded = (loaded + missingClg).take(10)
-                if (upgraded.size != loaded.size) save(context, upgraded, prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME)
+                val hadRemovedEngine = runCatching {
+                    val rows = JSONArray(raw)
+                    (0 until rows.length()).any { rows.optJSONObject(it)?.optString("homepage").orEmpty().contains("mjf2020.com", true) }
+                }.getOrDefault(false)
+                val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
+                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name ?: DEFAULT_NAME
+                if (upgraded.size != loaded.size || hadRemovedEngine || migratedDefault != savedDefault)
+                    save(context, upgraded, migratedDefault)
                 return upgraded
             }
         }
         val legacyName = prefs.getString("custom-name", "")?.trim().orEmpty()
         val legacyUrl = prefs.getString("custom-url", "")?.trim().orEmpty()
-        val migrated = (builtInProviders + if (legacyName.isNotBlank() && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
+        val migrated = (builtInProviders + if (legacyName.isNotBlank() && !legacyUrl.contains("mjf2020.com", true) && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
             listOf(SearchProvider(legacyName, legacyUrl, legacyUrl.takeIf { it.contains("%s") })) else emptyList()).distinctBy { it.name }.take(10)
         save(context, migrated, DEFAULT_NAME)
         return migrated

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 
 object DisplaySettings {
+    fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
     val backgroundChoices = linkedMapOf(
         "雾蓝" to 0xFFF3F8FA,
         "暖白" to 0xFFFAF7F0,
@@ -23,7 +24,7 @@ object DisplaySettings {
     private val faces=android.util.LruCache<String,Typeface>(4)
     fun scale(c: Context) = SettingsStore.prefs(c).getFloat("font-scale", 1f).coerceIn(.75f, 1.75f)
     fun face(c: Context) = SettingsStore.prefs(c).getString("font-face", "黑体") ?: "黑体"
-    fun background(c: Context) = androidx.compose.ui.graphics.Color(
+    fun background(c: Context) = backgroundColor(
         backgroundChoices[SettingsStore.prefs(c).getString("background-preset", "雾蓝")] ?: backgroundChoices.getValue("雾蓝")
     )
     private fun file(c: Context, face: String): File? {
@@ -71,7 +72,7 @@ fun BackgroundSettings() {
     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         DisplaySettings.backgroundChoices.forEach { (name, value) ->
             FilterChip(selected=selected==name, onClick={selected=name;prefs.edit().putString("background-preset",name).apply()}, label={Text(name)}, leadingIcon={
-                androidx.compose.foundation.Canvas(Modifier.size(16.dp)) { drawCircle(androidx.compose.ui.graphics.Color(value)) }
+                androidx.compose.foundation.Canvas(Modifier.size(16.dp)) { drawCircle(DisplaySettings.backgroundColor(value)) }
             })
         }
     }
@@ -82,6 +83,7 @@ fun FontSettings(onImport: () -> Unit) {
     val c=LocalContext.current; val prefs=SettingsStore.prefs(c)
     var scale by remember { mutableFloatStateOf(DisplaySettings.scale(c)) }
     var face by remember { mutableStateOf(DisplaySettings.face(c)) }
+    var showImportPrompt by remember { mutableStateOf(false) }
     Text("显示与字体",style=MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         listOf("小" to .85f,"标准" to 1f,"大" to 1.15f,"超大" to 1.3f).forEach { (name,value) ->
@@ -91,7 +93,14 @@ fun FontSettings(onImport: () -> Unit) {
     Text("自定义字号：${(scale*100).toInt()}%")
     Slider(value=scale,onValueChange={ scale=it; prefs.edit().putFloat("font-scale",it).apply() },valueRange=.75f..1.75f)
     Row { listOf("黑体","宋体","楷体").forEach { name -> TextButton(onClick={face=name; prefs.edit().putString("font-face",name).apply()}) { Text(if(face==name) "✓ $name" else name) } } }
-    OutlinedButton(onClick=onImport) { Text("导入自定义字体（TTF / OTF）") }
+    OutlinedButton(onClick={showImportPrompt=true}) { Text("导入自定义字体（TTF / OTF）") }
+    if (showImportPrompt) AlertDialog(
+        onDismissRequest={showImportPrompt=false},
+        title={Text("选择字体文件")},
+        text={Text("将打开系统文件选择器。取消或按返回键可回到通用设置，不会更改当前字体。")},
+        confirmButton={TextButton(onClick={showImportPrompt=false;onImport()}) { Text("选择文件") }},
+        dismissButton={TextButton(onClick={showImportPrompt=false}) { Text("取消并返回") }}
+    )
     Text("字体预览：磁力播放器 123 ABC", style=MaterialTheme.typography.bodyLarge)
     Text("设置立即生效。黑体采用系统字体，宋体采用思源宋体，楷体采用霞鹜文楷。",style=MaterialTheme.typography.bodySmall)
 }
