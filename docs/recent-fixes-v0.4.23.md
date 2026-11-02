@@ -1,30 +1,25 @@
 # v0.4.23 数据保留修复与验收报告
 
-## 问题定位
+## 问题与修复
 
-应用内更新器原本只删除已安装版本对应的 APK 与 `.part` 安装包，不会主动清理磁力缓存、下载或收藏。实际风险来自默认 BT 文件目录位于 `Android/data/<applicationId>/files`：Android 在卸载应用时会删除该目录；应用设置、收藏、任务清单则在应用私有 SharedPreferences 中，也会随卸载删除。覆盖安装只有在 applicationId 和签名证书都相同时才会保留现有沙箱数据。
+BT 默认缓存、下载目录此前位于 Android 会随卸载删除的应用专属目录；收藏、历史、搜索源与设置存于应用私有偏好文件，也会随卸载删除。本版本把默认媒体目录迁至 `Android/media/com.freemangnetplayer/OmniPlayer/{Downloads,Cache}`，首次启动时迁移旧目录，并在应用后台及更新前将偏好和导入文件备份至同一持久区域，重装时只恢复缺失的数据。更新器只清理失效安装包状态，不删除用户媒体数据。
 
-## 本轮实现
-
-| 需求 | 实现 | 验收状态 |
+| 点检项 | 实现与验收方式 | 当前结果 |
 |---|---|---|
-| 下载和缓存卸载后保留 | 默认 BT 文件目录迁至 `Android/media/com.freemangnetplayer/OmniPlayer/{Downloads,Cache}`；此目录不属于会随卸载删除的 `Android/data`。首次启动时将旧默认目录原子迁移，若移动失败则保留原路径与数据 | 新增跨目录迁移 instrumentation；待 Android CI 真机/模拟器执行 |
-| 旧任务继续找到文件 | 从已存储任务路径识别旧下载/缓存根目录并映射至迁移后的目录；任务文件与目的地均更新 | 已加入 instrumentation/CI 源码检查；待 CI |
-| 收藏、历史、搜索源及专属设置重装后恢复 | 应用进入后台时快照全部 SharedPreferences 至 Android media 恢复目录；安装更新前再做一次快照；重新安装时在 Application 初始化阶段、各功能读取设置前恢复缺失的偏好文件，不覆盖已存在的当前数据 | 新增快照复制与恢复 instrumentation；待 CI |
-| 已导入的字体和 M3U 文件保留 | 恢复副本同时包含 `custom-font.ttf` 和 `iptv-sources/`；Android Auto Backup 规则也明确包含 SharedPreferences、字体和 M3U 文件 | 静态检查已加入 CI；待 CI |
-| 清理旧安装包不误删媒体 | 仅对丢失的 APK/分段下载文件清理更新器状态；更新器不清理媒体根目录或用户收藏/任务记录 | 新增更新协调 instrumentation；待 CI |
-| 覆盖安装兼容 | 保持 applicationId `com.freemangnetplayer`；CI 的 debug/release build 继续使用相同稳定签名密钥 | 静态检查已加；需 Actions 构建确认签名密钥配置 |
+| 覆盖升级保留旧下载/缓存 | 从前一提交构建同签名旧版，在旧目录写入标记文件后覆盖升级并验证迁移路径和文件字节 | CI 模拟器待执行 |
+| 卸载重装保留媒体 | 新版写入 Android/media 后真实卸载，再安装同签名新版并检查缓存/下载文件 | CI 模拟器待执行 |
+| 收藏、历史、搜索及专属配置恢复 | 旧版偏好经升级迁移；新版在卸载前显式快照，重装后验证偏好值 | CI 模拟器待执行 |
+| M3U 和自定义字体 | 备份逻辑及 Android Auto Backup 规则纳入；静态检查与 instrumentation | CI 待执行 |
+| 更新器清理边界 | 仅清理缺失或过期 APK 状态，不触碰媒体目录和用户偏好 | 静态检查/instrumentation 待 CI |
+| CI 点检集 | 静态脚本检查、旧版覆盖升级、卸载重装分别生成日志和状态 | 已加入，尚无本轮 Actions 结果 |
+| GitHub 同步与 Release | 目标 v0.4.23 | 尚未推送/发布 |
 
-## 测试集
+## CI 测试流程
 
-新增 `scripts/verify_user_data_retention.py`，检查稳定包名与签名配置、Android 备份规则、卸载后持久目录、旧路径迁移和任务路径映射、偏好恢复时机、更新 APK 清理边界及 instrumentation 覆盖。该脚本及其 Python 编译步骤已加入 `library.yml`。新增 `UserDataRetentionTest` 覆盖持久目录位置、下载/缓存文件迁移、偏好恢复和不覆盖当前数据；新增更新器回归确认清理安装包引用不会删除缓存/下载/收藏记录。
+`library.yml` 使用完整 Git 历史构建前一提交 APK；同一签名 probe 在旧版写入旧路径下载/缓存、偏好和 M3U，当前版本覆盖升级后执行迁移验收，再卸载并重新安装当前版本执行持久化验收。日志分别为 `uninstall-retention-upgrade.log` 与 `uninstall-retention-reinstall.log`，结果写入 `uninstall-retention-status.tsv` 和总 CI 报告。测试代码见 `app/src/androidTest/java/com/omniplayer/UserDataInstallProbeTest.kt`。
 
-## 重要边界
+## 使用边界与当前状态
 
-必须先安装本版本并让它完成首次迁移/备份，之后再卸载重装，旧版中已经随卸载删除的数据无法由新版本找回。Android 的云备份是否恢复设置仍受系统备份开关和设备账户策略影响；应用自己的恢复副本存于 `Android/media`，不依赖云账号。若设备没有可写的 Android media 目录，代码保留旧文件路径，不会为迁移失败删除源数据。覆盖升级需使用相同签名证书；本地用不同 debug 密钥构建的 APK 不能作为签名兼容的覆盖升级包。
+必须先安装包含迁移/备份代码的版本并至少启动一次，旧版已经随卸载删除的数据无法恢复。覆盖升级必须保持 applicationId 和签名证书一致。外部存储不可用时，迁移逻辑保留旧路径和源数据。Android 云备份仍可能受系统备份开关影响；应用自己的副本存放在 Android/media。
 
-## 本地验证与发布
-
-静态脚本、instrumentation、Android 构建、模拟器卸载/重装闭环、架构复检及 GitHub Release 状态将在本地可用检查完成后填写。发布目标版本为 v0.4.23；尚未取得 GitHub Actions 结果时，不把已加入测试的项目标为通过。
-
-CI 闭环：自动化流程在同一模拟器上先写入下载/缓存文件、收藏记录和导入的 M3U，再卸载 OmniPlayer 并重装相同签名的 APK，最后核对数据与内容仍可读取。此项会由 scripts/verify_uninstall_reinstall.sh 执行，具体通过/失败状态由 Actions 报告生成。
+本机当前没有可用 Java/Gradle/Android SDK，也没有有效 GitHub CLI 凭据。因此本地 Android 构建、模拟器闭环、远端 Actions、推送和 Release 均尚未验证完成；不将待执行项标记为通过。

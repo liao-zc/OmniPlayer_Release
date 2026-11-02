@@ -13,7 +13,9 @@ application = read("app/src/main/java/com/omniplayer/OmniPlayerApplication.kt")
 tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
 updater = read("core/src/main/java/com/omniplayer/core/update/AppUpdater.kt")
 instrumentation = read("app/src/androidTest/java/com/omniplayer/UserDataRetentionTest.kt")
+install_probe = read("app/src/androidTest/java/com/omniplayer/UserDataInstallProbeTest.kt")
 uninstall_script = read("scripts/verify_uninstall_reinstall.sh")
+workflow = read(".github/workflows/library.yml")
 android_runner = read("scripts/run_android_regressions.sh")
 legacy_rules = read("app/src/main/res/xml/backup_rules.xml")
 modern_rules = read("app/src/main/res/xml/data_extraction_rules.xml")
@@ -26,7 +28,8 @@ checks = {
     "preferences and imported files restore before feature initialization and snapshot on app exit": 'android:name=".OmniPlayerApplication"' in manifest and "SettingsStore.root(this, download = true)" in application and "UserDataBackup.restoreIfNeeded(this)" in application and "UserDataBackup.snapshot(this)" in application and "UserDataBackup.snapshot(context)" in updater and 'File(sourceRoot, "custom-font.ttf")' in backup and 'File(sourceRoot, "iptv-sources")' in backup,
     "updater cleanup is limited to stale installer APK files": "apk.delete()" in updater and "deleteRecursively" not in updater and "SettingsStore.root" not in updater,
     "CI instrumentation covers folder migration and preference restore": "defaultBtFoldersAreOutsideAppPrivateExternalFiles" in instrumentation and "cacheAndDownloadFoldersMoveWithoutLosingTheirContents" in instrumentation and "preferenceSnapshotRestoresMissingFilesWithoutOverwritingCurrentData" in instrumentation,
-    "CI performs a real uninstall and reinstall round trip": "adb uninstall \"$APP_ID\"" in uninstall_script and "retentionPhase seed" in uninstall_script and "retentionPhase verify" in uninstall_script and "verify_uninstall_reinstall.sh" in android_runner and "uninstall_reinstall_retention" in android_runner,
+    "CI builds the last pre-retention release APK for same-signature upgrade verification": "fetch-depth: 0" in workflow and "HEAD~2" in workflow and "last release before that change" in workflow and "OmniPlayer-previous.apk" in workflow,
+    "CI tests legacy migration, in-place upgrade, and uninstall/reinstall using the same probe APK": all(token in uninstall_script for token in ("PREVIOUS_APK", "seed-previous", "verify-upgrade", "verify-reinstall", "adb uninstall \"$APP_ID\"")) and all(token in install_probe for token in ("seed-previous", "verify-upgrade", "verify-reinstall")) and "UserDataInstallProbeTest" in android_runner + uninstall_script + workflow,
 }
 
 for name, passed in checks.items():

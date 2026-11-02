@@ -31,7 +31,7 @@ object SettingsStore {
             if (!isAppScoped || durableMediaBase(c) == null) return configured
             val durable = durableRoot(c, download)
             if (relocateDirectory(configured, durable)) {
-                prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, durable.absolutePath).apply()
+                prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, durable.absolutePath).commit()
                 return durable
             }
             return configured
@@ -42,7 +42,7 @@ object SettingsStore {
         if (durableMediaBase(c) == null) return configured ?: legacy
         val durable = durableRoot(c, download)
         if (relocateDirectory(legacy, durable)) {
-            prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).apply()
+            prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()
             return durable
         }
         return configured ?: legacy

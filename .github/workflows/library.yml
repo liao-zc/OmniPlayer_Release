@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Check component boundaries and repository text
         run: |
           python3 scripts/architecture-smoke-check.py
@@ -45,6 +47,14 @@ jobs:
       - name: Build APK and Android instrumentation APK
         id: build_apk
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Build previous release APK for in-place upgrade verification
+        run: |
+          # 66132ba is the data-retention candidate; HEAD~2 is the last release before that change.
+          git worktree add --detach "$RUNNER_TEMP/omni-previous" HEAD~2
+          (cd "$RUNNER_TEMP/omni-previous" && gradle --no-daemon assembleDebug)
+          mkdir -p ci-artifacts
+          cp "$RUNNER_TEMP/omni-previous/app/build/outputs/apk/debug/app-debug.apk" ci-artifacts/OmniPlayer-previous.apk
+          git worktree remove --force "$RUNNER_TEMP/omni-previous"
       - name: Preserve universal CI APK before ABI packaging
         run: |
           mkdir -p ci-artifacts
@@ -146,6 +156,8 @@ jobs:
             scripts/run_ui_regressions.sh
             scripts/run_android_regressions.sh
             scripts/verify_uninstall_reinstall.sh
+            app/src/androidTest/java/com/omniplayer/UserDataInstallProbeTest.kt
+            ci-artifacts/OmniPlayer-previous.apk
             scripts/summarize_ci_results.py
             scripts/verify_update_flow.py
             scripts/verify_user_data_retention.py
