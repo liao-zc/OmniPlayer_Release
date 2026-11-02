@@ -37,7 +37,34 @@ def visible_text() -> str:
     adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
     xml = adb("shell", "cat", "/sdcard/window.xml")
     tree = ET.fromstring(xml)
+    if dismiss_system_anr(tree):
+        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+        tree = ET.fromstring(adb("shell", "cat", "/sdcard/window.xml"))
     return " ".join(node.get("text", "") + " " + node.get("content-desc", "") for node in tree.iter("node"))
+
+
+def dismiss_system_anr(tree: ET.Element) -> bool:
+    """Dismiss Android's transient launcher ANR dialog before app UI checks."""
+    title = next((node for node in tree.iter("node")
+                  if "isn't responding" in node.get("text", "").lower()
+                  or "娌℃湁鍝嶅簲" in node.get("text", "")), None)
+    if title is None:
+        return False
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    target = next((node for node in tree.iter("node")
+                   if node.get("resource-id") == "android:id/aerr_wait"
+                   or node.get("text", "").strip().lower() == "wait"), None)
+    while target is not None and target.get("clickable") != "true":
+        target = parents.get(target)
+    if target is None:
+        return False
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", target.get("bounds", ""))
+    if not bounds:
+        return False
+    x1, y1, x2, y2 = map(int, bounds.groups())
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    time.sleep(2)
+    return True
 
 
 def require_visible(*labels: str) -> None:
@@ -51,6 +78,10 @@ def find_and_tap(label: str, _attempt: int = 0) -> None:
     adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
     xml = adb("shell", "cat", "/sdcard/window.xml")
     tree = ET.fromstring(xml)
+    if dismiss_system_anr(tree):
+        if _attempt < 8:
+            return find_and_tap(label, _attempt + 1)
+        raise RuntimeError(f"System ANR dialog kept obscuring app UI while looking for: {label}")
     candidates = []
     for node in tree.iter("node"):
         values = (node.get("text", ""), node.get("content-desc", ""), node.get("hintText", ""))

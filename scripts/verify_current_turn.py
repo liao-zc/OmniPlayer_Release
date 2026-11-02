@@ -16,8 +16,10 @@ library = read("magnet/src/main/java/com/omniplayer/magnet/library/LibraryStore.
 managed = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
 stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
 settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
+ui_helper = read("scripts/capture_usage_screenshots.py")
 
 checks = {
+    "shared emulator UI helper waits through transient system ANR dialog": "def dismiss_system_anr(tree: ET.Element) -> bool:" in ui_helper and '"android:id/aerr_wait"' in ui_helper and "dismiss_system_anr(tree)" in ui_helper,
     "magnet settings opens the magnet-only section": 'putExtra("section", "magnet")' in main,
     "global settings remains reachable from home": 'putExtra("section", "menu")' in main,
     "home tab survives activity recreation": "var selectedTab by rememberSaveable" in main,
