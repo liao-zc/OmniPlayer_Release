@@ -685,7 +685,11 @@ object TorrentTasks {
     }
     private fun allWantedFilesPresent(task: TorrentTask): Boolean {
         val wanted = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }
-        return wanted.isNotEmpty() && wanted.all { it.done >= it.size }
+        return wanted.isNotEmpty() && wanted.all { file ->
+            file.done >= file.size && file.size > 0L && listOfNotNull(task.folder, task.destination)
+                .distinctBy { it.absolutePath }
+                .any { folder -> File(folder, file.path).let { it.isFile && it.length() >= file.size } }
+        }
     }
     private fun applyPriorities(task: TorrentTask) {
         val handle = task.handle ?: return
@@ -727,6 +731,23 @@ object TorrentTasks {
         LibraryStore.updateDownload(context, task.title, task.source, "正在下载所选文件", task.done, task.total)
         resume(task); persist()
     }
+    /** Stop advertising a task as a download while retaining its verified bytes for playback/cache. */
+    fun stopDownload(task: TorrentTask) {
+        if (task.stopping || task.clearing || task.moving) return
+        task.download = false
+        task.cancelled = false
+        task.destination = null
+        task.retainedCache = task.files.any { it.index in task.selected && it.index !in task.deletedFiles && it.done > 0L }
+        task.paused = !task.streaming
+        task.queued = false
+        if (task.paused) task.engine?.pause()
+        task.completionPaused = task.complete
+        task.status = if (task.streaming) "下载已停止，当前播放继续" else if (task.retainedCache) "下载已停止，已取得的数据保留为缓存" else "下载已停止"
+        LibraryStore.removeDownload(context, task.source)
+        if (task.retainedCache) StoredVideos.sync(context, task)
+        persist()
+        schedule()
+    }
     fun pause(task: TorrentTask) {
         task.paused = true; task.engine?.pause(); task.status = "已暂停，缓存保留"; persist(); schedule()
     }
@@ -743,6 +764,17 @@ object TorrentTasks {
         applyPriorities(task)
     }
     fun resume(task: TorrentTask) {
+        // A complete, verified file is a local playback asset. Do not start a
+        // foreground service or wake libtorrent merely because playback reopened.
+        if (!task.complete) task.complete = allWantedFilesPresent(task)
+        if (task.complete && allWantedFilesPresent(task)) {
+            task.cancelled = false; task.paused = false; task.queued = false
+            task.completionPaused = true
+            task.engine?.pause()
+            task.status = "缓存完成，使用本地文件"
+            persist()
+            return
+        }
         if (!serviceRunning) {
             val service = Intent(context, DownloadService::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
@@ -753,7 +785,7 @@ object TorrentTasks {
         val active = TaskLanePolicy.activeCount(tasks.values.filter { it !== task }, task.download)
         val limit = if (task.download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
         task.queued = !task.complete && active >= limit
-        if (!task.queued) resumeEngine(task)
+        if (!task.queued && !task.complete) resumeEngine(task)
         schedule(); persist()
     }
     fun deleteFiles(task: TorrentTask, indices: Set<Int>) {

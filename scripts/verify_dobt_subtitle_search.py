@@ -4,7 +4,7 @@ import shlex
 import time
 from pathlib import Path
 
-from capture_usage_screenshots import adb, screenshot, PACKAGE, OUT
+from capture_usage_screenshots import adb, screenshot, find_and_tap, PACKAGE, OUT
 from magnet_hash import canonical_hash
 
 QUERY = "中文字幕"
@@ -48,6 +48,40 @@ summary = {
     "with_heat": sum(bool(r.get("heat")) for r in valid),
     "with_file_count": sum(bool(r.get("fileCount")) for r in valid),
 }
+page1_hashes = {value for value in (canonical_hash(row.get("magnet", "")) for row in valid) if value}
+if int(state.get("totalPages") or 0) < 2:
+    raise SystemExit("dobt did not expose a second source page: " + json.dumps(state, ensure_ascii=False))
+find_and_tap("\u4e0b\u4e00\u9875")
+deadline = time.monotonic() + 90
+page2_state = {}
+while time.monotonic() < deadline:
+    try:
+        page2_state = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-check.json"))
+    except Exception:
+        page2_state = {}
+    if page2_state.get("page") == 2 and page2_state.get("complete"):
+        break
+    time.sleep(1)
+page2_results = [row for row in page2_state.get("results", []) if row.get("title") and row.get("magnet", "").startswith("magnet:?")]
+page2_hashes = {value for value in (canonical_hash(row.get("magnet", "")) for row in page2_results) if value}
+if page2_state.get("page") != 2 or not page2_state.get("complete") or not page2_hashes or not (page2_hashes - page1_hashes):
+    raise SystemExit("dobt page 2 did not show distinct magnet results: " + json.dumps({"state": page2_state, "page1": len(page1_hashes), "page2": len(page2_hashes)}, ensure_ascii=False))
+summary["page2_result_count"] = len(page2_results)
+summary["page2_unique_hash_count"] = len(page2_hashes)
+screenshot("dobt-subtitle-search-page-2.png")
+find_and_tap("\u4e0a\u4e00\u9875")
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
+    try:
+        returned = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-check.json"))
+    except Exception:
+        returned = {}
+    if returned.get("page") == 1 and returned.get("complete"):
+        break
+    time.sleep(1)
+if returned.get("page") != 1 or not returned.get("complete"):
+    raise SystemExit("dobt previous-page navigation did not restore page 1")
+summary["previous_page_restored"] = True
 source_path = OUT / "browser-dobt-subtitle.json"
 source = json.loads(source_path.read_text(encoding="utf-8")) if source_path.exists() else {}
 source_hashes = set(source.get("hashes", []))

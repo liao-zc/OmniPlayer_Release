@@ -15,7 +15,6 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -77,14 +76,6 @@ private const val PREFS_NAME = "player-settings"
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
-    private val localVideoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            startActivity(Intent(this, LocalMediaActivity::class.java).setDataAndType(uri, "video/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }
-    }
-
     private var magnetWebView: WebView? = null
     private var activeQuery = ""
     private var activeProvider = ""
@@ -377,12 +368,6 @@ class MainActivity : ComponentActivity() {
                                         Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
                                         }
                                     }
-                                    Card(cardModifier.clickable { localVideoPicker.launch(arrayOf("video/*")) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Text("▶", fontSize = 38.sp, color = teal)
-                                            Column { Text("本地视频", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("打开手机或平板中的视频", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
                                 }
                                 else {
                                     Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -395,12 +380,6 @@ class MainActivity : ComponentActivity() {
                                         Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                             Text("🧲", fontSize = 38.sp)
                                             Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
-                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { localVideoPicker.launch(arrayOf("video/*")) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Text("▶", fontSize = 38.sp, color = teal)
-                                            Column { Text("本地视频", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("打开手机或平板中的视频", style = MaterialTheme.typography.bodyMedium) }
                                         }
                                     }
                                 }

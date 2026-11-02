@@ -96,7 +96,10 @@ object LibraryStore {
 
     @Synchronized
     fun removeDownload(context: Context, source: String) {
-        write(context, DOWNLOADS, read(context, DOWNLOADS).filter { it.source != source })
+        val id = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)
+        write(context, DOWNLOADS, read(context, DOWNLOADS).filterNot {
+            if (id == null) it.source == source else it.source.contains("btih:$id", true)
+        })
     }
 
     @Synchronized

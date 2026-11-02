@@ -31,10 +31,9 @@ checks = {
         and node.get(ANDROID + "screenOrientation") is None
         for _, node in activities
     ),
-    "home opens a user-authorized video document":
-        "ActivityResultContracts.OpenDocument()" in main
-        and 'localVideoPicker.launch(arrayOf("video/*"))' in main
-        and "takePersistableUriPermission" in main,
+    "home keeps local-video browsing off the main page":
+        "本地视频" not in main
+        and 'localVideoPicker.launch(arrayOf("video/*"))' not in main,
     "local player reads selected document URI directly":
         "MediaItem.fromUri(uri)" in local
         and "PlayerView(context)" in local

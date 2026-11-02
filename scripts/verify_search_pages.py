@@ -28,7 +28,7 @@ def check_page(page, count, first_title):
     magnets = [row["magnet"] for row in rows]
     identities = [re.search(r"(?i)btih:([0-9a-f]{40})", link).group(1).lower() for link in magnets]
     assert len(identities) == len(set(identities)), "Duplicate BTIH is visible in a source page"
-    assert current.get("totalPages") == 3, current
+    assert current.get("totalPages") == 5, current
     if count:
         assert first_title in rows[0]["title"], rows[0]
         assert all("magnet:?xt=urn:btih:" in link for link in magnets)
@@ -65,6 +65,14 @@ three = check_page(3, 0, "")
 checks.append({"check": "source-empty-third-page-remains-navigable", "passed": True, "result_count": len(three["results"])})
 find_and_tap("上一页")
 check_page(2, 17, "nezha-p2-0.mp4")
+find_and_tap("下一页")
+check_page(3, 0, "")
+find_and_tap("下一页")
+check_page(4, 4, "extra page four 0")
+find_and_tap("下一页")
+check_page(5, 1, "extra page five")
+find_and_tap("上一页")
+check_page(4, 4, "extra page four 0")
 find_and_tap("返回搜索")
 require_visible("解析资源")
 checks.append({"check": "back-returns-to-search-home", "passed": True})

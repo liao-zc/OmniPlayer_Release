@@ -558,3 +558,17 @@ CI：[run 41271661430](https://github.com/liao-zc/OmniPlayer/actions/runs/412716
 | 5 | 软件更新说明为中文 | Release 工作流 notes 切换为中文 | 通过：v0.4.10 Release 正文已核对 |
 
 细节见[本轮搜索报告](search-adapters-current.md)。完整 CI [run 41277605315](https://github.com/liao-zc/OmniPlayer/actions/runs/41277605315) 成功并发布 v0.4.10；真实 Android 仿真器搜索返回 15 条，四项元数据覆盖均为 15/15。独立 Chromium 与 App 哈希集合对照仍在跑，未完成前不标为通过。
+
+## 2026-11-02 v0.4.20 新增需求点检
+
+| # | 用户要求 | 点检条件 | 当前状态 |
+|---:|---|---|---|
+| 1 | 主页移除本地视频入口 | 主页横屏/竖屏均无本地视频卡片或文件选择器；已下载/缓存媒体仍可从任务列表播放 | 代码已修改；待 Android CI |
+| 2 | 已加入下载后再次点击可取消，图标状态同步切换 | 下载状态用可观察任务状态驱动；取消后移出下载清单、白色图标恢复，可再次加入 | 代码已修改；待 Android CI |
+| 3 | 停止下载后播放仍可用 | 停止下载不销毁任务/元数据；已收取数据保留为缓存，正在播放时不暂停当前流 | 代码已修改；待受控 BT/模拟器验证 |
+| 4 | 下载和缓存列表单项暂停/继续 | 任务进行时仅显示暂停图标，暂停时仅显示继续图标；操作更新任务状态并可恢复 | 现有 UI/逻辑保留并纳入本轮回归；待 Android CI |
+| 5 | dobt 搜索结果支持五页及后续页 | 收集全部分页容器中的链接，正确解析本地化总页数，逐页往返无空白/错页；fixture 覆盖 5 页 | 代码与 fixture 已修改；待 Android WebView CI |
+| 6 | 缓存完成后再次播放秒开且不重扫节点 | 校验完整缓存路径；恢复播放不启动 BT 服务、不重新 announce，Media3/LibVLC 读本地文件 | 代码已修改；待受控素材计时验证 |
+| 7 | 本轮新增功能加入 CI、点检表、报告并发布 Release | 全量静态检查、Android instrumentation、模拟器分页与媒体库回归，所有失败归零后发布四 ABI APK | 本地点检：UTF-8、差异格式及 7 项源码断言通过；Android/Python CI 未运行；本地提交尚未推送，GitHub DNS/TLS 不可达，Release 未发布 |
+
+CI 入口：`scripts/run_full_ci.ps1 -PublishRelease`；新增 `scripts/verify_task_replay_controls.py`，搜索分页受控 fixture 扩展为 5 页。报告与 Release URL 在完成 Actions 后补记。

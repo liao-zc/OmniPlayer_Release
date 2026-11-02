@@ -113,20 +113,23 @@
   }
   function nextUrl() {
     const anchors = [...document.querySelectorAll('a[href]')];
-    const explicit = anchors.find(a => a.rel === 'next' || /\bnext\b/i.test(typeof a.className==='string'?a.className:''));
+    const pagers = [...document.querySelectorAll(pagerSelector)];
+    const inPager = a => !!a.closest(pagerSelector) || (a.closest('nav') && /page|分页|页码/i.test(`${a.closest('nav').className||''} ${a.closest('nav').getAttribute('aria-label')||''}`));
+    const explicit = anchors.find(a => inPager(a) && (a.rel === 'next' || /\bnext\b|下一页|下页|›|»/i.test(clean(`${a.textContent||''} ${typeof a.className==='string'?a.className:''} ${a.getAttribute('aria-label')||''}`))));
     if (explicit && !explicit.closest('[aria-disabled=true],.disabled')) {
       const u = new URL(explicit.href, location.href); if (/^https?:$/.test(u.protocol) && u.href !== location.href) return u.href;
     }
     const n = sourcePageNumber();
-    const numbered = anchors.find(a => a.closest('.pagination,.pager,.pages,.page-numbers') && parseInt(clean(a.textContent),10) === n+1);
+    const numbered = anchors.find(a => inPager(a) && parseInt(clean(a.textContent),10) === n+1);
     return numbered ? numbered.href : '';
   }
   function info() {
-    const pager=document.querySelector(pagerSelector), scope=pager||document;
-    const pages=[...scope.querySelectorAll('a[href]')].map(a=>({page:parseInt(clean(a.textContent),10),url:a.href})).filter(p=>p.page>0);
+    const pager=document.querySelector(pagerSelector), pagers=[...document.querySelectorAll(pagerSelector)], scope=pager||document;
+    const pagerAnchors=pagers.length?pagers.flatMap(node=>[...node.querySelectorAll('a[href]')]):[...scope.querySelectorAll('a[href]')];
+    const pages=[...new Map(pagerAnchors.map(a=>({page:parseInt(clean(a.textContent),10),url:a.href})).filter(p=>p.page>0).map(p=>[p.page,p])).values()];
     const totalText=clean(document.body.textContent||'');
     const totalMatch=/(?:total\s*)(\d+)\s*pages?/i.exec(totalText);
-    const last=[...scope.querySelectorAll('a[href]')].find(a=>/^last(?:\s*page)?$/i.test(clean(a.textContent||a.getAttribute('aria-label'))));
+    const last=pagerAnchors.find(a=>/^last(?:\s*page)?$|末页|最后一页/i.test(clean(a.textContent||a.getAttribute('aria-label'))));
     const lastParam=last&&(()=>{const params=new URL(last.href,location.href).searchParams;for(const key of ['page','p','pg','pageNo','pageNum']){const n=parseInt(params.get(key)||'',10);if(Number.isFinite(n)&&n>0)return n;}return 0;})();
     const current=currentPageNumber();
     let next=nextUrl(), mappedPages=pages, mappedTotal=0;
@@ -139,7 +142,8 @@
       else if(pagerNext) next=withAppPage(pagerNext,current+1);
       else next='';
     }
-    const explicitTotal=totalMatch?+(totalMatch[1]||totalMatch[2]):0;
+    const localizedTotal=/(?:共\s*)(\d+)\s*页/.exec(totalText)||/(\d+)\s*页(?:共|\/|$)/.exec(totalText);
+    const explicitTotal=totalMatch?+(totalMatch[1]||totalMatch[2]):localizedTotal?+localizedTotal[1]:0;
     const visibleLastPage=Math.max(0,...pages.map(p=>p.page));
     const totalPages=mappedTotal||explicitTotal||lastParam||visibleLastPage||(next?current+1:current);
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');

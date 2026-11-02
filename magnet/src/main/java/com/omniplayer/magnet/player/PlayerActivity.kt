@@ -269,10 +269,10 @@ class PlayerActivity : ComponentActivity() {
                                 Icon(Icons.Default.Cached, if (current.retainedCache) "取消缓存" else "缓存", tint = if (current.retainedCache) Color(0xFFE53935) else Color(0xFF263238))
                             }
                             IconButton(onClick = {
-                                if (current.download) TorrentTasks.cancel(current)
+                                if (current.download) TorrentTasks.stopDownload(current)
                                 else if (current.selected.isEmpty()) playerMessage = "请至少选择一个要下载的文件"
                                 else { releasePlayer(); TorrentTasks.download(current) }
-                            }, enabled = !current.cancelled) {
+                            }, enabled = !current.moving && !current.stopping && !current.clearing) {
                                 Icon(Icons.Default.Download, if (current.download) "取消下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
                             }
                             IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Default.Delete, "清除文件", tint = Color(0xFF263238)) }
