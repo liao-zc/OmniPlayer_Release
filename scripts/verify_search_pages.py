@@ -51,7 +51,7 @@ checks.append({"check": "source-page-one-all-37-results-no-local-cap", "passed":
 find_and_tap("下一页")
 two = check_page(2, 17, "nezha-p2-0.mp4")
 checks.append({"check": "source-page-two-all-17-results", "passed": True, "result_count": len(two["results"]), "source_total": two["totalPages"]})
-require_visible("第 2 / 3 页")
+require_visible("第 2 / 5 页", "当前第 2 页，共 5 页")
 find_and_tap("排序：匹配度")
 require_visible("大小")
 screenshot("sort-options-size.png")

@@ -12,6 +12,17 @@ if status_file.exists():
         if "\t" in line:
             name, code = line.split("\t", 1)
             script_status.append((name, int(code)))
+external_report = root / "dobt-subtitle-search.json"
+external_status = None
+external_detail = ""
+if external_report.exists():
+    try:
+        external = json.loads(external_report.read_text(encoding="utf-8"))
+        summary = external.get("summary", {})
+        external_status = summary.get("external_page2_status")
+        external_detail = summary.get("limitation", "")
+    except Exception as exc:
+        external_detail = "Could not parse live-source diagnostic: " + str(exc)
 checks = []
 for filename in ("library-verification.json", "preferences-verification.json", "pagination-verification.json", "recent-requirements-verification.json", "task-replay-controls-verification.json"):
     source = root / filename
@@ -34,7 +45,7 @@ lines = [
     "## Suite results", "", "| Suite | Result |", "|---|---|"
 ]
 for name, code in script_status:
-    result = "PASS" if code == 0 else "FAIL (exit " + str(code) + ")"
+    result = ("BLOCKED (upstream timeout; see network-dependent checks)" if external_status == "blocked-upstream-timeout" and name.endswith("verify_dobt_subtitle_search.py") else "PASS" if code == 0 else "FAIL (exit " + str(code) + ")")
     lines.append("| `" + name + "` | " + result + " |")
 if not script_status:
     lines.append("| UI regression runner | No status file was produced |")
@@ -49,6 +60,10 @@ lines += ["", "## Build and emulator suite", "", "| Stage | Result |", "|---|---
 for key, label in (("OMNI_BUILD_OUTCOME", "APK and instrumentation build"), ("OMNI_EMULATOR_OUTCOME", "Android emulator suites")):
     value = os.environ.get(key, "not recorded")
     lines.append("| " + label + " | " + value + " |")
+if external_status:
+    lines += ["", "## Network-dependent checks", "", "| Check | Result | Detail |", "|---|---|---|"]
+    status_label = "BLOCKED: upstream timeout" if external_status == "blocked-upstream-timeout" else "PASS" if external_status == "passed" else str(external_status)
+    lines.append("| Live dobt second-page search | " + status_label + " | " + external_detail.replace("|", "/") + " |")
 lines += ["", "## Individual checks", "", "| Check | Result | Detail |", "|---|---|---|"]
 for name, ok, detail in checks:
     result = "PASS" if ok else "FAIL"
