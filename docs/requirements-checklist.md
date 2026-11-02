@@ -590,3 +590,18 @@ CI：[run 41271661430](https://github.com/liao-zc/OmniPlayer/actions/runs/412716
 | 7 | 本轮新增功能加入 CI、点检表、报告并发布 Release | 全量静态检查、Android instrumentation、模拟器分页与媒体库回归，所有失败归零后发布四 ABI APK | 本地点检：UTF-8、差异格式及 7 项源码断言通过；Android/Python CI 未运行；本地提交尚未推送，GitHub DNS/TLS 不可达，Release 未发布 |
 
 CI 入口：`scripts/run_full_ci.ps1 -PublishRelease`；新增 `scripts/verify_task_replay_controls.py`，搜索分页受控 fixture 扩展为 5 页。报告与 Release URL 在完成 Actions 后补记。
+
+## v0.4.21 本轮新增点检（2026-11-02）
+
+| # | 需求 | 点检方法 | 状态 |
+|---|---|---|---|
+| 1 | 系统完成升级后不再反复打开安装器 | Android instrumentation 将已安装版本与待安装版本设为相同，验证协调清理并二次调用无重复提示 | 待 CI |
+| 2 | 最新版本已安装后删除 APK/.part，并隐藏立即安装入口 | 验证待安装路径、版本、下载 URL 和说明被清除，状态变为 installed | 待 CI |
+| 3 | 更新目标版本偏好缺失时仍可从 APK 文件名识别已安装包 | instrumentation 覆盖版本元数据缺失场景 | 待 CI |
+| 4 | dobt 源站页码对应 App 页码，结果只保留含磁力链接的资源 | Android WebView fixture：非标准 fenye 容器、源站第 1 页 next 指向第 2 页 | 待 CI；此前实站第二页曾超时 |
+| 5 | clg63 源站页码对应 App 页码，结果只保留含磁力链接的资源 | Android WebView fixture：pagebar 和源站第 2 页链接 | 待 CI；未以夹具代替实站结论 |
+| 6 | 下载/缓存任务行始终可暂停或继续，复选框与文字垂直对齐 | 静态回归 + Android 仿真器任务列表操作 | 待 CI |
+| 7 | 完整缓存重开使用校验通过的本地文件且不启动下载服务 | Android 仿真器本地缓存重播回归、服务启动断言 | 待 CI；秒播耗时需设备计时 |
+| 8 | 本轮 CI 点检入口可复跑且文档保持 UTF-8 | Actions 全工作流、README/报告编码检查 | 待 CI |
+
+本轮详情见 [v0.4.21 修复与验收报告](recent-fixes-v0.4.21.md)。实站分页受源站超时/反爬影响时，状态按未验证记录，不视为通过。

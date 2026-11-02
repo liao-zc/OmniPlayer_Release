@@ -18,14 +18,19 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
-    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>)
+    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null)
 
     @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
         val fixtures = listOf(
             Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
-                """<div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div><div class="result-card"><a class="action" title="[]" href="magnet:?xt=urn:btih:8888888888888888888888888888888888888888">磁力链接</a><span>文件名：中文字幕.第二集.1080p.mkv</span><span>大小：1.20GB</span></div>""",
-                "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"), Expected("中文字幕.第二集.1080p.mkv", "1.20GB"))
+                """<div class="fenye"><a class="current" href="?wd=x&page=1">1</a><a rel="next" href="?wd=x&page=2">Next</a></div><div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div><div class="result-card"><a class="action" title="[]" href="magnet:?xt=urn:btih:8888888888888888888888888888888888888888">磁力链接</a><span>文件名：中文字幕.第二集.1080p.mkv</span><span>大小：1.20GB</span></div>""",
+                "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"), Expected("中文字幕.第二集.1080p.mkv", "1.20GB")), expectedNextPage = "page=2"
+            ),
+            Fixture(
+                "clg63.top", "https://clg63.top/search?q=demo",
+                """<div class="pagebar"><a class="current" href="?q=demo&page=1">1</a><a href="?q=demo&page=2">2</a><a class="next" href="?q=demo&page=2">下一页</a></div><div class="result"><h3 class="file-title">Nezha.2025.1080p.mkv</h3><span>大小：2.3GB</span><a href="magnet:?xt=urn:btih:9999999999999999999999999999999999999999">磁力链接</a></div>""",
+                "", listOf(Expected("Nezha.2025.1080p.mkv", "2.3GB")), expectedNextPage = "page=2"
             ),
             Fixture(
                 "www.bdflixs.com", "https://www.bdflixs.com/?s=%E8%9C%98%E8%9B%9B%E4%BE%A0",
@@ -65,6 +70,7 @@ class SearchAdapterWebViewTest {
         val expectedCount = fixture.expected.size
         val done = CountDownLatch(expectedCount)
         val rows = Collections.synchronizedList(mutableListOf<JSONObject>())
+        val pageInfo = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
         val web = arrayOfNulls<WebView>(1)
         val bridge = object {
             @JavascriptInterface fun onResults(json: String) {
@@ -79,7 +85,7 @@ class SearchAdapterWebViewTest {
                     }
                 }
             }
-            @JavascriptInterface fun onPageInfo(@Suppress("UNUSED_PARAMETER") json: String) = Unit
+            @JavascriptInterface fun onPageInfo(json: String) { pageInfo.set(JSONObject(json)) }
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
@@ -100,6 +106,12 @@ class SearchAdapterWebViewTest {
         }
         try {
             assertTrue("${fixture.provider} WebView parser timed out; got=$rows", done.await(12, TimeUnit.SECONDS))
+            fixture.expectedNextPage?.let { expected ->
+                val info = pageInfo.get()
+                assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
+                assertEquals("${fixture.provider} app page must match source page", 1, info?.optInt("page"))
+                assertTrue("${fixture.provider} page count must include the next source page", (info?.optInt("totalPages") ?: 0) >= 2)
+            }
             return synchronized(rows) { rows.toList() }
         } finally {
             instrumentation.runOnMainSync {

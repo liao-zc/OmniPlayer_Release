@@ -17,6 +17,7 @@ object AppUpdater {
     private const val API = "https://api.github.com/repos/liao-zc/OmniPlayer/releases/latest"
 
     suspend fun latest(context: Context): Release? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        reconcileInstalledUpdate(context)
         val connection = URL(API).openConnection().apply {
             connectTimeout = 12_000; readTimeout = 12_000
             setRequestProperty("Accept", "application/vnd.github+json")
@@ -43,7 +44,36 @@ object AppUpdater {
         return 0
     }
 
+    /** Clear an installer left behind after Android has already installed that version. */
+    fun reconcileInstalledUpdate(context: Context): Boolean {
+        val prefs = SettingsStore.prefs(context)
+        val apkPaths = listOf("pending-update-apk", "update-apk-path").mapNotNull { prefs.getString(it, null) }.distinct()
+        val targetVersion = prefs.getString("update-version", null)?.removePrefix("v")?.takeIf { it.isNotBlank() }
+            ?: apkPaths.asSequence().mapNotNull { path -> Regex("(?i)OmniPlayer-([0-9]+(?:\\.[0-9]+)+)").find(File(path).name)?.groupValues?.get(1) }.firstOrNull()
+            ?: return false
+        val installedVersion = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty().removePrefix("v")
+        }.getOrDefault("")
+        if (installedVersion.isBlank() || compareVersions(installedVersion, targetVersion) < 0) return false
+
+        apkPaths.forEach { path ->
+                val apk = File(path)
+                runCatching { apk.delete() }
+                runCatching { File(apk.parentFile, apk.name + ".part").delete() }
+            }
+        prefs.edit().remove("pending-update-apk").remove("update-apk-path").remove("update-url")
+            .remove("update-version").remove("update-notes").putString("update-state", "installed")
+            .putLong("update-bytes", 0L).putLong("update-total", 0L).apply()
+        PendingUpdateInstaller.markInstalled()
+        UpdateInstallNotice.clear(context)
+        return true
+    }
+
     fun enqueue(context: Context, release: Release) {
+        if (compareVersions(installedVersion(context), release.version) >= 0) {
+            reconcileInstalledUpdate(context)
+            return
+        }
         val prefs = SettingsStore.prefs(context)
         val same = prefs.getString("update-url", null) == release.apkUrl
         val apkName = "OmniPlayer-${release.version}.apk"
@@ -82,6 +112,11 @@ object AppUpdater {
     }
 
     fun install(context: Context, apk: File) {
+        val targetVersion = SettingsStore.prefs(context).getString("update-version", null).orEmpty()
+        if (targetVersion.isNotBlank() && compareVersions(installedVersion(context), targetVersion) >= 0) {
+            reconcileInstalledUpdate(context)
+            return
+        }
         SettingsStore.prefs(context).edit().putString("pending-update-apk", apk.absolutePath).putString("update-state", "ready").apply()
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
             PendingUpdateInstaller.notePermissionPrompted()
@@ -90,6 +125,10 @@ object AppUpdater {
             runCatching { context.startActivity(permission) }
         } else runCatching { context.startActivity(installerIntent(context, apk)) }
     }
+
+    private fun installedVersion(context: Context): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    }.getOrDefault("0")
 }
 
 object UpdatePromptGate { @Volatile var promptedThisProcess = false }
@@ -99,7 +138,9 @@ object PendingUpdateInstaller {
     @Volatile private var permissionPromptedThisProcess = false
     fun resetForAppLaunch() { attemptedThisProcess = false; permissionPromptedThisProcess = false }
     fun notePermissionPrompted() { permissionPromptedThisProcess = true }
+    fun markInstalled() { attemptedThisProcess = true; permissionPromptedThisProcess = false }
     fun resume(activity: Activity) {
+        if (AppUpdater.reconcileInstalledUpdate(activity)) return
         if (attemptedThisProcess) return
         val prefs = SettingsStore.prefs(activity)
         val apk = prefs.getString("pending-update-apk", null)?.let(::File)?.takeIf { it.isFile && it.length() > 0L }

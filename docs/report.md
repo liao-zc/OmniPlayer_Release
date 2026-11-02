@@ -302,3 +302,7 @@ CI 生成的逐项截图与状态文件保存在 run 41220234864 的 `OmniPlayer
 按用户截图定位并修正四种来源的字段抽取：dobt 把磁力操作文案识别成文件名；BD、Pomo 详情磁力复用了文章标题；Pomo 的复制控件/相邻大小字段解析不完整；高清族需从单条资源表格行读取磁力和方括号大小。现在对 magnet 所在资源行单独提取名称、大小、磁力 URI；Pomo 支持 `data-url`、`data-clipboard-text` 和 `onclick`。收到搜索结果后，若先显示的是通用按钮文案，后续有效资源名会替换它。
 
 增加 Android WebView 仪器夹具，覆盖 dobt、BD、Pomo、高清族的 DOM 结构与文件名/大小对应关系；增加可复跑公网检查，搜索 dobt“中文字幕”和其余三站“蜘蛛侠”，每站保留结果 JSON 与截图。公网访问失败单独标记，不当作解析通过。详情见[当前搜索适配点检报告](search-adapters-current.md)和[历史需求清单](requirements-checklist.md)。全量 CI 与 Release 完成后，在本节补充运行链接和实际结果。
+
+## v0.4.21 更新安装、分页、任务控制与缓存复播
+
+本轮修复自动更新后的版本协调与安装包清理；补充 dobt/clg63 非标准分页识别和源站页码映射；持久化下载/缓存任务始终提供暂停/继续操作并统一行内垂直对齐；完整缓存重播绕过前台 BT 服务启动。新增更新协调 instrumentation 和 dobt/clg63 WebView fixture，并将需求纳入点检清单。当前代码和受控 fixture 结果不代表实站翻页或用户设备秒播已通过；最终 CI、模拟器与 Release 结论待本轮 GitHub Actions 完成后更新。详见 [v0.4.21 报告](recent-fixes-v0.4.21.md) 与 [需求清单](requirements-checklist.md)。

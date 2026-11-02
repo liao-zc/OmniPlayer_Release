@@ -43,11 +43,11 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(entries, key = { it.source }) { entry -> Card {
-                val taskId = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
-                val currentRate = taskId?.let { TorrentTasks.tasks[it]?.payloadRate } ?: 0
+                val taskId = TorrentTasks.taskIdForSource(entry.source)
+                val currentRate = TorrentTasks.tasks[taskId]?.payloadRate ?: 0
                 val compactTask = kind == "下载" || kind == "缓存"
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Row {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
                         val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
                         val rowTitle = if (compactTask) "${entry.title}  ${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${percent}%  ${compactRate(currentRate)}" else entry.title
@@ -63,11 +63,19 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             if (task != null) TorrentTasks.retryUnplayable(context, task)
                             onRefresh()
                         }) { Text("重新尝试") }
-                        if (compactTask) taskId?.let { id -> TorrentTasks.tasks[id]?.let { task ->
-                            IconButton(onClick = { if (task.paused) TorrentTasks.resume(task) else TorrentTasks.pause(task) }, enabled = !task.complete && !task.cancelled) {
-                                Icon(if (task.paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (task.paused) "继续任务" else "暂停任务")
+                        if (compactTask) {
+                            val task = TorrentTasks.tasks[taskId]
+                            val isPaused = task?.paused ?: entry.status.contains("暂停")
+                            IconButton(onClick = {
+                                val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, kind == "下载") }.getOrNull()
+                                if (resolved != null) {
+                                    if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)
+                                    onRefresh()
+                                }
+                            }, enabled = task?.complete != true && task?.cancelled != true) {
+                                Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, if (isPaused) "继续任务" else "暂停任务")
                             }
-                        } }
+                        }
                         TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
                         TextButton(onClick = { selected = setOf(entry.source); deleteData = kind == "缓存" || kind == "下载"; confirm = true }) { Text("删除") }
                     }

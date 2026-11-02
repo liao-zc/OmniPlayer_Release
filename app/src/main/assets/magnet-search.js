@@ -4,6 +4,7 @@
   const provider = __PROVIDER_JSON__;
   const searchQuery = __QUERY_JSON__;
   const articleProvider = /(bdflixs\.com|pomo\.mom|hdzu\.org)/i.test(provider);
+  const sourceNativeProvider = /(mg\.dobt\.cc|clg63\.top)/i.test(provider);
   const directProvider = /dobt\.cc/i.test(provider);
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
   function dismissAds() {
@@ -111,11 +112,18 @@
     for(const key of ['page','p','pg','pageNo','pageNum']){const n=parseInt(params.get(key)||'',10);if(Number.isFinite(n)&&n>0)return n;}
     const match=/\/page\/(\d+)/.exec(location.pathname);return match?parseInt(match[1],10):1;
   }
+  function inPager(a) {
+    if (a.closest(pagerSelector)) return true;
+    for (let node=a, depth=0; node && depth<5; node=node.parentElement,depth++) {
+      const marker=`${node.id||''} ${typeof node.className==='string'?node.className:''} ${node.getAttribute&&node.getAttribute('aria-label')||''}`;
+      if (/(?:^|[ _-])(page|pager|pagination|fenye|pagebar|pagenav|listnav)(?:$|[ _-])/i.test(marker)) return true;
+    }
+    return a.rel==='next'||a.rel==='prev'||/^(?:下一页|下页|后一页|next|›|»|>|末页|最后一页)$/i.test(clean(`${a.textContent||''} ${a.getAttribute('aria-label')||''}`));
+  }
   function nextUrl() {
     const anchors = [...document.querySelectorAll('a[href]')];
     const pagers = [...document.querySelectorAll(pagerSelector)];
-    const inPager = a => !!a.closest(pagerSelector) || (a.closest('nav') && /page|分页|页码/i.test(`${a.closest('nav').className||''} ${a.closest('nav').getAttribute('aria-label')||''}`));
-    const explicit = anchors.find(a => inPager(a) && (a.rel === 'next' || /\bnext\b|下一页|下页|›|»/i.test(clean(`${a.textContent||''} ${typeof a.className==='string'?a.className:''} ${a.getAttribute('aria-label')||''}`))));
+    const explicit = anchors.find(a => inPager(a) && (a.rel === 'next' || /\bnext\b|下一页|下页|后一页|›|»/i.test(clean(`${a.textContent||''} ${typeof a.className==='string'?a.className:''} ${a.getAttribute('aria-label')||''}`))));
     if (explicit && !explicit.closest('[aria-disabled=true],.disabled')) {
       const u = new URL(explicit.href, location.href); if (/^https?:$/.test(u.protocol) && u.href !== location.href) return u.href;
     }
@@ -124,8 +132,7 @@
     return numbered ? numbered.href : '';
   }
   function info() {
-    const pager=document.querySelector(pagerSelector), pagers=[...document.querySelectorAll(pagerSelector)], scope=pager||document;
-    const pagerAnchors=pagers.length?pagers.flatMap(node=>[...node.querySelectorAll('a[href]')]):[...scope.querySelectorAll('a[href]')];
+    const pagerAnchors=[...document.querySelectorAll('a[href]')].filter(inPager);
     const pages=[...new Map(pagerAnchors.map(a=>({page:parseInt(clean(a.textContent),10),url:a.href})).filter(p=>p.page>0).map(p=>[p.page,p])).values()];
     const totalText=clean(document.body.textContent||'');
     const totalMatch=/(?:total\s*)(\d+)\s*pages?/i.exec(totalText);
@@ -145,7 +152,7 @@
     const localizedTotal=/(?:共\s*)(\d+)\s*页/.exec(totalText)||/(\d+)\s*页(?:共|\/|$)/.exec(totalText);
     const explicitTotal=totalMatch?+(totalMatch[1]||totalMatch[2]):localizedTotal?+localizedTotal[1]:0;
     const visibleLastPage=Math.max(0,...pages.map(p=>p.page));
-    const totalPages=mappedTotal||explicitTotal||lastParam||visibleLastPage||(next?current+1:current);
+    const totalPages=mappedTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
     window.FreeMagnetResults.onPageInfo(JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
   }
@@ -212,7 +219,7 @@
     let dn=''; const m=/(?:[?&])dn=([^&]+)/i.exec(uri);
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
     const data=details(node,uri), old=metadata.get(uri);
-    const siteTitle=articleProvider||directProvider?providerFilename(node,uri):'';
+    const siteTitle=articleProvider||sourceNativeProvider?providerFilename(node,uri):'';
     const validTitle=resourceName(siteTitle)||resourceName(dn)||(!articleProvider?resourceName(title):'');
     const value={title:validTitle||resourceName(dn)||'待获取文件名',source:uri,sourceMatched:!!sourceMatched,...data};
     if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title==='待获取文件名')value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
@@ -228,11 +235,11 @@
       const row=resourceRow(a);
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
       const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.textContent,fallback].map(resourceName).find(Boolean)||'';
-      emit(uri,name,row || (doc!==document?doc.body:null),doc===document||articleProvider||directProvider);
+      emit(uri,name,row || (doc!==document?doc.body:null),doc===document||articleProvider||sourceNativeProvider);
     });
     const pattern=/magnet:\?[^"'<>\s]+/ig; let m;
     const html=doc.documentElement?doc.documentElement.outerHTML:'';
-    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document||articleProvider||directProvider);}}
+    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document||articleProvider||sourceNativeProvider);}}
   }
   window.__fmpScan=function(){
     if(window.__fmpStopped)return;dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;
@@ -250,7 +257,7 @@
       try{
         const tests={protocol:/^https?:$/.test(a.protocol),origin:a.origin===location.origin,
           different:a.href!==location.href,unvisited:!visited.has(a.href),
-          notPager:!a.closest('.pagination,.pager,.pages,.page-numbers'),
+          notPager:!a.closest('.pagination,.pager,.pages,.page-numbers')&&!inPager(a),
           notNext:a.rel!=='next'&&a.rel!=='prev',
           name:!/^(首页|上一页|下一页|上页|下页|返回|登录|注册|next|previous|\d+)$/i.test(clean(a.textContent)),
           text:clean(a.textContent||a.title).length>0};

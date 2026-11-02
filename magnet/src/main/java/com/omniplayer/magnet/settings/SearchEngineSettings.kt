@@ -35,7 +35,12 @@ object SearchEngineStore {
                     SearchProvider(row.optString("name"), row.optString("homepage"), row.optString("queryUrl").takeIf(String::isNotBlank))
                 } }
             }.getOrDefault(emptyList()).filter(::valid).take(10)
-            if (loaded.isNotEmpty()) return loaded
+            if (loaded.isNotEmpty()) {
+                val missingClg = builtInProviders.filter { it.name == "clg63.top" && loaded.none { row -> row.homepage.contains("clg63.top", true) } }
+                val upgraded = (loaded + missingClg).take(10)
+                if (upgraded.size != loaded.size) save(context, upgraded, prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME)
+                return upgraded
+            }
         }
         val legacyName = prefs.getString("custom-name", "")?.trim().orEmpty()
         val legacyUrl = prefs.getString("custom-url", "")?.trim().orEmpty()

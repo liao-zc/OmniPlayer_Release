@@ -11,15 +11,7 @@ import androidx.core.app.NotificationCompat
 class PackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val prefs = SettingsStore.prefs(context)
-        val installedVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("")
-        val apkVersion = prefs.getString("update-version", null).orEmpty()
-        // Keep the downloaded APK when this replacement was unrelated to the pending app update.
-        if (apkVersion.isNotBlank() && installedVersion.removePrefix("v") == apkVersion.removePrefix("v") && prefs.getString("update-state", "") == "ready") {
-            prefs.getString("update-apk-path", null)?.let { path -> runCatching { java.io.File(path).delete() } }
-            prefs.edit().remove("pending-update-apk").remove("update-apk-path").remove("update-url")
-                .remove("update-version").remove("update-notes").putString("update-state", "installed").apply()
-        }
+        AppUpdater.reconcileInstalledUpdate(context)
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         // Android 10+ may block an Activity launch from a background package

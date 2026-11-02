@@ -206,9 +206,27 @@ object TorrentTasks {
             task.download = true; task.retainedCache = true
         }
         persist()
+        // Reopening a complete verified file must stay entirely local. Starting
+        // the BT service here was re-announcing peers before the local player
+        // had even opened the cached file.
+        if (task.complete && allWantedFilesPresent(task)) {
+            task.cancelled = false
+            task.paused = true
+            task.queued = false
+            task.completionPaused = true
+            task.status = "缓存完成，等待本地播放"
+            persist()
+            return task
+        }
         val service = Intent(c, DownloadService::class.java)
         if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(service) else c.startService(service)
         return task
+    }
+
+    fun taskIdForSource(raw: String): String {
+        val source = normalizeMagnetUri(raw) ?: raw
+        Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(source)?.groupValues?.get(1)?.let { return it.lowercase() }
+        return MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
     }
     fun schedule() {
         if (!initialized) return
