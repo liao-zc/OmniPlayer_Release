@@ -301,6 +301,13 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PendingUpdateInstaller.resume(this)
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            UserDataBackup.restoreIfNeeded(this)
+            SettingsStore.root(this, download = true)
+            SettingsStore.root(this, download = false)
+            TorrentTasks.initialize(this)
+            TorrentTasks.migrateStorageRoots(this)
+        }
     }
 }
 

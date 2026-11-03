@@ -121,7 +121,10 @@ object TorrentTasks {
 
     fun initialize(c: Context) {
         context = c.applicationContext
-        if (initialized) return
+        if (initialized) {
+            restorePersistedTasks(c)
+            return
+        }
         initialized = true
         trackers = (trackers + TrackerDirectory.cached(context)).distinct()
         scope.launch {
@@ -136,9 +139,15 @@ object TorrentTasks {
                 }
             } }
         }
+        restorePersistedTasks(c)
+    }
+
+    /** Load state restored from shared storage after runtime storage access is granted. */
+    private fun restorePersistedTasks(c: Context) {
         val saved = runCatching { JSONArray(SettingsStore.prefs(c).getString("torrent-tasks", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
+            if (tasks.containsKey(row.getString("id"))) return@runCatching
             val task = TorrentTask(row.getString("id"), row.getString("source"), row.getString("title"),
                 SettingsStore.durableTaskPath(c, row.getString("folder")), row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))

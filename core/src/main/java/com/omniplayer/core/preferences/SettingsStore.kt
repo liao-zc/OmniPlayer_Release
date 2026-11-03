@@ -1,5 +1,6 @@
 package com.omniplayer.core
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import java.io.File
 import java.security.MessageDigest
@@ -10,8 +11,15 @@ object SettingsStore {
         c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir,
         if (download) "Downloads" else "Cache"
     )
-    private fun durableMediaBase(c: Context): File? = c.externalMediaDirs.firstOrNull()?.takeIf {
-        runCatching { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false)
+    private fun durableMediaBase(c: Context): File? {
+        val shared = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            c.externalMediaDirs.firstOrNull()
+        }
+        return shared?.takeIf {
+            runCatching { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false)
+        }
     }
 
     /** User media lives outside Android/data so it survives uninstall/reinstall. */
@@ -24,11 +32,13 @@ object SettingsStore {
         val key = if (download) "download-path" else "cache-path"
         val legacy = legacyRoot(c, download)
         val configured = prefs(c).getString(key, null)?.let(::File)
-        val appExternal = c.getExternalFilesDir(null)?.let { runCatching { it.canonicalFile }.getOrNull() }
+        val appOwnedRoots = (listOfNotNull(c.getExternalFilesDir(null)) + c.externalMediaDirs.filterNotNull())
+            .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (configured != null && runCatching { configured.canonicalFile != legacy.canonicalFile }.getOrDefault(true)) {
             val selected = runCatching { configured.canonicalFile }.getOrNull()
-            val isAppScoped = selected != null && appExternal != null &&
-                (selected == appExternal || selected.path.startsWith(appExternal.path + File.separator))
+            val isAppScoped = selected != null && appOwnedRoots.any {
+                selected == it || selected.path.startsWith(it.path + File.separator)
+            }
             if (!isAppScoped || durableMediaBase(c) == null) return configured
             val durable = durableRoot(c, download)
             if (relocateDirectory(configured, durable)) {

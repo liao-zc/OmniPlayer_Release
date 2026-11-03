@@ -18,6 +18,8 @@ run_probe() {
   local apk="$1" phase="$2" log="$3"
   adb install -r "$apk"
   adb install -r "$TEST_APK"
+  # CI grants the same special access requested from users by the app.
+  adb shell appops set "$APP_ID" MANAGE_EXTERNAL_STORAGE allow
   adb shell am instrument -w -e class "$METHOD" -e retentionPhase "$phase" "$RUNNER" \
     | tee "manual-shots/$log"
   grep -q 'OK (1 test)' "manual-shots/$log"

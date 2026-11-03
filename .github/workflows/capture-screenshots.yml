@@ -95,7 +95,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           emulator-boot-timeout: 600
           disable-animations: true
-          script: adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk; if [ "$FMP_TEST_MODE" = current-ui ]; then /usr/bin/python3 scripts/verify_current_ui.py; elif [ "$FMP_TEST_MODE" = user-resources ]; then /usr/bin/python3 scripts/verify_public_acceptance.py; elif [ "$FMP_TEST_MODE" = player-revision ]; then /usr/bin/python3 scripts/verify_player_revision.py; elif [ "$FMP_TEST_MODE" = performance ]; then /usr/bin/python3 scripts/verify_performance.py; elif [ "$FMP_TEST_MODE" = optimization ]; then /usr/bin/python3 scripts/verify_optimization.py; else /usr/bin/python3 scripts/verify_real_app.py; fi
+          script: adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell appops set com.freemangnetplayer MANAGE_EXTERNAL_STORAGE allow; adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk; if [ "$FMP_TEST_MODE" = current-ui ]; then /usr/bin/python3 scripts/verify_current_ui.py; elif [ "$FMP_TEST_MODE" = user-resources ]; then /usr/bin/python3 scripts/verify_public_acceptance.py; elif [ "$FMP_TEST_MODE" = player-revision ]; then /usr/bin/python3 scripts/verify_player_revision.py; elif [ "$FMP_TEST_MODE" = performance ]; then /usr/bin/python3 scripts/verify_performance.py; elif [ "$FMP_TEST_MODE" = optimization ]; then /usr/bin/python3 scripts/verify_optimization.py; else /usr/bin/python3 scripts/verify_real_app.py; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,6 +1,7 @@
 package com.omniplayer.core
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import android.system.Os
 import java.io.File
@@ -9,11 +10,16 @@ import java.io.File
 object UserDataBackup {
     private const val BACKUP_FOLDER = "OmniPlayer/Recovery/shared_prefs"
 
-    private fun isAvailable(context: Context): Boolean = context.externalMediaDirs.firstOrNull()?.let {
+    private fun storageBase(context: Context): File? = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+        Environment.getExternalStorageDirectory()
+    } else {
+        context.externalMediaDirs.firstOrNull()
+    }
+    private fun isAvailable(context: Context): Boolean = storageBase(context)?.let {
         runCatching { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false)
     } ?: false
 
-    private fun backupDirectory(context: Context): File? = context.externalMediaDirs.firstOrNull()?.let { File(it, BACKUP_FOLDER) }
+    private fun backupDirectory(context: Context): File? = storageBase(context)?.let { File(it, BACKUP_FOLDER) }
 
     /** Snapshot all SharedPreferences after an Activity leaves the foreground. */
     fun snapshot(context: Context): Int {

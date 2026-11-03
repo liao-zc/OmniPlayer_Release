@@ -18,9 +18,8 @@ class UserDataInstallProbeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val phase = InstrumentationRegistry.getArguments().getString("retentionPhase") ?: return
         val prefs = context.getSharedPreferences("player-settings", Context.MODE_PRIVATE)
-        val mediaBase = context.externalMediaDirs.first()
-        val durableDownload = File(mediaBase, "OmniPlayer/Downloads/OmniPlayerTasks/install-probe")
-        val durableCache = File(mediaBase, "OmniPlayer/Cache/OmniPlayerTasks/install-probe")
+        val durableDownload = File(SettingsStore.durableRoot(context, download = true), "OmniPlayerTasks/install-probe")
+        val durableCache = File(SettingsStore.durableRoot(context, download = false), "OmniPlayerTasks/install-probe")
         val downloadedFile = File(durableDownload, "downloaded.bin")
         val cachedFile = File(durableCache, "cached.bin")
         val playlist = File(context.filesDir, "iptv-sources/install-probe.m3u")

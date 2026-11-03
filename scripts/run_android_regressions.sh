@@ -4,6 +4,8 @@
 # split incorrectly by the action's wrapper.
 set +e
 mkdir -p manual-shots
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell appops set com.freemangnetplayer MANAGE_EXTERNAL_STORAGE allow
 adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk
 install_code=$?
 instrumentation_code=125
