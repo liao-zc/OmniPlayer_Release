@@ -95,7 +95,7 @@
     return filenameText(clone.textContent)||uriName;
   }
   let running = false, pending = 0; const linkErrors=[]; const metadata = new Map();
-  const pagerSelector='.pagination,.pager,.pages,.page-numbers';
+  const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar';
   function currentPageNumber() {
     const appPage=new URL(location.href).searchParams.get('__fmp_app_page');
     if(appPage&&Number.isFinite(parseInt(appPage,10))&&parseInt(appPage,10)>0)return parseInt(appPage,10);
