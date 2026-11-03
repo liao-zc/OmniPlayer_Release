@@ -1,1 +1,66 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.30 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.5rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7}</style></head><body><h1>OmniPlayer v0.4.30 点检报告</h1><p>本轮覆盖 3 项要求：确认 dobt 源站分页状态、调整播放器按钮顺序、审查并实施安全的 BT 调度与状态写入优化。工作簿包含 70 项功能需求、272 个需求子项测试及 20 个集成测试。十条指定公网磁力样本仍按此前要求排除。</p><table><thead><tr><th>点检项</th><th>实现/结论</th><th>验证</th><th>结果</th></tr></thead><tbody><tr><td>dobt 分页</td><td>支持 javascript:void(0) 页码并在原 WebView 中点击源站分页控件；识别 layui 当前页；有效下一页控件覆盖源站过期总页数，并可继续到可见窗口外的页码。受控夹具改为仅 JavaScript 分页，可从第 1 页连续到第 8 页并返回。实站结果将在 CI 中记录。</td><td>CI JS-only 分页 fixture 与 Android WebView；实站 dobt 第 2 页及返回第 1 页的同设备流程。</td><td>待本次全量 CI 和实站分页。</td></tr><tr><td>播放器图标顺序</td><td>标准播放器和浮层控制栏均将“上一个文件”图标移动到最前，位于快退之前。</td><td>两份布局资源的顺序断言及 Android UI 回归。</td><td>待本次全量 CI。</td></tr><tr><td>分片预取</td><td>把紧急预取上限约束为最多 64 MiB，当前读取片仍是最高优先级；首片校验后保持顺序下载标记；用户跳转时重设顺序起点并将目标片置为最高优先级，保留 MKV 尾部索引及随机跳转读取。</td><td>代码策略断言、受控 BT 构建/播放回归。</td><td>待本次全量 CI；公网吞吐受节点、做种和网络影响。</td></tr><tr><td>低速节点发现</td><td>连接存在且有效载荷持续低于 1 KiB/s 达 15 秒后补做 DHT 查询，低速查询间隔 15 秒；无节点或完全停滞沿用 6 秒发现间隔。</td><td>代码策略断言及受控 BT fixture。</td><td>待本次全量 CI。</td></tr><tr><td>Tracker 回退</td><td>依次尝试 4 个 HTTPS 列表源；全部失败时保留内置 Tracker 和已缓存列表。</td><td>静态策略断言、应用构建。</td><td>待本次全量 CI。</td></tr><tr><td>状态写入负载</td><td>Peer 快照改为 30 秒一次；低速已知 Peer 重连节奏保留 10 秒；任务/历史/缓存库同步改为 2.5 秒一次，任务完成时立即同步；持久化关键用户操作逻辑不变。</td><td>静态策略断言、受控 BT/任务管理回归。</td><td>待本次全量 CI。</td></tr></tbody></table><p>发布、CI 运行号及真实 dobt 结果将在全量 GitHub Actions 完成后补录。此报告不把公网速度或缺少做种的资源描述为代码可保证的结果。</p></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmniPlayer v0.4.30 点检报告</title>
+  <style>
+    body { font: 16px/1.65 system-ui, sans-serif; max-width: 1050px; margin: 2rem auto; padding: 0 1.25rem; color: #222; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    td, th { border: 1px solid #ccd2d8; padding: .55rem; text-align: left; vertical-align: top; }
+    th { background: #eef2f5; }
+    code { background: #f2f4f7; }
+  </style>
+</head>
+<body>
+  <h1>OmniPlayer v0.4.30 点检报告</h1>
+  <p>本轮完成 dobt 搜索分页修复、播放器“上一个文件”图标顺序调整，以及 BT 分片调度、低速节点补查、Tracker 回退和状态写入优化。需求工作簿包含 70 项功能需求、272 个需求子项测试和 20 个集成测试，共 292 条测试记录。此前指定的十条公网磁力样本按要求不纳入本轮验收。</p>
+
+  <h2>功能点检</h2>
+  <table>
+    <thead><tr><th>点检项</th><th>实现与验证结果</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>dobt 搜索分页</td>
+        <td>支持源站 JavaScript 页码和下一页控件，识别 layui 当前页；下一页控件存在时，不会被源站过期的总页数限制。受控分页从第 1 页翻至第 8 页并返回。CI 实站使用“中文字幕”验证：第 1 页有 15 条唯一结果，第 2 页有 15 条不同结果，并成功返回第 1 页。</td>
+        <td>通过。此前“只显示五页且第二页无法显示”的问题已在受控分页和 dobt 实站流程中复测通过。</td>
+      </tr>
+      <tr>
+        <td>播放器图标顺序</td>
+        <td>标准播放器和浮层控制栏的“上一个文件”图标均位于快退按钮之前；执行布局顺序断言和 Android UI 回归。</td>
+        <td>通过。</td>
+      </tr>
+      <tr>
+        <td>分片预取与播放调度</td>
+        <td>紧急预取以字节数限制，最多 64 MiB；当前读取片保持最高优先级。首片校验后继续顺序下载，用户跳转后立即优先请求目标片并从该位置继续顺序缓存，同时保留随机读取及 MKV 尾部索引处理。</td>
+        <td>通过代码策略检查、受控 BT fixture 和 Android 回归。</td>
+      </tr>
+      <tr>
+        <td>低速节点发现</td>
+        <td>连接持续存在但有效载荷低于 1 KiB/s 达 15 秒后，补做 DHT 查询；低速补查间隔为 15 秒。无 Peer 或停滞时沿用 6 秒发现间隔。</td>
+        <td>通过策略检查及受控 BT fixture。</td>
+      </tr>
+      <tr>
+        <td>Tracker 回退</td>
+        <td>按顺序尝试 4 个 HTTPS Tracker 列表源；来源不可用时保留内置和已缓存列表。</td>
+        <td>通过策略检查及构建。</td>
+      </tr>
+      <tr>
+        <td>状态持久化负载</td>
+        <td>Peer 快照每 30 秒写入一次；任务、历史和缓存库每 2.5 秒同步一次，任务完成时立即同步；已知低速 Peer 的 10 秒重连节奏保留。</td>
+        <td>通过策略检查、受控 BT 和任务管理回归。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>CI 与发布</h2>
+  <ul>
+    <li>全量 GitHub Actions：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41632961360">运行 41632961360</a>，提交 <code>229e057b0d2c3a762b7d4f245cfb47bb71cf46b6</code>，结论：成功。</li>
+    <li>需求工作簿一致性：70 项需求、272 个细分用例和 20 个集成用例全部通过检查。</li>
+    <li>分页 UI 回归：受控源站 1 至 8 页来回翻页、去重及返回检查通过；dobt 实站第 2 页与返回第 1 页检查通过。</li>
+    <li>Android 构建、仪器测试、受控 BT fixture、播放器布局回归及发布步骤均通过。</li>
+    <li>GitHub Release：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.30">v0.4.30</a>，包含 arm64-v8a、armeabi-v7a、x86、x86_64 APK、APK 大小清单和 SHA-256 清单。</li>
+  </ul>
+  <p>BT 的实际下载和播放速度仍由可用 Peer、做种状况和网络链路决定；代码调整能改善请求优先级、发现和调度，不能保证公网资源达到固定速度。</p>
+</body>
+</html>
