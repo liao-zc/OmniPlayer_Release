@@ -17,6 +17,9 @@
 <tr><td>M18 单击暂停/恢复（TC-053.3、TC-053.4）</td><td><code>FullscreenPlaybackGesture.tap()</code>、<code>PlayerActivity.requestPlayback()</code></td><td><code>tc053_3_tapWhilePlayingPauses()</code>、<code>tc053_4_tapWhilePausedResumes()</code></td><td>单击依据当前播放意图切换状态</td></tr>
 <tr><td>M18 短滑/竖滑过滤（TC-053.5）</td><td><code>FullscreenPlaybackGesture.isHorizontalSwipe()</code></td><td><code>tc053_5_shortOrVerticalSwipeDoesNotSeek()</code></td><td>小于阈值或以纵向为主的手势不触发 seek</td></tr>
 <tr><td>M18 起点/终点保护（TC-053.6、TC-053.7）</td><td><code>FullscreenPlaybackGesture.rewindTarget()</code>、<code>forwardTarget()</code></td><td><code>tc053_6_rewindClampsAtVideoStart()</code>、<code>tc053_7_forwardClampsAtVideoEnd()</code></td><td>目标时间不越过零点或已知总时长</td></tr>
+<tr><td>完整缓存文件再次播放优先读本地数据</td><td><code>TorrentTasks.playFile()</code>、<code>playLocalFile()</code>、<code>StoredVideos.verifiedLocalFile()</code>、<code>PlayerActivity.startPlayback()</code></td><td><code>scripts/verify_library_revision.py</code>；完整审计 Android 15 受控 BT 回归</td><td>文件完整且通过磁盘长度校验时选择本地路径，不重新启动 BT 流；单文件本地播放不暂停仍在运行的其他下载</td></tr>
+<tr><td>收藏再次点击可取消且按同一文件去重</td><td><code>PlayerActivity.toggleFavorite()</code>、<code>isFavoriteLink()</code>、<code>LibraryStore.removeFavoriteBySource()</code></td><td><code>scripts/verify_preferences_revision.py</code></td><td>使用 BTIH 与文件序号识别同一资源；取消时删除实际持久化的记录</td></tr>
+<tr><td>旧版升级与卸载重装数据保留</td><td><code>UserDataInstallProbeTest.installationDataProbe()</code>、<code>SettingsStore.root()</code>、<code>durableRoot()</code>、<code>UserDataBackup.snapshot()</code></td><td><code>scripts/verify_uninstall_reinstall.sh</code>；三个 instrumentation 阶段</td><td>验证 v0.4.20 旧版播种、原位升级迁移和卸载重装后的媒体、设置、收藏、缓存索引恢复</td></tr>
 </tbody></table>
 <p>应用结构继续按 Gradle feature 分层：<code>app</code> 组合入口，<code>core</code> 提供共享能力，<code>magnet</code> 和 <code>live</code> 分别维护各自业务。磁力播放器的纯手势决策不依赖 Android View；Activity 只把手势事件转成策略输入，再执行 seek。后续拆分复杂行为时沿用此模式，并在同一变更中同步更新功能点、TC、测试入口和本映射表。</p>
 <h2>验证边界</h2>

@@ -1,28 +1,34 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OmniPlayer v0.4.28 点检报告</title>
-<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.92em}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7;padding:.1rem .25rem}a{color:#075d9c}</style></head><body>
+<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.92em}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7;padding:.1rem .25rem}a{color:#075d9c}</style>
+</head><body>
 <h1>OmniPlayer v0.4.28 功能点检报告</h1>
+<p>点检日期：2026-11-03。代码提交 <code>e65417bc4a7109a0b9675c71c6866b52deb8b5ea</code>。本报告根据该提交的 GitHub Actions 实际结果更新。</p>
 <h2>需求与用例范围</h2>
 <p>需求表包含 67 项当前有效需求，拆为 246 个独立验收子项；另有 20 个集成回归用例，共 266 条 CI 用例。用户指定的十条公网磁力样本按要求不纳入自动化用例。</p>
 <p>清单：<a href="requirements-checklist.html">HTML 点检索引</a>；<a href="需求清单与CI测试集.xlsx">Excel 需求与用例矩阵</a>；<a href="code-test-traceability.html">代码函数与用例映射</a>。</p>
-<h2>本轮修改</h2>
-<ul><li>缓存复播先按已选文件与磁盘实际内容判断完整度，再决定是否启动 BT 服务；切换到已验证缓存文件直接使用本地路径。</li>
-<li>存储迁移在系统不允许目录重命名时采用逐文件复制和 SHA-256 校验，校验完成后才删除旧文件；升级探针会输出迁移路径和文件存在状态。</li>
-<li>磁力狗分页测试等待独立的分页诊断回调，避免和最后一个搜索结果竞争。</li>
-<li>应用版本 0.4.28 / versionCode 69，Release 说明配置为中文。</li></ul>
-<h2>验证记录</h2>
-<table><thead><tr><th>检查范围</th><th>结果</th><th>说明</th></tr></thead><tbody>
-<tr><td>源码、架构、需求 Excel 与文档静态审计</td><td>通过</td><td>全量审计 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41586080999">41586080999</a> 的静态检查与 APK/instrumentation 构建通过；HTML 文档检查 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41586062437">41586062437</a> 通过。</td></tr>
-<tr><td>Android instrumentation</td><td>通过</td><td>Android 15 模拟器完成 45 个测试，磁力狗及其他引擎的文件名/大小提取和分页测试通过。</td></tr>
-<tr><td>架构 Android 回归</td><td>通过</td><td>run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41586062508">41586062508</a> 的组件边界、编译和模拟器测试全部通过。</td></tr>
-<tr><td>旧版升级及卸载重装数据保留</td><td>未通过，修复后待重跑</td><td>run 41586080999 在 v0.4.20 到候选版的保留探针未找到目标共享目录中的种子文件。已补充校验式目录复制回退及迁移路径诊断，尚待 CI 再验。</td></tr>
-<tr><td>缓存完成后本地复播</td><td>未通过，修复后待重跑</td><td>run 41586080999 显示文件字节已完整，但恢复播放时任务先进入网络流。已改为依据实际磁盘文件完整度决定服务启动，并在已缓存文件切换时直接使用本地文件。</td></tr>
-<tr><td>其余 UI、旋转、更新、任务与数据管理点检</td><td>部分通过，待全量复跑</td><td>本轮播放器及旋转等静态和运行断言有通过记录；最终结论以修复后完整 CI 为准。</td></tr>
-<tr><td>十条指定公网磁力验收</td><td>未纳入</td><td>按用户要求排除。受控本地做种用于可重复验证缓存、播放和文件切换，不替代公网样本验收。</td></tr>
-<tr><td>GitHub Release 与 APK</td><td>尚未发布</td><td>发布步骤要求完整 CI 全绿；失败时不会发布。最终报告会补入成功 run、APK 和 Release 地址。</td></tr>
+<h2>本轮修复</h2>
+<ul>
+<li>完整缓存视频的所有播放入口优先使用经过文件大小和本地磁盘检查的路径；再次打开不重启 BT 流，也不重新寻找节点。仍在下载其他文件时不会因单个文件本地播放而暂停整个任务。</li>
+<li>收藏切换按 BTIH 与文件序号识别同一资源，并移除实际存储的收藏记录，避免链接参数顺序变化造成重复或无法取消。</li>
+<li>卸载/重装探针可兼容 v0.4.20 旧 APK 与新版本 API，并分别检查升级迁移、卸载后媒体文件、设置和列表数据恢复。</li>
+</ul>
+<h2>CI 点检结果</h2>
+<table><thead><tr><th>检查范围</th><th>结果</th><th>实际证据</th></tr></thead><tbody>
+<tr><td>静态审计、需求工作簿、文档校验与构建</td><td>通过</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597237929">完整审计 run 41597237929</a>：仓库/架构检查、67 项需求和 266 条测试映射、HTML 文档校验、APK 与 instrumentation APK 构建通过。</td></tr>
+<tr><td>Android instrumentation</td><td>通过</td><td>Android 15 模拟器执行 45 项 instrumentation 测试，全部通过。</td></tr>
+<tr><td>旧版升级与卸载重装数据保留</td><td>通过</td><td>同一模拟器完整执行 v0.4.20 数据播种、原位升级迁移和卸载重装恢复；三个探针阶段均返回 <code>OK (1 test)</code>。</td></tr>
+<tr><td>完整缓存本地复播与 BT 活动</td><td>通过</td><td><code>verify_library_revision.py</code> 返回 0；验证缓存记录重启后可见、再次播放使用本地文件且启动耗时低于 8 秒、完整缓存任务不再启动流式读取。</td></tr>
+<tr><td>收藏/取消、缓存/下载、播放器与旋转</td><td>通过</td><td><code>verify_preferences_revision.py</code>、播放器 UI 与任务回归脚本返回 0；含收藏二次点击取消、全屏控制、拖动 seek、手势、任务列表及屏幕旋转检查。</td></tr>
+<tr><td>磁力搜索分页、去重与排序</td><td>受控回归通过；公网源部分受阻</td><td>本地多页站点夹具验证源站页码映射、无结果数量上限、BTIH 去重、大小排序、上下页及返回；磁力狗第 2 页实时请求遇到上游超时，首屏和下一页控件可见。公网超时不计为应用实现通过或失败。</td></tr>
+<tr><td>其余 UI、更新、任务和媒体管理</td><td>通过</td><td>全量 UI runner 各脚本状态为 0；更新流程 14 项检查通过；主屏旋转、偏好设置、收藏下载、缓存删除、暂停/继续、历史列表与播放手势回归通过。</td></tr>
+<tr><td>架构 Android 回归</td><td>通过</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597207407">run 41597207407</a>：模块边界、编译及 Android 模拟器回归通过。</td></tr>
+<tr><td>十条指定公网磁力资源</td><td>未纳入本轮</td><td>按用户此前要求排除；受控本地种子仅用于可重复验证分片、播放、任务和缓存行为，不替代这十条公网资源验收。</td></tr>
 </tbody></table>
-<h2>CI 工作流</h2>
-<p><a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">完整审计、Android 模拟器回归及 APK/Release</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/docs.yml">HTML 文档校验</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/refactor-regression.yml">架构 Android 回归</a>。</p>
-<p>此报告明确保留失败和待重测项，不把未完成或未通过的点标为通过。报告不复用旧版本截图；需要画面证据时，使用通过的 0.4.28 CI 构建附件。</p>
+<h2>Release 与安装包</h2>
+<p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.28">OmniPlayer v0.4.28 GitHub Release</a> 已由上述全绿完整审计发布。Release 包含 arm64-v8a、armeabi-v7a、x86、x86_64 四种 APK 及 <code>SHA256SUMS</code>。本地 arm64 APK 的 SHA-256：<code>33f0ade9753448919d01a342d3963ab5edd5546ce363430c0df496d5214425ac</code>。</p>
+<h2>工作流与边界</h2>
+<p><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597237929">完整审计、Android 模拟器回归及 Release</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597207407">架构 Android 回归</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/docs.yml">HTML 文档校验工作流</a>。</p>
+<p>真实公网磁力狗第 2 页受到上游访问超时影响，已单独记录；其翻页实现由受控多页站点回归覆盖。十条指定公网磁力不在本轮验收范围内。其余已列回归均来自全绿 run 的真实执行结果。</p>
 </body></html>
