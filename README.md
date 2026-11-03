@@ -21,7 +21,7 @@ OmniPlayer 是 Android 磁力资源播放器与 IPTV 直播播放器。应用由
 
 已将历史聊天中的最新有效需求拆成单点，并逐点关联 CI 检查，排除了用户指定的 10 条磁力样本验收。
 
-- [Excel：需求清单与 CI 测试集](docs/需求清单与CI测试集.xlsx)（66 个功能点、20 组测试）
+- [Excel：需求清单与 CI 测试集](docs/需求清单与CI测试集.xlsx)（66 个功能点、86 条测试用例：66 条逐项用例 + 20 条集成回归）
 - [功能点检状态与本轮报告](docs/report.md)
 - [CI 回归入口](scripts/run_full_ci.ps1)
 

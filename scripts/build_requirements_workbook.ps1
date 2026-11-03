@@ -12,8 +12,8 @@ G05|产品与通用|背景颜色|可改背景；颜色名称、圆形预览与�
 G06|产品与通用|屏幕旋转|主页、设置、搜索、播放、直播和列表均适配横竖屏。|CI-06,CI-13|部分页面有运行检查；全部页面仍需截图巡检
 G07|产品与通用|应用图标|青绿色背景、无英文标记的 OmniPlayer 图标。|CI-01|资源存在性可静态检查；桌面显示待设备确认
 G08|产品与通用|软件说明|版本号与实际构建一致；软件说明独立于通用设置，发布说明用中文。|CI-15|构建版本可检查；远端版本待 Release
-G09|产品与通用|更新下载控制|自动/手动检查；下载显示进度，支持断点续传、暂停和继续。|CI-14|部分更新流有测试；本机未执行
-G10|产品与通用|安装更新闭环|下载后提供系统安装确认；安装成功不重复弹安装器，旧安装包可清理。|CI-14|安装状态仪器测试已配置；待 CI
+G09|产品与通用|更新下载控制|自动/手动检查；下载显示进度，支持断点续传、暂停和继续。|CI-15|部分更新流有测试；本机未执行
+G10|产品与通用|安装更新闭环|下载后提供系统安装确认；安装成功不重复弹安装器，旧安装包可清理。|CI-15|安装状态仪器测试已配置；待 CI
 G11|产品与通用|用户数据保留|升级/重装后保留设置、收藏、历史、任务记录、缓存和下载；保持目录及签名兼容。|CI-16|迁移/恢复测试已配置；待 CI
 G12|产品与通用|路径选择器导航|选择缓存、下载、字体和 M3U 文件时有应用内返回/取消，并支持系统返回。|CI-06,CI-07|静态和 UI 检查部分覆盖
 L01|电视直播|默认直播源|默认使用 testingcf IPTV_ALL；iptv-org 保留为非默认备用源。|CI-08|源码有默认项；实站质量未验证
@@ -96,7 +96,48 @@ CI-18|矩阵文档校验|scripts/verify_requirements_workbook.py|Workbook结构�
 CI-19|发布|scripts/verify_apk_abi.py; gh release create|四ABI APK检查、校验和、版本与中文发布说明|workflow_dispatch publish_release=true|仅CI全绿后运行
 CI-20|公共BT网络验收|Controlled torrent fixture; native diagnostics|用自控种子验证元数据、有效数据、播放起始和速度指标|专项工作流，非本轮自动放行条件|排除用户指定的10条磁力链接测试
 '@
-$tests = $testsText | ConvertFrom-Csv -Delimiter '|'
+$testGroups = $testsText | ConvertFrom-Csv -Delimiter '|'
+$originalMappings = @{}
+$testCases = @()
+$caseIndex = 0
+foreach ($requirement in $requirements) {
+    $originalIds = @($requirement.'关联测试ID'.Split(',') | ForEach-Object { $_.Trim() })
+    $originalMappings[$requirement.ID] = $originalIds
+    $groups = @($testGroups | Where-Object { $originalIds -contains $_.'测试ID' })
+    $caseIndex++
+    $caseId = 'TC-{0:D3}' -f $caseIndex
+    $integrationIds = @($originalIds | ForEach-Object {
+        $groupNumber = [int]($_ -replace '^CI-', '')
+        'IT-{0:D2}' -f $groupNumber
+    })
+    $requirement.'关联测试ID' = (@($caseId) + $integrationIds) -join ','
+    $testCases += [pscustomobject]@{
+        '测试ID' = $caseId
+        '关联需求ID' = $requirement.ID
+        '模块' = $requirement.模块
+        '测试用例' = $requirement.功能点
+        '测试入口' = (($groups | ForEach-Object { $_.'入口/测试' } | Select-Object -Unique) -join '；')
+        '验收检查' = $requirement.最新需求简述
+        'CI执行组' = ($originalIds -join ',')
+        '执行与边界' = (($groups | ForEach-Object { $_.'类型与边界' } | Select-Object -Unique) -join '；')
+    }
+}
+foreach ($group in $testGroups) {
+    $groupNumber = [int]($group.'测试ID' -replace '^CI-', '')
+    $integrationId = 'IT-{0:D2}' -f $groupNumber
+    $mappedRequirements = @($requirements | Where-Object { $originalMappings[$_.ID] -contains $group.'测试ID' } | ForEach-Object ID)
+    if ($mappedRequirements.Count -eq 0) { $mappedRequirements = @($requirements | ForEach-Object { $_.ID }) }
+    $testCases += [pscustomobject]@{
+        '测试ID' = $integrationId
+        '关联需求ID' = ($mappedRequirements -join ',')
+        '模块' = $group.模块
+        '测试用例' = $group.模块 + '集成回归'
+        '测试入口' = $group.'入口/测试'
+        '验收检查' = $group.'检查内容'
+        'CI执行组' = $group.'测试ID'
+        '执行与边界' = $group.'类型与边界'
+    }
+}
 
 function Escape-Xml([string]$value) { [System.Security.SecurityElement]::Escape($value) }
 function Column-Name([int]$number) {
@@ -107,7 +148,8 @@ function Column-Name([int]$number) {
 function Build-Sheet($rows, [string[]]$columns) {
     $xml = [System.Text.StringBuilder]::new()
     [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="30"/><cols>')
-    $widths = if ($columns.Count -eq 6) { @(10,16,24,62,28,32) } else { @(12,18,45,54,35,42) }
+    if ($columns.Count -eq 6) { $widths = @(10,16,24,62,28,32) }
+    else { $widths = @(12,18,16,28,46,58,18,42) }
     for ($i = 0; $i -lt $columns.Count; $i++) { [void]$xml.Append('<col min="').Append($i + 1).Append('" max="').Append($i + 1).Append('" width="').Append($widths[$i]).Append('" customWidth="1"/>') }
     [void]$xml.Append('</cols><sheetData>')
     $matrix = @(); $matrix += ,$columns
@@ -137,7 +179,7 @@ function Add-ZipText($archive, [string]$path, [string]$content) {
 }
 
 $reqColumns = @('ID','模块','功能点','最新需求简述','关联测试ID','源码点检')
-$testColumns = @('测试ID','模块','入口/测试','检查内容','CI执行位置','类型与边界')
+$testColumns = @('测试ID','关联需求ID','模块','测试用例','测试入口','验收检查','CI执行组','执行与边界')
 $outPath = Join-Path $PSScriptRoot '..\docs\需求清单与CI测试集.xlsx'
 $outPath = [IO.Path]::GetFullPath($outPath)
 if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
@@ -154,6 +196,6 @@ Add-ZipText $archive 'xl/workbook.xml' $workbook
 Add-ZipText $archive 'xl/_rels/workbook.xml.rels' $workbookRels
 Add-ZipText $archive 'xl/styles.xml' $styles
 Add-ZipText $archive 'xl/worksheets/sheet1.xml' (Build-Sheet $requirements $reqColumns)
-Add-ZipText $archive 'xl/worksheets/sheet2.xml' (Build-Sheet $tests $testColumns)
+Add-ZipText $archive 'xl/worksheets/sheet2.xml' (Build-Sheet $testCases $testColumns)
 $archive.Dispose(); $file.Dispose()
-Write-Host "Created $outPath ($($requirements.Count) requirements, $($tests.Count) CI tests)"
+Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) test cases: $($requirements.Count) one-to-one cases + $($testGroups.Count) integration cases)"
