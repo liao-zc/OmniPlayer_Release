@@ -704,7 +704,8 @@ class PlayerActivity : ComponentActivity() {
                         android.view.MotionEvent.ACTION_CANCEL -> true
                         else -> true
                     }
-                }                setOnClickListener {
+                }
+                setOnClickListener {
                     if (!fullscreen) overlay.visibility = if (overlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 }
                 if (player is VlcTorrentPlayer) findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
