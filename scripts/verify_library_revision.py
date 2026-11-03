@@ -106,7 +106,8 @@ def open_cache(title):
     root=tree();parents={child:parent for parent in root.iter() for child in parent}
     node=next(n for n in root.iter('node') if n.get('text')==title or n.get('text','').startswith(title+'  '))
     while node is not None:
-        button=next((n for n in node.iter('node') if n.get('text')=='播放 / 打开'),None)
+        # Task rows use icon controls; locate the per-file playback action by title.
+        button=next((n for n in node.iter('node') if title in n.get('content-desc','') and actionable(n)),None)
         if button is not None:tap(button);return
         node=parents.get(node)
     raise AssertionError('No playback action for cached file '+title)

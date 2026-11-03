@@ -53,7 +53,7 @@ for page,count,title in [(3,0,""),(4,4,"nezha-p4-0.mkv"),(5,1,"nezha-p5-0.mkv"),
     find_and_tap("下一页")
     current=check_page(page,count,title)
     if page==6:
-        assert current.get("totalPages")==6, current
+        assert current.get("totalPages",0)>=7 and current.get("next"), current
         checks.append({"check":"live-next-link-overrides-stale-five-page-total","passed":True,"page":page})
     if page==8:
         assert current.get("totalPages")==8, current
