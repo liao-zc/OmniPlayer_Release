@@ -22,7 +22,10 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var deleteData by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        val availableCount = if (kind == "缓存" || kind == "下载") entries.count { it.unplayableReason.isBlank() } else entries.size
+        val availableCount = if (kind == "缓存" || kind == "下载") entries.count { entry ->
+            if (entry.unplayableReason.isNotBlank() || (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)) false
+            else TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.complete != true
+        } else entries.size
         Text("$title（$availableCount）", style = MaterialTheme.typography.headlineSmall)
         Row {
             TextButton(onClick = { selected = entries.map { it.source }.toSet() }) { Text("全选") }

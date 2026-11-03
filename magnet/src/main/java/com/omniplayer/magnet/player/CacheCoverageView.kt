@@ -6,14 +6,13 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
 
-/** Secondary timeline layer showing verified torrent pieces in a distinct color. */
+/** White verified-piece marks drawn over the player's single seek bar. */
 class CacheCoverageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
-    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55D3C2F2 }
-    private val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A8F82.toInt() }
+    private val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private var ranges: List<CacheRange> = emptyList()
     private var fileSize: Long = 0
 
@@ -27,14 +26,14 @@ class CacheCoverageView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val height = height.toFloat()
         val width = width.toFloat()
-        canvas.drawRoundRect(0f, 0f, width, height, height, height, backgroundPaint)
-        if (fileSize <= 0) return
+        if (fileSize <= 0 || width <= 0f) return
+        val center = height / 2f
+        val thickness = resources.displayMetrics.density * 2f
         ranges.forEach { range ->
-            val left = width * range.start.toFloat() / fileSize
-            val right = width * range.endExclusive.toFloat() / fileSize
-            canvas.drawRoundRect(left, 0f, right.coerceAtLeast(left + height), height, height, height, rangePaint)
+            val left = (width * range.start.toDouble() / fileSize).toFloat().coerceIn(0f, width)
+            val right = (width * range.endExclusive.toDouble() / fileSize).toFloat().coerceIn(left, width)
+            if (right > left) canvas.drawRect(left, center - thickness / 2f, right, center + thickness / 2f, rangePaint)
         }
     }
 }

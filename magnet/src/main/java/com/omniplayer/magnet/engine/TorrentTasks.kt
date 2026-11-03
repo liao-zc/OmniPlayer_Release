@@ -553,7 +553,9 @@ object TorrentTasks {
         HistoryStore.record(context,kind,HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",System.currentTimeMillis(),task.status,done=task.done,size=task.total))
     }
     fun retainCache(task: TorrentTask): Boolean {
-        if (!task.retainedCache && !task.download && tasks.values.count { it.retainedCache && !it.download && !it.clearing && it.unplayableReason.isBlank() } >= SettingsStore.maxCaches(context)) return false
+        if (!task.retainedCache && !task.download && tasks.values.count {
+                it.retainedCache && !it.download && !it.complete && !it.clearing && it.unplayableReason.isBlank()
+            } >= SettingsStore.maxCaches(context)) return false
         task.retainedCache = true
         recordHistory(task,"缓存")
         StoredVideos.sync(context, task)
@@ -830,8 +832,15 @@ object TorrentTasks {
                     closeEngine(task)
                     for (file in files) {
                         val path = File(task.folder, file.path).canonicalFile
-                        require(path.path.startsWith(task.folder.canonicalPath + File.separator))
+                        val root = task.folder.canonicalFile
+                        require(path.path.startsWith(root.path + File.separator))
                         require(!path.exists() || path.delete()) { "删除失败：${file.path}" }
+                        var parent = path.parentFile
+                        while (parent != null && parent != root && parent.path.startsWith(root.path + File.separator)) {
+                            if (!parent.isDirectory || parent.list()?.isNotEmpty() == true) break
+                            if (!parent.delete()) break
+                            parent = parent.parentFile
+                        }
                     }
                 }
                 task.deletedFiles = task.deletedFiles + indices

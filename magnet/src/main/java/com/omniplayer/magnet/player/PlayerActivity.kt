@@ -22,7 +22,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +43,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -128,10 +126,6 @@ class PlayerActivity : ComponentActivity() {
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
-                val cacheRanges = remember(current, activeFile, playbackUiTick) {
-                    if (current != null && activeFile != null && current.complete && activeFile.index in current.selected && StoredVideos.verifiedLocalFile(current, activeFile) != null) listOf(CacheRange(0L, activeFile.size))
-                    else if (current != null && activeFile != null) TorrentTasks.verifiedRanges(current, activeFile) else emptyList()
-                }
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
@@ -226,12 +220,12 @@ class PlayerActivity : ComponentActivity() {
                             else TextButton(onClick = { requestPlayback(true) }) { Text("重试播放", color = Color.White) }
                             Text(current?.unplayableReason.orEmpty().ifBlank { playerMessage.ifBlank { "正在等待首个可读分片…" } }, color = if (current?.unplayableReason.orEmpty().isNotBlank()) Color(0xFFFF8A80) else Color.White)
                             activeFile?.let { file ->
-                                val fraction = (file.done.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val knownFacts = mediaFactsFor(StoredVideos.fileSource(current!!, file), current, file)
+                                val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
+                                val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
+                                val fraction = (file.done.toDouble() * 100.0 / file.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
                                 Text(file.path.substringAfterLast('/'), color = Color.White, maxLines = 1)
-                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                                CacheCoverageTrack(cacheRanges, file.size, Modifier.fillMaxWidth())
-                                Text("${bytes(file.done)} / ${bytes(file.size)} · ${current?.peers ?: 0} 个节点 · ${bytes(current?.payloadRate?.toLong() ?: 0L)}/秒", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                Text("时长与分辨率将在首个完整分片可读后显示", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                                Text("${if (duration > 0) historyTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"} · ${bytes(file.size)} · ${"%.1f".format(fraction)}% · 缓存 ${bytes(current?.payloadRate?.toLong() ?: 0L)}/秒", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -290,8 +284,10 @@ class PlayerActivity : ComponentActivity() {
                             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                    CacheCoverageTrack(cacheRanges, file.size, Modifier.fillMaxWidth())
-                                    Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · ${current.peers} 个节点 · ${bytes(current.payloadRate.toLong())}/秒 · ${player?.duration?.takeIf { it > 0 }?.let(::formatTime) ?: "等待时长"} · ${player?.videoSize?.height?.takeIf { it > 0 }?.let { "${it}P" } ?: "等待分辨率"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
+                                val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
+                                val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
+                                val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
+                                Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 缓存 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
                                 }
                             }
                         }
@@ -799,9 +795,15 @@ class PlayerActivity : ComponentActivity() {
             val height=player?.videoSize?.height?.takeIf{it>0} ?: known.second
             val percent=(f.done.toDouble()*100/f.size.coerceAtLeast(1)).coerceIn(0.0,100.0)
             view.findViewById<TextView>(R.id.player_resource_info)?.apply {
-                text="${if(duration>0)historyTime(duration) else "读取时长"} · ${if(height>0) "${height}P" else "读取分辨率"} · ${bytes(f.size)} · ${"%.1f".format(percent)}%"
+                text="${if(duration>0)historyTime(duration) else "时长读取中"} · ${if(height>0) "${height}P" else "分辨率读取中"} · ${bytes(f.size)} · ${"%.1f".format(percent)}% · 缓存 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒"
                 typeface=DisplaySettings.typeface(this@PlayerActivity)
             }
+            val coverage = if (t != null && t.complete && StoredVideos.verifiedLocalFile(t, f) != null) {
+                listOf(CacheRange(0L, f.size))
+            } else if (t != null) TorrentTasks.verifiedRanges(t, f) else emptyList()
+            view.findViewById<CacheCoverageView>(R.id.player_cache_coverage)?.submit(
+                coverage, f.size, CacheCoverage.describe(coverage, f.size, duration)
+            )
             if(player?.isPlaying==true && System.currentTimeMillis()-lastHistoryAt>5000) {lastHistoryAt=System.currentTimeMillis();LibraryStore.addPlayback(this,f.path.substringAfterLast('/'),link,player?.currentPosition ?: 0,duration)}
         }
         for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 13f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }
@@ -854,20 +856,5 @@ class PlayerActivity : ComponentActivity() {
         value >= 1024 * 1024 -> "%.1f MB".format(value / (1024.0 * 1024))
         value >= 1024 -> "%.1f KB".format(value / 1024.0)
         else -> "$value B"
-    }
-}
-
-@Composable
-private fun CacheCoverageTrack(ranges: List<CacheRange>, totalBytes: Long, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.height(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE8DDF7))) {
-        if (totalBytes <= 0L) return@BoxWithConstraints
-        ranges.forEach { range ->
-            val start = (range.start.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)
-            val end = (range.endExclusive.toDouble() / totalBytes).toFloat().coerceIn(start, 1f)
-            Box(
-                Modifier.offset(x = maxWidth * start).fillMaxHeight().width(maxWidth * (end - start))
-                    .background(Color(0xFF0A8F82))
-            )
-        }
     }
 }
