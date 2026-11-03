@@ -683,24 +683,24 @@ class PlayerActivity : ComponentActivity() {
                     }
 
                     override fun onScroll(
-                        start: android.view.MotionEvent?,
-                        end: android.view.MotionEvent?,
+                        start: android.view.MotionEvent,
+                        end: android.view.MotionEvent,
                         distanceX: Float,
                         distanceY: Float
                     ): Boolean {
-                        if (!fullscreen || swipeHandled || start == null || end == null) return false
+                        if (!fullscreen || swipeHandled) return false
                         if (!FullscreenPlaybackGesture.isHorizontalSwipe(end.x - start.x, end.y - start.y, swipeThreshold)) return false
                         swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
                         return swipeHandled
                     }
 
                     override fun onFling(
-                        start: android.view.MotionEvent?,
-                        end: android.view.MotionEvent?,
+                        start: android.view.MotionEvent,
+                        end: android.view.MotionEvent,
                         velocityX: Float,
                         velocityY: Float
                     ): Boolean {
-                        if (!fullscreen || swipeHandled || start == null || end == null) return false
+                        if (!fullscreen || swipeHandled) return false
                         swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
                         return swipeHandled
                     }
