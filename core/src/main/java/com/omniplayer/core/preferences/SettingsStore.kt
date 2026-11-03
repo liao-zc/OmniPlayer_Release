@@ -2,6 +2,7 @@ package com.omniplayer.core
 import android.content.Context
 import android.os.Environment
 import java.io.File
+import java.security.MessageDigest
 
 object SettingsStore {
     fun prefs(c: Context) = c.getSharedPreferences("player-settings", Context.MODE_PRIVATE)
@@ -68,15 +69,53 @@ object SettingsStore {
         return original
     }
 
-    /** Atomic same-volume move; on failure leave the source untouched and keep using it. */
+    /** Move user media when possible, with a verified copy fallback for scoped-storage rename failures. */
     fun relocateDirectory(source: File, target: File): Boolean {
         val old = runCatching { source.canonicalFile }.getOrNull() ?: return false
         val new = runCatching { target.canonicalFile }.getOrNull() ?: return false
         if (old == new) return true
-        if (new.exists()) return !old.exists()
         if (!old.exists()) return new.mkdirs() || new.isDirectory
         if (!new.parentFile.exists() && !new.parentFile.mkdirs()) return false
-        return old.renameTo(new)
+        if (old.renameTo(new)) return true
+
+        // Some Android storage providers reject File.renameTo across app-owned
+        // external storage roots. Copy every file and verify it before deleting
+        // the source; an interrupted move can safely be retried on next launch.
+        return runCatching {
+            val sourceFiles = if (old.isDirectory) old.walkTopDown().filter { it.isFile }.toList() else listOf(old)
+            if (old.isDirectory && !new.isDirectory && !new.mkdirs()) return false
+            for (file in sourceFiles) {
+                val relative = if (old.isDirectory) file.relativeTo(old) else File(file.name)
+                val destination = File(new, relative.path)
+                destination.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return false }
+                if (destination.isFile && sameContent(file, destination)) continue
+                if (destination.exists()) return false
+                file.copyTo(destination, overwrite = false)
+                if (!sameContent(file, destination)) return false
+            }
+            val verified = sourceFiles.all { file ->
+                val relative = if (old.isDirectory) file.relativeTo(old) else File(file.name)
+                sameContent(file, File(new, relative.path))
+            }
+            verified && old.deleteRecursively()
+        }.getOrDefault(false)
+    }
+
+    private fun sameContent(left: File, right: File): Boolean {
+        if (!left.isFile || !right.isFile || left.length() != right.length()) return false
+        fun digest(file: File): ByteArray {
+            val hash = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    hash.update(buffer, 0, count)
+                }
+            }
+            return hash.digest()
+        }
+        return digest(left).contentEquals(digest(right))
     }
 
     fun maxDownloads(c: Context) = prefs(c).getInt("max-downloads", 5).coerceIn(1, 8)

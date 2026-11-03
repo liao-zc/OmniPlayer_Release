@@ -219,7 +219,11 @@ object TorrentTasks {
         // Reopening a complete verified file must stay entirely local. Starting
         // the BT service here was re-announcing peers before the local player
         // had even opened the cached file.
-        if (task.complete && allWantedFilesPresent(task)) {
+        // The persisted `complete` flag can lag one task-state write behind the
+        // verified files. Check disk truth before starting the service, or a
+        // replay can announce peers before the local-file path is selected.
+        if (allWantedFilesPresent(task)) {
+            task.complete = true
             task.cancelled = false
             task.paused = true
             task.queued = false

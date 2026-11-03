@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.core.SettingsStore
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +42,9 @@ class UserDataInstallProbeTest {
                     .putString("download-entries", "install-probe-download").commit()
             }
             "verify-upgrade", "verify-reinstall" -> {
+                val resolvedDownload = SettingsStore.root(context, download = true)
+                val resolvedCache = SettingsStore.root(context, download = false)
+                println("RETENTION_PROBE phase=$phase downloadRoot=${resolvedDownload.absolutePath} cacheRoot=${resolvedCache.absolutePath} expectedDownload=${durableDownload.absolutePath} expectedCache=${durableCache.absolutePath} downloadExists=${downloadedFile.isFile} cacheExists=${cachedFile.isFile} legacyDownload=${context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.absolutePath}")
                 assertTrue(downloadedFile.isFile)
                 assertTrue(cachedFile.isFile)
                 assertEquals(listOf<Byte>(13, 26, 39), downloadedFile.readBytes().toList())

@@ -181,6 +181,15 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                     val rows = JSONArray()
                                     current.files.forEach { rows.put(JSONObject().put("index", it.index).put("path", it.path).put("size", it.size).put("done", it.done).put("selected", it.index in current.selected)) }
+                                    val currentVideo = current.files.firstOrNull { it.index == current.playingIndex }
+                                    val localPath = currentVideo?.let { StoredVideos.verifiedLocalFile(current, it) }
+                                    val localCandidates = JSONArray().apply {
+                                        listOfNotNull(current.folder, current.destination).distinctBy { it.absolutePath }.forEach { root ->
+                                            currentVideo?.let { video -> File(root, video.path).let { file ->
+                                                put(JSONObject().put("path", file.absolutePath).put("exists", file.isFile).put("length", file.takeIf { it.isFile }?.length() ?: 0L))
+                                            } }
+                                        }
+                                    }
                                     val startupPieces = JSONArray()
                                     synchronized(current.nativeLock) {
                                         current.handle?.takeIf { it.isValid }?.let { handle ->
@@ -204,7 +213,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("peerMilliseconds", if (current.peerAt > 0) current.peerAt - current.startedAt else -1)
                                         .put("verifiedPieceMilliseconds", if (current.verifiedPieceAt > 0) current.verifiedPieceAt - current.startedAt else -1)
                                         .put("playbackMilliseconds", if (current.playbackAt > 0) current.playbackAt - current.startedAt else -1).put("rebufferCount", current.rebufferCount)
-                                        .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
+                                        .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("localPlaybackPath", localPath?.absolutePath.orEmpty()).put("localPlaybackCandidates", localCandidates).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
                                         .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration ?: 0).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
                                         .put("payloadRate", current.payloadRate).put("payloadBytes", current.payloadBytes)
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
@@ -425,7 +434,13 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun switchVideo(task: TorrentTask, index: Int) {
         releasePlayer(); savedPosition = LibraryStore.playbackPosition(this, task.id, index); retryAfter = 0
-        TorrentTasks.switchStreamFile(task, index); requested = true; autoPlay = true
+        val file = task.files.firstOrNull { it.index == index && it.video && it.index !in task.deletedFiles }
+        if (file != null && StoredVideos.verifiedLocalFile(task, file) != null) {
+            TorrentTasks.playLocalFile(task, index)
+        } else {
+            TorrentTasks.switchStreamFile(task, index)
+        }
+        requested = true; autoPlay = true
     }
     private fun startPlayback(task: TorrentTask, file: TaskFile, forceSoftware: Boolean = false) {
         task.playbackFailed = false
