@@ -662,56 +662,49 @@ class PlayerActivity : ComponentActivity() {
                 setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 useController = false
-                val gestureDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
-                    private var swipeHandled = false
-                    private val swipeThreshold = 80f * resources.displayMetrics.density
-
-                    override fun onDown(event: android.view.MotionEvent): Boolean {
-                        swipeHandled = false
-                        return true
-                    }
-
-                    override fun onSingleTapConfirmed(event: android.view.MotionEvent): Boolean {
-                        if (!fullscreen) return false
-                        val action = FullscreenPlaybackGesture.tap(player?.playWhenReady == true)
-                        val shouldPlay = action == FullscreenPlaybackAction.PLAY
-                        lastEmbeddedControl = if (shouldPlay) "gesture-play" else "gesture-pause"
-                        requestPlayback(shouldPlay)
-                        showEmbeddedControls()
-                        refreshProgress()
-                        return true
-                    }
-
-                    override fun onScroll(
-                        start: android.view.MotionEvent,
-                        end: android.view.MotionEvent,
-                        distanceX: Float,
-                        distanceY: Float
-                    ): Boolean {
-                        if (!fullscreen || swipeHandled) return false
-                        if (!FullscreenPlaybackGesture.isHorizontalSwipe(end.x - start.x, end.y - start.y, swipeThreshold)) return false
-                        swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
-                        return swipeHandled
-                    }
-
-                    override fun onFling(
-                        start: android.view.MotionEvent,
-                        end: android.view.MotionEvent,
-                        velocityX: Float,
-                        velocityY: Float
-                    ): Boolean {
-                        if (!fullscreen || swipeHandled) return false
-                        swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
-                        return swipeHandled
-                    }
-                })
+                var gestureDownX = 0f
+                var gestureDownY = 0f
+                var gestureDownAt = 0L
+                var gestureMoved = false
+                val gestureTouchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                val swipeThreshold = 80f * resources.displayMetrics.density
                 setOnTouchListener { _, event ->
-                    if (fullscreen) {
-                        gestureDetector.onTouchEvent(event)
-                        true
-                    } else false
-                }
-                setOnClickListener {
+                    if (!fullscreen) return@setOnTouchListener false
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            gestureDownX = event.x
+                            gestureDownY = event.y
+                            gestureDownAt = event.eventTime
+                            gestureMoved = false
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val dx = event.x - gestureDownX
+                            val dy = event.y - gestureDownY
+                            if (kotlin.math.abs(dx) > gestureTouchSlop || kotlin.math.abs(dy) > gestureTouchSlop) gestureMoved = true
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            val dx = event.x - gestureDownX
+                            val dy = event.y - gestureDownY
+                            val isSwipe = FullscreenPlaybackGesture.isHorizontalSwipe(dx, dy, swipeThreshold)
+                            if (isSwipe) {
+                                applyFullscreenSwipe(dx, dy)
+                            } else if (!gestureMoved && event.eventTime - gestureDownAt in 0L..500L &&
+                                kotlin.math.abs(dx) <= gestureTouchSlop && kotlin.math.abs(dy) <= gestureTouchSlop) {
+                                val action = FullscreenPlaybackGesture.tap(player?.playWhenReady == true)
+                                val shouldPlay = action == FullscreenPlaybackAction.PLAY
+                                lastEmbeddedControl = if (shouldPlay) "gesture-play" else "gesture-pause"
+                                requestPlayback(shouldPlay)
+                                showEmbeddedControls()
+                                refreshProgress()
+                            }
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> true
+                        else -> true
+                    }
+                }                setOnClickListener {
                     if (!fullscreen) overlay.visibility = if (overlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 }
                 if (player is VlcTorrentPlayer) findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
