@@ -32,7 +32,7 @@ S02|磁力搜索|站点专属解析|dobt、BD、Pomo、HDZU 等按各自 DOM 解
 S03|磁力搜索|实际资源字段|每条结果显示磁力对应的真实文件名；每条结果显示准确文件大小；每条结果显示资源格式；每条结果显示发布日期或做种日期；每条结果显示可获取的热度；每条结果显示可获取的文件数；每条结果显示对应磁力链接。|CI-03|解析夹具覆盖部分字段；需逐源补齐
 S04|磁力搜索|文章型搜索|BD、Pomo、HDZU 从搜索文章进入详情，提取详情内每条磁力自己的名称、大小和链接。|CI-03|WebView 夹具覆盖；实站数据待核验
 S05|磁力搜索|搜索结果去重|相同磁力/BTIH 只显示一次；展示文件名而非按钮文案或文章标题。|CI-03,CI-05|静态与 WebView 测试覆盖
-S06|磁力搜索|源站分页|应用页码与源站页码一一对应；只过滤没有磁力链接的条目；保留源站该页中全部含磁力的资源；不在应用内额外限制每页条数；翻页后请求对应源站页；源站显示的总页数过期或较小时仍以有效下一页链接为准继续翻页。|CI-04,CI-05|dobt/clg63 夹具模拟总页数为 5 但连续提供第 6 页及以后
+S06|磁力搜索|源站分页|应用页码与源站页码一一对应；只过滤没有磁力链接的条目；保留源站该页中全部含磁力的资源；不在应用内额外限制每页条数；翻页后请求对应源站页；源站显示的总页数过期或较小时仍以有效下一页链接为准继续翻页；dobt 下一页主文档或代理页发生超时、408/429 或 5xx 时最多自动重试两次；重试仍失败时显示稳定的搜索未完成状态并允许返回。|CI-04,CI-05|dobt/clg63 夹具模拟总页数为 5 但连续提供第 6 页及以后
 S07|磁力搜索|页码操作|显示当前页码；显示总页数；上一页按钮可用且请求前一页；下一页按钮可用且请求后一页；可输入页码跳转；从搜索结果返回时回到上一级搜索页面。|CI-04,CI-05|受控分页与静态回归已配置
 S08|磁力搜索|排序|可按时间排序；可按热度排序；可按匹配度排序；可按文件大小排序；再次点击当前排序规则时切换升序和降序；排序控件状态与实际结果顺序一致。|CI-05|界面静态检查；结果排序行为待设备回归
 S09|磁力搜索|搜索历史|搜索框旁有历史入口；保存最近 50 条，可选历史词重搜。|CI-05,CI-12|历史存储有静态检查
@@ -58,6 +58,8 @@ M16|磁力播放|播放器内文件复制|解析多个文件时可选择目标�
 M17|磁力播放|网络速率与播放优先级|应用不人为限制缓存速度；应用不人为限制下载速度；当前播放所需数据优先于后台下载任务；播放失败后后台任务可继续；实际吞吐受 Peer、做种和网络状况影响，不承诺固定公网速率。|CI-10,CI-20|优先级受控测试；公网吞吐不作为固定验收值
 M18|磁力播放|全屏手势控制|全屏向左滑动后退5秒；全屏向右滑动前进5秒；后退不得越过视频起点；前进不得越过视频终点；全屏单击正在播放的视频时暂停；再次单击暂停的视频时恢复播放；短滑动或垂直滑动不改变播放位置；快进、快退与按钮统一为5秒步幅；手势跳转应触发当前播放分片优先级调整。|CI-13|手势策略仪器测试；触屏设备实测待 CI
 M19|磁力播放|全屏操作反馈与时间轴|快进/快退时在视频中央显示醒目的对应图标；暂停时显示暂停图标；继续播放时显示播放图标；快进/快退反馈显示目标播放时间；所有全屏操作立即同步当前时间、总时长和可拖动进度条；操作提示短暂显示后自动消失。|CI-13|布局与状态脚本检查、Android 仪器测试及 UI 截图
+M20|磁力播放|磁力下载和边下边播调度|播放中的当前片段保持最高优先级；预取窗口按字节限制为64MiB且当前片段优先；低于1KiB/s但仍有节点时持续15秒后补做DHT节点查询；公共Tracker列表依次回退多个HTTPS来源且所有远程来源失败时保留内置和缓存列表；PeerPool节点快照每30秒写入一次；任务历史与缓存库同步间隔为2.5秒且任务完成时立即同步；这些调度优化不改变已有下载数量限制和任务恢复规则。|CI-10,CI-20|静态策略检查与受控BT fixture；公网速度仍受Peer供给影响
+M21|磁力播放|播放器按钮顺序|标准播放器控制栏的上一个文件图标位于最前并在快退图标之前；悬浮/覆盖播放器控制栏的上一个文件图标位于最前并在快退图标之前。|CI-13|两个布局资源静态顺序检查
 T01|任务管理|任务行格式|下载/缓存每项任务仅占两行；第一行仅显示选择框和单行文件名；第二行按顺序显示播放/打开按钮、暂停/继续按钮和删除按钮；第二行按钮后显示已下载大小/总大小、当前速度和完成比例；不显示无关字段。|CI-11,CI-13|源码结构和 UI 布局回归；加入窄屏任务列表截图
 T02|任务管理|暂停与继续|下载/缓存任务列表提供暂停/继续按钮；状态切换正确且选择框对齐。|CI-11,CI-13|源码静态检查；设备点击待 CI
 T03|任务管理|任务排序与计数|任务按初始创建时间升序稳定排列；任务进度更新时不改变其初始顺序；已完成任务不计入活动任务数；不可播放任务不计入下载/缓存完成数量。|CI-11|排序与策略检查覆盖；列表标题待仪器补测
@@ -81,15 +83,15 @@ CI-01|架构/仓库|scripts/architecture-smoke-check.py; scripts/check_repositor
 CI-02|构建|gradle assembleDebug assembleDebugAndroidTest|Android app、feature library 与仪器包构建|library.yml 构建阶段|实际编译；需稳定签名密钥
 CI-03|搜索解析|scripts/verify_search_adapters.py; SearchAdapterWebViewTest|按站点 DOM 抽取文件名、大小、magnet、文章详情|library.yml + connectedDebugAndroidTest|夹具覆盖不等于每次实站一致
 CI-04|搜索分页|scripts/verify_search_pages.py; scripts/search_page_fixture.py|源站页码映射、翻页、总页状态和无本地 10 条截断；源站显示第 5 页但下一页链接仍可连续到第 8 页|library.yml + emulator 回归|受控分页夹具模拟过期总页数
-CI-05|搜索UI|scripts/verify_dobt_subtitle_search.py; scripts/verify_recent_requirements.py|dobt搜索、磁力去重、字段、排序、历史、返回和搜索错误态|run_ui_regressions.sh|含实站探测时受站点可用性影响
+CI-05|搜索UI|scripts/verify_dobt_subtitle_search.py; scripts/verify_recent_requirements.py; scripts/verify_v0430.py|dobt搜索、磁力去重、字段、排序、历史、返回和搜索错误态|run_ui_regressions.sh|含实站探测时受站点可用性影响
 CI-06|主页/设置/旋转|scripts/verify_home_rotation_and_magnet_settings.py; scripts/verify_player_ui.py|主页导航、横竖屏、局部设置/全局设置返回|run_ui_regressions.sh|静态源码+Android UI
 CI-07|通用偏好|scripts/verify_preferences_revision.py; scripts/verify_v0429.py; DisplaySettingsColorTest; HistoryAndFontTest|背景色名称与精确填充色、色样描边、字体大小/类型、偏好持久化|run_ui_regressions.sh + connectedDebugAndroidTest|颜色有仪器测试并静态核对色样组件
 CI-08|直播源解析|IptvPlaylistParserTest; IptvWatchHistoryTest|EXTINF频道名、台标、分组、URL完整性；收藏历史独立|connectedDebugAndroidTest|受控M3U；无源站质量承诺
 CI-09|直播UI/播放|scripts/verify_recent_requirements.py; scripts/verify_player_ui.py; scripts/verify_v0429.py; IptvPlaylistParserTest|直播控制栏嵌入视频区域且贴底、不遮挡标题文字；缓冲/速度/频道选择；M3U解析仪器测试|run_ui_regressions.sh + connectedDebugAndroidTest|不包含真实直播流播放闭环；静态与布局检查
-CI-10|BT状态/优先级|TaskLanePolicyTest; PlaybackSelectionTest; CacheCoverageTest|任务槽、播放优先级、缓存区间、播放点记忆|connectedDebugAndroidTest|策略/受控数据，不验证目标10条磁力
+CI-10|BT状态/优先级|TaskLanePolicyTest; PlaybackSelectionTest; CacheCoverageTest; scripts/verify_v0430.py|任务槽、播放优先级、缓存区间、播放点记忆|connectedDebugAndroidTest|策略/受控数据，不验证目标10条磁力
 CI-11|任务与文件管理|scripts/verify_task_replay_controls.py; scripts/verify_v0429.py; CompletedStoredDataTest; CachePlaybackPolicyTest|暂停/继续、完成态、取消不删除、重播本地文件、任务列表两行布局和删除|library.yml + connectedDebugAndroidTest|任务行源码布局检查；模拟器截图回归
 CI-12|收藏/历史|HistoryAndFontTest; IptvWatchHistoryTest|播放记录、磁力收藏、直播观看历史的保存和清理|connectedDebugAndroidTest|历史上限和批量UI仍需完整复核
-CI-13|播放器界面|scripts/verify_player_ui.py; scripts/verify_local_player_ui.py; scripts/verify_cache_replay_rotation.py; scripts/verify_v0429.py; FullscreenPlaybackGestureTest|唯一seekbar、覆盖层、控制按钮、全屏、缓存速度、旋转、5秒快进/快退、中心操作反馈、显示目标时间、时间轴与暂停/继续状态同步|run_ui_regressions.sh + connectedDebugAndroidTest|策略与代码映射用例覆盖各动作；真实触屏设备手势仍需 CI 模拟器回归
+CI-13|播放器界面|scripts/verify_player_ui.py; scripts/verify_local_player_ui.py; scripts/verify_cache_replay_rotation.py; scripts/verify_v0429.py; scripts/verify_v0430.py; FullscreenPlaybackGestureTest|唯一seekbar、覆盖层、控制按钮、全屏、缓存速度、旋转、5秒快进/快退、中心操作反馈、显示目标时间、时间轴与暂停/继续状态同步|run_ui_regressions.sh + connectedDebugAndroidTest|策略与代码映射用例覆盖各动作；真实触屏设备手势仍需 CI 模拟器回归
 CI-14|媒体格式/轨道|ResourceFormatTest|文件格式分类和播放器轨道能力的策略检查|connectedDebugAndroidTest|不代表覆盖所有编码组合；逐设备兼容性仍有边界
 CI-15|更新|scripts/verify_update_flow.py; UpdateInstallReconcileTest|版本协调、重复安装提示、安装包清理、更新偏好|run_ui_regressions.sh + connectedDebugAndroidTest|Android仍需用户确认安装
 CI-16|用户数据保留|scripts/verify_user_data_retention.py; UserDataRetentionTest|缓存下载目录、任务路径、设置/收藏/导入数据迁移|library.yml + connectedDebugAndroidTest|重装需相同签名

@@ -482,8 +482,34 @@ class MainActivity : ComponentActivity() {
                                 val generation = searchTrigger
                                 WebView(context).apply {
                                     var dobtFrameNavigated = false
+                                    var dobtPageRetries = 0
                                     var hdzuHttpRetries = 0
                                     var hdzuRetryUrl = ""
+                                    fun scheduleDobtRetry(retryView: WebView?, rawUrl: String): Boolean {
+                                        if (retryView == null) return false
+                                        val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
+                                        if (!providerHost.contains("mg.dobt.cc", true) || dobtPageRetries >= 2) return false
+                                        dobtPageRetries++
+                                        val retryUri = Uri.parse(rawUrl)
+                                        val isWrapper = retryUri.host.equals("mg.dobt.cc", true)
+                                        if (isWrapper) {
+                                            dobtFrameNavigated = false
+                                            firstPageLoad = true
+                                            searchNeedsFormSubmit = true
+                                        }
+                                        searchComplete = false
+                                        searchState = "loading"
+                                        searchMessage = "搜索中"
+                                        val headers = linkedMapOf("Referer" to "https://mg.dobt.cc/", "Origin" to "https://mg.dobt.cc")
+                                        android.webkit.CookieManager.getInstance().getCookie("https://mg.dobt.cc/")
+                                            ?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+                                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                            if (generation == searchTrigger && !searchComplete) {
+                                                if (isWrapper) retryView?.loadUrl(rawUrl) else retryView?.loadUrl(rawUrl, headers)
+                                            }
+                                        }, 1000L * dobtPageRetries)
+                                        return true
+                                    }
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ row -> runOnUiThread {
@@ -639,6 +665,10 @@ class MainActivity : ComponentActivity() {
                                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                                             super.onReceivedError(view, request, error)
                                             if (request?.isForMainFrame == true) {
+                                                if (scheduleDobtRetry(view, request.url.toString())) {
+                                                    if (debug) java.io.File(filesDir,"search-web-error.json").writeText(JSONObject().put("kind","dobt-retry").put("url",request.url.toString()).put("attempt",dobtPageRetries).put("error",error?.description?.toString().orEmpty()).toString())
+                                                    return
+                                                }
                                                 runOnUiThread {
                                                     if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", request.url.toString()).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
                                                     searchState = if (results.isEmpty()) "error" else "results"
@@ -650,6 +680,10 @@ class MainActivity : ComponentActivity() {
                                             if (request?.isForMainFrame == true && generation == searchTrigger) {
                                                 val host = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
                                                 val status = response?.statusCode ?: 0
+                                                if (host.contains("mg.dobt.cc", true) && (status == 408 || status == 429 || status in 500..599) && scheduleDobtRetry(view, request.url.toString())) {
+                                                    if (debug) java.io.File(filesDir,"search-web-error.json").writeText(JSONObject().put("kind","dobt-http-retry").put("url",request.url.toString()).put("status",status).put("attempt",dobtPageRetries).toString())
+                                                    return
+                                                }
                                                 if (host.contains("hdzu.org", true) && status == 403 && hdzuHttpRetries < 2) {
                                                     hdzuHttpRetries++
                                                     val retryUrl = request.url.toString()

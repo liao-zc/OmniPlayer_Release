@@ -1,14 +1,1 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.29</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}a{color:#075d9c}li{margin:.35rem 0}</style></head><body>
-<h1>OmniPlayer v0.4.29</h1>
-<p>OmniPlayer combines IPTV live television and magnet playback in one Android app.</p>
-<p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.29">Download OmniPlayer v0.4.29</a> · <a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">View build, Android regression and release workflow</a> · <a href="docs/usage-zh.html">使用说明</a> · <a href="docs/report.html">v0.4.29 功能点检报告</a></p>
-<h2>本版更新</h2><ul>
-<li>背景颜色选项显示与实际配置一致的圆形色样，并增加浅色样本描边。</li>
-<li>磁力搜索翻页跟随源站的下一页链接，允许越过过期的页数提示继续浏览。</li>
-<li>电视直播控制条放入播放器视口内并贴近播放器底部。</li>
-<li>下载和缓存任务改成文件名一行、操作与进度一行。</li>
-<li>全屏快进和快退调整为 5 秒；播放画面显示操作图标和目标时间，并立即同步进度条。</li>
-</ul>
-<p>需求与测试表按功能模块拆成成对工作表。测试边界和最新 CI 状态见 <a href="docs/report.html">点检报告</a>。</p>
-</body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.30</title></head><body><h1>OmniPlayer v0.4.30</h1><p>OmniPlayer combines IPTV live playback and magnet search, download, cache, and playback. The app is organized as a shared core with independent magnet and live feature modules.</p><p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.30">Download OmniPlayer v0.4.30</a> · <a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">Build, Android regression, and release workflow</a> · <a href="docs/usage-zh.html">使用说明</a> · <a href="docs/report.html">v0.4.30 点检报告</a></p><h2>本次更新</h2><ul><li>播放器控制栏把“上一个文件”图标移到最前。</li><li>按字节限制 BT 紧急预取，低速连接持续时补查 DHT，并为公共 Tracker 增加多个 HTTPS 回退地址。</li><li>降低重复写入 Peer 快照和任务库的频率，保留低速重连、完成时同步与原有任务限制。</li><li>修复受控分页场景中源站总页数过期后无法继续翻页的问题。公网 dobt 第 2 页受上游请求可用性影响，单独记录实测结果。</li></ul><h2>项目资料</h2><ul><li><a href="docs/requirements-checklist.html">需求与 CI 测试索引</a></li><li><a href="docs/需求清单与CI测试集.xlsx">按模块拆分的需求和测试用例</a></li><li><a href="docs/code-test-traceability.html">代码与测试映射</a></li><li><a href="docs/architecture.html">软件架构</a></li></ul></body></html>

@@ -78,6 +78,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
         else -> "TRANSFERRING"
     }
     var lastDiscovery = 0L
+    @Volatile var lowSupplySince = 0L
     var outgoingUtp by mutableStateOf(false)
     var transportFallbackUsed = false
     var transportRecoveryAt = 0L
@@ -416,11 +417,14 @@ object TorrentTasks {
                     while (isActive && task.engine === currentEngine && !task.cancelled) {
                         if (!task.paused && !task.queued && !task.complete) {
                             val noPeer = task.peers + task.connectionCount == 0
-                            val stalled = System.currentTimeMillis() - task.lastPayloadAt > 5_000
-                            if (noPeer || stalled) {
+                            val now = System.currentTimeMillis()
+                            val stalled = now - task.lastPayloadAt > 5_000
+                            val lowSupply = task.peers + task.connectionCount > 0 && task.payloadRate in 1 until 1024 &&
+                                task.lowSupplySince > 0L && now - task.lowSupplySince >= 15_000
+                            if (noPeer || stalled || lowSupply) {
                                 task.handle?.takeIf { it.isValid }?.let { handle -> runCatching { currentEngine?.discoverPeers(handle) } }
                             }
-                            delay(if (noPeer || stalled) 6_000 else 12_000)
+                            delay(when { noPeer || stalled -> 6_000; lowSupply -> 15_000; else -> 12_000 })
                         } else delay(10_000)
                     }
                 }
@@ -428,7 +432,12 @@ object TorrentTasks {
                 while (isActive && !task.cancelled && task.engine?.isRunning == true) {
                     delay(500)
                     val handle = task.handle ?: continue
-                    if(ticks%20==0 && !task.complete) withContext(Dispatchers.IO) { synchronized(task.nativeLock) { runCatching { if(task.peers>0) PeerPool.capture(context,task.id,handle); if(task.payloadRate<1024) PeerPool.reconnect(context,task.id,handle) } } }
+                    if (ticks % 60 == 0 && !task.complete) withContext(Dispatchers.IO) {
+                        synchronized(task.nativeLock) { runCatching { if (task.peers > 0) PeerPool.capture(context, task.id, handle) } }
+                    }
+                    if (ticks % 20 == 0 && !task.complete && task.payloadRate < 1024) withContext(Dispatchers.IO) {
+                        synchronized(task.nativeLock) { runCatching { PeerPool.reconnect(context, task.id, handle) } }
+                    }
                     val snapshot = withContext(Dispatchers.IO) { synchronized(task.nativeLock) {
                         require(handle.isValid) { "资源会话已结束" }
                         val info = handle.torrentFile()
@@ -490,6 +499,9 @@ object TorrentTasks {
                     val previousPayloadBytes = task.payloadBytes
                     task.payloadRate = snapshot.second.downloadPayloadRate(); task.payloadBytes = snapshot.second.totalPayloadDownload()
                     task.seeds = snapshot.second.numSeeds(); task.connectionCount = snapshot.second.numConnections()
+                    task.lowSupplySince = if (task.peers + task.connectionCount > 0 && task.payloadRate in 1 until 1024) {
+                        task.lowSupplySince.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    } else 0L
                     if (task.complete) {
                         // A completed cache is a local playback asset. Stop this torrent's
                         // announce/peer churn while keeping the session available for a
@@ -551,7 +563,7 @@ object TorrentTasks {
                         task.payloadRate < 1024 -> "已连接 ${task.peers} 节点，但有效数据供给较低；可查看网络诊断"
                         else -> "正在下载 / 缓存，可边下边播"
                     }
-                    StoredVideos.sync(context, task)
+                    if (ticks % 5 == 0 || task.complete) StoredVideos.sync(context, task)
                     if (task.download && task.unplayableReason.isBlank()) LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
                     if (ticks++ % 4 == 0) { persist(); schedule() }
                     if (task.complete && task.viewers == 0) break

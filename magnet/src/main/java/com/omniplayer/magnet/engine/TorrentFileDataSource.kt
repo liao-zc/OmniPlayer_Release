@@ -93,12 +93,12 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     handle.piecePriority(piece, Priority.TOP_PRIORITY)
                     handle.setPieceDeadline(piece, 0)
                     debugDeadlinePiece = piece
-                    // Keep a wide read-ahead window. A two-piece window made the
-                    // picker deliver roughly one piece at a time, so the decoder
-                    // stalled whenever a piece took more than a few seconds.
-                    // 16 pieces is a few tens of seconds of video for typical
-                    // 1-4 MiB pieces; 1s increments keep the next pieces urgent.
-                    val end = minOf(piece + 16, ((torrentEnd - 1) / pieceLength).toInt())
+                    // Bound urgent read-ahead by bytes so large 4K/remux pieces do
+                    // not flood the picker with a 128-256 MiB deadline window.
+                    // Keep at least one piece ahead; the current read piece stays
+                    // highest priority and later deadlines remain cancellable.
+                    val ahead = (64L * 1024 * 1024 / pieceLength).coerceIn(1L, 16L).toInt()
+                    val end = minOf(piece + ahead, ((torrentEnd - 1) / pieceLength).toInt())
                     for (next in piece + 1..end) if (!handle.havePiece(next)) {
                         handle.setPieceDeadline(next, 1_000 * (next - piece))
                     }

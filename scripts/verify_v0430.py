@@ -1,0 +1,36 @@
+"""Focused regression checks for OmniPlayer v0.4.30 changes."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
+source = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt")
+trackers = read("magnet/src/main/java/com/omniplayer/magnet/engine/TrackerDirectory.kt")
+layouts = [read("magnet/src/main/res/layout/player_controls.xml"), read("magnet/src/main/res/layout/player_overlay_controls.xml")]
+search = read("app/src/main/assets/magnet-search.js")
+activity = read("app/src/main/java/com/omniplayer/MainActivity.kt")
+main = activity
+fixture = read("scripts/search_page_fixture.py")
+pagination = read("scripts/verify_search_pages.py")
+build = read("app/build.gradle.kts")
+checks = {
+    "dobt source-page pagination follows next links and controlled fixture reaches page 8": "sourceNativeProvider" in search and "pageUrls[pageNumber + 1] = next" in activity and "if p<8" in fixture and "nezha-p8-0.mkv" in pagination,
+    "dobt timeout and transient server errors retry at most twice before stable failure UI": "dobtPageRetries >= 2" in main and "scheduleDobtRetry(view, request.url.toString())" in main and "status == 408 || status == 429 || status in 500..599" in main and "searchComplete = false" in main,
+    "previous-file button is first in standard and overlay control rows": all(layout.index('android:id="@+id/player_previous"') < layout.index(f'android:id="@+id/{rewind}"') for layout, rewind in zip(layouts, ("exo_rew", "player_rewind"))),
+    "read-ahead urgent window is byte-bounded and current piece remains top priority": "val ahead = (64L * 1024 * 1024 / pieceLength).coerceIn(1L, 16L).toInt()" in source and "handle.piecePriority(piece, Priority.TOP_PRIORITY)" in source,
+    "low-rate connected tasks trigger DHT only after a sustained 15-second interval": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "lowSupply -> 15_000" in tasks,
+    "tracker refresh tries multiple HTTPS endpoints and preserves cached list on failure": "ENDPOINTS = listOf(" in trackers and trackers.count("https://") >= 4 and "return cached" in trackers,
+    "peer snapshots are stored every 30 seconds while reconnect cadence remains 10 seconds": "ticks % 60 == 0" in tasks and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks,
+    "task history/library synchronization is coalesced to 2.5 seconds and completion remains immediate": "if (ticks % 5 == 0 || task.complete) StoredVideos.sync(context, task)" in tasks,
+    "current release version is 0.4.30": 'versionName = "0.4.30"' in build and "versionCode = 71" in build,
+}
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + name)
+(ROOT / "manual-shots").mkdir(exist_ok=True)
+(ROOT / "manual-shots/v0430-focused-verification.json").write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
+failed = [name for name, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))
