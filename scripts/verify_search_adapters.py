@@ -9,7 +9,7 @@ main = (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt").read_text(enc
 ui = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt").read_text(encoding="utf-8")
 
 checks = {
-    "custom search-page magnets retain source-match trust, but detail links do not": "sourceMatched || isRelevantSearchTitle" in main and "doc===document||articleProvider||directProvider" in js,
+    "custom search-page magnets retain source-match trust, but detail links do not": "sourceMatched || isRelevantSearchTitle" in main and "doc===document||articleProvider||sourceNativeProvider" in js,
     "HDZU retries transient HTTP 403 twice before failing": 'host.contains("hdzu.org", true) && status == 403 && hdzuHttpRetries < 2' in main and 'view?.loadUrl(retryUrl)' in main,
     "provider identity is injected from configured search host": 'Uri.parse(providerUrl).host' in main and 'replace("__PROVIDER_JSON__", quotedProvider)' in main,
     "dobt is recognized as direct-result provider": 'const directProvider = /dobt\\.cc/i.test(provider)' in js and 'if(directProvider){running=false;info();return;}' in js,
@@ -25,7 +25,7 @@ checks = {
     "resource row is chosen around one magnet instead of the whole article": "function resourceRow(element)" in js and "const count=magnetCount(node)" in js and "if(count>1)break" in js,
     "provider filenames prefer explicit file fields over generic control titles": "function providerFilename(node,uri)" in js and "data-filename" in js and js.index(".map(resourceName).find(Boolean)", js.index("function providerFilename")) < js.index("const titled=", js.index("function providerFilename")) and "filenameText(clone.textContent)" in js,
     "article names do not fall back to the parent article headline": "resourceName(dn)||(!articleProvider?resourceName(title):'')" in js,
-    "dobt direct results use their real row filename or magnet dn": "const siteTitle=articleProvider||directProvider?providerFilename(node,uri):''" in js and "resourceName(dn)" in js,
+    "dobt direct results use their real row filename or magnet dn": "const siteTitle=articleProvider||sourceNativeProvider?providerFilename(node,uri):''" in js and "resourceName(dn)" in js,
     "copy controls and embedded magnet attributes are scanned": all(x in js for x in ("data-clipboard-text", "data-clipboard", "onclick", "magnetFrom")),
     "resource sizes are read from the magnet row and duplicate controls share one BTIH": "function details(node, uri)" in js and "data-file-size" in js and "sizeMatch=labeled||(magnetCount(node)<=1?generic:null)" in js,
     "placeholder result labels can be replaced when metadata arrives": "!it.contains(\"格式待解析\")" in main and "!it.equals(\"磁力链接\",true)" in main,
