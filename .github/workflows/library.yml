@@ -51,8 +51,8 @@ jobs:
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
       - name: Build previous release APK for in-place upgrade verification
         run: |
-          # 66132ba is the data-retention candidate; HEAD~2 is the last release before that change.
-          git worktree add --detach "$RUNNER_TEMP/omni-previous" HEAD~2
+          # v0.4.20 is the most recent published APK baseline for in-place upgrade verification.
+          git worktree add --detach "$RUNNER_TEMP/omni-previous" v0.4.20
           (cd "$RUNNER_TEMP/omni-previous" && gradle --no-daemon assembleDebug)
           mkdir -p ci-artifacts
           cp "$RUNNER_TEMP/omni-previous/app/build/outputs/apk/debug/app-debug.apk" ci-artifacts/OmniPlayer-previous.apk
