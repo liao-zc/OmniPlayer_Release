@@ -25,10 +25,10 @@ Excel 文件：[需求清单与 CI 测试集.xlsx](需求清单与CI测试集.xl
 | 检查 | 结果 |
 |---|---|
 | Excel 重新生成 | 已生成：66 个需求点、20 组测试 |
-| Excel/CI 映射校验 | 待执行；当前 Windows 环境无可用 Python 运行时 |
+| Excel/CI 映射校验 | 通过：PowerShell 核对工作表、计数及 20 组脚本/测试类引用；Python 校验器已加入远端 CI，尚未运行 |
 | 静态回归脚本 | 待执行；需要 CI Python 环境 |
 | Android 构建、instrumentation、模拟器点检 | 待远程 CI |
-| GitHub 推送与 Release | 待提交后执行；本轮需要验证 GitHub CLI 认证与连接 |
+| GitHub 推送与 Release | 未完成：推送 2 次均 TLS 连接重置；`gh auth status` 显示令牌无效，未触发远端 CI/Release |
 
 不能将待执行项记为通过。发布前应由 GitHub Actions 完成全量回归，并在成功后附上 run、APK 和 Release 链接。
 
@@ -38,3 +38,9 @@ Excel 文件：[需求清单与 CI 测试集.xlsx](需求清单与CI测试集.xl
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_requirements_workbook.ps1
 .\scripts\run_full_ci.ps1 -PublishRelease
 ```
+## 远端尝试记录
+
+- 本地提交：`e4c5478`（本轮需求/CI 矩阵与报告更新）。
+- GitHub HTTPS 端口 TCP 可达，但 `curl`/`git push` 的 TLS 会话被重置；两次推送均失败。
+- `gh auth status` 报告账户令牌无效。未通过远端动作，故 Android CI、APK 构建和 `v0.4.25` Release 均尚未发生。
+- 要继续远端发布，需要 GitHub HTTPS 连接恢复并通过 `gh auth refresh -h github.com` 重新认证；随后执行 `scripts/run_full_ci.ps1 -PublishRelease`。
