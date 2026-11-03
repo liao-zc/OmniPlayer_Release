@@ -29,5 +29,6 @@ info=t[b'info'];files=info.get(b'files') or [{b'path':[info[b'name']],b'length':
 result={'hash':digest,'hash_verified':True,'private':info.get(b'private',0),'piece_length':info[b'piece length'],
 'files':[{'path':'/'.join(p.decode('utf-8','replace') for p in f[b'path']),'size':f[b'length']} for f in files],
 'tracker_count':len(t.get(b'announce-list',[])), 'environment':'Windows workspace; HTTP metadata only, not playback'}
+Path('docs/evidence').mkdir(parents=True,exist_ok=True)
 Path('docs/evidence/peer-recovery-user-metadata.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(result,ensure_ascii=False,indent=2))

@@ -15,5 +15,6 @@ if __name__=='__main__':
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         rows=list(pool.map(probe,urls))
         text=json.dumps({'environment':'Windows workspace HTTP client with app User-Agent; not the user phone','results':rows},indent=2)
+        Path('docs/evidence').mkdir(parents=True,exist_ok=True)
         Path('docs/evidence/peer-recovery-metadata-http.json').write_text(text,encoding='utf-8')
         print(text)
