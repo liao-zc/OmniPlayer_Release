@@ -44,18 +44,35 @@ assert len(req_ids) == len(set(req_ids)), "Duplicate requirement IDs"
 assert len(test_ids) == len(test_rows) - 1, "Duplicate CI test IDs"
 test_by_id = {row[0]: row for row in test_rows[1:]}
 direct_cases = []
-for row in requirement_rows[1:]:
+for requirement_index, row in enumerate(requirement_rows[1:], start=1):
     references = {item.strip() for item in row[4].split(",")}
     assert references and references <= test_ids, f"Unmapped requirement: {row[0]} -> {references - test_ids}"
-    cases = [test_by_id[case_id] for case_id in references if case_id.startswith("TC-")]
-    assert len(cases) == 1, f"Requirement must have exactly one individual test case: {row[0]}"
-    assert cases[0][1] == row[0], f"One-to-one case points to the wrong requirement: {row[0]} -> {cases[0][1]}"
+    cases = [test_by_id[case_id] for case_id in row[4].split(",") if case_id.startswith("TC-")]
+    expected_points = [part.strip().removesuffix("。").strip() for part in row[3].split("；") if part.strip()]
+    base_id = f"TC-{requirement_index:03d}"
+    expected_ids = [f"{base_id}.{index}" for index in range(1, len(expected_points) + 1)] if len(expected_points) > 1 else [base_id]
+    assert [case[0] for case in cases] == expected_ids, f"Requirement subpoints are not individually tested: {row[0]}"
+    assert [case[5] for case in cases] == expected_points, f"Acceptance checks do not cover each subpoint: {row[0]}"
+    assert all(case[1] == row[0] for case in cases), f"Test subpoint maps to the wrong requirement: {row[0]}"
     direct_cases.extend(case[0] for case in cases)
 for row in test_rows[1:]:
     linked_requirements = {item.strip() for item in row[1].split(",")}
     assert linked_requirements and linked_requirements <= set(req_ids), f"Unmapped test case: {row[0]}"
-assert len(direct_cases) == len(req_ids) and len(set(direct_cases)) == len(req_ids), (
-    "Individual test cases must map one-to-one to all requirements"
+expected_total = sum(len(row[3].split("；")) for row in requirement_rows[1:])
+assert len(direct_cases) == expected_total and len(set(direct_cases)) == expected_total, (
+    "Every semicolon-separated requirement subpoint must have its own unique test case"
+)
+by_requirement_id = {row[0]: row for row in requirement_rows[1:]}
+assert [test_id for test_id in by_requirement_id["M08"][4].split(",") if test_id.startswith("TC-")] == [
+    "TC-043.1", "TC-043.2", "TC-043.3", "TC-043.4"
+], "M08 fullscreen/rotation must retain four separately numbered checks"
+m18_index = req_ids.index("M18") + 1
+m18_ids = [test_id for test_id in by_requirement_id["M18"][4].split(",") if test_id.startswith("TC-")]
+assert m18_ids == [f"TC-{m18_index:03d}.{index}" for index in range(1, 8)], (
+    "M18 must have seven separately numbered swipe/tap/boundary checks"
+)
+assert all("FullscreenPlaybackGestureTest" in test_by_id[test_id][4] for test_id in m18_ids), (
+    "Every M18 gesture case must point to its instrumentation suite"
 )
 
 # Every script named in the workbook must exist and be called by a workflow or
@@ -85,4 +102,4 @@ for row in test_rows[1:]:
 
 all_text = "\n".join("\t".join(row) for row in requirement_rows + test_rows)
 assert not re.search(r"(?i)btih:[0-9a-f]{40}", all_text), "User-provided magnet samples must not enter this test matrix"
-print(f"PASS workbook: {len(req_ids)} requirement points, {len(test_ids)} test cases, one-to-one mapping plus integration coverage")
+print(f"PASS workbook: {len(req_ids)} requirement points, {expected_total} individual subpoint cases, {len(test_ids) - expected_total} integration cases")

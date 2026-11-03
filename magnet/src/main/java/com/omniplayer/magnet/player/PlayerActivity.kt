@@ -392,6 +392,7 @@ class PlayerActivity : ComponentActivity() {
         outState.putBoolean("fullscreen", fullscreen)
         super.onSaveInstanceState(outState)
     }
+    /** TC-043.4: restore embedded controls and the timeline after device rotation. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSystemBars()
@@ -569,6 +570,7 @@ class PlayerActivity : ComponentActivity() {
         speed = values[(values.indexOf(speed) + 1) % values.size]
         player?.setPlaybackSpeed(speed)
     }
+    /** TC-043.1/TC-043.2: toggle immersive bounds without replacing the active player. */
     private fun changeFullscreen(enabled: Boolean) {
         if (enabled && !fullscreen) normalOrientation = resources.configuration.orientation
         fullscreen = enabled
@@ -623,6 +625,28 @@ class PlayerActivity : ComponentActivity() {
         if (floating) return
         activeOverlay?.visibility = View.VISIBLE
     }
+    private fun applyFullscreenSwipe(deltaX: Float, deltaY: Float): Boolean {
+        if (!fullscreen) return false
+        val seek = FullscreenPlaybackGesture.seekForSwipe(
+            deltaX,
+            deltaY,
+            80f * resources.displayMetrics.density,
+            player?.currentPosition ?: return false,
+            player?.duration?.coerceAtLeast(0L) ?: 0L
+        ) ?: return false
+        val current = player ?: return false
+        val before = current.currentPosition
+        val action = seek.action
+        val target = seek.targetMs
+        current.seekTo(target)
+        lastEmbeddedControl = if (action == FullscreenPlaybackAction.REWIND) {
+            "gesture-rewind:$before->$target"
+        } else "gesture-forward:$before->$target"
+        task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
+        showEmbeddedControls()
+        refreshProgress()
+        return true
+    }
     @Composable
     private fun VideoSurface(modifier: Modifier, onQuality: () -> Unit = {}, onFiles: () -> Unit) {
         AndroidView(factory = { context ->
@@ -638,7 +662,58 @@ class PlayerActivity : ComponentActivity() {
                 setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 useController = false
-                setOnClickListener { overlay.visibility = if (overlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+                val gestureDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                    private var swipeHandled = false
+                    private val swipeThreshold = 80f * resources.displayMetrics.density
+
+                    override fun onDown(event: android.view.MotionEvent): Boolean {
+                        swipeHandled = false
+                        return true
+                    }
+
+                    override fun onSingleTapConfirmed(event: android.view.MotionEvent): Boolean {
+                        if (!fullscreen) return false
+                        val action = FullscreenPlaybackGesture.tap(player?.playWhenReady == true)
+                        val shouldPlay = action == FullscreenPlaybackAction.PLAY
+                        lastEmbeddedControl = if (shouldPlay) "gesture-play" else "gesture-pause"
+                        requestPlayback(shouldPlay)
+                        showEmbeddedControls()
+                        refreshProgress()
+                        return true
+                    }
+
+                    override fun onScroll(
+                        start: android.view.MotionEvent?,
+                        end: android.view.MotionEvent?,
+                        distanceX: Float,
+                        distanceY: Float
+                    ): Boolean {
+                        if (!fullscreen || swipeHandled || start == null || end == null) return false
+                        if (!FullscreenPlaybackGesture.isHorizontalSwipe(end.x - start.x, end.y - start.y, swipeThreshold)) return false
+                        swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
+                        return swipeHandled
+                    }
+
+                    override fun onFling(
+                        start: android.view.MotionEvent?,
+                        end: android.view.MotionEvent?,
+                        velocityX: Float,
+                        velocityY: Float
+                    ): Boolean {
+                        if (!fullscreen || swipeHandled || start == null || end == null) return false
+                        swipeHandled = applyFullscreenSwipe(end.x - start.x, end.y - start.y)
+                        return swipeHandled
+                    }
+                })
+                setOnTouchListener { _, event ->
+                    if (fullscreen) {
+                        gestureDetector.onTouchEvent(event)
+                        true
+                    } else false
+                }
+                setOnClickListener {
+                    if (!fullscreen) overlay.visibility = if (overlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
                 if (player is VlcTorrentPlayer) findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
                 player?.let { this.player = it }
                 }
@@ -782,6 +857,7 @@ class PlayerActivity : ComponentActivity() {
                 exo.trackSelectionParameters = builder.build()
             }.show()
     }
+    /** TC-043.3: publish current position, duration, buffered position and cache ranges. */
     private fun refreshProgress() {
         val view=activeOverlay ?: return
         val t=task

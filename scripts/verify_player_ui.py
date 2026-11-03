@@ -14,6 +14,8 @@ main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 search = read("app/src/main/assets/magnet-search.js")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
+gesture = read("magnet/src/main/java/com/omniplayer/magnet/player/FullscreenPlaybackGesture.kt")
+gesture_tests = read("app/src/androidTest/java/com/omniplayer/FullscreenPlaybackGestureTest.kt")
 image_buttons = [button for layout in layouts for button in re.findall(r"<ImageButton\b[^>]*/>", layout) if "player_favorite" not in button]
 
 checks = {
@@ -27,6 +29,19 @@ checks = {
     "magnet category has no update/home action": 'putExtra("section", "magnet")' in magnet and 'if (section == "menu")' in settings and 'TextButton(onClick = { finish() }) { Text("首页") }' not in settings,
     "search scanner dismisses marked ads and JS dialogs do not block": "dismissAds()" in search and "onJsAlert" in main and "onJsConfirm" in main,
     "live layout adapts to orientation": "configuration.orientation" in live and "videoHeight" in live and "channelListTop" in live,
+    "fullscreen touch gestures support slow drags, flings, tap toggle and seek priority": "GestureDetector(context" in magnet and "if (fullscreen)" in magnet and "onScroll" in magnet and "onFling" in magnet and "onSingleTapConfirmed" in magnet and "applyFullscreenSwipe(end.x - start.x, end.y - start.y)" in magnet and "TorrentTasks.prioritizeSeek(it, target" in magnet and "FullscreenPlaybackGesture.seekForSwipe" in magnet and "FullscreenPlaybackAction.REWIND" in gesture and "FullscreenPlaybackAction.FORWARD" in gesture and "FullscreenPlaybackGestureTest" in gesture_tests,
+    "TC-043.4 rotation restores player controls": "override fun onConfigurationChanged(newConfig: Configuration)" in magnet and "activeOverlay?.visibility = View.VISIBLE" in magnet and "refreshProgress()" in magnet.split("override fun onConfigurationChanged(newConfig: Configuration)", 1)[1].split("private fun requestPlayback", 1)[0],
+    "TC-053.1 fullscreen left swipe seeks back 15 seconds": "tc053_1_swipeLeftRewinds" in gesture_tests and "seekForSwipe(-240f, 12f, 80f, 60_000L, 120_000L)" in gesture_tests and "assertEquals(45_000L, seek?.targetMs)" in gesture_tests,
+    "TC-053.2 fullscreen right swipe seeks forward 15 seconds": "tc053_2_swipeRightForwards" in gesture_tests and "seekForSwipe(240f, -12f, 80f, 60_000L, 120_000L)" in gesture_tests and "assertEquals(75_000L, seek?.targetMs)" in gesture_tests,
+    "TC-053.3 fullscreen tap pauses active playback": "tc053_3_tapWhilePlayingPauses" in gesture_tests and "tap(isPlaying = true)" in gesture_tests,
+    "TC-053.4 fullscreen tap resumes paused playback": "tc053_4_tapWhilePausedResumes" in gesture_tests and "tap(isPlaying = false)" in gesture_tests,
+    "TC-053.5 short or vertical gestures do not seek": "tc053_5_shortOrVerticalSwipeDoesNotSeek" in gesture_tests and "isHorizontalSwipe(180f, 170f, 80f)" in gesture_tests,
+    "TC-053.6 rewind clamps at video start": "tc053_6_rewindClampsAtVideoStart" in gesture_tests and "rewindTarget(5_000L)" in gesture_tests,
+    "TC-053.7 forward clamps at video end": "tc053_7_forwardClampsAtVideoEnd" in gesture_tests and "forwardTarget(115_000L, 120_000L)" in gesture_tests,
+    "fullscreen touch handling is limited to fullscreen playback": "setOnTouchListener { _, event ->" in magnet and "if (fullscreen) {" in magnet,
+    "TC-043.1 fullscreen surface fills display and hides system bars": "Modifier.fillMaxSize().background(Color.Black)" in magnet and "WindowInsetsCompat.Type.systemBars()" in magnet and "requestedOrientation = if (enabled)" in magnet,
+    "TC-043.2 leaving fullscreen preserves the active playback object": "fullscreen = enabled" in magnet and "releasePlayer()" not in magnet.split("private fun changeFullscreen(enabled: Boolean)", 1)[1].split("private fun updateSystemBars", 1)[0],
+    "TC-043.3 time, duration, and dragging seek stay connected": "player_duration)?.text = formatTime(duration)" in magnet and "it.setDuration(duration); it.setPosition(current.currentPosition)" in magnet and "this@PlayerActivity.player?.seekTo(position)" in magnet,
     "magnet inline preview shrinks in landscape": "inlineVideoHeight" in magnet and "Configuration.ORIENTATION_LANDSCAPE" in magnet,
 }
 

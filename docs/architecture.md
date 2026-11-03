@@ -1,6 +1,6 @@
 # OmniPlayer 架构
 
-更新日期：2026-10-31
+更新日期：2026-11-03
 
 ## Gradle 模块
 
@@ -55,4 +55,4 @@ flowchart TB
 .\gradlew.bat :core:assembleDebug :magnet:assembleDebug :live:assembleDebug :app:assembleDebug assembleDebugAndroidTest
 ```
 
-完整模拟器、instrumentation、受控 BT 与搜索回归由 `.github/workflows/library.yml` 执行；模块边界静态检查在 `scripts/architecture-smoke-check.py`。详细需求及本轮验收状态见 [requirements-checklist.md](requirements-checklist.md) 和 [report.md](report.md)。
+完整模拟器、instrumentation、受控 BT 与搜索回归由 `.github/workflows/library.yml` 执行；模块边界静态检查在 `scripts/architecture-smoke-check.py`。逐功能用例和生产代码子函数的映射见 [code-test-traceability.md](code-test-traceability.md)；完整需求和验收状态见 [requirements-checklist.md](requirements-checklist.md) 与 [report.md](report.md)。
