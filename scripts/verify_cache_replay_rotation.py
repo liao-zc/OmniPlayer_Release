@@ -34,7 +34,8 @@ checks = {
     "completed cache stops per-torrent peer activity and clears displayed peer counters":
         "if (task.complete)" in tasks
         and "handle.pause()" in tasks
-        and "if(ticks%20==0 && !task.complete)" in tasks
+        and "ticks % 60 == 0 && !task.complete" in tasks
+        and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks
         and "task.peers = 0" in tasks
         and "task.connectionCount = 0" in tasks
         and '.put("complete", current.complete)' in player,
