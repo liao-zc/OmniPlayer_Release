@@ -99,14 +99,14 @@
   function currentPageNumber() {
     const appPage=new URL(location.href).searchParams.get('__fmp_app_page');
     if(appPage&&Number.isFinite(parseInt(appPage,10))&&parseInt(appPage,10)>0)return parseInt(appPage,10);
-    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} [aria-current=page]`);
+    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} .layui-laypage-curr,${pagerSelector} [aria-current=page]`);
     const value=active&&parseInt(clean(active.textContent),10); if(Number.isFinite(value)&&value>0)return value;
     const params=new URL(location.href).searchParams;
     for(const key of ['__fmp_app_page','page','p','pg','pageNo','pageNum']){const number=parseInt(params.get(key)||'',10);if(Number.isFinite(number)&&number>0)return number;}
     return 1;
   }
   function sourcePageNumber(){
-    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} [aria-current=page]`);
+    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} .layui-laypage-curr,${pagerSelector} [aria-current=page]`);
     const value=active&&parseInt(clean(active.textContent),10);if(Number.isFinite(value)&&value>0)return value;
     const params=new URL(location.href).searchParams;
     for(const key of ['page','p','pg','pageNo','pageNum']){const n=parseInt(params.get(key)||'',10);if(Number.isFinite(n)&&n>0)return n;}
@@ -121,16 +121,22 @@
     const label=clean(`${a.textContent||''} ${a.getAttribute('aria-label')||''} ${a.title||''} ${typeof a.className==='string'?a.className:''}`);
     return a.rel==='next'||a.rel==='prev'||/(?:^|[ _-])next(?:$|[ _-])/i.test(label)||/^(?:\u4e0b\u4e00\u9875|\u4e0b\u9875|\u540e\u4e00\u9875|next|›|»|>|\u672b\u9875|\u6700\u540e\u4e00\u9875)$/i.test(label);
   }
+  function isNextPageAnchor(a) {
+    const label=clean(`${a.textContent||''} ${a.getAttribute('aria-label')||''} ${a.title||''} ${typeof a.className==='string'?a.className:''}`);
+    return a.rel==='next'||/(?:^|[ _-])next(?:$|[ _-])/i.test(label)||/^(?:\u4e0b\u4e00\u9875|\u4e0b\u9875|\u540e\u4e00\u9875|next|›|»|>|\u672b\u9875|\u6700\u540e\u4e00\u9875)$/i.test(label);
+  }
   function nextUrl() {
     const anchors = [...document.querySelectorAll('a[href]')];
     const pagers = [...document.querySelectorAll(pagerSelector)];
-    const explicit = anchors.find(a => inPager(a) && (a.rel === 'next' || /\bnext\b|下一页|下页|后一页|›|»/i.test(clean(`${a.textContent||''} ${typeof a.className==='string'?a.className:''} ${a.getAttribute('aria-label')||''}`))));
+    const explicit = anchors.find(a => inPager(a) && isNextPageAnchor(a));
     if (explicit && !explicit.closest('[aria-disabled=true],.disabled')) {
-      const u = new URL(explicit.href, location.href); if (/^https?:$/.test(u.protocol) && u.href !== location.href) return u.href;
+      const raw = explicit.getAttribute('href') || explicit.href;
+      if (/^javascript:/i.test(raw)) return raw;
+      const u = new URL(raw, location.href); if (/^https?:$/.test(u.protocol) && u.href !== location.href) return u.href;
     }
     const n = sourcePageNumber();
     const numbered = anchors.find(a => inPager(a) && parseInt(clean(a.textContent),10) === n+1);
-    return numbered ? numbered.href : '';
+    return numbered ? (numbered.getAttribute('href') || numbered.href) : '';
   }
   function info() {
     const pagerAnchors=[...document.querySelectorAll('a[href]')].filter(inPager);
@@ -283,6 +289,17 @@
       }
     }
     Promise.all(Array.from({length:6},worker)).then(()=>{running=false;info();},e=>{linkErrors.push('worker:'+String(e));running=false;info();});
+  };
+  window.__fmpNavigateSourcePage=function(targetPage){
+    const target=Math.max(1,parseInt(targetPage,10)||1), current=sourcePageNumber();
+    const anchors=[...document.querySelectorAll('a[href]')].filter(inPager);
+    const numeric=anchors.find(a=>parseInt(clean(a.textContent),10)===target);
+    const next=target===current+1?anchors.find(isNextPageAnchor):null;
+    const button=numeric||next;
+    if(!button)return false;
+    button.click();
+    setTimeout(()=>{if(!window.__fmpStopped){window.__fmpScan();info();}},250);
+    return true;
   };
   window.__fmpScan();
   const observer=new MutationObserver(()=>window.__fmpScan());

@@ -486,9 +486,10 @@ object TorrentTasks {
                     if (task.streaming && task.sequentialStartupActive && !task.tailRefillPending && task.streamRangeStart >= 0) {
                         synchronized(task.nativeLock) {
                             if (handle.isValid && handle.havePiece(task.streamRangeStart)) {
-                                // After startup data is verified, allow random access
-                                // (including MKV cues near EOF) to outrank sequential order.
-                                handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                                // Keep sequential delivery after the first verified piece so
+                                // playback does not fall back to sparse random picking. Seeks
+                                // reset the sequential range and place their target piece at
+                                // top priority with an immediate deadline.
                                 task.sequentialStartupActive = false
                             }
                         }

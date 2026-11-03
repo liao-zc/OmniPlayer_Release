@@ -284,11 +284,31 @@ class MainActivity : ComponentActivity() {
                     pageNumber = number; nextPage = pageNext[number].orEmpty()
                     results.clear(); results.addAll(pageCache[number].orEmpty())
                     pageUrls[number] = url
-                    currentSearchUrl = url; searchPageUrl = url
                     firstPageLoad = false; searchNeedsFormSubmit = false
                     searchState = if (results.isEmpty()) "loading" else "results"
-                    searchComplete=false;scannerReady=false;searchMessage = "搜索中"
-                    searchTrigger++
+                    searchComplete = false; scannerReady = false; searchMessage = "搜索中"
+                    if (url.startsWith("javascript:", ignoreCase = true)) {
+                        // Some source sites (including dobt) paginate through an
+                        // in-page JavaScript handler instead of a navigable URL.
+                        val ticket = ++completionTicket
+                        magnetWebView?.evaluateJavascript("window.__fmpNavigateSourcePage($number)") { clicked ->
+                            if (clicked != "true" && pageNumber == number && !searchComplete) {
+                                searchComplete = true
+                                searchState = if (results.isEmpty()) "timeout" else "results"
+                                searchMessage = if (results.isEmpty()) "搜索未完成" else ""
+                            }
+                        }
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            if (ticket == completionTicket && pageNumber == number && !searchComplete) {
+                                searchComplete = true
+                                searchState = if (results.isEmpty()) "timeout" else "results"
+                                searchMessage = if (results.isEmpty()) "搜索未完成" else ""
+                            }
+                        }, 40_000L)
+                    } else {
+                        currentSearchUrl = url; searchPageUrl = url
+                        searchTrigger++
+                    }
                 }
 
                 LaunchedEffect(Unit) { if (!requestedQuery.isNullOrBlank()) beginSearch() }
@@ -526,7 +546,7 @@ class MainActivity : ComponentActivity() {
                                             val observedTotal = row.optInt("totalPages")
                                             val next = row.optString("next")
                                             if (observedTotal > 0) sourcePages = maxOf(sourcePages, observedTotal)
-                                            if (next.startsWith("http")) {
+                                            if (next.isNotBlank()) {
                                                 // The source's next link is more reliable than a stale
                                                 // advertised page count (dobt may report five pages and
                                                 // still serve page six and beyond).
