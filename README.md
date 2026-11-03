@@ -12,7 +12,7 @@
 <li>背景色样本使用更易区分、与颜色名称一致的淡色色值；删除过时的绝对路径快捷项。</li>
 <li>更新下载在 Wi-Fi 短暂中断或服务器临时错误时续传；校验 HTTP Range、APK 包名和版本，并在 Release 提供 SHA-256 时验证安装包。</li>
 </ul>
-<p>本次全量 CI 与 v0.4.31 Release 验收完成后，会在点检报告中记录运行链接和 APK 资产。</p>
+<p>全量 CI 与 Android 模拟器回归已通过；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41638847168">运行记录</a> · <a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.31">v0.4.31 Release（四种 ABI APK）</a>。</p>
 <h2>项目资料</h2>
 <ul>
 <li><a href="docs/requirements-checklist.html">需求与 CI 测试索引</a></li>

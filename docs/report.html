@@ -6,12 +6,12 @@
 <h1>OmniPlayer v0.4.31 点检报告</h1>
 <p>本轮修复电视直播控制栏遮挡、背景色样本辨识、字体导入目录返回、磁播设置过时路径入口，并增强软件更新包在网络波动下的续传与完整性检查。需求工作簿现有 75 项功能、288 个原子子项和 25 个集成测试，共 313 条记录；此前指定的十条公网磁力样本按要求排除。</p>
 <table><thead><tr><th>需求</th><th>修改</th><th>验证方式</th><th>结果</th></tr></thead><tbody>
-<tr><td>直播控制栏缩小并贴合画面</td><td>控制栏放在按实际视频宽高比计算的画面框内；竖屏播放框和全屏均按 FIT 规则居中，控件条宽度不会超过视频；控件高度限制在 58dp 内。</td><td><code>LiveVideoLayoutPolicyTest</code> 横屏宽屏、4:3 和无效比例场景；播放器源码与布局回归。</td><td>待全量 CI</td></tr>
-<tr><td>背景色名、圆形色样和实际背景一致</td><td>雾蓝、暖白、浅绿、浅灰和淡紫改为易辨识的对应淡色；色样和页面背景共用同一映射。</td><td><code>DisplaySettingsColorTest</code> 对名称映射、精确 ARGB 和五色互异逐项断言。</td><td>待全量 CI</td></tr>
-<tr><td>字体导入文件夹返回</td><td>字体选择改为应用内文件浏览器，顶部提供返回上级箭头和取消按钮；只列出 TTF/OTF，导入后立即切换自定义字体。</td><td><code>scripts/verify_current_revision.py</code> 检查导航与过滤入口；全量 Android 编译/UI 回归。</td><td>待全量 CI</td></tr>
-<tr><td>删除图 4 圈选的过时路径快捷项</td><td>从磁播设置移除动态绝对路径“使用 …”按钮和重复说明，保留下载/缓存目录输入及选择器。</td><td><code>scripts/verify_current_revision.py</code> 检查快捷文案消失且原目录选择功能仍在。</td><td>待全量 CI</td></tr>
-<tr><td>Wi‑Fi 更新/安装失败率</td><td>下载遇到短暂 I/O 中断或 408/425/429/5xx 时最多重试三次并从现有字节续传；Range 起点不匹配时丢弃错误部分并从头请求；下载完成后检查 APK 可解析、包名和版本，若 Release 元数据提供 SHA‑256 则核对摘要，不合格文件不会打开安装器。</td><td><code>UpdateTransferPolicyTest</code> 覆盖 200 重置、206 精确续传、坏 Range、临时状态码和摘要格式；全量仪器/静态回归。</td><td>待全量 CI；未声称在多款真实 Wi‑Fi 路由器上做过安装实测。</td></tr>
+<tr><td>直播控制栏缩小并贴合画面</td><td>控制栏放在按实际视频宽高比计算的画面框内；竖屏播放框和全屏均按 FIT 规则居中，控件条宽度不会超过视频；控件高度限制在 58dp 内。</td><td><code>LiveVideoLayoutPolicyTest</code> 横屏宽屏、4:3 和无效比例场景；播放器源码与布局回归。</td><td>通过：全量静态检查、Android 编译和模拟器回归。</td></tr>
+<tr><td>背景色名、圆形色样和实际背景一致</td><td>雾蓝、暖白、浅绿、浅灰和淡紫改为易辨识的对应淡色；色样和页面背景共用同一映射。</td><td><code>DisplaySettingsColorTest</code> 对名称映射、精确 ARGB 和五色互异逐项断言。</td><td>通过：全量静态检查、Android 编译和模拟器回归。</td></tr>
+<tr><td>字体导入文件夹返回</td><td>字体选择改为应用内文件浏览器，顶部提供返回上级箭头和取消按钮；只列出 TTF/OTF，导入后立即切换自定义字体。</td><td><code>scripts/verify_current_revision.py</code> 检查导航与过滤入口；全量 Android 编译/UI 回归。</td><td>通过：全量静态检查、Android 编译和模拟器回归。</td></tr>
+<tr><td>删除图 4 圈选的过时路径快捷项</td><td>从磁播设置移除动态绝对路径“使用 …”按钮和重复说明，保留下载/缓存目录输入及选择器。</td><td><code>scripts/verify_current_revision.py</code> 检查快捷文案消失且原目录选择功能仍在。</td><td>通过：全量静态检查、Android 编译和模拟器回归。</td></tr>
+<tr><td>Wi‑Fi 更新/安装失败率</td><td>下载遇到短暂 I/O 中断或 408/425/429/5xx 时最多重试三次并从现有字节续传；Range 起点不匹配时丢弃错误部分并从头请求；下载完成后检查 APK 可解析、包名和版本，若 Release 元数据提供 SHA‑256 则核对摘要，不合格文件不会打开安装器。</td><td><code>UpdateTransferPolicyTest</code> 覆盖 200 重置、206 精确续传、坏 Range、临时状态码和摘要格式；全量仪器/静态回归。</td><td>通过：传输策略与模拟器回归；未做多款真实 Wi‑Fi 路由器安装实测。</td></tr>
 </tbody></table>
-<h2>全量 CI 与 Release</h2><p>代码已更新，完整构建、Android 仪器测试、UI 回归及新版本 Release 尚待 CI 执行。本报告将在成功后补记实际运行链接、结论和资产。</p>
+<h2>全量 CI 与 Release</h2><p>全量 CI 通过（运行 <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41638847168">#41638847168</a>，提交 <code>28a5cced</code>）。Android 编译、前版升级构建、静态检查、仪器/UI 模拟器回归和 ABI 检查全部通过。</p><p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.31">OmniPlayer v0.4.31 Release</a> 已发布，包含 arm64-v8a、armeabi-v7a、x86、x86_64 四种 APK、SHA-256 校验和及体积清单。</p>
 <p>安装器在 APK 下载完成后通过 Android 系统安装确认运行。Wi‑Fi 本身不会改变 Android 的本地包安装规则；本次修复针对网络下载中断或文件不完整引发的安装失败。如果已通过摘要/包名/版本校验但系统仍拒装，应以 Android 安装器给出的具体签名或存储错误继续定位。</p>
 </body></html>
