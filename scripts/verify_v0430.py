@@ -17,7 +17,7 @@ pagination = read("scripts/verify_search_pages.py")
 build = read("app/build.gradle.kts")
 checks = {
     "dobt JS-only pager clicks numeric and next anchors while stale source totals grow": "window.__fmpNavigateSourcePage=function(targetPage)" in search and "button.click()" in search and 'href=\"javascript:void(0)\"' in fixture and "if (next.isNotBlank())" in activity and "sourcePages = maxOf(sourcePages, pageNumber + 1)" in activity and "nezha-p8-0.mkv" in pagination,
-    "layui current-page marker is recognized after in-place JavaScript navigation": search.count(".layui-laypage-curr") >= 2 and "function sourcePageNumber()" in search,
+    "layui current-page marker is recognized for source paging without changing app-page counter": ".layui-laypage-curr" in search.split("function sourcePageNumber()", 1)[1].split("function inPager(a)", 1)[0] and ".layui-laypage-curr" not in search.split("function currentPageNumber()", 1)[1].split("function sourcePageNumber()", 1)[0],
     "pagination recognizes layui laypage containers and labels without an app-only total": ".layui-laypage" in search and "|laypage)" in search and "layui-laypage" in fixture,
     "dobt timeout and transient server errors retry at most twice before stable failure UI": "dobtPageRetries >= 2" in activity and "scheduleDobtRetry(view, request.url.toString())" in activity and "status == 408 || status == 429 || status in 500..599" in activity and "searchComplete = false" in activity,
     "previous-file button is first in standard and overlay control rows": all(layout.index('android:id="@+id/player_previous"') < layout.index(f'android:id="@+id/{rewind}"') for layout, rewind in zip(layouts, ("exo_rew", "player_rewind"))),
