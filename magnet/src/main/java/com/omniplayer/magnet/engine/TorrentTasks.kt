@@ -429,6 +429,7 @@ object TorrentTasks {
                     }
                 }
                 var ticks = 0
+                var completionPersisted = false
                 while (isActive && !task.cancelled && task.engine?.isRunning == true) {
                     delay(500)
                     val handle = task.handle ?: continue
@@ -563,9 +564,19 @@ object TorrentTasks {
                         task.payloadRate < 1024 -> "已连接 ${task.peers} 节点，但有效数据供给较低；可查看网络诊断"
                         else -> "正在下载 / 缓存，可边下边播"
                     }
-                    if (ticks % 5 == 0 || task.complete) StoredVideos.sync(context, task)
-                    if (task.download && task.unplayableReason.isBlank()) LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
-                    if (ticks++ % 4 == 0) { persist(); schedule() }
+                    val completionJustReached = task.complete && !completionPersisted
+                    if (!task.complete) completionPersisted = false
+                    if (completionJustReached) completionPersisted = true
+                    // Keep progress visible without rewriting the full task/library JSON
+                    // on every 500 ms loop iteration.
+                    if (ticks % 5 == 0 || completionJustReached) {
+                        StoredVideos.sync(context, task)
+                        if (task.download && task.unplayableReason.isBlank()) {
+                            LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
+                        }
+                    }
+                    if (ticks % 4 == 0) schedule()
+                    if (ticks++ % 20 == 0 || completionJustReached) persist()
                     if (task.complete && task.viewers == 0) break
                 }
                 metadataFallback.cancel(); peerDiscovery.cancel()

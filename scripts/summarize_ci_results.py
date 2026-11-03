@@ -13,7 +13,8 @@ for filename, label in (
     path = root / filename
     if path.exists():
         text = path.read_text(encoding="utf-8", errors="replace")
-        passed = "OK (1 test)" in text and "INSTRUMENTATION_CODE: -1" in text
+        # Some Android runner versions omit INSTRUMENTATION_CODE from stdout even on JUnit success.
+        passed = "OK (1 test)" in text and not any(marker in text for marker in ("FAILURES!!!", "INSTRUMENTATION_CODE: 0", "Process crashed", "AssertionError"))
         checks.append((label, passed, "See " + filename if not passed else "Instrumentation probe completed."))
     else:
         checks.append((label, False, "Missing emulator log: " + filename))

@@ -24,7 +24,7 @@ checks = {
     "low-rate connected tasks trigger DHT only after a sustained 15-second interval": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "lowSupply -> 15_000" in tasks,
     "tracker refresh tries multiple HTTPS endpoints and preserves cached list on failure": "ENDPOINTS = listOf(" in trackers and trackers.count("https://") >= 4 and "return cached" in trackers,
     "peer snapshots are stored every 30 seconds while reconnect cadence remains 10 seconds": "ticks % 60 == 0" in tasks and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks,
-    "task history/library synchronization is coalesced to 2.5 seconds and completion remains immediate": "if (ticks % 5 == 0 || task.complete) StoredVideos.sync(context, task)" in tasks,
+    "task and library writes are coalesced while completion is persisted immediately": "if (ticks % 5 == 0 || completionJustReached)" in tasks and "if (ticks % 4 == 0) schedule()" in tasks and "if (ticks++ % 20 == 0 || completionJustReached) persist()" in tasks,
     "current release version is 0.4.30": 'versionName = "0.4.30"' in build and "versionCode = 71" in build,
 }
 for name, passed in checks.items():
