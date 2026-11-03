@@ -54,18 +54,24 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
                         val displayedTitle = if (compactTask && entry.unplayableReason.isNotBlank()) "${entry.title} · ${entry.unplayableReason}" else entry.title
-                        Text(displayedTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(displayedTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (compactTask && entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     }
                     if (!compactTask && entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
                     if (!compactTask) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         if (compactTask) {
-                            IconButton(onClick = { onOpen(entry) }, modifier = Modifier.size(40.dp)) {
-                                Icon(Icons.Default.PlayArrow, "播放或打开 ${entry.title}")
+                            IconButton(onClick = {
+                                if (entry.unplayableReason.isNotBlank()) {
+                                    val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+                                    id?.let { TorrentTasks.tasks[it] }?.let { TorrentTasks.retryUnplayable(context, it); onRefresh() }
+                                } else onOpen(entry)
+                            }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Default.PlayArrow, if (entry.unplayableReason.isNotBlank()) "重新尝试 ${entry.title}" else "播放或打开 ${entry.title}")
                             }
                         }
-                        if (entry.unplayableReason.isNotBlank()) TextButton(onClick = {
+                        if (!compactTask && entry.unplayableReason.isNotBlank()) TextButton(onClick = {
                             val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
                             val task = id?.let { TorrentTasks.tasks[it] }
                             if (task != null) TorrentTasks.retryUnplayable(context, task)
