@@ -23,7 +23,7 @@ checks = {
     "download completion enters installer flow": 'pending-update-apk' in service and 'ACTION_INSTALL_PACKAGE' in updater,
     "completed package reused": 'if (apk.isFile && apk.length() > 0L' in updater,
     "installed version reconciles and removes stale installer": 'reconcileInstalledUpdate(activity)' in updater and 'compareVersions(installedVersion, targetVersion) < 0' in updater and 'remove("pending-update-apk")' in updater and 'putString("update-state", "installed")' in updater,
-    "installed version can be derived from persisted APK filename": r'OmniPlayer-([0-9]+(?:\.[0-9]+)+)' in updater,
+    "installed version can be derived from persisted APK filename": r'OmniPlayer-([0-9]+(?:\\.[0-9]+)+)' in updater,
     "already installed package cannot reopen installer": 'compareVersions(installedVersion(context), targetVersion) >= 0' in updater and 'reconcileInstalledUpdate(context)' in updater,
     "package replacement invokes same reconciliation": 'AppUpdater.reconcileInstalledUpdate(context)' in receiver,
     "instrumentation covers installed and newer target versions": 'alreadyInstalledVersionClearsInstallerAndSuppressesRepeatPrompt' in instrumentation and 'newerTargetKeepsReadyInstallerForUserConfirmation' in instrumentation,
