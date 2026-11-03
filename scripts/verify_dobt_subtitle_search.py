@@ -38,6 +38,7 @@ try:
     scan = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-scan.json"))
 except Exception:
     scan = {}
+(OUT / "dobt-page-1-diagnostics.json").write_text(json.dumps({"state": state, "scan": scan, "web_error": web_error}, ensure_ascii=False, indent=2), encoding="utf-8")
 summary = {
     "engine": state.get("engine"), "query": state.get("query"), "state": state.get("state"),
     "complete": state.get("complete"), "result_count": len(valid),
