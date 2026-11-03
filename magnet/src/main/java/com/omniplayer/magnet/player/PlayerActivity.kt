@@ -219,7 +219,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
                                         .put("outgoingUtp", current.outgoingUtp).put("fullscreen", fullscreen).put("floating", floating).put("transportFallbackUsed", current.transportFallbackUsed).put("metadataReplacements", current.engine?.metadataReplacements ?: 0).put("restoredTrackers", current.engine?.restoredTrackers ?: 0).put("networkMessage", current.networkMessage)
-                                        .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("startupPieces", startupPieces).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
+                                        .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("lastSeekPositionMs", current.lastSeekPositionMs).put("lastSeekPiece", current.lastSeekPiece).put("startupPieces", startupPieces).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
                                         .put("controllerEnabled", activeOverlay?.visibility == View.VISIBLE).put("controllerFullyVisible", activeOverlay?.isShown == true).put("controllerRootVisibility", activeOverlay?.visibility ?: -1).put("qualityViewVisibility", activeOverlay?.findViewById<View>(R.id.player_quality)?.visibility ?: -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: JSONObject())
                                         .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
                                     val tasks = JSONArray()
@@ -782,7 +782,8 @@ class PlayerActivity : ComponentActivity() {
                     override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) {
                         if (!canceled) {
                             this@PlayerActivity.player?.seekTo(position)
-                            task?.let { TorrentTasks.prioritizeSeek(it, position, this@PlayerActivity.player?.duration ?: 0L) }
+                            val scheduled = task?.let { TorrentTasks.prioritizeSeek(it, position, this@PlayerActivity.player?.duration ?: 0L) } == true
+                            lastEmbeddedControl = "scrub:$position scheduled=$scheduled"
                         }
                         scrubbing = false
                         if (resumeAfterScrub) this@PlayerActivity.player?.play()

@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OmniPlayer v0.4.27 点检报告</title>
+<title>OmniPlayer v0.4.28 点检报告</title>
 <style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.92em}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7;padding:.1rem .25rem}a{color:#075d9c}</style></head><body>
-<h1>OmniPlayer v0.4.27 功能点检报告</h1>
+<h1>OmniPlayer v0.4.28 功能点检报告</h1>
 <h2>需求与用例范围</h2>
 <p>需求表包含 67 项当前有效需求，拆为 246 个独立验收子项；另有 20 个集成回归用例，共 266 条 CI 用例。用户指定的十条公网磁力样本按要求不纳入自动化用例。</p>
 <p>清单：<a href="requirements-checklist.html">HTML 点检索引</a>；<a href="需求清单与CI测试集.xlsx">Excel 需求与用例矩阵</a>；<a href="code-test-traceability.html">代码函数与用例映射</a>。</p>
@@ -10,7 +10,7 @@
 <ul><li>缓存复播先按已选文件与磁盘实际内容判断完整度，再决定是否启动 BT 服务；切换到已验证缓存文件直接使用本地路径。</li>
 <li>存储迁移在系统不允许目录重命名时采用逐文件复制和 SHA-256 校验，校验完成后才删除旧文件；升级探针会输出迁移路径和文件存在状态。</li>
 <li>磁力狗分页测试等待独立的分页诊断回调，避免和最后一个搜索结果竞争。</li>
-<li>应用版本 0.4.27 / versionCode 68，Release 说明配置为中文。</li></ul>
+<li>应用版本 0.4.28 / versionCode 69，Release 说明配置为中文。</li></ul>
 <h2>验证记录</h2>
 <table><thead><tr><th>检查范围</th><th>结果</th><th>说明</th></tr></thead><tbody>
 <tr><td>源码、架构、需求 Excel 与文档静态审计</td><td>通过</td><td>全量审计 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41586080999">41586080999</a> 的静态检查与 APK/instrumentation 构建通过；HTML 文档检查 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41586062437">41586062437</a> 通过。</td></tr>
@@ -24,5 +24,5 @@
 </tbody></table>
 <h2>CI 工作流</h2>
 <p><a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">完整审计、Android 模拟器回归及 APK/Release</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/docs.yml">HTML 文档校验</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/refactor-regression.yml">架构 Android 回归</a>。</p>
-<p>此报告明确保留失败和待重测项，不把未完成或未通过的点标为通过。报告不复用旧版本截图；需要画面证据时，使用通过的 0.4.27 CI 构建附件。</p>
+<p>此报告明确保留失败和待重测项，不把未完成或未通过的点标为通过。报告不复用旧版本截图；需要画面证据时，使用通过的 0.4.28 CI 构建附件。</p>
 </body></html>

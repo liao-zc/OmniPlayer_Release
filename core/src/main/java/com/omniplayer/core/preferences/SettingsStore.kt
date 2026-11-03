@@ -89,9 +89,20 @@ object SettingsStore {
                 val destination = File(new, relative.path)
                 destination.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return false }
                 if (destination.isFile && sameContent(file, destination)) continue
-                if (destination.exists()) return false
-                file.copyTo(destination, overwrite = false)
-                if (!sameContent(file, destination)) return false
+                // A previous interrupted migration may have left a partial target.
+                // Replace it only after a complete temporary copy has been verified.
+                val temporary = File(destination.parentFile, destination.name + ".migration-tmp")
+                temporary.delete()
+                file.copyTo(temporary, overwrite = true)
+                if (!sameContent(file, temporary)) {
+                    temporary.delete()
+                    return false
+                }
+                if (destination.exists() && !destination.delete()) {
+                    temporary.delete()
+                    return false
+                }
+                if (!temporary.renameTo(destination) || !sameContent(file, destination)) return false
             }
             val verified = sourceFiles.all { file ->
                 val relative = if (old.isDirectory) file.relativeTo(old) else File(file.name)

@@ -92,6 +92,8 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     @Volatile var streamRangeEnd = -1
     @Volatile var sequentialStartupActive = false
     @Volatile var tailRefillPending = false
+    @Volatile var lastSeekPositionMs = -1L
+    @Volatile var lastSeekPiece = -1
     var viewers = 0
     var playbackFailed = false
     @Volatile var handle: TorrentHandle? = null
@@ -690,18 +692,20 @@ object TorrentTasks {
         }
     }.getOrDefault(emptyList())
 
-    fun prioritizeSeek(task: TorrentTask, positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0 || positionMs <= 0) return
-        val file = task.files.firstOrNull { it.index == task.playingIndex } ?: return
-        val handle = task.handle ?: return
+    fun prioritizeSeek(task: TorrentTask, positionMs: Long, durationMs: Long): Boolean {
+        if (durationMs <= 0 || positionMs < 0) return false
+        val file = task.files.firstOrNull { it.index == task.playingIndex } ?: return false
+        val handle = task.handle ?: return false
         synchronized(task.nativeLock) {
-            if (!handle.isValid) return
-            val info = handle.torrentFile() ?: return
+            if (!handle.isValid) return false
+            val info = handle.torrentFile() ?: return false
             val fileOffset = info.files().fileOffset(file.index)
             val first = (fileOffset / info.pieceLength()).toInt()
             val last = ((fileOffset + file.size - 1) / info.pieceLength()).toInt()
             val bytePosition = fileOffset + (file.size.toDouble() * (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0)).toLong()
             val wantedPiece = (bytePosition / info.pieceLength()).toInt().coerceIn(first, last)
+            task.lastSeekPositionMs = positionMs
+            task.lastSeekPiece = wantedPiece
             task.streamRangeStart = wantedPiece
             task.streamRangeEnd = last
             task.sequentialStartupActive = false
@@ -716,6 +720,7 @@ object TorrentTasks {
         }
         task.status = "正在优先缓存当前播放位置至片尾"
         persist()
+        return true
     }
     private fun allWantedFilesPresent(task: TorrentTask): Boolean {
         val wanted = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }
