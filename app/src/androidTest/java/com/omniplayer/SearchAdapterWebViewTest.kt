@@ -117,7 +117,7 @@ class SearchAdapterWebViewTest {
                 assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))
                 val info = pageInfo.get()
                 assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
-                assertEquals("${fixture.provider} app page must match source page", 1, info?.optInt("page"))
+                assertEquals("${fixture.provider} app page must match source page; info=$info", 1, info?.optInt("page"))
                 assertTrue("${fixture.provider} page count must include the next source page", (info?.optInt("totalPages") ?: 0) >= 2)
             }
             return synchronized(rows) { rows.toList() }

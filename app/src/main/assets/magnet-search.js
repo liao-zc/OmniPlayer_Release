@@ -99,7 +99,7 @@
   function currentPageNumber() {
     const appPage=new URL(location.href).searchParams.get('__fmp_app_page');
     if(appPage&&Number.isFinite(parseInt(appPage,10))&&parseInt(appPage,10)>0)return parseInt(appPage,10);
-    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} .layui-laypage-curr,${pagerSelector} [aria-current=page]`);
+    const active=document.querySelector(`${pagerSelector} .current,${pagerSelector} .active,${pagerSelector} [aria-current=page]`);
     const value=active&&parseInt(clean(active.textContent),10); if(Number.isFinite(value)&&value>0)return value;
     const params=new URL(location.href).searchParams;
     for(const key of ['__fmp_app_page','page','p','pg','pageNo','pageNum']){const number=parseInt(params.get(key)||'',10);if(Number.isFinite(number)&&number>0)return number;}
