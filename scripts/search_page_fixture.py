@@ -19,12 +19,12 @@ duplicate=("重复资源标题",pages[1][0][1].replace("nezha-p1-0.mkv","duplica
 class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   u=urllib.parse.urlparse(self.path); p=int(urllib.parse.parse_qs(u.query).get("page",["1"])[0])
-  body='<title>搜索测试页</title><div>Total 5 pages</div><nav class="pagination">'+''.join(f'<a href="/search?page={n}">{n}</a>' for n in range(1,6))+'</nav>'
+  body='<title>搜索测试页</title><div>Total 5 pages</div><nav class="layui-laypage layui-laypage-default">'+''.join(f'<a href="/search?page={n}">{n}</a>' for n in range(1,6))+'</nav>'
   body+=''.join('<article><h2>'+title+'</h2><time datetime="2026-10-29">2026-10-29</time><span>2.3GB 电影 热度：8.5</span><a href="'+html.escape(uri,quote=True)+'">查看详情</a></article>' for title,uri in pages.get(p,[]))
   if p==1:
    title,uri=duplicate
    body+='<article><h2>'+title+'</h2><span>2.3GB 电影</span><a href="'+html.escape(uri,quote=True)+'">复制磁力</a></article>'
-  if p<8: body+='<nav class="pagination"><a rel="next" href="/search?page='+str(p+1)+'">下一页</a></nav>'
+  if p<8: body+='<nav class="layui-laypage layui-laypage-default"><a rel="next" href="/search?page='+str(p+1)+'">下一页</a></nav>'
   data=('<html><meta charset="utf-8"><body>'+body+'</body></html>').encode()
   self.send_response(200);self.send_header("Content-Type","text/html;charset=utf-8");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
 Path("search-pages-expected.json").write_text(json.dumps({1:pages[1],2:pages[2],3:pages[3]},ensure_ascii=False),encoding="utf-8")

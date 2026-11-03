@@ -95,7 +95,7 @@
     return filenameText(clone.textContent)||uriName;
   }
   let running = false, pending = 0; const linkErrors=[]; const metadata = new Map();
-  const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar';
+  const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar,.layui-laypage,.laypage,.pagination-container,.page-navigator';
   function currentPageNumber() {
     const appPage=new URL(location.href).searchParams.get('__fmp_app_page');
     if(appPage&&Number.isFinite(parseInt(appPage,10))&&parseInt(appPage,10)>0)return parseInt(appPage,10);
@@ -116,9 +116,10 @@
     if (a.closest(pagerSelector)) return true;
     for (let node=a, depth=0; node && depth<5; node=node.parentElement,depth++) {
       const marker=`${node.id||''} ${typeof node.className==='string'?node.className:''} ${node.getAttribute&&node.getAttribute('aria-label')||''}`;
-      if (/(?:^|[ _-])(page|pager|pagination|fenye|pagebar|pagenav|listnav)(?:$|[ _-])/i.test(marker)) return true;
+      if (/(?:^|[ _-])(page|pager|pagination|fenye|pagebar|pagenav|listnav|laypage)(?:$|[ _-])/i.test(marker)) return true;
     }
-    return a.rel==='next'||a.rel==='prev'||/^(?:下一页|下页|后一页|next|›|»|>|末页|最后一页)$/i.test(clean(`${a.textContent||''} ${a.getAttribute('aria-label')||''}`));
+    const label=clean(`${a.textContent||''} ${a.getAttribute('aria-label')||''} ${a.title||''} ${typeof a.className==='string'?a.className:''}`);
+    return a.rel==='next'||a.rel==='prev'||/(?:^|[ _-])next(?:$|[ _-])/i.test(label)||/^(?:\u4e0b\u4e00\u9875|\u4e0b\u9875|\u540e\u4e00\u9875|next|›|»|>|\u672b\u9875|\u6700\u540e\u4e00\u9875)$/i.test(label);
   }
   function nextUrl() {
     const anchors = [...document.querySelectorAll('a[href]')];
@@ -161,7 +162,7 @@
       : 0;
     const totalPages=mappedTotal||sourceTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
-    window.FreeMagnetResults.onPageInfo(JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
+    window.FreeMagnetResults.onPageInfo(JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
   }
   function withAppPage(raw,page){const u=new URL(raw,location.href);u.searchParams.set('__fmp_app_page',String(page));return u.href;}
   function siteArticleLinks(doc){

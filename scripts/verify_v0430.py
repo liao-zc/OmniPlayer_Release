@@ -18,6 +18,7 @@ pagination = read("scripts/verify_search_pages.py")
 build = read("app/build.gradle.kts")
 checks = {
     "dobt source-page pagination follows next links and controlled fixture reaches page 8": "sourceNativeProvider" in search and "pageUrls[pageNumber + 1] = next" in activity and "if p<8" in fixture and "nezha-p8-0.mkv" in pagination,
+    "pagination recognizes layui laypage containers and labels without an app-only total": ".layui-laypage" in search and "|laypage)" in search and "layui-laypage" in fixture,
     "dobt timeout and transient server errors retry at most twice before stable failure UI": "dobtPageRetries >= 2" in main and "scheduleDobtRetry(view, request.url.toString())" in main and "status == 408 || status == 429 || status in 500..599" in main and "searchComplete = false" in main,
     "previous-file button is first in standard and overlay control rows": all(layout.index('android:id="@+id/player_previous"') < layout.index(f'android:id="@+id/{rewind}"') for layout, rewind in zip(layouts, ("exo_rew", "player_rewind"))),
     "read-ahead urgent window is byte-bounded and current piece remains top priority": "val ahead = (64L * 1024 * 1024 / pieceLength).coerceIn(1L, 16L).toInt()" in source and "handle.piecePriority(piece, Priority.TOP_PRIORITY)" in source,
