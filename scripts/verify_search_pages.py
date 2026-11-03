@@ -28,7 +28,7 @@ def check_page(page, count, first_title=""):
     assert len(identities) == len(set(identities)), "Duplicate BTIH is visible in a source page"
     assert current.get("totalPages", 0) >= page, current
     if page == 1:
-        assert current.get("totalPages") == 5, "Fixture should begin with stale source total five"
+        assert current.get("totalPages",0) >= 5, "Source page total must not shrink after navigation"
     if count:
         assert first_title in rows[0]["title"], rows[0]
         assert all("magnet:?xt=urn:btih:" in row["magnet"] for row in rows)
@@ -45,6 +45,7 @@ adb("shell", "run-as", PACKAGE, "sh", "-c", shlex.quote("mkdir -p shared_prefs; 
 adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", shlex.quote("哪吒"), "--es", "test-engine", shlex.quote("分页测试"))
 checks=[]
 one=check_page(1,37,"nezha-p1-0.mkv")
+assert one.get("totalPages")==5, "Fixture should begin with stale source total five"
 assert len(one["results"]) > 10, "App imposed a client-side result limit"
 find_and_tap("下一页"); two=check_page(2,17,"nezha-p2-0.mp4")
 require_visible("第 2 / 5 页", "当前第 2 页，共 5 页")

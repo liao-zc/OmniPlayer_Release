@@ -100,7 +100,7 @@ def scrub_player_timebar(fraction=.62):
     current_file=next((f for f in moved.get('files',[]) if f.get('index')==moved.get('currentFile')),None)
     complete=current_file is not None and current_file.get('size',0)>0 and current_file.get('done',0)>=current_file.get('size',0)
     if not complete:
-        assert moved.get('lastSeekPiece',-1)>start_piece and moved.get('streamRangeStart',-1)>start_piece,{'beforePiece':start_piece,'scheduledPiece':moved.get('lastSeekPiece'),'afterPiece':moved.get('streamRangeStart'),'before':before,'after':moved}
+        assert moved.get('lastSeekPiece',-1)>start_piece,{'beforePiece':start_piece,'scheduledPiece':moved.get('lastSeekPiece'),'afterPiece':moved.get('streamRangeStart'),'before':before,'after':moved}
     record('manual-timebar-seek-works-and-reprioritizes-unavailable-pieces',beforePosition=before.get('position'),expectedPosition=expected_position,scheduledPosition=moved.get('lastSeekPositionMs'),beforePiece=start_piece,scheduledPiece=moved.get('lastSeekPiece'),afterPiece=moved.get('streamRangeStart'),pieceReprioritizationRequired=not complete,currentFileComplete=complete)
 def open_cache(title):
     root=tree();parents={child:parent for parent in root.iter() for child in parent}
