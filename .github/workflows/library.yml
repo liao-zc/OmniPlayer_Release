@@ -16,7 +16,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          lfs: true
       - name: Check component boundaries and repository text
         run: |
           python3 scripts/architecture-smoke-check.py
