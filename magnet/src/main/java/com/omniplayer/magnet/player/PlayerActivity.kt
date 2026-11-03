@@ -108,7 +108,17 @@ class PlayerActivity : ComponentActivity() {
         task = result.getOrNull()
         task?.let { TorrentTasks.releaseOtherTemporaryTasks(it) }
         requested = savedInstanceState?.getBoolean("play-requested") ?: (intent.getStringExtra("mode") == "play")
-        if (requested) task?.let { if (it.paused || it.cancelled) TorrentTasks.resume(it) }
+        // A completed retained file is already playable locally. Resuming its
+        // torrent here can temporarily clear the restored completion state;
+        // the first UI tick would then open a network stream and keep it for the
+        // whole session instead of switching to the verified local copy.
+        val hasVerifiedLocalVideo = task?.let { restored ->
+            restored.files.any { file ->
+                file.video && file.index !in restored.deletedFiles &&
+                    StoredVideos.verifiedLocalFile(restored, file) != null
+            }
+        } == true
+        if (requested) task?.let { if ((it.paused || it.cancelled) && !hasVerifiedLocalVideo) TorrentTasks.resume(it) }
         autoPlay = savedInstanceState?.getBoolean("autoplay") ?: true
         val requestedFileIndex = task?.playingIndex ?: Regex("(?i)(?:[?&])so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull() ?: -1
         savedPosition = savedInstanceState?.getLong("position") ?: task?.let { LibraryStore.playbackPosition(this, it.id, requestedFileIndex) } ?: 0L

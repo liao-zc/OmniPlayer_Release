@@ -69,6 +69,7 @@ class SearchAdapterWebViewTest {
         val context = instrumentation.targetContext
         val expectedCount = fixture.expected.size
         val done = CountDownLatch(expectedCount)
+        val pageInfoDone = CountDownLatch(1)
         val rows = Collections.synchronizedList(mutableListOf<JSONObject>())
         val pageInfo = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
         val web = arrayOfNulls<WebView>(1)
@@ -85,7 +86,10 @@ class SearchAdapterWebViewTest {
                     }
                 }
             }
-            @JavascriptInterface fun onPageInfo(json: String) { pageInfo.set(JSONObject(json)) }
+            @JavascriptInterface fun onPageInfo(json: String) {
+                pageInfo.set(JSONObject(json))
+                pageInfoDone.countDown()
+            }
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
@@ -107,6 +111,10 @@ class SearchAdapterWebViewTest {
         try {
             assertTrue("${fixture.provider} WebView parser timed out; got=$rows", done.await(12, TimeUnit.SECONDS))
             fixture.expectedNextPage?.let { expected ->
+                // Result delivery and page diagnostics are separate JavaScript
+                // bridge callbacks. Do not race the diagnostics callback after
+                // the last result has arrived.
+                assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))
                 val info = pageInfo.get()
                 assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
                 assertEquals("${fixture.provider} app page must match source page", 1, info?.optInt("page"))
