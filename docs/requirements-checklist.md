@@ -18,6 +18,7 @@
 | 发布 | 四 ABI APK 检查与 Release 流程 | 需全量 CI 成功后才执行 |
 
 CI 入口：`scripts/run_full_ci.ps1 -PublishRelease`。工作簿由 `scripts/build_requirements_workbook.ps1` 生成；校验由 `scripts/verify_requirements_workbook.py` 执行。
+
 ## 用例与执行关系
 
 TC-001 至 TC-066 各自唯一对应一条需求；IT-01 至 IT-20 覆盖跨功能回归。逐功能用例各自列出验收条件和对应的 CI 执行组，实际由列出的脚本或 Android instrumentation suite 执行。用例编号/映射校验通过不等于功能测试通过；功能通过状态以远端 CI 实际运行结果为准。
