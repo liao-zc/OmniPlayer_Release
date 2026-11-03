@@ -65,6 +65,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 
 
 
@@ -127,6 +128,7 @@ class IptvPlayerActivity : ComponentActivity() {
                 var fullScreenControls by remember { mutableStateOf(false) }
                 var channelGroup by remember { mutableStateOf("全部") }
                 var receiveSpeedBps by remember { mutableLongStateOf(0L) }
+                var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
                 var historyRecordedFor by remember { mutableStateOf("") }
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -200,44 +202,48 @@ class IptvPlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity)).then(
                     if (fullScreen) Modifier.pointerInput(fullScreen) { detectTapGestures(onTap = { fullScreenControls = !fullScreenControls }) } else Modifier
                 )) {
-                    Box(modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter)) {
+                    BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter)) {
+                        val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, maxHeight.value, videoAspectRatio)
+                        val videoBounds = Modifier.align(Alignment.Center).width(fitted.width.dp).height(fitted.height.dp)
+                        Box(videoBounds) {
                         AndroidView(factory = { context ->
                             PlayerView(context).apply {
                                 useController = false
                                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                                setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+                                    ?.setAspectRatioListener { ratio, _, _ -> if (ratio.isFinite() && ratio in .5f..3.5f) videoAspectRatio = ratio }
                             }
                         }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
                         if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignment.BottomCenter).then(
-                            if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier.padding(bottom = 4.dp)
-                        ).fillMaxWidth().padding(horizontal = 8.dp).shadow(8.dp, RoundedCornerShape(14.dp)).background(Color(0xE6202124), RoundedCornerShape(14.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = ::goBack, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
-                            Column(Modifier.weight(1f)) {
+                            if (fullScreen) Modifier.padding(bottom = 8.dp) else Modifier.padding(bottom = 3.dp)
+                        ).fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp, max = 58.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color(0xB8202124), RoundedCornerShape(12.dp)).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = ::goBack, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                                 Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                                 if (liveStream) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("直播", color = Color(0xFF67E4B5), style = MaterialTheme.typography.labelSmall)
-                                    Text("·", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                                    Text("直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Text("·", color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelSmall)
                                     Text("${formatNetworkSpeed(receiveSpeedBps)}", color = when {
                                         receiveSpeedBps >= 1_000_000L -> Color(0xFF69E38C)
                                         receiveSpeedBps >= 250_000L -> Color(0xFFFFC857)
                                         else -> Color(0xFFFF6B6B)
                                     }, style = MaterialTheme.typography.labelSmall)
-                                    TextButton(onClick = { player?.seekToDefaultPosition(); player?.play() }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                                        Text("回到直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    }
                                 }
                             }
-                            IconButton(onClick = { showChannels = true }, modifier = Modifier.size(44.dp), enabled = channelChoices.size > 1) {
+                            IconButton(onClick = { showChannels = true }, modifier = Modifier.size(40.dp), enabled = channelChoices.size > 1) {
                                 Icon(Icons.Default.List, "切换频道", tint = Color.White)
                             }
-                            IconButton(onClick = { IptvStore.setFavorite(this@IptvPlayerActivity, currentChannel, !favorite); favorite = !favorite }, modifier = Modifier.size(44.dp)) {
+                            IconButton(onClick = { IptvStore.setFavorite(this@IptvPlayerActivity, currentChannel, !favorite); favorite = !favorite }, modifier = Modifier.size(40.dp)) {
                                 Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "收藏", tint = if (favorite) Color.Red else Color.White)
                             }
                             IconButton(onClick = {
                                 fullScreen = !fullScreen
                                 fullScreenControls = false
-                            }, modifier = Modifier.size(44.dp)) {
+                            }, modifier = Modifier.size(40.dp)) {
                                 Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
                             }
+                        }
                         }
                     }
                     if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(top = channelListTop).fillMaxWidth().fillMaxHeight().background(DisplaySettings.background(this@IptvPlayerActivity))) {
@@ -316,4 +322,16 @@ private fun formatNetworkSpeed(bytesPerSecond: Long): String = when {
     bytesPerSecond >= 1_000L -> "${"%.0f".format(bytesPerSecond / 1_000.0)} KB/s"
     bytesPerSecond > 0L -> "$bytesPerSecond B/s"
     else -> "测速中"
+}
+
+data class LiveVideoBounds(val width: Float, val height: Float)
+
+object LiveVideoLayoutPolicy {
+    fun fit(containerWidth: Float, containerHeight: Float, videoAspectRatio: Float): LiveVideoBounds {
+        require(containerWidth > 0f && containerHeight > 0f)
+        val ratio = videoAspectRatio.takeIf { it.isFinite() && it in .5f..3.5f } ?: (16f / 9f)
+        val width = minOf(containerWidth, containerHeight * ratio)
+        val height = width / ratio
+        return LiveVideoBounds(width, height)
+    }
 }

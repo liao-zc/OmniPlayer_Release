@@ -16,11 +16,11 @@ import java.io.File
 object DisplaySettings {
     fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
     val backgroundChoices = linkedMapOf(
-        "雾蓝" to 0xFFF3F8FA,
-        "暖白" to 0xFFFAF7F0,
-        "浅绿" to 0xFFF1F7F2,
-        "浅灰" to 0xFFF2F3F5,
-        "淡紫" to 0xFFF5F1F8
+        "雾蓝" to 0xFFE4F0F7,
+        "暖白" to 0xFFFFF4DF,
+        "浅绿" to 0xFFE5F4E8,
+        "浅灰" to 0xFFECEFF3,
+        "淡紫" to 0xFFF0E7F8
     )
     private val faces=android.util.LruCache<String,Typeface>(4)
     fun scale(c: Context) = SettingsStore.prefs(c).getFloat("font-scale", 1f).coerceIn(.75f, 1.75f)
@@ -83,11 +83,12 @@ fun BackgroundSettings() {
 }
 
 @Composable
-fun FontSettings(onImport: () -> Unit) {
+fun FontSettings(onImport: () -> Unit, importedFace: String? = null) {
     val c=LocalContext.current; val prefs=SettingsStore.prefs(c)
     var scale by remember { mutableFloatStateOf(DisplaySettings.scale(c)) }
     var face by remember { mutableStateOf(DisplaySettings.face(c)) }
     var showImportPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(importedFace) { if (importedFace != null) face = importedFace }
     Text("显示与字体",style=MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
         listOf("小" to .85f,"标准" to 1f,"大" to 1.15f,"超大" to 1.3f).forEach { (name,value) ->
@@ -101,7 +102,7 @@ fun FontSettings(onImport: () -> Unit) {
     if (showImportPrompt) AlertDialog(
         onDismissRequest={showImportPrompt=false},
         title={Text("选择字体文件")},
-        text={Text("将打开系统文件选择器。取消或按返回键可回到通用设置，不会更改当前字体。")},
+        text={Text("将在应用内浏览文件夹。每层都有返回按钮，也可取消并回到通用设置。")},
         confirmButton={TextButton(onClick={showImportPrompt=false;onImport()}) { Text("选择文件") }},
         dismissButton={TextButton(onClick={showImportPrompt=false}) { Text("取消并返回") }}
     )

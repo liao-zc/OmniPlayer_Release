@@ -1,1 +1,24 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.30</title></head><body><h1>OmniPlayer v0.4.30</h1><p>OmniPlayer combines IPTV live playback and magnet search, download, cache, and playback. The app is organized as a shared core with independent magnet and live feature modules.</p><p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.30">Download OmniPlayer v0.4.30</a> · <a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">Build, Android regression, and release workflow</a> · <a href="docs/usage-zh.html">使用说明</a> · <a href="docs/report.html">v0.4.30 点检报告</a></p><h2>本次更新</h2><ul><li>播放器控制栏把“上一个文件”图标移到最前。</li><li>按字节限制 BT 紧急预取，低速连接持续时补查 DHT，并为公共 Tracker 增加多个 HTTPS 回退地址。</li><li>降低重复写入 Peer 快照和任务库的频率，保留低速重连、完成时同步与原有任务限制。</li><li>修复 dobt 的 JavaScript 分页：支持点击 javascript:void(0) 页码、识别 layui 当前页，并可越过源站显示的过期总页数继续翻页。播放器首片校验后保持顺序下载，拖动时仍优先请求目标片。</li></ul><h2>项目资料</h2><ul><li><a href="docs/requirements-checklist.html">需求与 CI 测试索引</a></li><li><a href="docs/需求清单与CI测试集.xlsx">按模块拆分的需求和测试用例</a></li><li><a href="docs/code-test-traceability.html">代码与测试映射</a></li><li><a href="docs/architecture.html">软件架构</a></li></ul></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.31</title></head>
+<body>
+<h1>OmniPlayer v0.4.31</h1>
+<p>OmniPlayer combines IPTV live playback with magnet search, download, cache, and playback. Shared app services live in core; magnet and live are independent Gradle library features.</p>
+<p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.31">下载 OmniPlayer v0.4.31</a> · <a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">完整构建、Android 回归与发布 CI</a> · <a href="docs/usage-zh.html">使用说明</a> · <a href="docs/report.html">v0.4.31 点检报告</a></p>
+<h2>本次更新</h2>
+<ul>
+<li>电视直播控制栏按视频画面比例居中贴合，限制在实际显示画面内并缩小高度。</li>
+<li>字体导入改为应用内文件夹浏览，文件夹层级提供返回和取消操作。</li>
+<li>背景色样本使用更易区分、与颜色名称一致的淡色色值；删除过时的绝对路径快捷项。</li>
+<li>更新下载在 Wi-Fi 短暂中断或服务器临时错误时续传；校验 HTTP Range、APK 包名和版本，并在 Release 提供 SHA-256 时验证安装包。</li>
+</ul>
+<p>本次全量 CI 与 v0.4.31 Release 验收完成后，会在点检报告中记录运行链接和 APK 资产。</p>
+<h2>项目资料</h2>
+<ul>
+<li><a href="docs/requirements-checklist.html">需求与 CI 测试索引</a></li>
+<li><a href="docs/需求清单与CI测试集.xlsx">按功能模块拆分的需求与原子测试</a></li>
+<li><a href="docs/code-test-traceability.html">代码与测试映射</a></li>
+<li><a href="docs/architecture.html">软件架构</a></li>
+</ul>
+</body>
+</html>

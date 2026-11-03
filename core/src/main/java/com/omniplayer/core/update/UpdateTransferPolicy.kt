@@ -1,0 +1,26 @@
+package com.omniplayer.core
+
+/** Validates HTTP range responses before bytes are appended to an update package. */
+object UpdateTransferPolicy {
+    data class ResponsePlan(val writeOffset: Long, val totalBytes: Long, val restartFromZero: Boolean = false)
+
+    fun plan(statusCode: Int, requestedOffset: Long, contentRange: String?, contentLength: Long): ResponsePlan {
+        require(requestedOffset >= 0L)
+        if (statusCode == 200) return ResponsePlan(writeOffset = 0L, totalBytes = contentLength)
+        require(statusCode == 206) { "服务器返回状态 $statusCode" }
+        val range = Regex("(?i)^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$").matchEntire(contentRange.orEmpty().trim())
+            ?: return ResponsePlan(0L, 0L, restartFromZero = true)
+        val start = range.groupValues[1].toLongOrNull() ?: return ResponsePlan(0L, 0L, restartFromZero = true)
+        val end = range.groupValues[2].toLongOrNull() ?: return ResponsePlan(0L, 0L, restartFromZero = true)
+        val total = range.groupValues[3].toLongOrNull() ?: -1L
+        if (start != requestedOffset || end < start || (total >= 0L && end >= total)) {
+            return ResponsePlan(0L, 0L, restartFromZero = true)
+        }
+        val resolvedTotal = if (total >= 0L) total else if (contentLength >= 0L) start + contentLength else -1L
+        return ResponsePlan(start, resolvedTotal)
+    }
+
+    fun isRetryableStatus(statusCode: Int): Boolean = statusCode == 408 || statusCode == 425 || statusCode == 429 || statusCode in 500..599
+
+    fun isSha256(value: String?): Boolean = value?.matches(Regex("(?i)[a-f0-9]{64}")) == true
+}

@@ -12,7 +12,7 @@ import java.net.URL
 
 /** Release lookup and durable state for resumable app updates. */
 object AppUpdater {
-    data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "")
+    data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "", val sha256: String? = null)
     const val ACTION_INSTALL_READY = "com.omniplayer.UPDATE_INSTALL_READY"
     private const val API = "https://api.github.com/repos/liao-zc/OmniPlayer/releases/latest"
 
@@ -34,7 +34,10 @@ object AppUpdater {
             ?: apks.firstOrNull { it.optString("name").contains("universal", true) }
             ?: apks.firstOrNull()
         if (chosen == null || compareVersions(remote, current) <= 0) null
-        else Release(remote, chosen.getString("browser_download_url"), json.optString("html_url"), json.optString("body").trim())
+        else {
+            val digest = chosen.optString("digest").removePrefix("sha256:").takeIf(UpdateTransferPolicy::isSha256)
+            Release(remote, chosen.getString("browser_download_url"), json.optString("html_url"), json.optString("body").trim(), digest)
+        }
     }
 
     private fun compareVersions(a: String, b: String): Int {
@@ -62,7 +65,7 @@ object AppUpdater {
                 runCatching { File(apk.parentFile, apk.name + ".part").delete() }
             }
         prefs.edit().remove("pending-update-apk").remove("update-apk-path").remove("update-url")
-            .remove("update-version").remove("update-notes").putString("update-state", "installed")
+            .remove("update-version").remove("update-notes").remove("update-sha256").putString("update-state", "installed")
             .putLong("update-bytes", 0L).putLong("update-total", 0L).apply()
         PendingUpdateInstaller.markInstalled()
         UpdateInstallNotice.clear(context)
@@ -80,7 +83,7 @@ object AppUpdater {
         }
         if (hasInstaller) return false
         prefs.edit().remove("pending-update-apk").remove("update-apk-path").remove("update-url")
-            .remove("update-version").remove("update-notes").putString("update-state", "idle")
+            .remove("update-version").remove("update-notes").remove("update-sha256").putString("update-state", "idle")
             .putLong("update-bytes", 0L).putLong("update-total", 0L).apply()
         return true
     }
@@ -99,7 +102,7 @@ object AppUpdater {
             return
         }
         prefs.edit().putString("update-url", release.apkUrl).putString("update-version", release.version)
-            .putString("update-notes", release.notes).putString("update-apk-path", apk.absolutePath)
+            .putString("update-notes", release.notes).putString("update-sha256", release.sha256).putString("update-apk-path", apk.absolutePath)
             .putString("update-state", if (same && apk.exists()) "paused" else "queued")
             .putLong("update-bytes", if (same) apk.length() else 0L)
             .putLong("update-total", 0L).apply()

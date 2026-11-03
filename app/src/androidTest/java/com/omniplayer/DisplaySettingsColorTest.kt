@@ -16,4 +16,13 @@ class DisplaySettingsColorTest {
             assertEquals(label, argb.toInt(), DisplaySettings.backgroundColor(argb).toArgb())
         }
     }
+
+    @Test fun namedBackgroundPresetsUseVisuallyDistinctMatchingColors() {
+        assertEquals(0xFFE4F0F7.toInt(), DisplaySettings.backgroundChoices.getValue("雾蓝").toInt())
+        assertEquals(0xFFFFF4DF.toInt(), DisplaySettings.backgroundChoices.getValue("暖白").toInt())
+        assertEquals(0xFFE5F4E8.toInt(), DisplaySettings.backgroundChoices.getValue("浅绿").toInt())
+        assertEquals(0xFFECEFF3.toInt(), DisplaySettings.backgroundChoices.getValue("浅灰").toInt())
+        assertEquals(0xFFF0E7F8.toInt(), DisplaySettings.backgroundChoices.getValue("淡紫").toInt())
+        assertEquals(5, DisplaySettings.backgroundChoices.values.map { it.toInt() }.distinct().size)
+    }
 }

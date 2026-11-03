@@ -38,16 +38,19 @@ import kotlinx.coroutines.withContext
 class SettingsActivity : ComponentActivity() {
     private var attemptedPendingUpdate = false
     private var directorySelected: ((String) -> Unit)? = null
-    private val fontPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            val temp=java.io.File(filesDir,"font-import.tmp")
-            contentResolver.openInputStream(uri)!!.use { input -> temp.outputStream().use { output ->
-                val buffer=ByteArray(8192);var total=0;while(true) { val n=input.read(buffer);if(n<0)break;total+=n;require(total<=40*1024*1024) { "字体文件过大" };output.write(buffer,0,n) }
-            } }
+    private fun importCustomFont(source: java.io.File): Boolean {
+        val result = runCatching {
+            require(source.extension.lowercase() in setOf("ttf", "otf")) { "请选择 TTF 或 OTF 字体文件" }
+            require(source.length() in 1..(40L * 1024 * 1024)) { "字体文件为空或超过 40 MB" }
+            val temp = java.io.File(filesDir, "font-import.tmp")
+            source.inputStream().use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
             android.graphics.Typeface.createFromFile(temp)
-            require(temp.renameTo(java.io.File(filesDir,"custom-font.ttf")))
-            SettingsStore.prefs(this).edit().putString("font-face","自定义").apply()
-        }.onFailure { android.widget.Toast.makeText(this,"字体导入失败：${it.localizedMessage}",android.widget.Toast.LENGTH_LONG).show() }
+            val target = java.io.File(filesDir, "custom-font.ttf")
+            if (target.exists()) check(target.delete()) { "无法替换旧字体" }
+            check(temp.renameTo(target)) { "无法保存字体文件" }
+            SettingsStore.prefs(this).edit().putString("font-face", "自定义").apply()
+        }.onFailure { android.widget.Toast.makeText(this, "字体导入失败：${it.localizedMessage}", android.widget.Toast.LENGTH_LONG).show() }
+        return result.isSuccess
     }
 
     private fun chooseStorageDirectory(onSelected: (String) -> Unit, confirmPicker: () -> Unit) {
@@ -92,11 +95,21 @@ class SettingsActivity : ComponentActivity() {
                 var folderTarget by remember { mutableStateOf("下载") }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var folderPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var showFontChooser by remember { mutableStateOf(false) }
+                var fontRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var fontPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var importedFontFace by remember { mutableStateOf<String?>(null) }
                 BackHandler(enabled = showFolderChooser) {
                     val current = java.io.File(folderPath).canonicalFile
                     val root = java.io.File(folderRoot).canonicalFile
                     val parent = current.parentFile
                     if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else showFolderChooser = false
+                }
+                BackHandler(enabled = showFontChooser) {
+                    val current = java.io.File(fontPath).canonicalFile
+                    val root = java.io.File(fontRoot).canonicalFile
+                    val parent = current.parentFile
+                    if (current != root && parent != null && parent.path.startsWith(root.path)) fontPath = parent.absolutePath else showFontChooser = false
                 }
                 var updateDownloadPercent by remember { mutableStateOf<Int?>(null) }
                 var updateDownloadDetail by remember { mutableStateOf("") }
@@ -146,7 +159,17 @@ class SettingsActivity : ComponentActivity() {
                             SettingCategory("软件说明", "版本与更新时间", onClick = { section = "about" })
                         }
                         "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            FontSettings { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "application/x-font-ttf", "application/x-font-opentype")) }
+                            FontSettings(onImport = {
+                                if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                                    android.widget.Toast.makeText(this@SettingsActivity, "请先允许 OmniPlayer 管理文件，然后再次打开字体选择。", android.widget.Toast.LENGTH_LONG).show()
+                                    runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+                                        .onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                } else {
+                                    fontRoot = Environment.getExternalStorageDirectory().canonicalPath
+                                    fontPath = fontRoot
+                                    showFontChooser = true
+                                }
+                            }, importedFace = importedFontFace)
                             HorizontalDivider()
                             BackgroundSettings()
                         }
@@ -261,10 +284,6 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Text("可填写应用有权写入的真实路径。修改目录用于新任务，旧任务保留原地址。", style = MaterialTheme.typography.bodySmall)
-                            getExternalFilesDirs(null).filterNotNull().forEach { base ->
-                                OutlinedButton(onClick = { download = "${base.absolutePath}/MyDownloads"; cache = "${base.absolutePath}/MyCache" }, modifier = Modifier.fillMaxWidth()) { Text("使用 ${base.absolutePath}") }
-                            }
                             Text("最大任务数", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–8，不含缓存）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(caches, { caches = it }, label = { Text("最大缓存任务数量（1–100，单独计算）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -291,6 +310,39 @@ class SettingsActivity : ComponentActivity() {
                                 }.onFailure { message = "保存失败：${it.localizedMessage}" }
                             }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("保存磁播设置") }
                             Text(message)
+                        }
+                    }
+                }
+                if (showFontChooser) {
+                    val root = java.io.File(fontRoot).canonicalFile
+                    val current = runCatching { java.io.File(fontPath).canonicalFile }.getOrDefault(root)
+                    val parent = current.parentFile
+                    val canGoUp = current != root && parent != null && parent.path.startsWith(root.path)
+                    val entries = remember(fontPath, showFontChooser) { current.listFiles().orEmpty().filter { it.canRead() && !it.name.startsWith(".") }.sortedWith(compareBy<java.io.File> { !it.isDirectory }.thenBy { it.name.lowercase() }) }
+                    Dialog(onDismissRequest = { showFontChooser = false }) {
+                        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(16.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { if (canGoUp) fontPath = parent!!.absolutePath else showFontChooser = false }) {
+                                        Icon(Icons.Default.ArrowBack, if (canGoUp) "返回上级文件夹" else "返回字体设置")
+                                    }
+                                    Text("选择字体文件", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { showFontChooser = false }) { Text("取消") }
+                                }
+                                Text(current.absolutePath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                    items(entries, key = { it.absolutePath }) { entry ->
+                                        val fontFile = entry.isFile && entry.extension.lowercase() in setOf("ttf", "otf")
+                                        if (entry.isDirectory || fontFile) TextButton(onClick = {
+                                            if (entry.isDirectory) fontPath = entry.absolutePath
+                                            else if (importCustomFont(entry)) { importedFontFace = "自定义"; showFontChooser = false }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(if (entry.isDirectory) "📁 ${entry.name}" else "Aa  ${entry.name}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                                        }
+                                    }
+                                }
+                                Text("仅显示 TTF / OTF 字体文件。", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

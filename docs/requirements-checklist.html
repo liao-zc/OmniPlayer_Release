@@ -1,1 +1,20 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.30 需求与 CI</title></head><body><h1>OmniPlayer v0.4.30 需求与 CI 测试索引</h1><p>需求清单包含 70 项功能点，拆分为 272 个独立子项；另含 20 个集成测试，共 292 条测试记录。工作簿按功能模块把需求页与 CI 用例页配对。十条用户指定公网磁力资源不纳入 CI。</p><p><a href="需求清单与CI测试集.xlsx">下载需求和 CI 测试工作簿</a> · <a href="report.html">查看 v0.4.30 点检报告</a></p><h2>本轮新增验收</h2><ul><li>源站过期总页数不能阻断 dobt/clg63 的有效下一页链接。</li><li>上一个文件图标在标准及浮层播放器控制栏均排在最前。</li><li>预取窗口受 64 MiB 字节预算约束；当前读取片仍保持最高优先级。</li><li>低速持续 15 秒后才补查 DHT，避免无节制查询。</li><li>Tracker 列表采用多 HTTPS 来源回退；来源不可用时保留原有节点表。</li><li>Peer 快照间隔 30 秒；任务与缓存状态同步间隔 2.5 秒，完成状态立即落库；首片校验后保持顺序下载，主动跳转后目标分片立即优先并继续顺序缓存。</li></ul><h2>可重复执行</h2><p>工作簿由 <code>scripts/build_requirements_workbook.ps1</code> 生成，由 <code>scripts/verify_requirements_workbook.py</code> 检查需求、子项与 CI 执行入口是否一一对应。GitHub Actions 工作流会运行 <code>scripts/verify_v0430.py</code>、构建、Android 仪器测试、受控 BT fixture 和分页 UI 回归。</p></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.31 需求与 CI</title></head>
+<body>
+<h1>OmniPlayer v0.4.31 需求与 CI 测试索引</h1>
+<p>需求工作簿包含 75 项功能需求、288 个原子子项测试和 25 个集成测试，共 313 条测试记录。每个需求子项均生成独立测试行，并按功能模块拆分需求页和 CI 用例页。用户指定的十条公网磁力样本不纳入自动验收。</p>
+<p><a href="需求清单与CI测试集.xlsx">下载需求和 CI 测试工作簿</a> · <a href="report.html">查看 v0.4.31 点检报告</a></p>
+<h2>v0.4.31 新增点检</h2>
+<ul>
+<li>直播控制栏限制在实际视频画面宽高比范围内，最大高度 58dp。</li>
+<li>字体文件通过应用内浏览器选择，逐层显示返回按钮和取消入口。</li>
+<li>五种背景色样本使用可辨识且符合名称的淡色，并和实际背景共用色值。</li>
+<li>磁播设置移除旧的绝对路径快捷按钮。</li>
+<li>更新下载增加 Wi‑Fi 短断续传、Range 校验、APK 包名/版本验证及可用的 SHA‑256 校验。</li>
+</ul>
+<p>对应 CI-21 至 CI-25，包含更新传输策略、背景色映射、直播视频框布局和目录浏览断言。Wi‑Fi 真实环境稳定性不以单次模拟器测试作绝对保证。</p>
+<h2>可重复执行</h2>
+<p>使用 <code>scripts/build_requirements_workbook.ps1</code> 生成工作簿；<code>scripts/verify_requirements_workbook.py</code> 检查需求子项、测试 ID 与 CI 入口映射。全量 GitHub Actions 会运行新增的 <code>scripts/verify_current_revision.py</code>、Android 仪器测试、页面回归、BT fixture 和 APK 发布检查。</p>
+</body>
+</html>

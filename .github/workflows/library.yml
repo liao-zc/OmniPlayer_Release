@@ -21,11 +21,12 @@ jobs:
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
           python3 scripts/check_docs.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_revision.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
+          python3 scripts/verify_current_revision.py
           python3 scripts/verify_v0430.py
           python3 scripts/verify_cache_replay_rotation.py
           python3 scripts/verify_local_player_ui.py
@@ -146,6 +147,7 @@ jobs:
             0.4.24) NOTES='播放器控制条将已校验缓存区间以白色叠加到唯一进度条，并显示实时缓存速度；任务列表精简信息并排除已完成项目计数；元信息在任务文件列表出现后立即显示可用值；删除文件时清理空的内部子目录；控制图标略微放大。' ;;
             0.4.25) NOTES='整理历史功能需求与 CI 点检表，逐条关联实际执行的回归检查；补充 IPTV 播放列表解析测试，修正播放器 UI 回归断言，并记录自动化测试未覆盖的设备验收边界。' ;;
             0.4.28) NOTES='修复缓存复播与存储迁移回归；改进进度拖动后的 BT 分片优先级调度；补强升级和重装数据保留验证。' ;;
+            0.4.31) NOTES='优化电视直播控制栏，使其按视频画面比例收拢并缩小；增强字体文件夹的应用内返回导航；修正背景色样本与颜色名称的对应关系并删除过时存储路径快捷项；改进更新下载的 Wi-Fi 断线续传、HTTP 分段校验与安装包完整性验证。' ;;
             0.4.30) NOTES='修复磁力狗 JavaScript 分页，可继续翻越过期页数；播放器将上一个文件图标移至控制栏最前；首片校验后保持顺序下载，跳转时优先请求目标分片；优化 BT 预取、低速节点发现、Tracker 回退和状态写入。' ;;
             0.4.29) NOTES='修正通用背景色圆形样本；修复磁力狗源站分页跟随下一页链接并突破过期页数；将直播控制栏收进播放器；任务列表调整为两行布局；全屏快进/快退改为 5 秒并显示操作图标、目标时间和同步进度。' ;;
             0.4.26) NOTES='细化功能需求的逐项验收用例；新增磁力播放器全屏手势，左滑后退、右滑前进、单击暂停或恢复，并加入手势策略仪器回归。' ;;

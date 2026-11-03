@@ -13,6 +13,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** HTTP Range based updater. Partial data is retained across pause, errors, and process restarts. */
@@ -37,44 +39,72 @@ class UpdateTransferService : Service() {
             val target = prefs.getString("update-apk-path", null)?.let(::File) ?: error("更新文件路径缺失")
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, target.name + ".part")
-            var offset = part.length()
-            val request = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000; readTimeout = 20_000; instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "OmniPlayer-Android")
-                if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
-            }
-            connection = request
-            request.connect()
-            val code = request.responseCode
-            if (offset > 0 && code != HttpURLConnection.HTTP_PARTIAL) {
-                // Server does not support ranges: restart safely instead of corrupting the APK.
-                part.delete(); offset = 0
-            } else if (code !in 200..299) error("服务器返回状态 $code")
-            val total = if (code == HttpURLConnection.HTTP_PARTIAL) {
-                request.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: (offset + request.contentLengthLong)
-            } else request.contentLengthLong
-            prefs.edit().putString("update-state", "downloading").putLong("update-total", total).putLong("update-bytes", offset).apply()
-            RandomAccessFile(part, "rw").use { file ->
-                file.seek(offset)
-                request.inputStream.buffered().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val transferState = prefs.getString("update-state", "")
-                        if (transferState == "paused") {
-                            prefs.edit().putLong("update-bytes", file.filePointer).apply()
-                            return
-                        }
-                        if (transferState == "queued") prefs.edit().putString("update-state", "downloading").apply()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        file.write(buffer, 0, read)
-                        val bytes = file.filePointer
-                        prefs.edit().putLong("update-bytes", bytes).apply()
-                        getSystemService(NotificationManager::class.java).notify(41, notification("正在下载更新：${formatBytes(bytes)}${if (total > 0) " / ${formatBytes(total)}" else ""}"))
+            var total = -1L
+            var completed = false
+            var attempt = 0
+            while (!completed) {
+                if (prefs.getString("update-state", "") == "paused") return
+                val requestedOffset = part.length()
+                val request = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 60_000; readTimeout = 60_000; instanceFollowRedirects = true; useCaches = false
+                    setRequestProperty("User-Agent", "OmniPlayer-Android")
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (requestedOffset > 0L) setRequestProperty("Range", "bytes=$requestedOffset-")
+                }
+                connection = request
+                try {
+                    request.connect()
+                    val code = request.responseCode
+                    if (UpdateTransferPolicy.isRetryableStatus(code)) throw RetryableUpdateHttpException("HTTP $code", code)
+                    val plan = UpdateTransferPolicy.plan(code, requestedOffset, request.getHeaderField("Content-Range"), request.contentLengthLong)
+                    if (plan.restartFromZero) {
+                        check(part.delete() || !part.exists()) { "无法清理错误的续传数据" }
+                        throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", code)
                     }
+                    if (plan.writeOffset == 0L && requestedOffset > 0L) check(part.delete() || !part.exists()) { "无法重置更新下载" }
+                    total = plan.totalBytes
+                    prefs.edit().putString("update-state", "downloading").putLong("update-total", total).putLong("update-bytes", part.length()).apply()
+                    RandomAccessFile(part, "rw").use { file ->
+                        val writeOffset = part.length()
+                        if (writeOffset != plan.writeOffset) error("续传位置发生变化，请重新开始下载")
+                        file.seek(writeOffset)
+                        request.inputStream.buffered().use { input ->
+                            val buffer = ByteArray(128 * 1024)
+                            while (true) {
+                                val transferState = prefs.getString("update-state", "")
+                                if (transferState == "paused") {
+                                    prefs.edit().putLong("update-bytes", file.filePointer).apply()
+                                    return
+                                }
+                                if (transferState == "queued") prefs.edit().putString("update-state", "downloading").apply()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                file.write(buffer, 0, read)
+                                val bytes = file.filePointer
+                                prefs.edit().putLong("update-bytes", bytes).apply()
+                                getSystemService(NotificationManager::class.java).notify(41, notification("正在下载更新：${formatBytes(bytes)}${if (total > 0) " / ${formatBytes(total)}" else ""}"))
+                            }
+                        }
+                    }
+                    if (total > 0L && part.length() != total) throw IOException("下载暂时中断，已保存 ${formatBytes(part.length())}，将继续续传")
+                    completed = true
+                } catch (e: Exception) {
+                    val retryable = e is IOException
+                    if (!retryable || attempt >= 3) throw e
+                    val waitMs = 1_000L shl attempt
+                    attempt++
+                    prefs.edit().putLong("update-bytes", part.length()).apply()
+                    getSystemService(NotificationManager::class.java).notify(41, notification("网络波动，${waitMs / 1_000L} 秒后从已下载位置继续更新"))
+                    Thread.sleep(waitMs)
+                } finally {
+                    request.disconnect()
+                    if (connection === request) connection = null
                 }
             }
-            if (total > 0 && part.length() != total) error("下载内容不完整，已保留部分文件，可继续更新")
+            if (total > 0L && part.length() != total) error("下载内容不完整，已保留部分文件，可继续更新")
+            runCatching { validateInstaller(part, prefs.getString("update-version", null).orEmpty(), prefs.getString("update-sha256", null)) }
+                .onFailure { part.delete() }
+                .getOrThrow()
             if (target.exists()) target.delete()
             check(part.renameTo(target)) { "无法保存更新安装包" }
             prefs.edit().putLong("update-bytes", target.length()).putLong("update-total", target.length())
@@ -92,6 +122,23 @@ class UpdateTransferService : Service() {
             connection?.disconnect(); connection = null; running.set(false); stopSelf(startId)
         }
     }
+
+    private fun validateInstaller(apk: File, expectedVersion: String, expectedSha256: String?) {
+        val info = packageManager.getPackageArchiveInfo(apk.absolutePath, 0) ?: error("下载文件不是完整有效的 Android 安装包；可继续重试下载")
+        require(info.packageName == packageName) { "安装包与当前应用不匹配" }
+        require(expectedVersion.isBlank() || info.versionName?.removePrefix("v") == expectedVersion.removePrefix("v")) { "安装包版本与更新信息不匹配" }
+        if (UpdateTransferPolicy.isSha256(expectedSha256)) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            apk.inputStream().buffered().use { input ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read) }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(actual.equals(expectedSha256, ignoreCase = true)) { "安装包完整性校验失败，请重试下载" }
+        }
+    }
+
+    private class RetryableUpdateHttpException(message: String, val statusCode: Int) : IOException(message)
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(
