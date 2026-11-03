@@ -200,12 +200,46 @@ class IptvPlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity)).then(
                     if (fullScreen) Modifier.pointerInput(fullScreen) { detectTapGestures(onTap = { fullScreenControls = !fullScreenControls }) } else Modifier
                 )) {
-                    AndroidView(factory = { context ->
-                        PlayerView(context).apply {
-                            useController = false
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    Box(modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter)) {
+                        AndroidView(factory = { context ->
+                            PlayerView(context).apply {
+                                useController = false
+                                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                            }
+                        }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
+                        if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignment.BottomCenter).then(
+                            if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier.padding(bottom = 4.dp)
+                        ).fillMaxWidth().padding(horizontal = 8.dp).shadow(8.dp, RoundedCornerShape(14.dp)).background(Color(0xE6202124), RoundedCornerShape(14.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = ::goBack, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                            Column(Modifier.weight(1f)) {
+                                Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                if (liveStream) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("直播", color = Color(0xFF67E4B5), style = MaterialTheme.typography.labelSmall)
+                                    Text("·", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                                    Text("${formatNetworkSpeed(receiveSpeedBps)}", color = when {
+                                        receiveSpeedBps >= 1_000_000L -> Color(0xFF69E38C)
+                                        receiveSpeedBps >= 250_000L -> Color(0xFFFFC857)
+                                        else -> Color(0xFFFF6B6B)
+                                    }, style = MaterialTheme.typography.labelSmall)
+                                    TextButton(onClick = { player?.seekToDefaultPosition(); player?.play() }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                                        Text("回到直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { showChannels = true }, modifier = Modifier.size(44.dp), enabled = channelChoices.size > 1) {
+                                Icon(Icons.Default.List, "切换频道", tint = Color.White)
+                            }
+                            IconButton(onClick = { IptvStore.setFavorite(this@IptvPlayerActivity, currentChannel, !favorite); favorite = !favorite }, modifier = Modifier.size(44.dp)) {
+                                Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "收藏", tint = if (favorite) Color.Red else Color.White)
+                            }
+                            IconButton(onClick = {
+                                fullScreen = !fullScreen
+                                fullScreenControls = false
+                            }, modifier = Modifier.size(44.dp)) {
+                                Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
+                            }
                         }
-                    }, update = { it.player = player }, modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter))
+                    }
                     if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(top = channelListTop).fillMaxWidth().fillMaxHeight().background(DisplaySettings.background(this@IptvPlayerActivity))) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("频道列表 · ${channelChoices.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -239,39 +273,6 @@ class IptvPlayerActivity : ComponentActivity() {
                             Button(onClick = { retry++ }) { Text("重试") }
                         }
                     } else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
-                    if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(if (fullScreen) Alignment.BottomCenter else Alignment.TopCenter).then(
-                        if (fullScreen) Modifier.navigationBarsPadding().padding(bottom = 12.dp)
-                        else Modifier.padding(top = (videoTop + videoHeight - 56.dp).coerceAtLeast(videoTop))
-                    ).fillMaxWidth().padding(horizontal = 12.dp).shadow(8.dp, RoundedCornerShape(18.dp)).background(Color(0xE6202124), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = ::goBack, modifier = Modifier.size(56.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
-                        Column(Modifier.weight(1f)) {
-                            Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (liveStream) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("直播", color = Color(0xFF67E4B5), style = MaterialTheme.typography.labelSmall)
-                                Text("·", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                                Text("${formatNetworkSpeed(receiveSpeedBps)}", color = when {
-                                    receiveSpeedBps >= 1_000_000L -> Color(0xFF69E38C)
-                                    receiveSpeedBps >= 250_000L -> Color(0xFFFFC857)
-                                    else -> Color(0xFFFF6B6B)
-                                }, style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = { player?.seekToDefaultPosition(); player?.play() }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                                    Text("回到直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        IconButton(onClick = { showChannels = true }, modifier = Modifier.size(56.dp), enabled = channelChoices.size > 1) {
-                            Icon(Icons.Default.List, "切换频道", tint = Color.White)
-                        }
-                        IconButton(onClick = { IptvStore.setFavorite(this@IptvPlayerActivity, currentChannel, !favorite); favorite = !favorite }, modifier = Modifier.size(56.dp)) {
-                            Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "收藏", tint = if (favorite) Color.Red else Color.White)
-                        }
-                        IconButton(onClick = {
-                            fullScreen = !fullScreen
-                            fullScreenControls = false
-                        }, modifier = Modifier.size(56.dp)) {
-                            Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
-                        }
-                    }
                     if (showChannels) Dialog(
                         onDismissRequest = { showChannels = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)

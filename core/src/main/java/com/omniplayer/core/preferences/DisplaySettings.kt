@@ -72,7 +72,10 @@ fun BackgroundSettings() {
     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         DisplaySettings.backgroundChoices.forEach { (name, value) ->
             FilterChip(selected=selected==name, onClick={selected=name;prefs.edit().putString("background-preset",name).apply()}, label={Text(name)}, leadingIcon={
-                androidx.compose.foundation.Canvas(Modifier.size(16.dp)) { drawCircle(DisplaySettings.backgroundColor(value)) }
+                androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+                    drawCircle(DisplaySettings.backgroundColor(value))
+                    drawCircle(androidx.compose.ui.graphics.Color(0xFF667085), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+                }
             })
         }
     }

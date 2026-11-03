@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,14 +53,18 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
-                        val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
-                        val rowTitle = if (compactTask) "${entry.title}  ${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${percent}%  ${compactRate(currentRate)}" else entry.title
-                        Text(rowTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val displayedTitle = if (compactTask && entry.unplayableReason.isNotBlank()) "${entry.title} · ${entry.unplayableReason}" else entry.title
+                        Text(displayedTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+                    if (!compactTask && entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
                     if (!compactTask) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
-                    Row {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        if (compactTask) {
+                            IconButton(onClick = { onOpen(entry) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Default.PlayArrow, "播放或打开 ${entry.title}")
+                            }
+                        }
                         if (entry.unplayableReason.isNotBlank()) TextButton(onClick = {
                             val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
                             val task = id?.let { TorrentTasks.tasks[it] }
@@ -75,12 +80,19 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                     if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)
                                     onRefresh()
                                 }
-                            }, enabled = task?.complete != true && task?.cancelled != true) {
+                            }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.cancelled != true) {
                                 Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, if (isPaused) "继续任务" else "暂停任务")
                             }
                         }
-                        TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
-                        TextButton(onClick = { selected = setOf(entry.source); deleteData = kind == "缓存" || kind == "下载"; confirm = true }) { Text("删除") }
+                        if (!compactTask) TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
+                        if (compactTask) {
+                            IconButton(onClick = { selected = setOf(entry.source); deleteData = true; confirm = true }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Default.Delete, "删除 ${entry.title}")
+                            }
+                            val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
+                            Text("${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${compactRate(currentRate)}  ${percent}%",
+                                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                        } else TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Text("删除") }
                     }
                 }
             } }

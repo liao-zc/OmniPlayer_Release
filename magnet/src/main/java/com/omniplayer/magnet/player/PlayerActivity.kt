@@ -79,6 +79,8 @@ class PlayerActivity : ComponentActivity() {
     private var activeOverlay: View? = null
     private var scrubbing = false
     private var lastEmbeddedControl = "none"
+    private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var feedbackHide: Runnable? = null
     private var resumeAfterScrub = false
     private var attached = false
     private var superseded = false
@@ -672,6 +674,24 @@ class PlayerActivity : ComponentActivity() {
         if (floating) return
         activeOverlay?.visibility = View.VISIBLE
     }
+    private fun showGestureFeedback(action: FullscreenPlaybackAction, positionMs: Long) {
+        val overlay = activeOverlay ?: return
+        val panel = overlay.findViewById<View>(R.id.player_gesture_feedback) ?: return
+        val (label, icon) = when (action) {
+            FullscreenPlaybackAction.REWIND -> "快退" to androidx.media3.ui.R.drawable.exo_icon_rewind
+            FullscreenPlaybackAction.FORWARD -> "快进" to androidx.media3.ui.R.drawable.exo_icon_fastforward
+            FullscreenPlaybackAction.PAUSE -> "已暂停" to androidx.media3.ui.R.drawable.exo_icon_pause
+            FullscreenPlaybackAction.PLAY -> "继续播放" to androidx.media3.ui.R.drawable.exo_icon_play
+            FullscreenPlaybackAction.NONE -> return
+        }
+        overlay.findViewById<android.widget.ImageView>(R.id.player_gesture_icon)?.setImageResource(icon)
+        overlay.findViewById<TextView>(R.id.player_gesture_action)?.text = label
+        overlay.findViewById<TextView>(R.id.player_gesture_position)?.text = formatTime(positionMs)
+        panel.visibility = View.VISIBLE
+        feedbackHide?.let(feedbackHandler::removeCallbacks)
+        feedbackHide = Runnable { panel.visibility = View.GONE }
+        feedbackHandler.postDelayed(feedbackHide!!, 1_100L)
+    }
     private fun applyFullscreenSwipe(deltaX: Float, deltaY: Float): Boolean {
         if (!fullscreen) return false
         val seek = FullscreenPlaybackGesture.seekForSwipe(
@@ -691,7 +711,8 @@ class PlayerActivity : ComponentActivity() {
         } else "gesture-forward:$before->$target"
         task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
         showEmbeddedControls()
-        refreshProgress()
+        refreshProgress(target)
+        showGestureFeedback(action, target)
         return true
     }
     @Composable
@@ -745,6 +766,7 @@ class PlayerActivity : ComponentActivity() {
                                 requestPlayback(shouldPlay)
                                 showEmbeddedControls()
                                 refreshProgress()
+                                showGestureFeedback(action, player?.currentPosition ?: 0L)
                             }
                             true
                         }
@@ -769,22 +791,24 @@ class PlayerActivity : ComponentActivity() {
                 overlay.findViewById<View>(R.id.player_rewind).setOnClickListener {
                     val current = player ?: return@setOnClickListener
                     val before = current.currentPosition
-                    val target = (before - 15_000L).coerceAtLeast(0L)
+                    val target = FullscreenPlaybackGesture.rewindTarget(before)
                     lastEmbeddedControl = "rewind:$before->$target"
-                    current.seekBack()
+                    current.seekTo(target)
                     task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
                     showEmbeddedControls()
-                    refreshProgress()
+                    refreshProgress(target)
+                    showGestureFeedback(FullscreenPlaybackAction.REWIND, target)
                 }
                 overlay.findViewById<View>(R.id.player_forward).setOnClickListener {
                     val current = player ?: return@setOnClickListener
                     val before = current.currentPosition
-                    val target = if (current.duration > 0) (before + 15_000L).coerceAtMost(current.duration) else before + 15_000L
+                    val target = FullscreenPlaybackGesture.forwardTarget(before, current.duration.coerceAtLeast(0L))
                     lastEmbeddedControl = "forward:$before->$target"
-                    current.seekForward()
+                    current.seekTo(target)
                     task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
                     showEmbeddedControls()
-                    refreshProgress()
+                    refreshProgress(target)
+                    showGestureFeedback(FullscreenPlaybackAction.FORWARD, target)
                 }
                 overlay.findViewById<View>(R.id.player_play_pause).setOnClickListener {
                     val shouldPlay = player?.playWhenReady != true
@@ -792,6 +816,7 @@ class PlayerActivity : ComponentActivity() {
                     requestPlayback(shouldPlay)
                     showEmbeddedControls()
                     refreshProgress()
+                    showGestureFeedback(if (shouldPlay) FullscreenPlaybackAction.PLAY else FullscreenPlaybackAction.PAUSE, player?.currentPosition ?: 0L)
                 }
                 overlay.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress).addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
                     override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
@@ -900,7 +925,7 @@ class PlayerActivity : ComponentActivity() {
             }.show()
     }
     /** TC-043.3: publish current position, duration, buffered position and cache ranges. */
-    private fun refreshProgress() {
+    private fun refreshProgress(positionOverrideMs: Long? = null) {
         val view=activeOverlay ?: return
         val t=task
         val f=t?.files?.firstOrNull { it.index==t.playingIndex }
@@ -934,10 +959,10 @@ class PlayerActivity : ComponentActivity() {
             ?: known.takeIf { it > 0 }
             ?: 0L
         view.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress)?.let {
-            it.setDuration(duration); it.setPosition(current.currentPosition); it.setBufferedPosition(current.bufferedPosition)
+            it.setDuration(duration); it.setPosition(positionOverrideMs?.coerceIn(0L, duration.takeIf { d -> d > 0L } ?: Long.MAX_VALUE) ?: current.currentPosition); it.setBufferedPosition(current.bufferedPosition)
             it.isEnabled = duration > 0
         }
-        view.findViewById<TextView>(R.id.player_position)?.text = formatTime(current.currentPosition)
+        view.findViewById<TextView>(R.id.player_position)?.text = formatTime(positionOverrideMs ?: current.currentPosition)
         view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
         view.findViewById<android.widget.ImageButton>(R.id.player_play_pause)?.apply {
             setImageResource(if (current.playWhenReady) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
@@ -964,6 +989,8 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onDestroy() {
+        feedbackHide?.let { feedbackHandler.removeCallbacks(it) }
+        feedbackHide = null
         releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }
         TorrentTasks.persist()
         if (activePlayer.get() === this) activePlayer.clear()

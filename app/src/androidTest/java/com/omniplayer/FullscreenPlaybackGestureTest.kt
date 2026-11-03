@@ -12,13 +12,13 @@ class FullscreenPlaybackGestureTest {
     @Test fun tc053_1_swipeLeftRewinds() {
         val seek = FullscreenPlaybackGesture.seekForSwipe(-240f, 12f, 80f, 60_000L, 120_000L)
         assertEquals(FullscreenPlaybackAction.REWIND, seek?.action)
-        assertEquals(45_000L, seek?.targetMs)
+        assertEquals(55_000L, seek?.targetMs)
     }
 
     @Test fun tc053_2_swipeRightForwards() {
         val seek = FullscreenPlaybackGesture.seekForSwipe(240f, -12f, 80f, 60_000L, 120_000L)
         assertEquals(FullscreenPlaybackAction.FORWARD, seek?.action)
-        assertEquals(75_000L, seek?.targetMs)
+        assertEquals(65_000L, seek?.targetMs)
     }
 
     @Test fun tc053_3_tapWhilePlayingPauses() {
@@ -40,6 +40,14 @@ class FullscreenPlaybackGestureTest {
     }
 
     @Test fun tc053_7_forwardClampsAtVideoEnd() {
-        assertEquals(120_000L, FullscreenPlaybackGesture.forwardTarget(115_000L, 120_000L))
+        assertEquals(120_000L, FullscreenPlaybackGesture.forwardTarget(118_000L, 120_000L))
+    }
+
+    @Test fun tc053_8_forwardUsesFiveSecondStep() {
+        assertEquals(65_000L, FullscreenPlaybackGesture.forwardTarget(60_000L, 120_000L))
+    }
+
+    @Test fun tc053_9_rewindUsesFiveSecondStep() {
+        assertEquals(55_000L, FullscreenPlaybackGesture.rewindTarget(60_000L))
     }
 }

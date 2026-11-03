@@ -11,13 +11,15 @@ object FullscreenPlaybackGesture {
     fun isHorizontalSwipe(deltaX: Float, deltaY: Float, distanceThreshold: Float): Boolean =
         distanceThreshold > 0f && abs(deltaX) >= distanceThreshold && abs(deltaX) >= abs(deltaY) * 1.2f
 
-    /** TC-053.6: rewind by 15 seconds and clamp at the start. */
-    fun rewindTarget(currentPositionMs: Long): Long = (currentPositionMs - 15_000L).coerceAtLeast(0L)
+    const val seekStepMs = 5_000L
 
-    /** TC-053.7: advance by 15 seconds and clamp at the known duration. */
+    /** TC-053.6: use a short, predictable five-second rewind and clamp at the start. */
+    fun rewindTarget(currentPositionMs: Long): Long = (currentPositionMs - seekStepMs).coerceAtLeast(0L)
+
+    /** TC-053.7: use a short, predictable five-second advance and clamp at the known duration. */
     fun forwardTarget(currentPositionMs: Long, durationMs: Long): Long =
-        if (durationMs > 0L) (currentPositionMs + 15_000L).coerceAtMost(durationMs)
-        else currentPositionMs + 15_000L
+        if (durationMs > 0L) (currentPositionMs + seekStepMs).coerceAtMost(durationMs)
+        else currentPositionMs + seekStepMs
 
     /** TC-053.1 / TC-053.2: translate an accepted left/right gesture to a seek. */
     fun seekForSwipe(

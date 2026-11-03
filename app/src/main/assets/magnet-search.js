@@ -152,7 +152,14 @@
     const localizedTotal=/(?:共\s*)(\d+)\s*页/.exec(totalText)||/(\d+)\s*页(?:共|\/|$)/.exec(totalText);
     const explicitTotal=totalMatch?+(totalMatch[1]||totalMatch[2]):localizedTotal?+localizedTotal[1]:0;
     const visibleLastPage=Math.max(0,...pages.map(p=>p.page));
-    const totalPages=mappedTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
+    // For source-native search pages, the site's live next link is authoritative.
+    // Some pages advertise a stale/fixed total (dobt currently shows five while
+    // returning a usable next link), so expose the next page instead of locking
+    // navigation to that stale total.
+    const sourceTotal = sourceNativeProvider
+      ? Math.max(explicitTotal,lastParam,visibleLastPage,current+(next?1:0))
+      : 0;
+    const totalPages=mappedTotal||sourceTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
     window.FreeMagnetResults.onPageInfo(JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
   }

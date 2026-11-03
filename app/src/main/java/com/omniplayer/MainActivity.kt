@@ -498,8 +498,15 @@ class MainActivity : ComponentActivity() {
                                         if(generation==searchTrigger && !searchComplete) {
                                             scannerReady=row.optBoolean("complete")
                                             val observedTotal = row.optInt("totalPages")
-                                            if (observedTotal > 0) sourcePages = observedTotal
-                                            else if (row.optBoolean("complete") && row.optString("next").isBlank()) sourcePages = pageNumber
+                                            val next = row.optString("next")
+                                            if (observedTotal > 0) sourcePages = maxOf(sourcePages, observedTotal)
+                                            if (next.startsWith("http")) {
+                                                // The source's next link is more reliable than a stale
+                                                // advertised page count (dobt may report five pages and
+                                                // still serve page six and beyond).
+                                                pageUrls[pageNumber + 1] = next
+                                                sourcePages = maxOf(sourcePages, pageNumber + 1)
+                                            } else if (row.optBoolean("complete")) sourcePages = maxOf(sourcePages, pageNumber)
                                             row.optJSONArray("pages")?.let { array -> for(i in 0 until array.length()) {val link=array.getJSONObject(i);pageUrls[link.getInt("page")]=link.getString("url") } }
                                         }
                                      } }, onMagnet = { title, link, sourceMatched ->

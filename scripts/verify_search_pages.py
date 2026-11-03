@@ -1,10 +1,9 @@
-"""Instrumented search regression against the deterministic multi-page fixture."""
+"""Android regression for source-page pagination including a stale advertised total."""
 import json
 import re
 import shlex
 import time
 from pathlib import Path
-
 from capture_usage_screenshots import adb, find_and_tap, require_visible, screenshot, PACKAGE, OUT
 
 def state():
@@ -22,16 +21,17 @@ def wait_for_page(page, count):
         time.sleep(1)
     raise AssertionError({"expected_page": page, "expected_results": count, "state": state()})
 
-def check_page(page, count, first_title):
+def check_page(page, count, first_title=""):
     current = wait_for_page(page, count)
     rows = current["results"]
-    magnets = [row["magnet"] for row in rows]
-    identities = [re.search(r"(?i)btih:([0-9a-f]{40})", link).group(1).lower() for link in magnets]
+    identities = [re.search(r"(?i)btih:([0-9a-f]{40})", row["magnet"]).group(1).lower() for row in rows]
     assert len(identities) == len(set(identities)), "Duplicate BTIH is visible in a source page"
-    assert current.get("totalPages") == 5, current
+    assert current.get("totalPages", 0) >= page, current
+    if page == 1:
+        assert current.get("totalPages") == 5, "Fixture should begin with stale source total five"
     if count:
         assert first_title in rows[0]["title"], rows[0]
-        assert all("magnet:?xt=urn:btih:" in link for link in magnets)
+        assert all("magnet:?xt=urn:btih:" in row["magnet"] for row in rows)
         assert all(row.get("bytes") == 2300000000 for row in rows), "Fixture file size metadata was lost"
     screenshot(f"source-page-{page}.png")
     return current
@@ -43,38 +43,25 @@ Path("search-test-prefs.xml").write_text(prefs, encoding="utf-8")
 adb("push", "search-test-prefs.xml", "/data/local/tmp/search-test-prefs.xml")
 adb("shell", "run-as", PACKAGE, "sh", "-c", shlex.quote("mkdir -p shared_prefs; cat /data/local/tmp/search-test-prefs.xml > shared_prefs/player-settings.xml"))
 adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", shlex.quote("哪吒"), "--es", "test-engine", shlex.quote("分页测试"))
-checks = []
-
-one = check_page(1, 37, "nezha-p1-0.mkv")
-assert len(one["results"]) > 10, "App imposed a second ten-row page limit"
-checks.append({"check": "source-page-one-all-37-results-no-local-cap", "passed": True, "result_count": len(one["results"]), "source_total": one["totalPages"]})
-find_and_tap("下一页")
-two = check_page(2, 17, "nezha-p2-0.mp4")
-checks.append({"check": "source-page-two-all-17-results", "passed": True, "result_count": len(two["results"]), "source_total": two["totalPages"]})
+checks=[]
+one=check_page(1,37,"nezha-p1-0.mkv")
+assert len(one["results"]) > 10, "App imposed a client-side result limit"
+find_and_tap("下一页"); two=check_page(2,17,"nezha-p2-0.mp4")
 require_visible("第 2 / 5 页", "当前第 2 页，共 5 页")
-find_and_tap("排序：匹配度")
-require_visible("大小")
-screenshot("sort-options-size.png")
-find_and_tap("大小")
-find_and_tap("上一页")
-one = check_page(1, 37, "nezha-p1-0.mkv")
-checks.append({"check": "previous-page-restores-source-results", "passed": True, "result_count": len(one["results"])})
-find_and_tap("下一页")
-find_and_tap("下一页")
-three = check_page(3, 0, "")
-checks.append({"check": "source-empty-third-page-remains-navigable", "passed": True, "result_count": len(three["results"])})
-find_and_tap("上一页")
-check_page(2, 17, "nezha-p2-0.mp4")
-find_and_tap("下一页")
-check_page(3, 0, "")
-find_and_tap("下一页")
-check_page(4, 4, "nezha-p4-0.mkv")
-find_and_tap("下一页")
-check_page(5, 1, "nezha-p5-0.mkv")
-find_and_tap("上一页")
-check_page(4, 4, "nezha-p4-0.mkv")
-find_and_tap("返回搜索")
-require_visible("解析资源")
-checks.append({"check": "back-returns-to-search-home", "passed": True})
-(OUT / "pagination-verification.json").write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
-print("Search fixture passed: source-controlled pages, no client-side result cap, BTIH de-duplication, size sort, previous/next, and return navigation")
+find_and_tap("排序：匹配度"); require_visible("大小"); screenshot("sort-options-size.png"); find_and_tap("大小")
+for page,count,title in [(3,0,""),(4,4,"nezha-p4-0.mkv"),(5,1,"nezha-p5-0.mkv"),(6,1,"nezha-p6-0.mkv"),(7,1,"nezha-p7-0.mkv"),(8,1,"nezha-p8-0.mkv")]:
+    find_and_tap("下一页")
+    current=check_page(page,count,title)
+    if page==6:
+        assert current.get("totalPages")==6, current
+        checks.append({"check":"live-next-link-overrides-stale-five-page-total","passed":True,"page":page})
+    if page==8:
+        assert current.get("totalPages")==8, current
+        checks.append({"check":"source-next-link-reaches-final-page-eight","passed":True,"page":page})
+for page,count,title in [(7,1,"nezha-p7-0.mkv"),(6,1,"nezha-p6-0.mkv"),(5,1,"nezha-p5-0.mkv"),(4,4,"nezha-p4-0.mkv"),(3,0,""),(2,17,"nezha-p2-0.mp4"),(1,37,"nezha-p1-0.mkv")]:
+    find_and_tap("上一页")
+    check_page(page,count,title)
+find_and_tap("返回搜索"); require_visible("解析资源")
+checks.append({"check":"previous-next-navigation-restores-source-page-results-and-back","passed":True})
+(OUT/"pagination-verification.json").write_text(json.dumps(checks,ensure_ascii=False,indent=2),encoding="utf-8")
+print("PASS: source pages, no client-side cap, deduplication, stale total recovery through page eight, reverse navigation, and return")

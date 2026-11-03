@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +36,7 @@ checks={
     "completed local playback can start while torrent is paused or queued": "completeLocalFile != null || torrentReadyForStream" in player and "current.destination == null && current.files.isNotEmpty()" not in player,
     "fullscreen player has no redundant top-left return arrow": 'if (fullscreen && !floating)' not in player and "BackHandler(enabled = fullscreen && !floating)" in player,
     "download list order is stable by first download timestamp": "sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })" in library and 'put("downloadCreatedAt", it.downloadCreatedAt)' in tasks and "if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()" in tasks,
-    "download/cache rows show concise progress and current rate": '"${entry.title}  ${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${percent}%  ${compactRate(currentRate)}"' in managed and 'if (!compactTask) Text(entry.status' in managed and "TorrentTasks.tasks[taskId]?.payloadRate" in managed,
+    "download/cache task rows use filename first and compact action/status second": "Text(displayedTitle, Modifier.weight(1f), maxLines = 1" in managed and "Icon(Icons.Default.PlayArrow" in managed and "compactRate(currentRate)" in managed and "percent}%" in managed,
     "download/cache counts exclude completed and unplayable entries": "entry.downloadedBytes >= entry.totalBytes" in managed and "?.complete != true" in managed and "!it.complete" in tasks,
     "completed file deletion removes empty nested task folders without leaving task root": "var parent = path.parentFile" in tasks and "parent != root" in tasks and "parent.list()?.isNotEmpty() == true" in tasks,
     "player cache marks render on the existing seek bar and show current cache rate": "R.id.player_cache_coverage" in player and "coverage, f.size" in player and "缓存 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒" in player and "CacheCoverageTrack(" not in player,
@@ -43,9 +44,9 @@ checks={
     "persisted download/cache entries expose pause and resume": "if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)" in managed and "Icons.Default.PlayArrow else Icons.Default.Pause" in managed and "TorrentTasks.taskIdForSource(entry.source)" in managed,
     "completed cache reopen skips foreground service startup": "if (allWantedFilesPresent(task))" in tasks and tasks.index("if (allWantedFilesPresent(task))") < tasks.index("startForegroundService(service)", tasks.index("fun obtain(")),
     "storage picker has app back/cancel and system back": "BackHandler(enabled = showFolderChooser)" in settings,
-    "non-fullscreen IPTV controls overlay video and channel list follows video": "else Modifier.padding(top = (videoTop + videoHeight - 56.dp).coerceAtLeast(videoTop))" in live_player and "channelListTop = videoTop + videoHeight + 8.dp" in live_player,
+    "live controls are attached to the player viewport and below video text": "Box(modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight)" in live_player and "Modifier.align(Alignment.BottomCenter)" in live_player and "channelListTop = videoTop + videoHeight + 8.dp" in live_player,
     "MJF engine removed and legacy selection migrated": "mjf2020.com" not in search_ui and 'filterNot { it.homepage.contains("mjf2020.com", true) }' in engine_store and "hadRemovedEngine" in engine_store and "migratedDefault" in engine_store,
-    "background swatches and theme use exact ARGB conversion": "Color(argb.toInt())" in display and "backgroundColor(value)" in display,
+    "background swatches render configured fill with a visible outline": "Color(argb.toInt())" in display and "backgroundColor(value)" in display and "drawCircle(DisplaySettings.backgroundColor(value))" in display and "Color(0xFF667085)" in display,
     "font import prompt supports return/cancel before picker": 'OutlinedButton(onClick={showImportPrompt=true})' in display and "if (showImportPrompt) AlertDialog(" in display and "onDismissRequest={showImportPrompt=false}" in display and "dismissButton={TextButton(onClick={showImportPrompt=false})" in display and "onImport()" in display,
     "display and search migration instrumentation tests are present": "previewSwatchColorMatchesConfiguredThemeColorExactly" in read("app/src/androidTest/java/com/omniplayer/DisplaySettingsColorTest.kt") and "removesLegacyMjfEngineAndMigratesSelectedDefault" in read("app/src/androidTest/java/com/omniplayer/SearchEngineStoreTest.kt"),
 }

@@ -1,34 +1,11 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OmniPlayer v0.4.28 点检报告</title>
-<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.92em}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7;padding:.1rem .25rem}a{color:#075d9c}</style>
-</head><body>
-<h1>OmniPlayer v0.4.28 功能点检报告</h1>
-<p>点检日期：2026-11-03。代码提交 <code>e65417bc4a7109a0b9675c71c6866b52deb8b5ea</code>。本报告根据该提交的 GitHub Actions 实际结果更新。</p>
-<h2>需求与用例范围</h2>
-<p>需求表包含 67 项当前有效需求，拆为 246 个独立验收子项；另有 20 个集成回归用例，共 266 条 CI 用例。用户指定的十条公网磁力样本按要求不纳入自动化用例。</p>
-<p>清单：<a href="requirements-checklist.html">HTML 点检索引</a>；<a href="需求清单与CI测试集.xlsx">Excel 需求与用例矩阵</a>；<a href="code-test-traceability.html">代码函数与用例映射</a>。</p>
-<h2>本轮修复</h2>
-<ul>
-<li>完整缓存视频的所有播放入口优先使用经过文件大小和本地磁盘检查的路径；再次打开不重启 BT 流，也不重新寻找节点。仍在下载其他文件时不会因单个文件本地播放而暂停整个任务。</li>
-<li>收藏切换按 BTIH 与文件序号识别同一资源，并移除实际存储的收藏记录，避免链接参数顺序变化造成重复或无法取消。</li>
-<li>卸载/重装探针可兼容 v0.4.20 旧 APK 与新版本 API，并分别检查升级迁移、卸载后媒体文件、设置和列表数据恢复。</li>
-</ul>
-<h2>CI 点检结果</h2>
-<table><thead><tr><th>检查范围</th><th>结果</th><th>实际证据</th></tr></thead><tbody>
-<tr><td>静态审计、需求工作簿、文档校验与构建</td><td>通过</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597237929">完整审计 run 41597237929</a>：仓库/架构检查、67 项需求和 266 条测试映射、HTML 文档校验、APK 与 instrumentation APK 构建通过。</td></tr>
-<tr><td>Android instrumentation</td><td>通过</td><td>Android 15 模拟器执行 45 项 instrumentation 测试，全部通过。</td></tr>
-<tr><td>旧版升级与卸载重装数据保留</td><td>通过</td><td>同一模拟器完整执行 v0.4.20 数据播种、原位升级迁移和卸载重装恢复；三个探针阶段均返回 <code>OK (1 test)</code>。</td></tr>
-<tr><td>完整缓存本地复播与 BT 活动</td><td>通过</td><td><code>verify_library_revision.py</code> 返回 0；验证缓存记录重启后可见、再次播放使用本地文件且启动耗时低于 8 秒、完整缓存任务不再启动流式读取。</td></tr>
-<tr><td>收藏/取消、缓存/下载、播放器与旋转</td><td>通过</td><td><code>verify_preferences_revision.py</code>、播放器 UI 与任务回归脚本返回 0；含收藏二次点击取消、全屏控制、拖动 seek、手势、任务列表及屏幕旋转检查。</td></tr>
-<tr><td>磁力搜索分页、去重与排序</td><td>受控回归通过；公网源部分受阻</td><td>本地多页站点夹具验证源站页码映射、无结果数量上限、BTIH 去重、大小排序、上下页及返回；磁力狗第 2 页实时请求遇到上游超时，首屏和下一页控件可见。公网超时不计为应用实现通过或失败。</td></tr>
-<tr><td>其余 UI、更新、任务和媒体管理</td><td>通过</td><td>全量 UI runner 各脚本状态为 0；更新流程 14 项检查通过；主屏旋转、偏好设置、收藏下载、缓存删除、暂停/继续、历史列表与播放手势回归通过。</td></tr>
-<tr><td>架构 Android 回归</td><td>通过</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597207407">run 41597207407</a>：模块边界、编译及 Android 模拟器回归通过。</td></tr>
-<tr><td>十条指定公网磁力资源</td><td>未纳入本轮</td><td>按用户此前要求排除；受控本地种子仅用于可重复验证分片、播放、任务和缓存行为，不替代这十条公网资源验收。</td></tr>
-</tbody></table>
-<h2>Release 与安装包</h2>
-<p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.28">OmniPlayer v0.4.28 GitHub Release</a> 已由上述全绿完整审计发布。Release 包含 arm64-v8a、armeabi-v7a、x86、x86_64 四种 APK 及 <code>SHA256SUMS</code>。本地 arm64 APK 的 SHA-256：<code>33f0ade9753448919d01a342d3963ab5edd5546ce363430c0df496d5214425ac</code>。</p>
-<h2>工作流与边界</h2>
-<p><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597237929">完整审计、Android 模拟器回归及 Release</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41597207407">架构 Android 回归</a>；<a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/docs.yml">HTML 文档校验工作流</a>。</p>
-<p>真实公网磁力狗第 2 页受到上游访问超时影响，已单独记录；其翻页实现由受控多页站点回归覆盖。十条指定公网磁力不在本轮验收范围内。其余已列回归均来自全绿 run 的真实执行结果。</p>
-</body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.29 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.5rem;text-align:left;vertical-align:top}th{background:#eef2f5}code{background:#f2f4f7;padding:.1rem .25rem}a{color:#075d9c}</style></head><body>
+<h1>OmniPlayer v0.4.29 功能点检报告</h1><p>本报告覆盖本轮 8 项用户要求。工作簿共 68 项功能需求、257 个独立验收子项和 20 个集成回归测试；需求和测试表均按功能模块成对拆分。十条指定公网磁力资源不在本轮验证范围内。</p><table><thead><tr><th>点检项</th><th>代码变更</th><th>验证方式</th><th>结果</th></tr></thead><tbody>
+<tr><td>背景色圆形预览</td><td>样本填充使用各自配置 ARGB，并加可辨识描边。</td><td>颜色仪器测试、静态组件断言。</td><td>等待本版 CI</td></tr>
+<tr><td>dobt 连续分页</td><td>下一页地址实时写入页码映射；有效源站链接优先于过期总页数。</td><td>受控站点报告 5 页但可翻至第 8 页，并测试反向翻页及空页。</td><td>等待本版 CI；公网站点结果会单独记录</td></tr>
+<tr><td>直播控制栏</td><td>控制栏移入视频视口容器并锚定底部。</td><td>UI 层级与布局断言、模拟器 UI 回归。</td><td>等待本版 CI</td></tr>
+<tr><td>任务列表两行布局</td><td>第一行是选择框和文件名；第二行依序显示打开、暂停/继续、删除、大小、速度、百分比。</td><td>源码布局检查及任务管理设备回归。</td><td>等待本版 CI</td></tr>
+<tr><td>全屏快进/快退步幅</td><td>手势及控制条统一为 5 秒，并保留首尾边界处理和目标分片优先级。</td><td>Android 仪器测试覆盖步幅与播放首尾。</td><td>等待本版 CI</td></tr>
+<tr><td>全屏动作反馈与时间轴</td><td>中央显示快进、快退、暂停或播放图标；显示目标时间；进度条与时间文本立即同步。</td><td>播放器布局、动作状态源码断言和仪器回归。</td><td>等待本版 CI</td></tr>
+<tr><td>README 与版本说明</td><td>README、使用说明、点检索引和中文 Release 摘要更新为 v0.4.29。</td><td>文档版本、HTML 链接、文档发布同步检查。</td><td>等待本版 CI</td></tr>
+<tr><td>需求表和测试集</td><td>需求/测试工作簿按业务模块提供配对工作表。</td><td>工作簿解析校验模块页配对、需求映射、测试子项和 CI 执行入口。</td><td>本地生成完成；等待 CI 校验</td></tr>
+</tbody></table><p>全量构建、Android 15 instrumentation、设备 UI 回归和 APK Release 结果以 <a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">GitHub 完整 CI 工作流</a>的本次运行记录为准。通过前不会把待验证项标记为已通过。</p></body></html>
