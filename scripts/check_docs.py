@@ -1,24 +1,29 @@
-"""Fail CI for unreadable Markdown, encrypted bytes, or broken local links."""
+"""Validate UTF-8 HTML documentation and its local links."""
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-count = 0
-for path in ROOT.rglob("*.md"):
-    if any(part in {".git", ".gradle", "build"} for part in path.parts):
-        continue
+paths = sorted(p for p in ROOT.rglob("*.html") if not any(part in {".git", ".gradle", "build", "artifacts", ".tmp-verify", "dist", "manual-shots", "release-assets"} for part in p.parts))
+paths.append(ROOT / "README.md")  # GitHub renders this well-known entry point; its content is HTML.
+for path in paths:
     data = path.read_bytes()
     text = data.decode("utf-8-sig", errors="strict")
     if b"E-SafeNet" in data[:256] or b"\x00" in data:
-        raise RuntimeError(f"Unreadable/encrypted Markdown: {path}")
-    for target in re.findall(r"\]\(([^)]+)\)", text):
-        target = target.split("#", 1)[0].strip("<>")
-        if not target or "://" in target or target.startswith("mailto:"):
+        raise RuntimeError(f"Unreadable/encrypted HTML document: {path}")
+    if "<html" not in text.lower() or "<body" not in text.lower():
+        raise RuntimeError(f"Document is not a complete HTML page: {path}")
+    for target in re.findall(r'(?:href|src)=[\"\']([^\"\']+)[\"\']', text, re.I):
+        if not target or "://" in target or target.startswith(("mailto:", "data:", "#")):
+            continue
+        target = target.split("#", 1)[0].split("?", 1)[0]
+        if not target:
             continue
         linked = (path.parent / target).resolve()
         if not linked.is_relative_to(ROOT) or not linked.is_file():
             raise RuntimeError(f"Broken relative link in {path}: {target}")
         if linked.suffix.lower() == ".png" and not linked.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError(f"Invalid PNG linked by {path}: {target}")
-    count += 1
-print(f"Validated {count} UTF-8 Markdown files and their relative links")
+for path in ROOT.rglob("*.md"):
+    if path.name != "README.md" and not any(part in {".git", ".gradle", "build", "artifacts", ".tmp-verify", "dist", "manual-shots", "release-assets"} for part in path.parts):
+        raise RuntimeError(f"Markdown document remains; convert it to HTML: {path}")
+print(f"Validated {len(paths)} complete UTF-8 HTML documents and their local links")

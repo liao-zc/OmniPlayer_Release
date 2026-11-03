@@ -1,4 +1,4 @@
-name: Check readable documentation
+name: Check HTML documentation
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -9,26 +9,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reject encrypted Git objects
         run: python3 scripts/check_repository.py
-      - name: Validate UTF-8 and local screenshot links
+      - name: Validate UTF-8 HTML and local links
         run: python3 scripts/check_docs.py
-      - name: Verify GitHub Markdown rendering
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import json, subprocess, time
-          from pathlib import Path
-          for filename in ['README.md', 'docs/usage-zh.md']:
-              payload = {'text': Path(filename).read_text(encoding='utf-8'), 'mode': 'gfm', 'context': '${{ github.repository }}'}
-              for attempt in range(5):
-                  result = subprocess.run(['gh', 'api', 'markdown', '--input', '-'], input=json.dumps(payload), text=True, capture_output=True)
-                  if result.returncode == 0:
-                      break
-                  print('GitHub render request failed; retry:', filename, attempt + 1, result.stderr[-400:])
-                  time.sleep(2 ** attempt)
-              if result.returncode != 0:
-                  raise RuntimeError('GitHub rendering failed: ' + filename + ': ' + result.stderr[-400:])
-              assert '<h1' in result.stdout, filename
-              assert 'E-SafeNet' not in result.stdout, filename
-              print('GitHub rendered:', filename)
-          PY

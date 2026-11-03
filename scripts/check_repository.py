@@ -2,7 +2,7 @@
 import subprocess
 
 paths = subprocess.check_output(["git", "ls-files"], text=True, encoding="utf-8").splitlines()
-text_types = (".md", ".kt", ".kts", ".js", ".py", ".xml", ".yml", ".txt", ".properties", ".pro", ".json")
+text_types = (".md", ".html", ".kt", ".kts", ".js", ".py", ".xml", ".yml", ".txt", ".properties", ".pro", ".json")
 for path in paths:
     data = subprocess.check_output(["git", "show", "HEAD:" + path])
     if b"E-SafeNet" in data[:32]:

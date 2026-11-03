@@ -1,47 +1,8 @@
-# OmniPlayer
-
-OmniPlayer 是 Android 磁力资源播放器与 IPTV 直播播放器。应用由 `app` 组合 `core`、`magnet` 和 `live` 模块。
-
-## 功能模块
-
-- **磁力播放**：站点搜索与分页、磁力解析、播放/缓存/下载、收藏和独立历史记录；全屏时支持左滑快退、右滑快进及单击暂停/恢复。
-- **电视直播**：多 M3U/M3U8 源、分组频道、直播播放、收藏与观看历史。
-- **通用功能**：显示与字体、背景、路径、更新和用户数据保留。
-
-## 架构
-
-- `app`：应用入口、导航和全局设置。
-- `core`：跨功能共用的数据、偏好、存储和工具。
-- `magnet`：磁力搜索、BT 任务、播放器和内容管理。
-- `live`：播放列表解析、频道、直播播放器和内容管理。
-
-详细架构见 [docs/architecture.md](docs/architecture.md)。
-
-## 历史需求与 CI 点检表
-
-已将历史聊天中的最新有效需求拆成单点，并逐点关联 CI 检查，排除了用户指定的 10 条磁力样本验收。
-
-- [Excel：需求清单与 CI 测试集](docs/需求清单与CI测试集.xlsx)（67 个功能点、266 条测试用例：246 条独立验收子点 + 20 条集成回归）
-- [代码函数与验收用例映射](docs/code-test-traceability.md)
-- [功能点检状态与本轮报告](docs/report.md)
-- [CI 回归入口](scripts/run_full_ci.ps1)
-
-工作簿校验器会检查工作表结构、ID 唯一、每个需求的测试映射、CI 脚本是否存在并被 runner 调用，以及 Android 测试类是否存在。编辑需求或 CI 后，重新生成工作簿：
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_requirements_workbook.ps1
-```
-
-## 本地构建和远程发布
-
-在安装 JDK、Android SDK、Gradle 和 GitHub CLI 并配置仓库凭据的环境中运行：
-
-```powershell
-.\scripts\run_full_ci.ps1 -PublishRelease
-```
-
-工作流先执行静态检查、Android instrumentation 和模拟器回归；仅当检查全通过时才构建并发布当前版本 APK。Android 安装仍需用户确认。
-
-## 媒体可用性说明
-
-磁力元数据可读不代表已有可用 Peer 或视频分片。公网资源的起播和速率受做种、Tracker、网络和设备影响；CI 使用可控素材验证软件链路，不把公网资源的可用性当成固定保证。
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2{line-height:1.3}a{color:#075d9c}li{margin:.35rem 0}</style></head><body>
+<h1>OmniPlayer</h1>
+<p>OmniPlayer 是 Android 磁力资源与 IPTV 直播播放器。应用由 <code>app</code> 组合 <code>core</code>、<code>magnet</code> 和 <code>live</code> 模块。</p>
+<h2>功能模块</h2><ul><li><strong>磁力播放：</strong>站点搜索与分页、磁力解析、播放、缓存与下载、收藏和历史记录；全屏时支持左滑快退、右滑快进及点按暂停或恢复。</li><li><strong>电视直播：</strong>多 M3U/M3U8 源、分组频道、直播播放、收藏与观看历史。</li><li><strong>通用功能：</strong>显示与字体、背景、路径、软件更新和用户数据保留。</li></ul>
+<h2>架构与需求</h2><ul><li><a href="docs/architecture.html">软件架构说明</a></li><li><a href="docs/requirements-checklist.html">功能需求与点检清单</a></li><li><a href="docs/code-test-traceability.html">功能点与代码函数、CI 用例映射</a></li><li><a href="docs/report.html">点检报告</a></li><li><a href="docs/usage-zh.html">使用说明</a></li><li><a href="THIRD_PARTY_NOTICES.html">第三方许可证说明</a></li></ul>
+<h2>验证与发布</h2><p>运行 <code>scripts/run_full_ci.ps1</code> 可推送当前代码、启动 GitHub Actions 并下载 CI 报告和 APK；全部检查通过后可用 <code>-PublishRelease</code> 发布版本。公网磁力资源可用性和速度受做种、Tracker、网络与设备影响，测试报告会分别记录可验证的结果。</p>
+</body></html>

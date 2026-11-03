@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>recent-fixes-v0.4.20 - OmniPlayer</title>
+<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}h1,h2,h3{line-height:1.3}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.92em}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}th{background:#eef2f5}code,pre{background:#f2f4f7}code{padding:.1rem .25rem}pre{padding:1rem;overflow:auto}img{max-width:100%;height:auto}a{color:#075d9c}blockquote{border-left:3px solid #9aa;padding-left:1rem;color:#555}</style>
+</head><body>
+<h1>v0.4.20 本轮修复与验收报告</h1>
+<p>日期：2026-11-02 版本：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20">OmniPlayer v0.4.20</a></p>
+<h2>修改与验收</h2>
+<table><tbody>
+<tr><th>项目</th><th>修改</th><th>验证结果</th></tr>
+<tr><td>下载后重复点击状态不变</td><td>下载/缓存动作图标根据任务状态反映进行中、完成或取消</td><td>instrumentation 与模拟器任务交互回归通过</td></tr>
+<tr><td>取消下载后不能播放</td><td>取消网络任务时保留已经取得的数据与可播放任务状态</td><td>受控任务回归通过；未下载的数据仍需连接资源节点</td></tr>
+<tr><td>缺少暂停/继续</td><td>任务列表提供互斥的暂停/继续操作并连接后台任务状态</td><td>instrumentation 与模拟器 UI 回归通过</td></tr>
+<tr><td>dobt 只能搜到五页/第二页打不开</td><td>修正后续页链接识别、请求状态与页面推进</td><td>五页受控网页 fixture 翻页通过；真实 dobt 第二页由代理请求超时，故实站翻页未通过验收</td></tr>
+<tr><td>缓存完复播仍重新加载</td><td>完整缓存优先从本地文件播放，避免重新建立 BT 节点会话</td><td>模拟器重启后复播断言小于 8 秒；受控缓存路径通过</td></tr>
+</tbody></table>
+<h2>CI、APK 与发布</h2>
+<p>GitHub Actions 全量 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41407938028">41407938028</a> 成功：Android 构建、instrumentation、模拟器回归和 ABI 检查通过。报告/截图 artifact 可从该 Actions run 的 Artifacts 下载。</p>
+<p>Release <a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.20">v0.4.20</a> 已上传 arm64-v8a、armeabi-v7a、x86、x86_64 四个 APK。arm64-v8a 包大小 114,803,910 bytes，SHA-256：</p>
+<pre><code>f01dd777e5cc13f238217d946a9f1f14a7a8f75a66506b37d74a999b3a2c44d7</code></pre>
+<p>额外实测 run <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41410648926">41410648926</a> 的 Android 35 模拟器实搜通过：dobt“中文字幕”15/15、BD“蜘蛛侠”66/66、Pomo 44/44、高清族 20/20；每项均无错误名称、缺失大小或缺失 magnet。独立 Chromium 对照未完成：clg.im 连接被拒；dobt 首页虽返回 HTTP 200，但代理 iframe 未导航到结果页；Android App 搜索正常。实站 dobt 后续页另受代理请求超时影响，故仅受控五页分页回归通过，不能声称实站第二页已验证。</p>
+<h2>验收边界</h2>
+<ul>
+<li>受控缓存的快速复播通过；公网磁力是否可用仍取决于做种 Peer、Tracker、网络环境及文件本身。</li>
+<li>本轮没有声称修复所有磁力的节点发现，也没有对用户指定的公网磁力宣称播放成功。</li>
+<li>详细历史需求状态与 CI 入口见<a href="requirements-checklist.html">全量需求点检清单</a>及项目<a href="../README.md">README</a>。</li>
+</ul>
+</body></html>

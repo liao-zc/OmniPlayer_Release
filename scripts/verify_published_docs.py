@@ -1,17 +1,26 @@
-"""Verify committed Markdown bytes and actual GitHub rendering after every release."""
-import base64,json,subprocess,time
-def gh(*args,data=None):
+"""Verify committed HTML document bytes on GitHub after a release."""
+import base64
+import json
+import subprocess
+import time
+
+
+def gh(*args):
     for attempt in range(5):
-        p=subprocess.run(['gh',*args],input=data,capture_output=True)
-        if p.returncode==0:return p.stdout
-        time.sleep(2**attempt)
-    raise RuntimeError(p.stderr.decode('utf-8',errors='replace'))
-repo='liao-zc/OmniPlayer'
-for path in ['README.md','docs/usage-zh.md','docs/report.md']:
-    committed=subprocess.check_output(['git','show','HEAD:'+path])
-    remote=json.loads(gh('api',f'repos/{repo}/contents/{path}'));raw=base64.b64decode(remote['content']);assert raw==committed,path
-    text=raw.decode('utf-8');assert b'E-SafeNet' not in raw[:256] and '\x00' not in text
-    rendered=gh('api','markdown','--input','-',data=json.dumps({'text':text,'mode':'gfm','context':repo}).encode('utf-8'))
-    assert b'<h1' in rendered and b'E-SafeNet' not in rendered
-    if path!='README.md':assert b'<img' in rendered
-    print('GitHub plaintext and rendering verified:',path,len(raw))
+        result = subprocess.run(["gh", *args], capture_output=True)
+        if result.returncode == 0:
+            return result.stdout
+        time.sleep(2 ** attempt)
+    raise RuntimeError(result.stderr.decode("utf-8", errors="replace"))
+
+repo = "liao-zc/OmniPlayer"
+for path in ["README.md", "docs/usage-zh.html", "docs/report.html", "docs/architecture.html"]:
+    committed = subprocess.check_output(["git", "show", "HEAD:" + path])
+    remote = json.loads(gh("api", f"repos/{repo}/contents/{path}"))
+    raw = base64.b64decode(remote["content"])
+    if raw != committed:
+        raise AssertionError(f"GitHub content differs from committed HTML: {path}")
+    text = raw.decode("utf-8")
+    if "<html" not in text.lower() or "<body" not in text.lower() or "E-SafeNet" in text or "\x00" in text:
+        raise AssertionError(f"Invalid published HTML: {path}")
+    print("GitHub HTML bytes verified:", path, len(raw))

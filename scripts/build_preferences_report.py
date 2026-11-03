@@ -1,5 +1,6 @@
 """Publish verified v16 evidence, with unmet network requirements explicitly reported."""
 import argparse,json,shutil,subprocess,xml.etree.ElementTree as ET
+import markdown
 from pathlib import Path
 
 p=argparse.ArgumentParser()
@@ -19,7 +20,7 @@ tests=list(Path(a.preferences).rglob('TEST-*.xml'))
 assert tests and sum(int(ET.parse(f).getroot().get('tests','0')) for f in tests)>=3
 assert all(int(ET.parse(f).getroot().get('failures','0'))==0 and int(ET.parse(f).getroot().get('errors','0'))==0 for f in tests)
 runs=json.loads(a.runs);url='https://github.com/liao-zc/OmniPlayer';v='v0.1.16'
-keep={'docs/report.md','docs/usage-zh.md'};images=root/'docs/screenshots/current';images.mkdir(parents=True,exist_ok=True)
+keep={p.relative_to(root).as_posix() for p in (root/'docs').rglob('*.html')};images=root/'docs/screenshots/current';images.mkdir(parents=True,exist_ok=True)
 for base,file,prefix in [(a.library,'library-verification.json','library-'),(a.preferences,'preferences-verification.json','preferences-'),(a.public,'public-acceptance.json','public-'),(a.performance,'performance-verification.json','performance-'),(a.search,'real-search-comparison.json','search-')]:
  directory=find(base,file).parent
  for source in directory.glob('*.png'):
@@ -99,21 +100,13 @@ for r in lib+pref+pages:text+=f"| `{r['check']}` | 通过 |\n"
 text+='\n回归流程按已完成子项记录；旧 library/吞吐流程曾在后续 UI 脚本失败，不能把整个旧流程标为通过。吞吐重试曾因多行输入框未完全清空而贴入残留字符，已改为全选后替换。最终专项流程状态以对应 Actions 链接为准。\n'
 text+='\nAndroid 设备测试另校验字体真实加载、字号持久化、各类历史数量上限、时间倒序、播放进度及收藏存储切换。\n'
 for key,run in runs.items():text+=f'\n- [{key} 测试过程]({url}/actions/runs/{run})\n'
-text+='\n[字体/历史证据](evidence/current-preferences.json) · [分页](evidence/current-pages.json) · [十条公网资源](evidence/current-public.json) · [独立客户端](evidence/current-native.json) · [吞吐](evidence/current-performance.json) · [真实搜索](evidence/current-search.json)\n\n当前报告及截图替换旧版本资料；旧 Git 历史和 Release 保留。Markdown 使用 UTF-8 明文，发布后核对 GitHub 字节和渲染，另提供内嵌图片 HTML。\n'
-for name in ['report.md','usage-zh.md']:(root/'docs'/name).write_text(text,encoding='utf-8')
-(root/'README.md').write_text(f'''# OmniPlayer
+text+='\n[字体/历史证据](evidence/current-preferences.json) · [分页](evidence/current-pages.json) · [十条公网资源](evidence/current-public.json) · [独立客户端](evidence/current-native.json) · [吞吐](evidence/current-performance.json) · [真实搜索](evidence/current-search.json)\n\n当前报告及截图替换旧版本资料；旧 Git 历史和 Release 保留。说明文档统一使用 HTML，发布后核对 GitHub 文件字节与链接。\n'
+html_document = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 点检与使用说明</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#222}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd2d8;padding:.45rem;text-align:left;vertical-align:top}img{max-width:100%;height:auto}pre{overflow:auto;background:#f2f4f7;padding:1rem}</style></head><body>''' + markdown.markdown(text, extensions=['tables','fenced_code']) + '</body></html>'
+for name in ['report.html','usage-zh.html']:
+    (root/'docs'/name).write_text(html_document,encoding='utf-8')
+readme_html = f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer</title></head><body><h1>OmniPlayer</h1><p>Android 磁力与 IPTV 播放器，当前验收版本 {v}。</p><ul><li><a href="{url}/releases/download/{v}/OmniPlayer-{v}-arm64-v8a.apk">下载 ARM64 APK</a></li><li><a href="docs/report.html">功能点检报告</a></li><li><a href="docs/usage-zh.html">使用说明</a></li><li><a href="docs/architecture.html">软件架构</a></li><li><a href="docs/requirements-checklist.html">功能需求清单</a></li><li><a href="docs/code-test-traceability.html">代码与测试映射</a></li><li><a href="THIRD_PARTY_NOTICES.html">第三方许可证</a></li></ul><p>本轮公网资源可用性、设备差异和未通过项目请查看点检报告。</p></body></html>'''
+(root/'README.md').write_text(readme_html,encoding='utf-8')
 
-安卓磁力播放器，当前版本 **{v}**。本地使用模式。
-
-- [ARM64 下载]({url}/releases/download/{v}/OmniPlayer-{v}-arm64-v8a.apk)
-- [十五项点检与实际截图](docs/report.md)
-- [操作说明](docs/usage-zh.md)
-- [离线图文报告]({url}/releases/download/{v}/OmniPlayer-{v}-report.html)
-- [源码包]({url}/releases/download/{v}/OmniPlayer-{v}-source.zip)
-- [第三方许可证](THIRD_PARTY_NOTICES.md)
-
-新增显示与字体、四类历史、20 条分页及跳页、媒体缓存信息、爱心收藏与收藏多选下载。受控不限速测试峰值 {rate:.2f}MB/s；公网十条起播 {passed}/10，{'达到' if passed>=9 else '未达到'} 90% 要求。公网速度、缺失资源元数据及网站总页数不作虚假保证，见报告。
-''',encoding='utf-8')
 removed=[]
 for name in subprocess.check_output(['git','ls-files'],text=True).splitlines():
  if name.startswith('docs/') and name not in keep:
