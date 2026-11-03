@@ -10,6 +10,7 @@ search = read("magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.
 history = read("magnet/src/main/java/com/omniplayer/magnet/library/HistoryStore.kt")
 player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
 live = read("live/src/main/java/com/omniplayer/live/channels/IptvActivity.kt")
+live_player = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
 
 checks = {
@@ -28,9 +29,11 @@ checks = {
     "search size sorting exists": '"大小" -> compareBy<MagnetResult> { it.bytes }' in search and '"大小"' in search,
     "search playback and task histories are independently managed": 'val sections = listOf("搜索", "播放", "任务")' in history and 'HistoryStore.clear(c,"下载")' in history and 'Text("复制")' in history and 'HistoryStore.remove(c,recordKind,entry.source)' in history,
     "previous cached/downloaded file control is connected": 'playPreviousStored()' in player and 'R.id.player_previous).setOnClickListener' in player and all('android:id="@+id/player_previous"' in x for x in layouts),
-    "cache range has no separate textual duration line": 'Text(CacheCoverage.describe(cacheRanges' not in player and all(x.count("DefaultTimeBar") == 1 and "CacheCoverageView" not in x for x in layouts),
+    "cache range has no separate textual duration line": 'Text(CacheCoverage.describe(cacheRanges' not in player and all(x.count("DefaultTimeBar") == 1 and x.count("CacheCoverageView") == 1 for x in layouts) and "R.id.player_cache_coverage" in player and "coverage, f.size" in player and "缓存 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒" in player,
     "seekbar remains active for duration and dragging": 'it.setDuration(duration); it.setPosition(current.currentPosition)' in player and 'this@PlayerActivity.player?.seekTo(position)' in player,
     "fullscreen transition refreshes time and progress controls": 'postDelayed' in player and 'player_duration)?.text = formatTime(duration)' in player,
+    "live stream has one buffering indicator, inline controls and colored connection speed": live_player.count("CircularProgressIndicator(") == 1 and "setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)" in live_player and "receiveSpeedBps" in live_player and "formatNetworkSpeed(receiveSpeedBps)" in live_player and "if (liveStream)" in live_player and "LinearProgressIndicator" not in live_player,
+    "live source preserves default playlist and channel selection reloads": 'DEFAULT_URL = "https://testingcf.jsdelivr.net/gh/liao-zc/iptv-live@main/IPTV_ALL.m3u"' in read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt") and "LaunchedEffect(selectedSource, sources)" in live and "IptvPlaylistParserTest" in read("app/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt"),
     "live channel chooser uses full loaded playlist from favorites": 'IptvSession.channels = channels' in live and 'Text("电视直播", fontWeight = FontWeight.Bold)' in live,
 }
 failed = [name for name, ok in checks.items() if not ok]

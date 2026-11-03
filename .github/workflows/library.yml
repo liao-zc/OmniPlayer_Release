@@ -20,7 +20,8 @@ jobs:
         run: |
           python3 scripts/architecture-smoke-check.py
           python3 scripts/check_repository.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/summarize_ci_results.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/summarize_ci_results.py
+          python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
           python3 scripts/verify_cache_replay_rotation.py
@@ -140,6 +141,7 @@ jobs:
             0.4.22) NOTES='调整电视直播非全屏控制栏至播放器内；移除美剧迷内置搜索引擎并迁移旧配置；修正背景色预览与主题色不一致；为字体导入增加明确的取消和返回路径。' ;;
             0.4.23) NOTES='修复升级与重装后的用户数据保留：缓存/下载迁移到卸载后仍保留的媒体目录，收藏和设置增加本地恢复副本及 Android 备份；补充迁移、恢复和安装包清理回归检查。' ;;
             0.4.24) NOTES='播放器控制条将已校验缓存区间以白色叠加到唯一进度条，并显示实时缓存速度；任务列表精简信息并排除已完成项目计数；元信息在任务文件列表出现后立即显示可用值；删除文件时清理空的内部子目录；控制图标略微放大。' ;;
+            0.4.25) NOTES='整理历史功能需求与 CI 点检表，逐条关联实际执行的回归检查；补充 IPTV 播放列表解析测试，修正播放器 UI 回归断言，并记录自动化测试未覆盖的设备验收边界。' ;;
             0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac

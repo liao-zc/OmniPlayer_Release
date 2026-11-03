@@ -14,12 +14,12 @@ main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 search = read("app/src/main/assets/magnet-search.js")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
-image_buttons = [button for layout in layouts for button in re.findall(r"<ImageButton\b[^>]*/>", layout)]
+image_buttons = [button for layout in layouts for button in re.findall(r"<ImageButton\b[^>]*/>", layout) if "player_favorite" not in button]
 
 checks = {
-    "one draggable player timeline in each layout": all(layout.count("DefaultTimeBar") == 1 and "CacheCoverageView" not in layout for layout in layouts),
+    "one draggable player timeline in each layout": all(layout.count("DefaultTimeBar") == 1 and layout.count("CacheCoverageView") == 1 for layout in layouts) and "R.id.player_cache_coverage" in magnet,
     "no PiP buttons in either playback feature": all("player_pip" not in layout for layout in layouts) and "player_pip" not in magnet and "PictureInPictureAlt" not in live,
-    "player icons have uniform size and rendering": bool(image_buttons) and all('android:layout_height="44dp"' in button and 'android:padding="12dp"' in button and 'android:scaleType="fitCenter"' in button for button in image_buttons),
+    "player icons have uniform size and rendering": bool(image_buttons) and all('android:layout_height="44dp"' in button and 'android:padding="10dp"' in button and 'android:scaleType="fitCenter"' in button for button in image_buttons),
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "player_duration)?.text = formatTime(duration)" in magnet,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,

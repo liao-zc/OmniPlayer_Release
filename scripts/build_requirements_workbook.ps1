@@ -1,0 +1,159 @@
+﻿$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$requirementsText = @'
+ID|模块|功能点|最新需求简述|关联测试ID|源码点检
+G01|产品与通用|品牌与主页入口|名称为 OmniPlayer；主页保留电视直播、磁力播放，不提供本地视频入口。|CI-01,CI-06|源码有实现；设备回归待 CI
+G02|产品与通用|主页导航|全局底栏保留首页和设置；磁力功能内部底栏为播放、任务、收藏、历史。|CI-06,CI-13|源码有实现；设备回归待 CI
+G03|产品与通用|设置分区|主页设置统一收纳通用、磁播、直播、软件说明；磁播/直播局部设置只显示本功能选项且值同步。|CI-06,CI-07|源码有实现；分屏同步待设备验收
+G04|产品与通用|显示与字体|小/标准/大/超大及自定义字号；支持常见字体类型和导入字体。|CI-07|有存储与界面检查；导入流程待设备验收
+G05|产品与通用|背景颜色|可改背景；颜色名称、圆形预览与真实背景一致。|CI-07|颜色一致性有仪器测试；全页截图待 CI
+G06|产品与通用|屏幕旋转|主页、设置、搜索、播放、直播和列表均适配横竖屏。|CI-06,CI-13|部分页面有运行检查；全部页面仍需截图巡检
+G07|产品与通用|应用图标|青绿色背景、无英文标记的 OmniPlayer 图标。|CI-01|资源存在性可静态检查；桌面显示待设备确认
+G08|产品与通用|软件说明|版本号与实际构建一致；软件说明独立于通用设置，发布说明用中文。|CI-15|构建版本可检查；远端版本待 Release
+G09|产品与通用|更新下载控制|自动/手动检查；下载显示进度，支持断点续传、暂停和继续。|CI-14|部分更新流有测试；本机未执行
+G10|产品与通用|安装更新闭环|下载后提供系统安装确认；安装成功不重复弹安装器，旧安装包可清理。|CI-14|安装状态仪器测试已配置；待 CI
+G11|产品与通用|用户数据保留|升级/重装后保留设置、收藏、历史、任务记录、缓存和下载；保持目录及签名兼容。|CI-16|迁移/恢复测试已配置；待 CI
+G12|产品与通用|路径选择器导航|选择缓存、下载、字体和 M3U 文件时有应用内返回/取消，并支持系统返回。|CI-06,CI-07|静态和 UI 检查部分覆盖
+L01|电视直播|默认直播源|默认使用 testingcf IPTV_ALL；iptv-org 保留为非默认备用源。|CI-08|源码有默认项；实站质量未验证
+L02|电视直播|多源管理|可添加、编辑、切换多个源；支持粘贴 URL 或选择本地 M3U 文件。|CI-08|源码有设置入口；文件选择设备测试待 CI
+L03|电视直播|切源刷新与记忆|切换源后立即刷新列表；再次进入恢复上次选择。|CI-08,CI-09|源码有状态持久化；设备回归待执行
+L04|电视直播|M3U 解析|保留 EXTINF 频道名、分组、台标和完整播放 URL；不得把直播错误截成固定 30 秒。|CI-08|新增解析仪器用例；真实播放仍待测试
+L05|电视直播|频道列表信息|显示名称、台标、分组、连接耗时/状态；名称左对齐，分组可快速筛选，背景浅色。|CI-09|源码可见；截图及网络测量待设备验收
+L06|电视直播|直播控制栏|控制栏嵌入视频画面；不显示普通视频进度条/暂停，缓冲仅一个提示；显示实时连接速度并按状态着色。|CI-09|源码可见；真实直播运行待 CI
+L07|电视直播|频道内切换|播放页直接按分组切换频道；从收藏进入也可选完整频道列表。|CI-09|源码可见；UI 自动操作覆盖不足
+L08|电视直播|全屏与返回|全屏隐藏系统栏；退出全屏回到原播放页而不是频道主页；返回逐级执行。|CI-09|源码可见；旋转及设备测试待 CI
+L09|电视直播|收藏管理|收藏/取消收藏；跨源汇总；源被删除后收藏仍可播放；支持单选、多选删除。|CI-08,CI-12|本地存储与历史测试部分覆盖
+L10|电视直播|观看历史|记录观看频道；可单条、多条或全部清除；源删除不抹掉历史记录。|CI-08,CI-12|已有历史仪器测试；界面操作待 CI
+L11|电视直播|失效入口处理|不显示失效的画中画按钮；功能入口必须可用且不可遮挡播放操作。|CI-09|静态按钮检查；真实画中画不列为已验证
+S01|磁力搜索|搜索引擎配置|保留现有源；移除美剧迷；默认 BDFlix；支持自定义、编辑、删除，最多 10 个。|CI-03,CI-05|设置迁移测试已配置；待 CI
+S02|磁力搜索|站点专属解析|dobt、BD、Pomo、HDZU 等按各自 DOM 解析，不用一个通用规则代替所有站点。|CI-03|WebView 夹具有覆盖；实站访问另记
+S03|磁力搜索|实际资源字段|每条结果显示真实文件名、大小、格式、日期/做种时间、热度、文件数和磁力链接。|CI-03|解析夹具覆盖部分字段；需逐源补齐
+S04|磁力搜索|文章型搜索|BD、Pomo、HDZU 从搜索文章进入详情，提取详情内每条磁力自己的名称、大小和链接。|CI-03|WebView 夹具覆盖；实站数据待核验
+S05|磁力搜索|搜索结果去重|相同磁力/BTIH 只显示一次；展示文件名而非按钮文案或文章标题。|CI-03,CI-05|静态与 WebView 测试覆盖
+S06|磁力搜索|源站分页|应用页与源站页一致；仅过滤没有磁力的条目，不限制源站每页结果数量。|CI-04,CI-05|dobt/clg63 夹具；其他站点逐源核对
+S07|磁力搜索|页码操作|显示当前页/总页；上一页、下一页、跳页可点；返回到上一级搜索页。|CI-04,CI-05|受控分页与静态回归已配置
+S08|磁力搜索|排序|按时间、热度、匹配度、大小排序；再次点击当前规则切换升/降序。|CI-05|界面静态检查；结果排序行为待设备回归
+S09|磁力搜索|搜索历史|搜索框旁有历史入口；保存最近 50 条，可选历史词重搜。|CI-05,CI-12|历史存储有静态检查
+S10|磁力搜索|搜索状态与返回|搜索时仅显示进度；失败/未完成有稳定提示和返回；无空白死路；关闭无关网页验证提示。|CI-05|部分静态检查；网络异常 UI 待设备验证
+S11|磁力搜索|广告与网页元数据|自动关闭可关闭广告；隐藏引擎来源、采集网站等多余字段。|CI-03,CI-05|搜索脚本检查；站点广告样本覆盖不足
+S12|磁力搜索|复制磁力|可从资源文件选择界面复制当前文件对应磁力链接。|CI-05,CI-13|源码和可访问性回归；手动复制待设备验收
+M01|磁力解析|元数据与状态|区分元数据、Peer、握手、有效数据、缓冲等状态；失败信息持续可见且有重试/诊断。|CI-10,CI-11|状态策略测试有覆盖；公网节点受资源影响
+M02|磁力解析|文件列表与大小|解析文件后展示每个文件名、类型和准确大小；不用等待首片后才展示已知信息。|CI-10,CI-17|文件元数据代码可见；未知容器时长只能读取中
+M03|磁力解析|任务并发|播放中的资源优先；下载上限默认 5；缓存独立计数，完成任务不占任务数。|CI-10,CI-11|任务槽位仪器测试；本轮 CI 待运行
+M04|磁力播放|边下边播|从可读分片开始播放；拖动跳转后优先请求新位置，不要求先缓存固定百分比。|CI-10,CI-13,CI-17|受控播放测试；公网速度取决于 Peer/网络
+M05|磁力播放|缓存与播放信息|显示可用的时长、分辨率、文件大小、缓存百分比；未知字段明确标注读取中。|CI-10,CI-13|信息行源码检查；设备截图待 CI
+M06|磁力播放|单一播放进度条|只有一根可拖动条；白色叠加标出已校验缓存区间；进度上方显示缓存速度。|CI-10,CI-13|覆盖算法仪器测试；叠加 UI 尚待截图回归
+M07|磁力播放|播放器控制|播放/暂停、前进/后退、倍速、全屏、音轨/字幕在内置播放器；图标尺寸统一且清晰。|CI-13|静态和旧 UI 测试；本轮尺寸更新待 CI
+M08|磁力播放|全屏与旋转|全屏真实铺满；退出仍保留播放；时间、总时长、拖动进度正常；旋转不丢控制条。|CI-13|已有控制条静态检查；设备截图未执行
+M09|磁力播放|画质和音轨|默认原画；提供实际存在的低分辨率轨道；可选择音轨。|CI-13,CI-14|轨道选择界面测试部分覆盖
+M10|磁力播放|字幕|自动加载目录字幕；多字幕时可手动选择；音轨/字幕使用简洁图标入口。|CI-13,CI-14|静态检查有部分覆盖；多格式设备验证待补
+M11|磁力播放|本地秒播与缓存复用|完整下载/缓存重播优先读本地文件，不重新拉节点或重下；保留缓存跨页面可访问。|CI-10,CI-11|策略/存储测试已有；秒播设备计时待 CI
+M12|磁力播放|播放点记忆|同一文件再次播放从上次位置继续；手动拖动后恢复新位置。|CI-10|存储策略测试覆盖
+M13|磁力播放|多文件切换|播放器内切换上一个/下一个已缓存或下载视频；新视频优先已有本地数据。|CI-10,CI-13|选择策略测试覆盖；目录队列 UI 待设备回归
+M14|磁力播放|视频格式|可下载任意文件；视频由 Media3/LibVLC 按支持范围播放，不能承诺所有编码组合。|CI-14|格式分类有测试；编码兼容需设备测试
+M15|磁力播放|取消缓存/下载|点击取消只停止/取消任务状态，不删除已完成本机内容；删除必须在任务管理中主动执行。|CI-11|完成内容仪器测试已有；取消完整闭环待 CI
+M16|磁力播放|播放器内文件复制|解析多个文件时可选择目标文件并复制对应 magnet URI。|CI-05,CI-13|源码已实现；系统剪贴板设备测试待 CI
+M17|磁力播放|网络速率与播放优先级|不人为限制缓存/下载速度；当前播放数据优先于后台任务。实际速率受 Peer、做种和网络限制，不能保证固定最低速率。|CI-10,CI-20|优先级受控测试；公网吞吐不作为固定验收值
+T01|任务管理|任务行格式|仅显示文件名、已下载/总大小、百分比和当前速度；不显示多余状态字段。|CI-11,CI-13|静态检查有实现；实际布局待截图
+T02|任务管理|暂停与继续|下载/缓存任务列表提供暂停/继续按钮；状态切换正确且选择框对齐。|CI-11,CI-13|源码静态检查；设备点击待 CI
+T03|任务管理|任务排序与计数|按初始创建时间稳定排序；已完成或不可播放项目不计入未完成任务数。|CI-11|排序与策略检查覆盖；列表标题待仪器补测
+T04|任务管理|单项/批量删除|可单项、多选删除文件；删除数据、任务引用和相关空子目录，不越出任务根目录。|CI-11|文件删除静态检查；空目录设备用例待补
+T05|任务管理|缓存/下载目录|可选择保存目录；升级后在目录不变时恢复旧任务记录与实际文件。|CI-11,CI-16|迁移测试已配置；升级仪器测试待 CI
+T06|任务管理|收藏中批量下载|收藏可单选、多选、全选下载；任务稳定出现在下载列表。|CI-12|部分代码检查；批量 UI 回归待设备验证
+H01|内容管理|磁力收藏|收藏与取消收藏；列表支持多选删除；删除搜索源不影响已收藏内容。|CI-12|收藏存储测试部分覆盖
+H02|内容管理|播放历史|保留最近 100 个视频及名称、进度、播放时间；可单条/多条/清空。|CI-12|存储测试覆盖进度；完整 UI 清理待 CI
+H03|内容管理|下载与缓存历史|独立记录下载 50 条、缓存 30 条；保留状态、时间和进度；支持独立清理。|CI-12|HistoryStore 检查；上限/批量 UI 待补
+H04|内容管理|三类历史独立|搜索、播放、下载/缓存历史互不覆盖，入口清晰，复制/删除操作有效。|CI-12|近期需求脚本覆盖导航；批量操作待 UI 复核
+A01|架构|功能模块边界|app 组合壳；core 共享；magnet/live 是独立 Gradle library；未来新 feature 可复用 core。|CI-01|架构脚本已存在；完整 CI 待运行
+A02|文档与CI|需求映射测试|每个功能点有测试 ID；CI 中被实际调用的脚本与 workbook 一致。|CI-18|本轮新增校验器；待远端 CI
+A03|文档与CI|需求和报告|需求清单及 CI 测试集用 Excel 保存；README/点检报告为 UTF-8 且更新。|CI-18|本地编码静态检查；远端检查待执行
+A04|发布|本地与远端一致|代码推送 GitHub；全量 CI 通过后上传 APK 并创建新 Release。|CI-19|当前本地提交；GitHub 网络/认证待恢复
+'@
+$requirements = $requirementsText | ConvertFrom-Csv -Delimiter '|'
+
+$testsText = @'
+测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
+CI-01|架构/仓库|scripts/architecture-smoke-check.py; scripts/check_repository.py|模块依赖、仓库文本和敏感/过时内容|library.yml 静态阶段|源码检查
+CI-02|构建|gradle assembleDebug assembleDebugAndroidTest|Android app、feature library 与仪器包构建|library.yml 构建阶段|实际编译；需稳定签名密钥
+CI-03|搜索解析|scripts/verify_search_adapters.py; SearchAdapterWebViewTest|按站点 DOM 抽取文件名、大小、magnet、文章详情|library.yml + connectedDebugAndroidTest|夹具覆盖不等于每次实站一致
+CI-04|搜索分页|scripts/verify_search_pages.py; scripts/search_page_fixture.py|源站页码映射、翻页、总页状态和无本地 10 条截断|library.yml + emulator 回归|受控分页夹具
+CI-05|搜索UI|scripts/verify_dobt_subtitle_search.py; scripts/verify_recent_requirements.py|dobt搜索、磁力去重、字段、排序、历史、返回和搜索错误态|run_ui_regressions.sh|含实站探测时受站点可用性影响
+CI-06|主页/设置/旋转|scripts/verify_home_rotation_and_magnet_settings.py; scripts/verify_player_ui.py|主页导航、横竖屏、局部设置/全局设置返回|run_ui_regressions.sh|静态源码+Android UI
+CI-07|通用偏好|scripts/verify_preferences_revision.py; DisplaySettingsColorTest; HistoryAndFontTest|背景色、字体大小/类型、偏好持久化|run_ui_regressions.sh + connectedDebugAndroidTest|颜色有仪器测试
+CI-08|直播源解析|IptvPlaylistParserTest; IptvWatchHistoryTest|EXTINF频道名、台标、分组、URL完整性；收藏历史独立|connectedDebugAndroidTest|受控M3U；无源站质量承诺
+CI-09|直播UI/播放|scripts/verify_recent_requirements.py; scripts/verify_player_ui.py; IptvPlaylistParserTest|直播控制栏/缓冲/速度/频道选择等源码断言；M3U解析仪器测试|run_ui_regressions.sh + connectedDebugAndroidTest|不包含真实直播流播放闭环；当前列明的是静态与解析检查
+CI-10|BT状态/优先级|TaskLanePolicyTest; PlaybackSelectionTest; CacheCoverageTest|任务槽、播放优先级、缓存区间、播放点记忆|connectedDebugAndroidTest|策略/受控数据，不验证目标10条磁力
+CI-11|任务与文件管理|scripts/verify_task_replay_controls.py; CompletedStoredDataTest; CachePlaybackPolicyTest|暂停/继续、完成态、取消不删除、重播本地文件、任务行与删除|library.yml + connectedDebugAndroidTest|空目录删除缺独立行为用例
+CI-12|收藏/历史|HistoryAndFontTest; IptvWatchHistoryTest|播放记录、磁力收藏、直播观看历史的保存和清理|connectedDebugAndroidTest|历史上限和批量UI仍需完整复核
+CI-13|播放器界面|scripts/verify_player_ui.py; scripts/verify_local_player_ui.py; scripts/verify_cache_replay_rotation.py|唯一seekbar、覆盖层、控制按钮、全屏、缓存速度和旋转|run_ui_regressions.sh + emulator|本轮校正旧的12dp/无覆盖层断言
+CI-14|媒体格式/轨道|ResourceFormatTest|文件格式分类和播放器轨道能力的策略检查|connectedDebugAndroidTest|不代表覆盖所有编码组合；逐设备兼容性仍有边界
+CI-15|更新|scripts/verify_update_flow.py; UpdateInstallReconcileTest|版本协调、重复安装提示、安装包清理、更新偏好|run_ui_regressions.sh + connectedDebugAndroidTest|Android仍需用户确认安装
+CI-16|用户数据保留|scripts/verify_user_data_retention.py; UserDataRetentionTest|缓存下载目录、任务路径、设置/收藏/导入数据迁移|library.yml + connectedDebugAndroidTest|重装需相同签名
+CI-17|当前功能总点检|scripts/verify_current_turn.py; scripts/verify_recent_requirements.py|近期需求静态映射和报告结果|library.yml + run_ui_regressions.sh|不是公网速度/兼容性证明
+CI-18|矩阵文档校验|scripts/verify_requirements_workbook.py|Workbook结构、ID唯一、需求都映射现有测试、必需检查加入CI|library.yml 静态阶段|本轮新增
+CI-19|发布|scripts/verify_apk_abi.py; gh release create|四ABI APK检查、校验和、版本与中文发布说明|workflow_dispatch publish_release=true|仅CI全绿后运行
+CI-20|公共BT网络验收|Controlled torrent fixture; native diagnostics|用自控种子验证元数据、有效数据、播放起始和速度指标|专项工作流，非本轮自动放行条件|排除用户指定的10条磁力链接测试
+'@
+$tests = $testsText | ConvertFrom-Csv -Delimiter '|'
+
+function Escape-Xml([string]$value) { [System.Security.SecurityElement]::Escape($value) }
+function Column-Name([int]$number) {
+    $name = ''
+    while ($number -gt 0) { $number--; $name = [char](65 + ($number % 26)) + $name; $number = [math]::Floor($number / 26) }
+    return $name
+}
+function Build-Sheet($rows, [string[]]$columns) {
+    $xml = [System.Text.StringBuilder]::new()
+    [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="30"/><cols>')
+    $widths = if ($columns.Count -eq 6) { @(10,16,24,62,28,32) } else { @(12,18,45,54,35,42) }
+    for ($i = 0; $i -lt $columns.Count; $i++) { [void]$xml.Append('<col min="').Append($i + 1).Append('" max="').Append($i + 1).Append('" width="').Append($widths[$i]).Append('" customWidth="1"/>') }
+    [void]$xml.Append('</cols><sheetData>')
+    $matrix = @(); $matrix += ,$columns
+    foreach ($row in $rows) { $cells = @(); foreach ($column in $columns) { $cells += [string]$row.$column }; $matrix += ,$cells }
+    for ($r = 0; $r -lt $matrix.Count; $r++) {
+        $rowNumber = $r + 1
+        [void]$xml.Append('<row r="').Append($rowNumber).Append('"')
+        if ($r -eq 0) { [void]$xml.Append(' ht="28" customHeight="1"') }
+        [void]$xml.Append('>')
+        for ($c = 0; $c -lt $columns.Count; $c++) {
+            $ref = (Column-Name ($c + 1)) + $rowNumber
+            $style = if ($r -eq 0) { ' s="1"' } else { ' s="2"' }
+            $text = Escape-Xml ([string]$matrix[$r][$c])
+            [void]$xml.Append('<c r="').Append($ref).Append('" t="inlineStr"').Append($style).Append('><is><t xml:space="preserve">').Append($text).Append('</t></is></c>')
+        }
+        [void]$xml.Append('</row>')
+    }
+    $lastColumn = Column-Name $columns.Count
+    [void]$xml.Append('</sheetData><autoFilter ref="A1:').Append($lastColumn).Append($matrix.Count).Append('"/></worksheet>')
+    return $xml.ToString()
+}
+function Add-ZipText($archive, [string]$path, [string]$content) {
+    $entry = $archive.CreateEntry($path, [System.IO.Compression.CompressionLevel]::Optimal)
+    $stream = $entry.Open()
+    $writer = [System.IO.StreamWriter]::new($stream, [System.Text.UTF8Encoding]::new($false))
+    $writer.Write($content); $writer.Dispose()
+}
+
+$reqColumns = @('ID','模块','功能点','最新需求简述','关联测试ID','源码点检')
+$testColumns = @('测试ID','模块','入口/测试','检查内容','CI执行位置','类型与边界')
+$outPath = Join-Path $PSScriptRoot '..\docs\需求清单与CI测试集.xlsx'
+$outPath = [IO.Path]::GetFullPath($outPath)
+if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
+$file = [IO.File]::Open($outPath, [IO.FileMode]::CreateNew)
+$archive = [System.IO.Compression.ZipArchive]::new($file, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+$types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'
+$rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+$workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="需求清单" sheetId="1" r:id="rId1"/><sheet name="CI测试集" sheetId="2" r:id="rId2"/></sheets></workbook>'
+$workbookRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'
+$styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="等线"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="等线"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF176B68"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+Add-ZipText $archive '[Content_Types].xml' $types
+Add-ZipText $archive '_rels/.rels' $rootRels
+Add-ZipText $archive 'xl/workbook.xml' $workbook
+Add-ZipText $archive 'xl/_rels/workbook.xml.rels' $workbookRels
+Add-ZipText $archive 'xl/styles.xml' $styles
+Add-ZipText $archive 'xl/worksheets/sheet1.xml' (Build-Sheet $requirements $reqColumns)
+Add-ZipText $archive 'xl/worksheets/sheet2.xml' (Build-Sheet $tests $testColumns)
+$archive.Dispose(); $file.Dispose()
+Write-Host "Created $outPath ($($requirements.Count) requirements, $($tests.Count) CI tests)"
