@@ -29,6 +29,11 @@ object LibraryStore {
     fun readFavorites(context: Context): List<LibraryEntry> = read(context, FAVORITES)
 
     @Synchronized
+    fun removeFavoriteBySource(context: Context, source: String) {
+        write(context, FAVORITES, read(context, FAVORITES).filterNot { it.source == source })
+    }
+
+    @Synchronized
     fun readPlaybacks(context: Context): List<LibraryEntry> = read(context, PLAYBACKS)
 
     @Synchronized

@@ -671,11 +671,27 @@ object TorrentTasks {
     }
     fun playLocalFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
-        task.playbackFailed = false; task.playingIndex = index; task.streaming = false; task.playbackFromLocalFile = true; task.lastUsed = System.currentTimeMillis()
+        task.playbackFailed = false; task.playingIndex = index; task.streaming = false; task.playbackFromLocalFile = true
+        task.selectionPaused = false; task.lastUsed = System.currentTimeMillis()
+        task.files.firstOrNull { it.index == index }?.let { file ->
+            if (StoredVideos.verifiedLocalFile(task, file) != null) {
+                task.complete = allWantedFilesPresent(task)
+                if (task.complete) task.engine?.pause()
+            }
+        }
         persist()
     }
     fun playFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
+        // All play entry points converge here. If the requested file is already
+        // fully present and verified on disk, never turn replay into a fresh BT
+        // stream or announce peers again.
+        task.files.firstOrNull { it.index == index }?.let { file ->
+            if (StoredVideos.verifiedLocalFile(task, file) != null) {
+                playLocalFile(task, index)
+                return
+            }
+        }
         task.playbackFromLocalFile = false
         task.handle?.let { handle -> synchronized(task.nativeLock) { if (handle.isValid) handle.clearPieceDeadlines() } }
         // Decoder preparation or retry must not erase an explicit multi-file selection.

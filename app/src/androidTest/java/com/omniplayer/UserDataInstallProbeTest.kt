@@ -18,10 +18,6 @@ class UserDataInstallProbeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val phase = InstrumentationRegistry.getArguments().getString("retentionPhase") ?: return
         val prefs = context.getSharedPreferences("player-settings", Context.MODE_PRIVATE)
-        val durableDownload = File(SettingsStore.durableRoot(context, download = true), "OmniPlayerTasks/install-probe")
-        val durableCache = File(SettingsStore.durableRoot(context, download = false), "OmniPlayerTasks/install-probe")
-        val downloadedFile = File(durableDownload, "downloaded.bin")
-        val cachedFile = File(durableCache, "cached.bin")
         val playlist = File(context.filesDir, "iptv-sources/install-probe.m3u")
 
         when (phase) {
@@ -41,6 +37,13 @@ class UserDataInstallProbeTest {
                     .putString("download-entries", "install-probe-download").commit()
             }
             "verify-upgrade", "verify-reinstall" -> {
+                // The same instrumentation APK also seeds v0.4.20. Keep calls to
+                // APIs introduced in v0.4.23 inside the new-version branch so
+                // the probe can run against the old target APK.
+                val durableDownload = File(SettingsStore.durableRoot(context, download = true), "OmniPlayerTasks/install-probe")
+                val durableCache = File(SettingsStore.durableRoot(context, download = false), "OmniPlayerTasks/install-probe")
+                val downloadedFile = File(durableDownload, "downloaded.bin")
+                val cachedFile = File(durableCache, "cached.bin")
                 val resolvedDownload = SettingsStore.root(context, download = true)
                 val resolvedCache = SettingsStore.root(context, download = false)
                 val resolvedDownloadedFile = File(resolvedDownload, "OmniPlayerTasks/install-probe/downloaded.bin")

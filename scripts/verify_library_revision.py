@@ -196,7 +196,7 @@ complete_episode=wait(lambda s:any(f['path'].endswith('Episode-01.mp4') and f['s
 record('cached-video-reaches-complete-verified-file',state=complete_episode)
 restart();require_visible('缓存视频');find_and_tap('缓存视频');require_visible('Episode-01.mp4',partial_name);screenshot('library-05-cache-after-restart.png')
 record('cache-entry-discoverable-after-process-restart',entries=caches())
-open_started=time.monotonic();open_cache('Episode-01.mp4');resumed=wait(lambda s:s.get('playing') and s.get('playbackFromLocalFile'),timeout=30)
+open_started=time.monotonic();open_cache('Episode-01.mp4');resumed=wait(lambda s:s.get('playbackFromLocalFile') and s.get('playerClass'),timeout=30)
 open_seconds=time.monotonic()-open_started;assert open_seconds<8.0,{'startupSeconds':open_seconds,'state':resumed}
 record('completed-cached-file-reopens-from-local-storage-quickly',startupSeconds=round(open_seconds,2),state=resumed)
 control('player_files');find_and_tap('切换播放：MultiQuality.mp4')

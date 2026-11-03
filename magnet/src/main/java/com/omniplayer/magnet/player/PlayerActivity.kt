@@ -449,6 +449,9 @@ class PlayerActivity : ComponentActivity() {
         val localFile = verifiedPath ?: File(task.folder, file.path)
         val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
         val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
+        // Keep task playback diagnostics aligned with the actual data source.
+        task.playbackFromLocalFile = verifiedLocalFile
+        task.streaming = !verifiedLocalFile
         val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
@@ -563,10 +566,29 @@ class PlayerActivity : ComponentActivity() {
     private fun toggleFavorite() {
         val t=task ?: return;val f=t.files.firstOrNull { it.index==t.playingIndex }
         val link=f?.let { StoredVideos.fileSource(t,it) } ?: t.source
-        val exists=LibraryStore.readFavorites(this).any { it.source==link }
-        if(exists) LibraryStore.removeEntries(this,"收藏",setOf(link)) else LibraryStore.addFavorite(this,f?.path?.substringAfterLast('/') ?: t.title,link)
+        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(link)?.groupValues?.get(1)?.lowercase()
+        val fileIndex = f?.index
+        val existing = LibraryStore.readFavorites(this).firstOrNull { entry ->
+            val entryHash = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+            val entryIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
+            if (hash != null && fileIndex != null) entryHash == hash && entryIndex == fileIndex else entry.source == link
+        }
+        if(existing != null) LibraryStore.removeFavoriteBySource(this, existing.source)
+        else LibraryStore.addFavorite(this,f?.path?.substringAfterLast('/') ?: t.title,link)
         refreshProgress()
     }
+    private fun isFavoriteLink(link: String): Boolean {
+        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(link)?.groupValues?.get(1)?.lowercase()
+        val index = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(link)?.groupValues?.get(1)?.toIntOrNull()
+        return LibraryStore.readFavorites(this).any { entry ->
+            if (hash != null && index != null) {
+                val entryHash = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+                val entryIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
+                entryHash == hash && entryIndex == index
+            } else entry.source == link
+        }
+    }
+
     private fun selectQuality(height: Int) {
         val media = player as? ExoPlayer
         if (height == 0) { qualityHeight = 0; media?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearVideoSizeConstraints().setForceHighestSupportedBitrate(true).build() }; return }
@@ -883,7 +905,7 @@ class PlayerActivity : ComponentActivity() {
         val t=task
         val f=t?.files?.firstOrNull { it.index==t.playingIndex }
         val link=if(t!=null && f!=null) StoredVideos.fileSource(t,f) else t?.source.orEmpty()
-        val favorite=LibraryStore.readFavorites(this).any { it.source==link }
+        val favorite=isFavoriteLink(link)
         view.findViewById<android.widget.ImageButton>(R.id.player_favorite)?.apply { setImageResource(if(favorite)R.drawable.ic_heart_filled else R.drawable.ic_heart_outline);contentDescription=if(favorite)"取消收藏" else "收藏视频" }
         if(f!=null) {
             val known = mediaFactsFor(link, t, f)
