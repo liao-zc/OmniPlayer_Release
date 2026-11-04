@@ -24,7 +24,7 @@ checks={
     "emulator helper waits through transient ANR dialog": "def dismiss_system_anr(tree: ET.Element) -> bool:" in ui_helper and '"android:id/aerr_wait"' in ui_helper and "dismiss_system_anr(tree)" in ui_helper,
     "magnet settings opens magnet-only section": 'putExtra("section", "magnet")' in main,
     "global settings remains reachable from home": 'putExtra("section", "menu")' in main,
-    "uninstall persistence prompts for shared file access and restores the saved roots": "retention-access-prompt-dismissed" in main and "ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" in main and "UserDataBackup.restoreIfNeeded(this)" in main and "TorrentTasks.migrateStorageRoots(this)" in main,
+    "uninstall persistence prompts for shared file access and restores the saved roots": "retention-access-prompt-dismissed" in main and "ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" in main and "UserDataBackup.restoreIfNeeded(this@MainActivity)" in main and "withContext(Dispatchers.IO)" in main and "TorrentTasks.migrateStorageRoots(this)" in main,
     "home tab survives activity recreation": "var selectedTab by rememberSaveable" in main,
     "home cards use landscape row": 'if (landscape) Row(Modifier.weight(1f).fillMaxWidth()' in main,
     "player controls are not reset visible on every AndroidView update": "if (player != null && !floating) overlay.visibility = View.VISIBLE" not in player,
