@@ -17,7 +17,7 @@ checks = {
     "range responses validated before appending": 'UpdateTransferPolicy.plan(code, requestedOffset' in service and 'if (plan.restartFromZero)' in service and 'file.seek(writeOffset)' in service and 'if (writeOffset != plan.writeOffset)' in service,
     "invalid range restarts and HTTP 200 replaces partial data": 'if (statusCode == 200) return ResponsePlan(writeOffset = 0L' in policy and 'start != requestedOffset' in policy and 'restartFromZero = true' in policy,
     "transient HTTP statuses are retryable": 'isRetryableStatus' in policy and 'statusCode == 408' in policy and 'statusCode in 500..599' in policy,
-    "network retries are bounded and keep partial data": 'attempt >= 3' in service and 'putLong("update-bytes", part.length())' in service and 'request.disconnect()' in service,
+    "network retries are bounded and keep partial data": 'attempt >= 5' in service and 'putLong("update-bytes", part.length())' in service and 'request.disconnect()' in service,
     "APK package version and optional digest are verified": 'validateInstaller(part,' in service and 'info.packageName == packageName' in service and 'info.versionName?.removePrefix("v")' in service and 'MessageDigest.getInstance("SHA-256")' in service and 'UpdateTransferPolicy.isSha256(expectedSha256)' in service,
     "partial retained on pause/failure": 'update-state", "paused"' in updater and 'update-state", "failed"' in service,
     "download completion enters installer flow": 'pending-update-apk' in service and 'ACTION_INSTALL_PACKAGE' in updater,
