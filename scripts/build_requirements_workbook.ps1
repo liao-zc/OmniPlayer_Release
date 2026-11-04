@@ -120,7 +120,7 @@ CI-22|通用设置|scripts/verify_current_revision.py; DisplaySettings|字体文
 CI-23|磁播设置|scripts/verify_current_revision.py|设置页不再显示过时的“使用绝对路径”快捷按钮；保存目录与文件夹浏览保留。|library.yml 静态检查|源码断言
 CI-24|通用设置|DisplaySettingsColorTest; scripts/verify_current_revision.py|检查五种色名对应的不同淡色色值；样本填充和页面背景映射到同一配置值。|connectedDebugAndroidTest + library.yml 静态检查|仪器色值测试与源码检查
 CI-25|直播播放器|scripts/verify_current_revision.py; LiveVideoLayoutPolicyTest; IptvPlayerActivity|全屏按视频宽高比限制实际画面框；控制栏随画面边界收缩；控制栏最大高度为 58dp。|library.yml + connectedDebugAndroidTest|几何策略单元场景与源码布局约束；不等于真实频道网络质量验收
-CI-26|直播源记忆与手动刷新|scripts/verify_v0432.py; IptvPlaylistRepositoryTest|首次进入不发网络刷新；显示源 URL 对应最后一次成功解析的列表；手动刷新/切换才发请求；失败返回后频道列表逐项与原成功列表相同|library.yml 静态检查 + emulator 回归|模拟器拦截网络验证请求次数、断网刷新保留；不以真实直播源可用性为准
+CI-26|直播源记忆与手动刷新|scripts/verify_v0432.py; IptvPlaylistParserTest|首次进入不发网络刷新；显示源 URL 对应最后一次成功解析的列表；手动刷新/切换才发请求；失败返回后频道列表逐项与原成功列表相同|library.yml 静态检查 + emulator 回归|模拟器拦截网络验证请求次数、断网刷新保留；不以真实直播源可用性为准
 CI-27|设备文件浏览器返回|scripts/verify_v0432.py; DeviceFileBrowserDialog|文件浏览显示“返回上级”和“取消”；返回上级只改变当前目录；取消不改变已保存M3U地址；字体、下载目录和M3U使用同一应用内返回交互|library.yml 静态检查 + emulator 回归|使用受控目录树、父目录按钮和取消按钮验证；不依赖系统返回键
 CI-28|播放器全屏与首帧状态|scripts/verify_v0432.py; FullscreenPlaybackControlsTest|全屏无操作5秒后控制条隐藏；点击后控制条出现；视频首帧出现前播放时间保持00:00且画面不报告已起播；首帧后时间和进度正常|connectedDebugAndroidTest + emulator 回归|受控本地视频检查控制条时序和首帧前后状态
 CI-29|下载列表操作/排序/删除|scripts/verify_v0432.py; TaskListSortPolicyTest|四种任务排序均可升降序切换且顺序正确；暂停和继续图标可区分；删除确认默认勾选清除文件且可取消；取消后数据文件仍存在；确认后任务文件和空子目录删除|connectedDebugAndroidTest + emulator 回归|受控文件、大小、时间、速度和单项删除场景；所有测试逐项断言结果
@@ -263,3 +263,4 @@ for ($i = 0; $i -lt $sheetDescriptors.Count; $i++) {
 $archive.Dispose(); $file.Dispose()
 $individualCaseCount = $testCases.Count - $testGroups.Count
 Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) test cases: $individualCaseCount subpoint cases + $($testGroups.Count) integration cases)"
+
