@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -33,11 +34,15 @@ class LifecycleAndTaskDeletionTest {
         runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
         val main = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
         val resumedPlayer = AtomicReference<PlayerActivity?>()
+        val resumedHome = AtomicBoolean(main.state.isAtLeast(Lifecycle.State.RESUMED))
         val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityResumed(activity: Activity) { if (activity is PlayerActivity) resumedPlayer.set(activity) }
-            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) {
+                if (activity is PlayerActivity) resumedPlayer.set(activity)
+                if (activity is MainActivity) resumedHome.set(true)
+            }
+            override fun onActivityPaused(activity: Activity) { if (activity is MainActivity) resumedHome.set(false) }
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) { if (activity is PlayerActivity) resumedPlayer.compareAndSet(activity, null) }
@@ -63,7 +68,7 @@ class LifecycleAndTaskDeletionTest {
                     assertFalse("home Activity finished after player back", activity.isFinishing)
                     assertTrue("home storage bootstrap did not complete", activity.startupInitializedForTest)
                 }
-                assertTrue("home Activity did not resume after player back", main.state.isAtLeast(Lifecycle.State.RESUMED))
+                assertEventually("home Activity resumed after player back") { resumedHome.get() }
             }
             main.recreate()
             assertEventually("recreated home storage bootstrap") {

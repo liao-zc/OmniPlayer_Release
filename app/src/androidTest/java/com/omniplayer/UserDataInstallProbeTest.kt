@@ -2,6 +2,7 @@ package com.omniplayer
 
 import android.content.Context
 import android.os.Environment
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.core.SettingsStore
@@ -50,6 +51,10 @@ class UserDataInstallProbeTest {
                 val resolvedCachedFile = File(resolvedCache, "OmniPlayerTasks/install-probe/cached.bin")
                 val storageState = Environment.getExternalStorageState(context.externalMediaDirs.first())
                 println("RETENTION_PROBE phase=$phase storage=$storageState downloadRoot=${resolvedDownload.absolutePath} cacheRoot=${resolvedCache.absolutePath} expectedDownload=${durableDownload.absolutePath} expectedCache=${durableCache.absolutePath} durableDownloadExists=${downloadedFile.isFile} durableCacheExists=${cachedFile.isFile} resolvedDownloadExists=${resolvedDownloadedFile.isFile} resolvedCacheExists=${resolvedCachedFile.isFile} legacyBase=${context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.absolutePath}")
+                if (phase == "verify-reinstall") {
+                    val deadline = SystemClock.elapsedRealtime() + 15_000L
+                    while (!playlist.isFile && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50)
+                }
                 assertTrue("downloaded file missing after $phase; resolved=${resolvedDownload.absolutePath}; durable=${durableDownload.absolutePath}; legacy=${context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.absolutePath}", resolvedDownloadedFile.isFile)
                 assertTrue("cached file missing after $phase; resolved=${resolvedCache.absolutePath}; durable=${durableCache.absolutePath}", resolvedCachedFile.isFile)
                 assertTrue("download root was not migrated to durable storage: ${resolvedDownload.absolutePath}", resolvedDownloadedFile.canonicalFile == downloadedFile.canonicalFile)
