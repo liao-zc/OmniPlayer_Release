@@ -18,7 +18,7 @@ checks = {
     "magnet settings expose one download directory and no separate cache controls": "下载目录（绝对路径）" in settings and "缓存目录" not in settings and "最大缓存任务数量" not in settings,
     "search has only the download action": "下载 / 缓存" not in search_ui,
     "player uses download/stop control": "TorrentTasks.stopDownload(current)" in player and "TorrentTasks.download(current)" in player and "Icons.Default.Download" in player,
-    "stopping transfer retains partial bytes": "task.retainedCache = task.files.any" in tasks and "LibraryStore.removeDownload(context, task.source)" not in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0],
+    "stopping transfer retains partial bytes": "task.retainedCache = task.files.any" in tasks and "LibraryStore.removeDownload(context, task.source)" not in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0] and "LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)" in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0],
     "task rows provide pause/resume and distinct icons": "if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)" in library_ui and "Icons.Default.PlayArrow else Icons.Default.PauseCircleFilled" in library_ui,
     "task rows have all four sortable fields": all(value in read("magnet/src/main/java/com/omniplayer/magnet/library/TaskListSortPolicy.kt") for value in ("NAME", "SIZE", "TIME", "SPEED")),
     "delete-data choice starts selected and can be cleared": "var deleteData by remember { mutableStateOf(true) }" in library_ui and "Checkbox(deleteData, { deleteData = it })" in library_ui,

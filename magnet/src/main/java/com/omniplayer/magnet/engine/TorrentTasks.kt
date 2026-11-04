@@ -847,7 +847,7 @@ object TorrentTasks {
         if (task.paused) task.engine?.pause()
         task.completionPaused = task.complete
         task.status = if (task.streaming) "下载已停止，当前播放继续" else if (task.retainedCache) "下载已停止，已取得的数据保留" else "下载已停止"
-        LibraryStore.removeDownload(context, task.source)
+        LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
         if (task.retainedCache) StoredVideos.sync(context, task)
         persist()
         schedule()
