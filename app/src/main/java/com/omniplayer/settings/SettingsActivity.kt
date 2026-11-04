@@ -81,9 +81,7 @@ class SettingsActivity : ComponentActivity() {
                 var section by remember { mutableStateOf(entrySection) }
                 BackHandler(enabled = section != entrySection) { section = "menu" }
                 var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
-                var cache by remember { mutableStateOf(SettingsStore.root(this, false).absolutePath) }
                 var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }
-                var caches by remember { mutableStateOf(SettingsStore.maxCaches(this).toString()) }
                 var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
                 var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
                 var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
@@ -217,7 +215,7 @@ class SettingsActivity : ComponentActivity() {
                             updateRelease?.let { release -> AlertDialog(
                                 onDismissRequest = { updateRelease = null },
                                 title = { Text("更新到 ${release.version}？") },
-                                text = { Text(buildString { append("更新包下载后会打开系统安装确认；原有设置与缓存会保留。"); if (release.notes.isNotBlank()) { append("\n\n更新说明：\n"); append(release.notes.take(1800)) } }) },
+                                text = { Text(buildString { append("更新包下载后会打开系统安装确认；原有设置与已下载文件会保留。"); if (release.notes.isNotBlank()) { append("\n\n更新说明：\n"); append(release.notes.take(1800)) } }) },
                                 confirmButton = { TextButton(onClick = {
                                     updateScope.launch(Dispatchers.IO) {
                                         runCatching { AppUpdater.enqueue(this@SettingsActivity, release) }
@@ -242,8 +240,6 @@ class SettingsActivity : ComponentActivity() {
                             Text("存储位置", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(download, { download = it }, label = { Text("下载目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下载目录输入框" })
                             OutlinedButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载目录…") }
-                            OutlinedTextField(cache, { cache = it }, label = { Text("缓存目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "缓存目录输入框" })
-                            OutlinedButton(onClick = { folderTarget = "缓存"; folderPath = cache; chooseStorageDirectory({ cache = it; directoryMessage = "已选择缓存目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择缓存目录…") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
                             if (showDirectoryPickerPrompt) AlertDialog(
                                 onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
@@ -285,8 +281,7 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             }
                             Text("最大任务数", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–8，不含缓存）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(caches, { caches = it }, label = { Text("最大缓存任务数量（1–100，单独计算）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–8）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Text("默认搜索引擎", style = MaterialTheme.typography.titleMedium)
                             Box {
                                 OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("默认搜索引擎：$engine") }
@@ -298,12 +293,11 @@ class SettingsActivity : ComponentActivity() {
                             Button(onClick = {
                                 runCatching {
                                     val d = SettingsStore.validateRoot(download)
-                                    val c = SettingsStore.validateRoot(cache)
-                                    val md = downloads.toInt(); val mc = caches.toInt()
-                                    require(md in 1..8 && mc in 1..100) { "任务数量超出允许范围" }
+                                    val md = downloads.toInt()
+                                    require(md in 1..8) { "任务数量超出允许范围" }
                                     val provider = providers.firstOrNull { it.name == engine } ?: error("请选择有效的搜索引擎")
-                                    prefs.edit().putString("download-path", d.absolutePath).putString("cache-path", c.absolutePath)
-                                        .putInt("max-downloads", md).putInt("max-caches", mc)
+                                    prefs.edit().putString("download-path", d.absolutePath)
+                                        .putInt("max-downloads", md)
                                         .putString("search-name", provider.name).putString("search-url", provider.homepage).apply()
                                     TorrentTasks.schedule()
                                     message = "磁播设置已保存"

@@ -155,7 +155,6 @@ class MainActivity : ComponentActivity() {
                 var magnet by remember { mutableStateOf("") }
                 var searchProviders by remember { mutableStateOf(SearchEngineStore.load(this@MainActivity)) }
                 var selectedTab by rememberSaveable { mutableStateOf(intent.getStringExtra("open-tab") ?: if (inbound != null || !requestedQuery.isNullOrBlank()) "搜索" else "门户") }
-                var selectedTaskCache by remember { mutableStateOf(false) }
                 SideEffect { navigateHome = { selectedTab = "门户" } }
                 var showEngineMenu by remember { mutableStateOf(false) }
                 var showCustomDialog by remember { mutableStateOf(false) }
@@ -185,7 +184,6 @@ class MainActivity : ComponentActivity() {
                 val pageNext = remember { mutableStateMapOf<Int, String>() }
                 val downloads = remember { mutableStateListOf<LibraryEntry>() }
                 val favorites = remember { mutableStateListOf<LibraryEntry>() }
-                val caches = remember { mutableStateListOf<LibraryEntry>() }
                 val playbacks = remember { mutableStateListOf<LibraryEntry>() }
                 val focus = LocalFocusManager.current
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -196,11 +194,11 @@ class MainActivity : ComponentActivity() {
                 }
                 BackHandler(enabled = selectedTab == "门户") { finish() }
                 BackHandler(enabled = selectedTab == "历史") { selectedTab = "播放" }
-                BackHandler(enabled = selectedTab in setOf("搜索", "播放", "下载", "收藏", "缓存", "任务")) { selectedTab = "门户" }
+                BackHandler(enabled = selectedTab in setOf("搜索", "播放", "下载", "收藏", "任务")) { selectedTab = "门户" }
 
                 fun reloadLibrary() {
                     TorrentTasks.tasks.values.forEach { StoredVideos.sync(this@MainActivity, it) }
-                    caches.clear(); caches.addAll(LibraryStore.readCaches(this@MainActivity))
+                    LibraryStore.migrateCachesToDownloads(this@MainActivity)
                     downloads.clear()
                     downloads.addAll(LibraryStore.readDownloads(this@MainActivity))
                     favorites.clear()
@@ -370,8 +368,8 @@ class MainActivity : ComponentActivity() {
                     },
                     bottomBar = {
                         if (magnetSection) NavigationBar(containerColor = Color.White) {
-                                NavigationBarItem(selected = selectedTab == "播放" || selectedTab == "缓存", onClick = { selectedTab = "播放"; reloadLibrary() }, icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text("播放") })
-                                NavigationBarItem(selected = selectedTab in setOf("任务", "下载", "缓存"), onClick = { selectedTab = "任务"; reloadLibrary() }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
+                                NavigationBarItem(selected = selectedTab == "播放", onClick = { selectedTab = "播放"; reloadLibrary() }, icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text("播放") })
+                                NavigationBarItem(selected = selectedTab in setOf("任务", "下载"), onClick = { selectedTab = "任务"; reloadLibrary() }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
                                 NavigationBarItem(selected = selectedTab == "收藏", onClick = { selectedTab = "收藏"; reloadLibrary() }, icon = { Icon(Icons.Default.Bookmarks, null) }, label = { Text("收藏") })
                                 NavigationBarItem(selected = selectedTab == "历史", onClick = { selectedTab = "历史" }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
                         } else NavigationBar(containerColor = Color.White) {
@@ -449,20 +447,8 @@ class MainActivity : ComponentActivity() {
                                 onDownload = { openTorrent(it, "download") }
                             )
                             "历史" -> HistoryScreen(onBack={ selectedTab="播放" }, onOpen={ kind,entry -> if(kind=="搜索") {keyword=entry.title;beginSearch()} else openTorrent(MagnetResult(entry.title,entry.source),"play") })
-                            "播放" -> Column {
-                                Row { TextButton(onClick = { selectedTaskCache = true; selectedTab = "任务"; reloadLibrary() }) { Text("缓存视频 (${caches.count { it.unplayableReason.isBlank() }})") } }
-                                ManagedLibrary("播放列表", playbacks, "播放", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
-                            }
-                            "缓存" -> { selectedTaskCache = true; selectedTab = "任务" }
-                            "任务" -> Column {
-                                val taskTab = if (selectedTaskCache) "缓存" else "下载"
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = taskTab == "下载", onClick = { selectedTaskCache = false }, label = { Text("下载 (${downloads.size})") })
-                                    FilterChip(selected = taskTab == "缓存", onClick = { selectedTaskCache = true }, label = { Text("缓存 (${caches.size})") })
-                                }
-                                if (taskTab == "下载") ManagedLibrary("下载任务", downloads, "下载", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
-                                else ManagedLibrary("缓存视频", caches, "缓存", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
-                            }
+                            "播放" -> ManagedLibrary("播放列表", playbacks, "播放", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
+                            "任务" -> ManagedLibrary("下载任务", downloads, "下载", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
                             "下载" -> { selectedTab = "任务" }
                             "收藏" -> ManagedLibrary("我的收藏", favorites, "收藏", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
                             else -> SearchHome(
@@ -766,7 +752,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog(
                         onDismissRequest = { availableUpdate = null },
                         title = { Text("发现 OmniPlayer 新版本 ${update.version}") },
-                        text = { Text(buildString { append("更新包下载后会打开系统安装确认页；应用设置和缓存会保留。"); if (update.notes.isNotBlank()) { append("\n\n更新说明：\n"); append(update.notes.take(1800)) } }) },
+                        text = { Text(buildString { append("更新包下载后会打开系统安装确认页；应用设置和已下载文件会保留。"); if (update.notes.isNotBlank()) { append("\n\n更新说明：\n"); append(update.notes.take(1800)) } }) },
                         confirmButton = { TextButton(onClick = {
                             updateScope.launch(Dispatchers.IO) { runCatching { AppUpdater.enqueue(this@MainActivity, update) } }
                             availableUpdate = null
@@ -780,8 +766,8 @@ class MainActivity : ComponentActivity() {
                             prefs.edit().putBoolean("retention-access-prompt-dismissed", true).apply()
                             showRetentionAccess = false
                         },
-                        title = { Text("保留下载与缓存") },
-                        text = { Text("Android 会在卸载应用时清理应用专属目录。开启文件管理权限后，OmniPlayer 会把下载、缓存、收藏和设置备份到公共 OmniPlayer 文件夹，重装后可恢复。") },
+                        title = { Text("保留用户数据") },
+                        text = { Text("Android 会在卸载应用时清理应用专属目录。开启文件管理权限后，OmniPlayer 会把已下载文件、收藏和设置备份到公共 OmniPlayer 文件夹，重装后可恢复。") },
                         confirmButton = {
                             TextButton(onClick = {
                                 prefs.edit().putBoolean("retention-access-prompt-dismissed", true).apply()

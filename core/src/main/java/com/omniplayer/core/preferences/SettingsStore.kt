@@ -32,6 +32,18 @@ object SettingsStore {
         val key = if (download) "download-path" else "cache-path"
         val legacy = legacyRoot(c, download)
         val configured = prefs(c).getString(key, null)?.let(::File)
+        if (download && configured != null) {
+            val legacyAppNames = setOf("freemagnetplayer", "freemangnetplayer", "freemangnetplayer")
+            val hasLegacyAppName = generateSequence(configured.canonicalFile as File?) { it.parentFile }
+                .any { it.name.lowercase() in legacyAppNames }
+            if (hasLegacyAppName) {
+                val target = durableRoot(c, true)
+                if (configured.canonicalFile != target.canonicalFile && relocateDirectory(configured, target)) {
+                    prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, target.absolutePath).commit()
+                    return target
+                }
+            }
+        }
         val appOwnedRoots = (listOfNotNull(c.getExternalFilesDir(null)) + c.externalMediaDirs.filterNotNull())
             .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (configured != null && runCatching { configured.canonicalFile != legacy.canonicalFile }.getOrDefault(true)) {
@@ -149,5 +161,18 @@ object SettingsStore {
             if (!legacy.renameTo(current)) return legacy
         }
         return current.apply { require(isDirectory || mkdirs()) { "无法创建任务目录" } }
+    }
+    /** Locate an existing legacy task directory without creating obsolete empty folders. */
+    fun existingTaskFolder(c: Context, download: Boolean, id: String): File? {
+        val key = if (download) "download-path" else "cache-path"
+        val roots = listOfNotNull(
+            prefs(c).getString(key, null)?.let(::File),
+            legacyRoot(c, download),
+            durableRoot(c, download)
+        )
+        return roots.flatMap { root ->
+            listOf(File(root, "OmniPlayerTasks/$id"), File(root, "FreeMangnetPlayerTasks/$id"))
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            .firstOrNull { it.isDirectory }
     }
 }

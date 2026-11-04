@@ -19,7 +19,7 @@ object StoredVideos {
             "&so=${file.index}&dn=${java.net.URLEncoder.encode(file.path.substringAfterLast('/'), "UTF-8") }"
 
     fun sync(context: Context, task: TorrentTask) {
-        for(kind in listOf("下载","缓存")) HistoryStore.update(context,kind,HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",0,task.status,done=task.done,size=task.total))
+        HistoryStore.update(context,"下载",HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",0,task.status,done=task.done,size=task.total))
         if (!task.retainedCache || task.clearing || task.stopping) return
         if (task.files.isEmpty()) {
             LibraryStore.saveCache(context, LibraryEntry(task.title, task.source, task.unplayableReason.ifBlank { "缓存任务，打开后恢复文件列表" }, unplayableReason = task.unplayableReason))

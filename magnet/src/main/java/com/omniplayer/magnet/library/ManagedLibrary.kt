@@ -6,11 +6,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircleFilled
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -20,18 +22,36 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     val context = LocalContext.current
     var selected by remember(kind) { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
-    var deleteData by remember { mutableStateOf(false) }
+    var deleteData by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
+    var descending by remember(kind) { mutableStateOf(true) }
+    var sortMenu by remember(kind) { mutableStateOf(false) }
+    val sortedEntries = remember(entries, sortField, descending) {
+        TaskListSortPolicy.sort(entries, sortField, descending, entries.associate { entry -> entry.source to (TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.payloadRate ?: 0) })
+    }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        val availableCount = if (kind == "缓存" || kind == "下载") entries.count { entry ->
+        val availableCount = if (kind == "下载") entries.count { entry ->
             if (entry.unplayableReason.isNotBlank() || (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)) false
             else TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.complete != true
         } else entries.size
-        Text("$title（$availableCount）", style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            if (kind == "下载") {
+                androidx.compose.foundation.layout.Box {
+                    androidx.compose.material3.IconButton(onClick = { sortMenu = true }, modifier = Modifier.semantics { contentDescription = "任务排序：${sortField.label} ${if (descending) "从高到低" else "从低到高"}" }) { androidx.compose.material3.Icon(Icons.Default.Sort, "排序") }
+                    androidx.compose.material3.DropdownMenu(sortMenu, { sortMenu = false }) {
+                        TaskSortField.entries.forEach { option ->
+                            androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("${option.label}${if (sortField == option) if (descending) " ↓" else " ↑" else ""}") }, onClick = { if (sortField == option) descending = !descending else { sortField = option; descending = true }; sortMenu = false })
+                        }
+                    }
+                }
+            }
+        }
         Row {
             TextButton(onClick = { selected = entries.map { it.source }.toSet() }) { Text("全选") }
             TextButton(onClick = { selected = emptySet() }) { Text("取消选择") }
-            TextButton(onClick = { deleteData = kind == "缓存" || kind == "下载"; confirm = true }, enabled = selected.isNotEmpty()) { Text("删除所选 (${selected.size})") }
+            TextButton(onClick = { deleteData = kind == "下载"; confirm = true }, enabled = selected.isNotEmpty()) { Text("删除所选 (${selected.size})") }
         }
         if(kind=="收藏") TextButton(onClick={
             var added=0
@@ -46,10 +66,10 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         if (entries.isEmpty()) Text("这里暂无记录")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(entries, key = { it.source }) { entry -> Card {
+            items(sortedEntries, key = { it.source }) { entry -> Card {
                 val taskId = TorrentTasks.taskIdForSource(entry.source)
                 val currentRate = TorrentTasks.tasks[taskId]?.payloadRate ?: 0
-                val compactTask = kind == "下载" || kind == "缓存"
+                val compactTask = kind == "下载"
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
@@ -87,7 +107,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                     onRefresh()
                                 }
                             }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.cancelled != true) {
-                                Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, if (isPaused) "继续任务" else "暂停任务")
+                                Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.PauseCircleFilled, if (isPaused) "继续任务" else "暂停任务")
                             }
                         }
                         if (!compactTask) TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
@@ -106,8 +126,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {
-            Text("缓存及下载删除会停止对应任务并清理所选本机文件。收藏和播放记录默认只删除记录，可勾选同时删除文件。")
-            Row { Checkbox(deleteData, { deleteData = it }, enabled = kind != "缓存" && kind != "下载"); Text("同时删除本机下载 / 缓存文件") }
+            Text("删除任务会停止对应任务。勾选时同时清除本机下载文件；取消勾选时保留文件。收藏和播放记录按所选项删除。")
+            Row { Checkbox(deleteData, { deleteData = it }); Text("同时删除本机下载文件") }
         } }, confirmButton = { TextButton(onClick = {
             error = StoredVideos.delete(context, kind, selected, deleteData).orEmpty()
             if (error.isEmpty()) { selected = emptySet(); confirm = false; onRefresh() }

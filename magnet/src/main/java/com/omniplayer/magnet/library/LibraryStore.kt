@@ -109,11 +109,34 @@ object LibraryStore {
 
     @Synchronized
     fun readCaches(context: Context): List<LibraryEntry> = read(context, "cache-entries").sortedByDescending { it.time }
+    /** Fold historical partial-playback entries into the single visible download library. */
+    @Synchronized
+    fun migrateCachesToDownloads(context: Context) {
+        val oldRows = readCaches(context)
+        if (oldRows.isEmpty()) return
+        val downloads = read(context, DOWNLOADS).associateBy { it.source }.toMutableMap()
+        oldRows.forEach { old ->
+            val current = downloads[old.source]
+            downloads[old.source] = if (current == null) old.copy(status = "已保存的数据") else current.copy(
+                downloadedBytes = maxOf(current.downloadedBytes, old.downloadedBytes),
+                totalBytes = maxOf(current.totalBytes, old.totalBytes),
+                time = minOf(current.time.takeIf { it > 0 } ?: old.time, old.time.takeIf { it > 0 } ?: current.time)
+            )
+        }
+        write(context, DOWNLOADS, downloads.values.sortedBy { it.time })
+        write(context, "cache-entries", emptyList())
+    }
     @Synchronized
     fun saveCache(context: Context, entry: LibraryEntry) {
-        if (readCaches(context).any { it == entry }) return
-        val rows = readCaches(context).filter { it.source != entry.source }.toMutableList()
-        val previous=readCaches(context).firstOrNull { it.source==entry.source }; rows.add(0, entry.copy(time=previous?.time ?: entry.time)); write(context, "cache-entries", rows)
+        val rows = read(context, DOWNLOADS).toMutableList()
+        val existing = rows.indexOfFirst { it.source == entry.source }
+        val previous = rows.getOrNull(existing)
+        val normalized = entry.copy(
+            status = entry.unplayableReason.ifBlank { if (entry.totalBytes > 0 && entry.downloadedBytes >= entry.totalBytes) "下载完成" else "下载中，可播放" },
+            time = previous?.time?.takeIf { it > 0 } ?: entry.time
+        )
+        if (existing >= 0) rows[existing] = normalized else rows.add(0, normalized)
+        write(context, DOWNLOADS, rows.sortedBy { it.time })
     }
     @Synchronized
     fun removeEntries(context: Context, kind: String, sources: Set<String>) {

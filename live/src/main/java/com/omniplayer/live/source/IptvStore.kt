@@ -26,6 +26,7 @@ object IptvStore {
     private const val PREFS = "iptv-player"
     private const val FAVORITE_ROWS = "favorite-channels"
     private const val WATCH_ROWS = "watch-history"
+    private const val PLAYLIST_CACHE_PREFIX = "playlist-cache-"
 
     fun watchHistory(context: Context): List<IptvWatch> = runCatching {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(WATCH_ROWS, "[]"))
@@ -75,6 +76,22 @@ object IptvStore {
     fun selectedSource(context: Context): String? = context.getSharedPreferences(PREFS, 0).getString("selected-source", null)
     fun selectSource(context: Context, name: String) { context.getSharedPreferences(PREFS, 0).edit().putString("selected-source", name).apply() }
 
+
+    private fun playlistCacheKey(url: String): String = PLAYLIST_CACHE_PREFIX + MessageDigest.getInstance("SHA-256")
+        .digest(url.trim().toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+
+    fun cachedPlaylist(context: Context, url: String): List<IptvChannel> = runCatching {
+        val key = playlistCacheKey(url)
+        val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(key, "[]"))
+        buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { add(it.toChannel()) } }
+    }.getOrDefault(emptyList())
+
+    fun savePlaylist(context: Context, url: String, channels: List<IptvChannel>) {
+        if (url.isBlank() || channels.isEmpty()) return
+        val rows = JSONArray()
+        channels.forEach { rows.put(it.toJson()) }
+        context.getSharedPreferences(PREFS, 0).edit().putString(playlistCacheKey(url), rows.toString()).apply()
+    }
     fun favoriteChannels(context: Context): List<IptvChannel> = runCatching {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(FAVORITE_ROWS, "[]"))
         buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->

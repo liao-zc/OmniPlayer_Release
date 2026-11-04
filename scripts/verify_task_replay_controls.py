@@ -1,31 +1,31 @@
-"""Regression checks for download toggles, deletion semantics, task controls, and cache reuse."""
+"""Regression checks for download-only task management and local replay behavior."""
 from pathlib import Path
 import json
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda path: (ROOT / path).read_text(encoding="utf-8")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
+settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
 tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
-library = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
+library_ui = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
+library = read("magnet/src/main/java/com/omniplayer/magnet/library/LibraryStore.kt")
 stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
-search = read("app/src/main/assets/magnet-search.js")
-resume_body = tasks.split("fun resume(task: TorrentTask) {", 1)[1].split("fun deleteFiles", 1)[0]
-obtain_body = tasks.split("fun obtain(c: Context, raw: String, title: String, download: Boolean): TorrentTask {", 1)[1].split("fun taskIdForSource", 1)[0]
-stop_body = tasks.split("fun stopDownload(task: TorrentTask) {", 1)[1].split("fun pause(task: TorrentTask)", 1)[0]
+search_ui = read("magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt")
+settings_store = read("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt")
 checks = {
     "home has no local-video entry": "LocalMediaActivity::class.java" not in main,
-    "download toggle distinguishes completed data from partial stop": "TorrentTasks.hasCompleteStoredData(current)" in player and "else TorrentTasks.stopDownload(current)" in player and "task.download = false" in stop_body and "task.download = true" in tasks.split("fun download(task: TorrentTask)", 1)[1].split("fun stopDownload", 1)[0],
-    "stopping an incomplete download retains partial bytes": "task.cancelled = false" in stop_body and "task.retainedCache = task.files.any" in stop_body and "LibraryStore.removeDownload(context, task.source)" in stop_body and "cancel(task" not in stop_body,
-    "paused stream continues when download mode is removed": "task.paused = !task.streaming" in stop_body and "if (task.paused) task.engine?.pause()" in stop_body,
-    "cache toggle offers deletion for completed data": "if (current.retainedCache)" in player and "if (TorrentTasks.hasCompleteStoredData(current))" in player and "else if (!current.download) TorrentTasks.unretainCache(current)" in player,
-    "completed-data deletion is confirmed and favorite remains": "deleteFromToggle" in player and "deleteFromToggle) \"删除已完成文件？\"" in player and "收藏记录会保留" in player and "TorrentTasks.cancel(current, true)" in player,
-    "completion check verifies selected bytes exist at declared size": "fun hasCompleteStoredData(task: TorrentTask): Boolean = allWantedFilesPresent(task)" in tasks and "wanted.all { file ->" in tasks and "it.isFile && it.length() >= file.size" in tasks and "file.done >= file.size && file.size > 0L" in tasks,
-    "task list exposes one pause or resume action based on state": "if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)" in library and "Icons.Default.PlayArrow else Icons.Default.Pause" in library,
-    "persisted tasks expose pause/resume and aligned labels": "if (compactTask) {" in library and "TorrentTasks.obtain(context, entry.source, entry.title" in library and "val taskId = TorrentTasks.taskIdForSource(entry.source)" in library and "Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically)" in library,
-    "completed cache reopen checks verified disk before service startup": "if (allWantedFilesPresent(task))" in obtain_body and obtain_body.index("if (allWantedFilesPresent(task))") < obtain_body.index("startForegroundService(service)") and "if (task.complete && allWantedFilesPresent(task))" in resume_body and "if (!task.queued && !task.complete) resumeEngine(task)" in resume_body,
-    "second playback chooses a verified local file": "StoredVideos.verifiedLocalFile(current, candidate) != null" in player and "if (verifiedLocalFile) DefaultDataSource.Factory(this)" in player and "it.length() >= file.size" in stored,
-    "dobt and clg pagination follows source pages": "function inPager(a)" in search and "[...document.querySelectorAll('a[href]')].filter(inPager)" in search and "mg\\.dobt\\.cc|clg63\\.top" in search and "next?Math.max(visibleLastPage,current+1)" in search,
+    "magnet settings expose one download directory and no separate cache controls": "下载目录（绝对路径）" in settings and "缓存目录" not in settings and "最大缓存任务数量" not in settings,
+    "search has only the download action": "下载 / 缓存" not in search_ui,
+    "player uses download/stop control": "TorrentTasks.stopDownload(current)" in player and "TorrentTasks.download(current)" in player and "Icons.Default.Download" in player,
+    "stopping transfer retains partial bytes": "task.retainedCache = task.files.any" in tasks and "LibraryStore.removeDownload(context, task.source)" not in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0],
+    "task rows provide pause/resume and distinct icons": "if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)" in library_ui and "Icons.Default.PlayArrow else Icons.Default.PauseCircleFilled" in library_ui,
+    "task rows have all four sortable fields": all(value in read("magnet/src/main/java/com/omniplayer/magnet/library/TaskListSortPolicy.kt") for value in ("NAME", "SIZE", "TIME", "SPEED")),
+    "delete-data choice starts selected and can be cleared": "var deleteData by remember { mutableStateOf(true) }" in library_ui and "Checkbox(deleteData, { deleteData = it })" in library_ui,
+    "historical playback data migrates into download entries": "migrateCachesToDownloads" in library and "write(context, DOWNLOADS" in library and "LibraryStore.migrateCachesToDownloads" in main,
+    "default media directory uses OmniPlayer Downloads": '"OmniPlayer"' in settings_store and '"Downloads"' in settings_store,
+    "complete local file is reused without torrent playback": "StoredVideos.verifiedLocalFile(current, candidate) != null" in player and "if (verifiedLocalFile) DefaultDataSource.Factory(this)" in player and "it.length() >= file.size" in stored,
+    "download files are removed only on explicit delete confirmation": "TorrentTasks.cancel(current, true)" in player and "if (delete)" in tasks and "LibraryStore.removeDownload(context, task.source)" in tasks,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)

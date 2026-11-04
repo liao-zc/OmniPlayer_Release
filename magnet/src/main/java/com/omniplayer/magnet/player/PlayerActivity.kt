@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -81,6 +80,7 @@ class PlayerActivity : ComponentActivity() {
     private var lastEmbeddedControl = "none"
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var feedbackHide: Runnable? = null
+    private var controlsHide: Runnable? = null
     private var resumeAfterScrub = false
     private var attached = false
     private var superseded = false
@@ -246,7 +246,7 @@ class PlayerActivity : ComponentActivity() {
                                 val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
                                 val fraction = (file.done.toDouble() * 100.0 / file.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
                                 Text(file.path.substringAfterLast('/'), color = Color.White, maxLines = 1)
-                                Text("${if (duration > 0) historyTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"} · ${bytes(file.size)} · ${"%.1f".format(fraction)}% · 缓存 ${bytes(current?.payloadRate?.toLong() ?: 0L)}/秒", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                Text("${if (duration > 0) historyTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"} · ${bytes(file.size)} · ${"%.1f".format(fraction)}% · 下载 ${bytes(current?.payloadRate?.toLong() ?: 0L)}/秒", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -275,29 +275,13 @@ class PlayerActivity : ComponentActivity() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
-                                if (current.retainedCache) {
-                                    if (TorrentTasks.hasCompleteStoredData(current)) { deleteFromToggle = true; deleteDialog = true }
-                                    else if (!current.download) TorrentTasks.unretainCache(current)
-                                }
-                                else {
-                                    val retained = TorrentTasks.retainCache(current)
-                                    if (retained && player == null && !requested) requestPlayback(false)
-                                    if (!retained) playerMessage = "已达到最大缓存数量，请先清理缓存或调整设置"
-                                }
-                            }, enabled = !current.cancelled) {
-                                Icon(Icons.Default.Cached, if (current.retainedCache) "取消缓存" else "缓存", tint = if (current.retainedCache) Color(0xFFE53935) else Color(0xFF263238))
-                            }
-                            IconButton(onClick = {
-                                if (current.download) {
-                                    if (TorrentTasks.hasCompleteStoredData(current)) { deleteFromToggle = true; deleteDialog = true }
-                                    else TorrentTasks.stopDownload(current)
-                                }
+                                if (current.download) TorrentTasks.stopDownload(current)
                                 else if (current.selected.isEmpty()) playerMessage = "请至少选择一个要下载的文件"
                                 else { releasePlayer(); TorrentTasks.download(current) }
                             }, enabled = !current.moving && !current.stopping && !current.clearing) {
-                                Icon(Icons.Default.Download, if (current.download) "取消下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
+                                Icon(Icons.Default.Download, if (current.download) "停止下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
                             }
-                            IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }) { Icon(Icons.Default.Delete, "清除文件", tint = Color(0xFF263238)) }
+                            IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }) { Icon(Icons.Default.Delete, "删除文件", tint = Color(0xFF263238)) }
                         }
                         activeFile?.let { file ->
                             val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
@@ -308,7 +292,7 @@ class PlayerActivity : ComponentActivity() {
                                 val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
                                 val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
                                 val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
-                                Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 缓存 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
+                            Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
                                 }
                             }
                         }
@@ -343,7 +327,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("${if (current.cancelled) "任务已取消" else if (current.paused) "任务已暂停" else if (current.queued) "任务排队中" else if (current.complete) "文件已校验保存" else "后台任务持续运行"} · ${current.folder.absolutePath}", maxLines = 2, style = MaterialTheme.typography.labelSmall)
                         if (deleteDialog) AlertDialog(onDismissRequest = { deleteDialog = false; deleteFromToggle = false },
                             title = { Text(if (deleteFromToggle) "删除已完成文件？" else "清空当前任务文件？") },
-                            text = { Text(if (deleteFromToggle) "该下载或缓存已完成。确认后会删除本机文件和任务记录，收藏记录会保留。" else "将停止任务并永久删除当前任务的下载 / 缓存文件。") },
+                            text = { Text(if (deleteFromToggle) "该下载已完成。确认后会删除本机文件和任务记录，收藏记录会保留。" else "将停止任务并永久删除当前任务的下载文件。") },
                             confirmButton = { TextButton(onClick = { requested = false; releasePlayer(); TorrentTasks.cancel(current, true); deleteDialog = false; deleteFromToggle = false; finish() }) { Text(if (deleteFromToggle) "删除文件" else "确认清空") } },
                             dismissButton = { TextButton(onClick = { deleteDialog = false; deleteFromToggle = false }) { Text("取消") } })
                     }
@@ -356,7 +340,7 @@ class PlayerActivity : ComponentActivity() {
                             Text("选择下载 / 切换视频")
                         } }, text = {
                             Column {
-                                Text("已缓存 / 下载的视频（含未完成）")
+                                Text("已下载的视频（含未完成）")
                                 LazyColumn(Modifier.heightIn(max = 140.dp)) {
                                     items(StoredVideos.queue(current), key = { it.first.id + ":" + it.second.index }) { row ->
                                         TextButton(onClick = { openStored(row.first, row.second); fileDialog = false }) { Text(row.second.path.substringAfterLast('/')) }
@@ -418,7 +402,7 @@ class PlayerActivity : ComponentActivity() {
         super.onConfigurationChanged(newConfig)
         updateSystemBars()
         window.decorView.postDelayed({
-            activeOverlay?.visibility = View.VISIBLE
+            showEmbeddedControls()
             refreshProgress()
         }, 120)
     }
@@ -555,7 +539,7 @@ class PlayerActivity : ComponentActivity() {
         val index = queue.indexOfFirst { it.first === current && it.second.index == current.playingIndex }
         val next = queue.getOrNull(index + 1)
         if (next != null) openStored(next.first, next.second)
-        else android.widget.Toast.makeText(this, "没有下一个已缓存或下载的视频", android.widget.Toast.LENGTH_SHORT).show()
+        else android.widget.Toast.makeText(this, "没有下一个已下载的视频", android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun playPreviousStored() {
         val current = task ?: return
@@ -563,7 +547,7 @@ class PlayerActivity : ComponentActivity() {
         val index = queue.indexOfFirst { it.first === current && it.second.index == current.playingIndex }
         val previous = queue.getOrNull(index - 1)
         if (previous != null) openStored(previous.first, previous.second)
-        else android.widget.Toast.makeText(this, "没有上一个已缓存或下载的视频", android.widget.Toast.LENGTH_SHORT).show()
+        else android.widget.Toast.makeText(this, "没有上一个已下载的视频", android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun toggleFavorite() {
         val t=task ?: return;val f=t.files.firstOrNull { it.index==t.playingIndex }
@@ -628,7 +612,7 @@ class PlayerActivity : ComponentActivity() {
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         updateSystemBars()
         window.decorView.postDelayed({
-            activeOverlay?.visibility = View.VISIBLE
+            showEmbeddedControls()
             refreshProgress()
         }, 120)
     }
@@ -667,12 +651,19 @@ class PlayerActivity : ComponentActivity() {
         task?.let { current -> current.files.firstOrNull { it.index == current.playingIndex }?.let { file ->
             LibraryStore.addPlayback(this, file.path.substringAfterLast('/'), StoredVideos.fileSource(current, file), old.currentPosition, old.duration.coerceAtLeast(0))
         } }
-        old.stop()
-        old.release()
+        runCatching { old.stop() }
+        runCatching { old.release() }
     }
     private fun showEmbeddedControls() {
         if (floating) return
-        activeOverlay?.visibility = View.VISIBLE
+        val overlay = activeOverlay ?: return
+        overlay.visibility = View.VISIBLE
+        controlsHide?.let(feedbackHandler::removeCallbacks)
+        val hide = Runnable {
+            if (FullscreenControlsPolicy.shouldAutoHide(fullscreen, floating)) overlay.visibility = View.GONE
+        }
+        controlsHide = hide
+        if (FullscreenControlsPolicy.shouldAutoHide(fullscreen, floating)) feedbackHandler.postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)
     }
     private fun showGestureFeedback(action: FullscreenPlaybackAction, positionMs: Long) {
         val overlay = activeOverlay ?: return
@@ -938,7 +929,7 @@ class PlayerActivity : ComponentActivity() {
             val height=player?.videoSize?.height?.takeIf{it>0} ?: known.second
             val percent=(f.done.toDouble()*100/f.size.coerceAtLeast(1)).coerceIn(0.0,100.0)
             view.findViewById<TextView>(R.id.player_resource_info)?.apply {
-                text="${if(duration>0)historyTime(duration) else "时长读取中"} · ${if(height>0) "${height}P" else "分辨率读取中"} · ${bytes(f.size)} · ${"%.1f".format(percent)}% · 缓存 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒"
+                text="${if(duration>0)historyTime(duration) else "时长读取中"} · ${if(height>0) "${height}P" else "分辨率读取中"} · ${bytes(f.size)} · ${"%.1f".format(percent)}% · 下载 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒"
                 typeface=DisplaySettings.typeface(this@PlayerActivity)
             }
             val coverage = if (t != null && t.complete && StoredVideos.verifiedLocalFile(t, f) != null) {
@@ -959,10 +950,13 @@ class PlayerActivity : ComponentActivity() {
             ?: known.takeIf { it > 0 }
             ?: 0L
         view.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress)?.let {
-            it.setDuration(duration); it.setPosition(positionOverrideMs?.coerceIn(0L, duration.takeIf { d -> d > 0L } ?: Long.MAX_VALUE) ?: current.currentPosition); it.setBufferedPosition(current.bufferedPosition)
+            val displayPosition = if (t?.renderedFrameAt == 0L) 0L else current.currentPosition.coerceAtLeast(0L)
+            val resolvedPosition = positionOverrideMs ?: displayPosition
+            it.setDuration(duration); it.setPosition(resolvedPosition.coerceIn(0L, duration.takeIf { d -> d > 0L } ?: Long.MAX_VALUE)); it.setBufferedPosition(current.bufferedPosition)
             it.isEnabled = duration > 0
         }
-        view.findViewById<TextView>(R.id.player_position)?.text = formatTime(positionOverrideMs ?: current.currentPosition)
+        val displayPosition = if (t?.renderedFrameAt == 0L) 0L else current.currentPosition.coerceAtLeast(0L)
+        view.findViewById<TextView>(R.id.player_position)?.text = formatTime(positionOverrideMs ?: displayPosition)
         view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
         view.findViewById<android.widget.ImageButton>(R.id.player_play_pause)?.apply {
             setImageResource(if (current.playWhenReady) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
@@ -991,6 +985,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         feedbackHide?.let { feedbackHandler.removeCallbacks(it) }
         feedbackHide = null
+        controlsHide?.let { feedbackHandler.removeCallbacks(it) }
+        controlsHide = null
         releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }
         TorrentTasks.persist()
         if (activePlayer.get() === this) activePlayer.clear()

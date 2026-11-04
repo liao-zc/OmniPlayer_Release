@@ -261,7 +261,7 @@ private fun MagnetResultCard(item: MagnetResult, onParse: (MagnetResult) -> Unit
             Text(item.magnet, style=textStyle, maxLines=2, overflow=TextOverflow.Ellipsis, modifier=Modifier.semantics { contentDescription = "磁力链接：${item.magnet}" })
             Row {
                 TextButton(onClick={onParse(item)}) { Text("播放",style=textStyle) }
-                TextButton(onClick={onDownload(item)}) { Text("下载 / 缓存",style=textStyle) }
+                TextButton(onClick={onDownload(item)}) { Text("下载",style=textStyle) }
                 TextButton(onClick={LibraryStore.addFavorite(c,item.title,item.magnet)}) { Text("收藏",style=textStyle) }
             }
         }

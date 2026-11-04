@@ -149,9 +149,18 @@ object TorrentTasks {
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
             if (tasks.containsKey(row.getString("id"))) return@runCatching
+            val restoredFolder = SettingsStore.durableTaskPath(c, row.getString("folder"))
             val task = TorrentTask(row.getString("id"), row.getString("source"), row.getString("title"),
-                SettingsStore.durableTaskPath(c, row.getString("folder")), row.getBoolean("download"))
+                restoredFolder, row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
+            if (task.retainedCache) {
+                val downloadsFolder = SettingsStore.taskFolder(c, true, task.id)
+                if (restoredFolder.canonicalPath != downloadsFolder.canonicalPath) {
+                    val moved = !restoredFolder.exists() || SettingsStore.relocateDirectory(restoredFolder, downloadsFolder)
+                    task.folder = if (moved) downloadsFolder else restoredFolder
+                }
+                task.download = true
+            }
             task.downloadCreatedAt = row.optLong("downloadCreatedAt", if (task.download) task.startedAt else 0L)
             task.paused = row.optBoolean("paused")
             task.complete = row.optBoolean("complete")
@@ -161,11 +170,12 @@ object TorrentTasks {
             task.deletedFiles = row.optJSONArray("deletedFiles")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
             task.files = row.optJSONArray("files")?.let { a -> (0 until a.length()).map { n -> a.getJSONObject(n).let { f -> TaskFile(f.getInt("index"), f.getString("path"), f.getLong("size"), f.optLong("done")) } } } ?: emptyList()
             task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { SettingsStore.durableTaskPath(c, it) }
+            if (task.retainedCache && task.folder.canonicalPath == SettingsStore.taskFolder(c, true, task.id).canonicalPath) task.destination = null
             task.cancelled = row.optBoolean("cancelled")
             if (!task.download && !task.retainedCache) {
                 task.cancelled = true; task.paused = true
             }
-            task.status = task.unplayableReason.ifBlank { if (task.cancelled) "已取消，已下载文件保留" else if (task.paused) "已暂停" else "正在恢复并校验缓存…" }
+            task.status = task.unplayableReason.ifBlank { if (task.cancelled) "已取消，已下载文件保留" else if (task.paused) "已暂停" else "正在恢复并校验下载文件…" }
             tasks[task.id] = task
         }
     }
@@ -188,11 +198,15 @@ object TorrentTasks {
             ?: MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
         require(tasks[id]?.clearing != true) { "当前资源正在清理，请稍后重试解析" }
         val task = tasks[id] ?: run {
-            // Reuse existing download data before cache data; libtorrent verifies pieces.
+            // Reuse existing download data before migrating historical playback data.
             val downloadFolder = SettingsStore.taskFolder(c, true, id)
-            val cacheFolder = SettingsStore.taskFolder(c, false, id)
-            val folder = if (hasData(downloadFolder)) downloadFolder else if (hasData(cacheFolder)) cacheFolder
-                else SettingsStore.taskFolder(c, download, id)
+            val cacheFolder = SettingsStore.existingTaskFolder(c, false, id)
+            if (cacheFolder != null && hasData(cacheFolder)) SettingsStore.relocateDirectory(cacheFolder, downloadFolder)
+            val folder = when {
+                hasData(downloadFolder) -> downloadFolder
+                cacheFolder != null && hasData(cacheFolder) -> cacheFolder
+                else -> SettingsStore.taskFolder(c, true, id)
+            }
             TorrentTask(id, source, title.ifBlank { "磁力资源" }, folder, download).also { tasks[id] = it }
         }
         Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()?.let {
@@ -222,7 +236,7 @@ object TorrentTasks {
         if (download) {
             if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
             recordHistory(task,"下载")
-            if (!task.download || task.folder.canonicalPath == SettingsStore.taskFolder(c, false, id).canonicalPath) {
+            if (!task.download) {
                 task.destination = SettingsStore.taskFolder(c, true, id)
             }
             task.download = true; task.retainedCache = true
@@ -240,7 +254,7 @@ object TorrentTasks {
             task.paused = true
             task.queued = false
             task.completionPaused = true
-            task.status = "缓存完成，等待本地播放"
+            task.status = "下载完成，等待本地播放"
             persist()
             return task
         }
@@ -260,7 +274,7 @@ object TorrentTasks {
         if (!serviceRunning) return
         for (download in listOf(true, false)) {
             var active = TaskLanePolicy.activeCount(tasks.values, download)
-            val limit = if (download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
+            val limit = SettingsStore.maxDownloads(context)
             if (active > limit) {
                 for (task in tasks.values.filter { it.download == download && TaskLanePolicy.active(it) }
                     .sortedWith(compareBy<TorrentTask> { TaskLanePolicy.playbackPriority(it) }.thenBy { it.lastUsed })) {
@@ -478,7 +492,7 @@ object TorrentTasks {
                                     task.streamRangeStart = first
                                     task.tailRefillPending = false
                                     task.sequentialStartupActive = false
-                                    task.status = "播放位置至片尾已缓存，正在补齐前段缺失数据"
+                                    task.status = "播放位置至片尾已下载，正在补齐前段缺失数据"
                                 }
                             }
                         }
@@ -555,7 +569,7 @@ object TorrentTasks {
                     }
                     task.status = when {
                         task.unplayableReason.isNotBlank() -> task.unplayableReason
-                        task.paused -> "已暂停，缓存保留"
+                        task.paused -> "已暂停，已下载数据保留"
                         task.queued -> "排队等待下载"
                         task.complete -> "下载完成，已校验文件"
                         task.files.isEmpty() && System.currentTimeMillis() - task.startedAt > 45_000 ->
@@ -563,7 +577,7 @@ object TorrentTasks {
                         task.files.isEmpty() -> "正在连接种子并读取文件列表…"
                         task.peers == 0 -> "尚无可连接资源节点，正在重新发现；应用未限速"
                         task.payloadRate < 1024 -> "已连接 ${task.peers} 节点，但有效数据供给较低；可查看网络诊断"
-                        else -> "正在下载 / 缓存，可边下边播"
+                        else -> "正在下载，可边下边播"
                     }
                     val completionJustReached = task.complete && !completionPersisted
                     if (!task.complete) completionPersisted = false
@@ -596,7 +610,7 @@ object TorrentTasks {
                 it.retainedCache && !it.download && !it.complete && !it.clearing && it.unplayableReason.isBlank()
             } >= SettingsStore.maxCaches(context)) return false
         task.retainedCache = true
-        recordHistory(task,"缓存")
+        recordHistory(task,"下载")
         StoredVideos.sync(context, task)
         if (task.paused || task.cancelled) resume(task)
         persist()
@@ -767,7 +781,7 @@ object TorrentTasks {
                 handle.setPieceDeadline(wantedPiece, 0)
             }
         }
-        task.status = "正在优先缓存当前播放位置至片尾"
+        task.status = "正在优先下载当前播放位置至片尾"
         persist()
         return true
     }
@@ -821,7 +835,7 @@ object TorrentTasks {
         LibraryStore.updateDownload(context, task.title, task.source, "正在下载所选文件", task.done, task.total)
         resume(task); persist()
     }
-    /** Stop advertising a task as a download while retaining its verified bytes for playback/cache. */
+    /** Stop network transfer while retaining verified downloaded bytes for playback. */
     fun stopDownload(task: TorrentTask) {
         if (task.stopping || task.clearing || task.moving) return
         task.download = false
@@ -832,14 +846,14 @@ object TorrentTasks {
         task.queued = false
         if (task.paused) task.engine?.pause()
         task.completionPaused = task.complete
-        task.status = if (task.streaming) "下载已停止，当前播放继续" else if (task.retainedCache) "下载已停止，已取得的数据保留为缓存" else "下载已停止"
+        task.status = if (task.streaming) "下载已停止，当前播放继续" else if (task.retainedCache) "下载已停止，已取得的数据保留" else "下载已停止"
         LibraryStore.removeDownload(context, task.source)
         if (task.retainedCache) StoredVideos.sync(context, task)
         persist()
         schedule()
     }
     fun pause(task: TorrentTask) {
-        task.paused = true; task.engine?.pause(); task.status = "已暂停，缓存保留"; persist(); schedule()
+        task.paused = true; task.engine?.pause(); task.status = "已暂停，已下载数据保留"; persist(); schedule()
     }
     private fun resumeEngine(task: TorrentTask) {
         if (task.stopping || task.clearing || task.moving) return
@@ -861,7 +875,7 @@ object TorrentTasks {
             task.cancelled = false; task.paused = false; task.queued = false
             task.completionPaused = true
             task.engine?.pause()
-            task.status = "缓存完成，使用本地文件"
+            task.status = "下载完成，使用本地文件"
             persist()
             return
         }
@@ -873,7 +887,7 @@ object TorrentTasks {
         task.cancelled = false; task.paused = false
         if (task.stopping || task.moving) { task.queued = true; persist(); return }
         val active = TaskLanePolicy.activeCount(tasks.values.filter { it !== task }, task.download)
-        val limit = if (task.download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
+        val limit = SettingsStore.maxDownloads(context)
         task.queued = !task.complete && active >= limit
         if (!task.queued && !task.complete) resumeEngine(task)
         schedule(); persist()
@@ -954,7 +968,7 @@ object TorrentTasks {
     }
     private fun trimCaches() {
         val values = tasks.values.filter { !it.download && !it.retainedCache && !it.clearing }.sortedBy { it.lastUsed }
-        var excess = values.size - SettingsStore.maxCaches(context)
+        var excess = values.size - SettingsStore.maxDownloads(context)
         for (task in values) if (excess > 0 && task.viewers == 0) { cancel(task, true); excess-- }
     }
     fun persist() {
@@ -966,7 +980,7 @@ object TorrentTasks {
             .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
         SettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()
     }
-    fun stopAll(reason: String = "后台服务已停止，缓存保留") {
+    fun stopAll(reason: String = "后台服务已停止，已下载数据保留") {
         val values = tasks.values.toList()
         values.forEach { it.paused = true; it.engine?.pause(); it.job?.cancel(); it.status = reason }
         persist()

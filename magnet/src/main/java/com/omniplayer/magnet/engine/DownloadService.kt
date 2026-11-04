@@ -18,7 +18,7 @@ class DownloadService : Service() {
         TorrentTasks.initialize(this)
         TorrentTasks.serviceRunning = true
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("downloads", "下载与缓存任务", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel("downloads", "下载任务", NotificationManager.IMPORTANCE_LOW))
         foreground()
         scope.launch { while (isActive) { delay(3000); foreground() } }
     }
@@ -37,7 +37,7 @@ class DownloadService : Service() {
         fun action(value: String) = PendingIntent.getService(this, value.hashCode(), Intent(this, DownloadService::class.java).setAction(value), PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "downloads") else Notification.Builder(this)
         val notification = builder.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("OmniPlayer")
-            .setContentText("$active 个下载 / 缓存任务；点击管理")
+            .setContentText("$active 个下载任务；点击管理")
             .setContentIntent(pending).setOnlyAlertOnce(true).setOngoing(active > 0)
             .addAction(Notification.Action.Builder(null, "暂停全部", action("pause")).build())
             .addAction(Notification.Action.Builder(null, "继续全部", action("resume")).build()).build()

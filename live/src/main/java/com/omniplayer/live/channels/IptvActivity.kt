@@ -76,7 +76,7 @@ class IptvActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var sources by remember { mutableStateOf(IptvStore.sources(context)) }
                 var selectedSource by remember { mutableStateOf(IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()) }
-                var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
+                var channels by remember { mutableStateOf(sources.firstOrNull { it.name == selectedSource }?.let { IptvStore.cachedPlaylist(context, it.url) }.orEmpty()) }
                 var loading by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var group by remember { mutableStateOf("全部") }
@@ -97,7 +97,7 @@ class IptvActivity : ComponentActivity() {
                 fun loadPlaylist(source: IptvSource? = null) {
                     val target = source ?: sources.firstOrNull { it.name == selectedSource } ?: sources.firstOrNull() ?: return
                     loading = true; error = ""
-                    channels = emptyList(); speeds = emptyMap()
+                    speeds = emptyMap()
                     val request = ++playlistRequest
                     scope.launch {
                         runCatching { withContext(Dispatchers.IO) { IptvPlaylistRepository.fetch(target.url) } }
@@ -105,7 +105,7 @@ class IptvActivity : ComponentActivity() {
                                 if (request != playlistRequest) return@onSuccess
                                 val parsed = IptvStore.parseM3u(body, target.name)
                                 IptvStore.migrateKnownFavorites(context, parsed)
-                                channels = parsed; favorites = IptvStore.favorites(context); savedFavorites = IptvStore.favoriteChannels(context)
+                                if (parsed.isNotEmpty()) { IptvStore.savePlaylist(context, target.url, parsed); channels = parsed; group = "全部" } else error = "播放列表中没有可识别的频道"
                                 group = "全部"; if (channels.isEmpty()) error = "播放列表中没有可识别的频道"
                             }
                             .onFailure { if (request == playlistRequest) error = "直播源加载失败：${it.localizedMessage ?: "网络错误"}" }
@@ -113,19 +113,20 @@ class IptvActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(selectedSource, sources) {
-                    val source = sources.firstOrNull { it.name == selectedSource } ?: sources.firstOrNull()
-                    if (source != null) {
-                        if (selectedSource != source.name) { selectedSource = source.name; IptvStore.selectSource(context, source.name) }
-                        loadPlaylist(source)
-                    }
-                }
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
                         val latest = IptvStore.sources(context)
                         sources = latest
-                        selectedSource = latest.firstOrNull { it.name == IptvStore.selectedSource(context) }?.name ?: latest.firstOrNull()?.name.orEmpty()
-                        selectedSource.takeIf(String::isNotBlank)?.let { IptvStore.selectSource(context, it) }
+                        if (latest.none { it.name == selectedSource }) {
+                            val fallback = latest.firstOrNull()
+                            selectedSource = fallback?.name.orEmpty()
+                            if (fallback != null) {
+                                IptvStore.selectSource(context, fallback.name)
+                                channels = IptvStore.cachedPlaylist(context, fallback.url)
+                            } else channels = emptyList()
+                            speeds = emptyMap()
+                            group = "全部"
+                        }
                         favorites = IptvStore.favorites(context); savedFavorites = IptvStore.favoriteChannels(context)
                     } }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -155,7 +156,13 @@ class IptvActivity : ComponentActivity() {
                             var menu by remember { mutableStateOf(false) }
                             Box(Modifier.weight(1f)) {
                                 OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().height(48.dp), enabled = !favoritesOnly && !showHistory) { Text(if (showHistory) "观看历史（跨直播源保存）" else "直播源：${if (favoritesOnly) "全部收藏" else selectedSource}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                DropdownMenu(menu, { menu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = { IptvStore.selectSource(context, src.name); selectedSource = src.name; menu = false }) } }
+                                DropdownMenu(menu, { menu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
+                                    IptvStore.selectSource(context, src.name)
+                                    selectedSource = src.name
+                                    IptvStore.cachedPlaylist(context, src.url).takeIf { it.isNotEmpty() }?.let { channels = it }
+                                    speeds = emptyMap(); group = "全部"; menu = false
+                                    loadPlaylist(src)
+                                }) } }
                             }
                             if (!showHistory) FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "我的收藏" else "收藏") })
                         }
