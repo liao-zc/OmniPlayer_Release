@@ -70,6 +70,12 @@ class LifecycleAndTaskDeletionTest {
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 assertEventually("player Activity resumed") { resumedPlayer.get() != null }
+                // Activity.onResume can run before Android finishes the window
+                // transition. Do not close the player or launch the next one
+                // until its window owns focus, otherwise the emulator can race
+                // a back-stack transition and leave the ActivityScenario in
+                // CREATED even though the app stack itself is intact.
+                assertEventually("player window focused") { resumedPlayer.get()?.hasWindowFocus() == true }
                 InstrumentationRegistry.getInstrumentation().runOnMainSync { resumedPlayer.get()?.finish() }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
@@ -79,6 +85,9 @@ class LifecycleAndTaskDeletionTest {
                 try {
                     assertEventually("home Activity resumed after player back") {
                         resumedHome.get() && main.state.isAtLeast(Lifecycle.State.RESUMED)
+                    }
+                    assertEventually("home window focused after player back") {
+                        main.onActivity { it.hasWindowFocus() }
                     }
                 } catch (failure: AssertionError) {
                     var homeState = "unavailable"
