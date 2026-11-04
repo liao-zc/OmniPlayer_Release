@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -40,17 +41,19 @@ class LifecycleAndTaskDeletionTest {
         val main = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
         val resumedPlayer = AtomicReference<PlayerActivity?>()
         val resumedHome = AtomicBoolean(main.state.isAtLeast(Lifecycle.State.RESUMED))
+        val lifecycleTrace = Collections.synchronizedList(mutableListOf<String>())
         val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityCreated(activity: Activity, state: Bundle?) { lifecycleTrace += "created:${activity.javaClass.simpleName}:task=${activity.taskId}" }
+            override fun onActivityStarted(activity: Activity) { lifecycleTrace += "started:${activity.javaClass.simpleName}:task=${activity.taskId}" }
             override fun onActivityResumed(activity: Activity) {
+                lifecycleTrace += "resumed:${activity.javaClass.simpleName}:task=${activity.taskId}"
                 if (activity is PlayerActivity) resumedPlayer.set(activity)
                 if (activity is MainActivity) resumedHome.set(true)
             }
-            override fun onActivityPaused(activity: Activity) { if (activity is MainActivity) resumedHome.set(false) }
-            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) { lifecycleTrace += "paused:${activity.javaClass.simpleName}:task=${activity.taskId}"; if (activity is MainActivity) resumedHome.set(false) }
+            override fun onActivityStopped(activity: Activity) { lifecycleTrace += "stopped:${activity.javaClass.simpleName}:task=${activity.taskId}" }
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) { if (activity is PlayerActivity) resumedPlayer.compareAndSet(activity, null) }
+            override fun onActivityDestroyed(activity: Activity) { lifecycleTrace += "destroyed:${activity.javaClass.simpleName}:task=${activity.taskId}"; if (activity is PlayerActivity) resumedPlayer.compareAndSet(activity, null) }
         }
         (app.applicationContext as Application).registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
@@ -73,7 +76,15 @@ class LifecycleAndTaskDeletionTest {
                     assertFalse("home Activity finished after player back", activity.isFinishing)
                     assertTrue("home storage bootstrap did not complete", activity.startupInitializedForTest)
                 }
-                assertEventually("home Activity resumed after player back") { resumedHome.get() }
+                try {
+                    assertEventually("home Activity resumed after player back") {
+                        resumedHome.get() && main.state.isAtLeast(Lifecycle.State.RESUMED)
+                    }
+                } catch (failure: AssertionError) {
+                    var homeState = "unavailable"
+                    runCatching { main.onActivity { homeState = "finishing=${it.isFinishing},task=${it.taskId}" } }
+                    throw AssertionError("${failure.message}; scenario=${main.state}; home=$homeState; lifecycle=${lifecycleTrace.toList().joinToString()}", failure)
+                }
             }
             main.recreate()
             assertEventually("recreated home storage bootstrap") {
