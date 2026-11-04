@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
+import com.omniplayer.magnet.player.FullscreenControlsPolicy
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
