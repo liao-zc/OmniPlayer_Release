@@ -87,7 +87,9 @@ class LifecycleAndTaskDeletionTest {
                         resumedHome.get() && main.state.isAtLeast(Lifecycle.State.RESUMED)
                     }
                     assertEventually("home window focused after player back") {
-                        main.onActivity { it.hasWindowFocus() }
+                        var focused = false
+                        main.onActivity { focused = it.hasWindowFocus() }
+                        focused
                     }
                 } catch (failure: AssertionError) {
                     var homeState = "unavailable"
