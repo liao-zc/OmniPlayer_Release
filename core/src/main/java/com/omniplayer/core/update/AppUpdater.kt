@@ -8,6 +8,8 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URL
 
 /** Release lookup and durable state for resumable app updates. */
@@ -18,16 +20,35 @@ object AppUpdater {
 
     suspend fun latest(context: Context): Release? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         reconcileInstalledUpdate(context)
-        val connection = URL(API).openConnection().apply {
-            connectTimeout = 12_000; readTimeout = 12_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "OmniPlayer-Android")
+        var lastError: IOException? = null
+        var json: JSONObject? = null
+        for (attempt in 0..2) {
+            val connection = URL(API).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 15_000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    throw IOException("版本服务器返回 HTTP $code（${connection.responseMessage.orEmpty()}）")
+                }
+                json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                break
+            } catch (error: IOException) {
+                lastError = error
+                if (attempt == 2) break
+                kotlinx.coroutines.delay(800L shl attempt)
+            } finally {
+                connection.disconnect()
+            }
         }
-        val json = JSONObject(connection.getInputStream().bufferedReader().use { it.readText() })
-        if (json.optBoolean("draft") || json.optBoolean("prerelease")) return@withContext null
+        val releaseJson = json ?: throw IOException("当前网络暂时无法连接版本服务器；已自动重试 3 次。${lastError?.localizedMessage.orEmpty()}", lastError)
+        if (releaseJson.optBoolean("draft") || releaseJson.optBoolean("prerelease")) return@withContext null
         val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
-        val remote = json.optString("tag_name").removePrefix("v")
-        val assets = json.optJSONArray("assets") ?: return@withContext null
+        val remote = releaseJson.optString("tag_name").removePrefix("v")
+        val assets = releaseJson.optJSONArray("assets") ?: return@withContext null
         val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk", true) }
         val abis = if (Build.VERSION.SDK_INT >= 21) Build.SUPPORTED_ABIS.toList() else listOf(Build.CPU_ABI)
         val chosen = abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.optString("name").contains(abi, true) } }
@@ -36,7 +57,7 @@ object AppUpdater {
         if (chosen == null || compareVersions(remote, current) <= 0) null
         else {
             val digest = chosen.optString("digest").removePrefix("sha256:").takeIf(UpdateTransferPolicy::isSha256)
-            Release(remote, chosen.getString("browser_download_url"), json.optString("html_url"), json.optString("body").trim(), digest)
+            Release(remote, chosen.getString("browser_download_url"), releaseJson.optString("html_url"), releaseJson.optString("body").trim(), digest)
         }
     }
 

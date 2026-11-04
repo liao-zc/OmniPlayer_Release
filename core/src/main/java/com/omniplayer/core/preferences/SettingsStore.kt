@@ -6,6 +6,9 @@ import java.io.File
 import java.security.MessageDigest
 
 object SettingsStore {
+    fun isLegacyDownloadFolderName(name: String): Boolean = name.lowercase() in setOf(
+        "freemagnetplayer", "freemangnetplayer", "freemangetplayer"
+    )
     fun prefs(c: Context) = c.getSharedPreferences("player-settings", Context.MODE_PRIVATE)
     private fun legacyRoot(c: Context, download: Boolean): File = File(
         c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir,
@@ -33,9 +36,9 @@ object SettingsStore {
         val legacy = legacyRoot(c, download)
         val configured = prefs(c).getString(key, null)?.let(::File)
         if (download && configured != null) {
-            val legacyAppNames = setOf("freemagnetplayer", "freemangnetplayer", "freemangnetplayer")
+            // Recognize previous spellings so existing user data is migrated.
             val hasLegacyAppName = generateSequence(configured.canonicalFile as File?) { it.parentFile }
-                .any { it.name.lowercase() in legacyAppNames }
+                .any { isLegacyDownloadFolderName(it.name) }
             if (hasLegacyAppName) {
                 val target = durableRoot(c, true)
                 if (configured.canonicalFile != target.canonicalFile && relocateDirectory(configured, target)) {

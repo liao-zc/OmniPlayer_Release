@@ -6,12 +6,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PauseCircleFilled
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +110,11 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                     onRefresh()
                                 }
                             }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.cancelled != true) {
-                                Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.PauseCircleFilled, if (isPaused) "继续任务" else "暂停任务")
+                                Icon(
+                                    imageVector = if (isPaused) Icons.Default.Pause else Icons.Default.Download,
+                                    contentDescription = if (isPaused) "继续下载 ${entry.title}" else "暂停下载 ${entry.title}",
+                                    tint = if (isPaused) Color.Black else Color(0xFFE53935)
+                                )
                             }
                         }
                         if (!compactTask) TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }

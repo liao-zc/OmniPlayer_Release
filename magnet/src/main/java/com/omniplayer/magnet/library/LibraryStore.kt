@@ -25,6 +25,20 @@ object LibraryStore {
     @Synchronized
     fun readDownloads(context: Context): List<LibraryEntry> = read(context, DOWNLOADS).sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })
 
+    /** Drop download-list rows whose backing task identity was rejected during restore. */
+    @Synchronized
+    fun pruneOrphanDownloads(context: Context, validTaskIds: Set<String>) {
+        val seen = mutableSetOf<String>()
+        val current = read(context, DOWNLOADS)
+        val valid = current.filter { entry ->
+            val id = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
+            if (id == null || id !in validTaskIds) return@filter false
+            val fileIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1) ?: "task"
+            seen.add("$id:$fileIndex")
+        }
+        if (valid.size != current.size) write(context, DOWNLOADS, valid)
+    }
+
     @Synchronized
     fun readFavorites(context: Context): List<LibraryEntry> = read(context, FAVORITES)
 

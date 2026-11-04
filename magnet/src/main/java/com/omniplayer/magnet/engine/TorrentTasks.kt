@@ -19,6 +19,19 @@ import java.security.MessageDigest
 data class TaskFile(val index: Int, val path: String, val size: Long, val done: Long = 0) {
     val video get() = MediaFormats.isVideo(path)
 }
+
+/** Reject stale/corrupt task rows that can otherwise reappear as phantom downloads after restart. */
+object PersistedTaskPolicy {
+    fun validIdentity(id: String, source: String): Boolean {
+        if (!id.matches(Regex("(?i)(?:[a-f0-9]{40}|[a-f0-9]{64})"))) return false
+        if (!source.startsWith("magnet:?", true) && !source.startsWith("http://", true) && !source.startsWith("https://", true)) return false
+        val hash = Regex("(?i)(?:^|[?&])xt=urn:btih:([a-f0-9]{40})(?:&|$)").find(source)?.groupValues?.get(1)
+        return if (hash != null) id.equals(hash, true) else id.equals(
+            MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }, true
+        )
+    }
+}
+
 class TorrentTask(val id: String, var source: String, val title: String, folder: File, download: Boolean) {
     var folder by mutableStateOf(folder)
     var download by mutableStateOf(download)
@@ -148,9 +161,11 @@ object TorrentTasks {
         val saved = runCatching { JSONArray(SettingsStore.prefs(c).getString("torrent-tasks", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
-            if (tasks.containsKey(row.getString("id"))) return@runCatching
+            val id = row.getString("id")
+            val source = normalizeMagnetUri(row.getString("source")) ?: row.getString("source")
+            if (!PersistedTaskPolicy.validIdentity(id, source) || tasks.containsKey(id)) return@runCatching
             val restoredFolder = SettingsStore.durableTaskPath(c, row.getString("folder"))
-            val task = TorrentTask(row.getString("id"), row.getString("source"), row.getString("title"),
+            val task = TorrentTask(id, source, row.getString("title"),
                 restoredFolder, row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
             if (task.retainedCache) {
@@ -178,6 +193,8 @@ object TorrentTasks {
             task.status = task.unplayableReason.ifBlank { if (task.cancelled) "已取消，已下载文件保留" else if (task.paused) "已暂停" else "正在恢复并校验下载文件…" }
             tasks[task.id] = task
         }
+        LibraryStore.pruneOrphanDownloads(c, tasks.keys)
+        persist()
     }
 
     /** Rebase in-memory task paths after the user grants shared-storage access. */

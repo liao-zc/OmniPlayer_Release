@@ -92,6 +92,10 @@ V10|稳定性|播放退出与页面返回|取消视频播放后界面不白屏�
 V11|稳定性|应用启动恢复|再次打开软件时主页正常显示；恢复保存的列表和任务期间不出现白屏；发生播放器释放异常时仍可退出播放页。|CI-31|模拟器冷启动与恢复回归
 '@
 $requirements = $requirementsText | ConvertFrom-Csv -Delimiter '|'
+$requirements += [pscustomobject]@{ ID='V12'; 模块='任务管理'; 功能点='旧软件名下载目录迁移'; 最新需求简述='默认下载路径使用当前软件名 OmniPlayer；旧 FreeMangnetPlayer 或 FreeMagnetPlayer 路径中的下载数据迁移后仍可在列表中播放。'; 关联测试ID='CI-32'; 验收边界='受控文件迁移逐字节核对；用户自选目录不移动' }
+$requirements += [pscustomobject]@{ ID='V13'; 模块='任务管理'; 功能点='下载与播放图标区分'; 最新需求简述='播放图标与下载状态图标外形明显不同；下载中显示红色下载图标；暂停时显示黑色暂停图标；点击仍可暂停或继续。'; 关联测试ID='CI-33'; 验收边界='检查图标语义、状态颜色与点击切换' }
+$requirements += [pscustomobject]@{ ID='V14'; 模块='任务管理'; 功能点='清理无效恢复任务'; 最新需求简述='重启恢复时仅恢复资源链接与任务 ID 匹配的任务；无效持久化任务及其孤立下载列表项不显示、不启动。'; 关联测试ID='CI-34'; 验收边界='有效哈希、哈希错配、无效链接与孤立列表项' }
+$requirements += [pscustomobject]@{ ID='V15'; 模块='更新与安装'; 功能点='Wi-Fi 更新网络容错'; 最新需求简述='更新检查对临时网络或服务器错误自动重试；更新包下载失败可断点续传；最终失败显示网络服务器错误信息，不丢弃已下载部分。'; 关联测试ID='CI-35'; 验收边界='受控 HTTP 临时失败和续传；不同 Wi-Fi 路由环境仍需真机验收' }
 
 $testsText = @'
 测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
@@ -128,6 +132,10 @@ CI-30|下载目录与旧数据迁移|scripts/verify_v0432.py; UserDataRetentionT
 CI-31|白屏与返回稳定性|scripts/verify_v0432.py; scripts/run_ui_regressions.sh; app/src/androidTest/java/com/omniplayer/FullscreenPlaybackControlsTest.kt|检查播放取消和Activity销毁时播放器停止/释放均被安全处理；模拟器启动主页、启动无效播放请求后退出、再次打开主页仍可交互；Logcat无应用致命崩溃|library.yml + emulator UI regression|静态生命周期断言、受控无效播放入口与冷启动回归；设备厂商系统差异需另行验收
 '@
 $testGroups = $testsText | ConvertFrom-Csv -Delimiter '|'
+$testGroups += [pscustomobject]@{ 测试ID='CI-32'; 模块='旧下载目录迁移'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; UserDataRetentionTest'; 检查内容='旧软件名默认目录迁移至 OmniPlayer；下载文件内容不变且任务仍可播放；自选目录保持不变。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控目录树和文件字节校验；外置设备路径需真机复核' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-33'; 模块='任务状态图标'; '入口/测试'='scripts/verify_v0434.py; ManagedLibrary'; 检查内容='播放、下载中、暂停图标外形不同；运行态下载图标红色；暂停态暂停图标黑色；按钮状态切换有效。'; CI执行位置='library.yml 静态检查 + UI 回归'; '类型与边界'='代码色值和图标断言；截图色彩显示需模拟器确认' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-34'; 模块='任务恢复清理'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; scripts/verify_v0434.py'; 检查内容='恢复任务 ID 与磁力哈希匹配；无效任务被跳过；孤立下载条目被清除；有效的暂停任务继续保留。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='有效/无效任务身份策略和下载库恢复回归' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-35'; 模块='更新网络容错'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; UpdateTransferPolicyTest; scripts/verify_v0434.py'; 检查内容='临时网络和 HTTP 408/429/5xx 自动重试；更新检查最多重试 3 次；安装包下载最多重试 5 次并保留 Range 断点；最后提示含 HTTP/网络错误。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='可控 HTTP 策略；家庭路由 DNS/TLS 差异需 Wi-Fi 真机验收' }
 $originalMappings = @{}
 $testCases = @()
 $caseIndex = 0

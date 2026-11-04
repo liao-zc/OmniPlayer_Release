@@ -46,7 +46,7 @@ class UpdateTransferService : Service() {
                 if (prefs.getString("update-state", "") == "paused") return
                 val requestedOffset = part.length()
                 val request = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 60_000; readTimeout = 60_000; instanceFollowRedirects = true; useCaches = false
+                    connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = true; useCaches = false
                     setRequestProperty("User-Agent", "OmniPlayer-Android")
                     setRequestProperty("Accept-Encoding", "identity")
                     if (requestedOffset > 0L) setRequestProperty("Range", "bytes=$requestedOffset-")
@@ -55,7 +55,9 @@ class UpdateTransferService : Service() {
                 try {
                     request.connect()
                     val code = request.responseCode
-                    if (UpdateTransferPolicy.isRetryableStatus(code)) throw RetryableUpdateHttpException("HTTP $code", code)
+                    if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                        throw RetryableUpdateHttpException("更新服务器返回 HTTP $code（${request.responseMessage.orEmpty()}）", code)
+                    }
                     val plan = UpdateTransferPolicy.plan(code, requestedOffset, request.getHeaderField("Content-Range"), request.contentLengthLong)
                     if (plan.restartFromZero) {
                         check(part.delete() || !part.exists()) { "无法清理错误的续传数据" }
@@ -90,7 +92,7 @@ class UpdateTransferService : Service() {
                     completed = true
                 } catch (e: Exception) {
                     val retryable = e is IOException
-                    if (!retryable || attempt >= 3) throw e
+                    if (!retryable || attempt >= 5) throw e
                     val waitMs = 1_000L shl attempt
                     attempt++
                     prefs.edit().putLong("update-bytes", part.length()).apply()
