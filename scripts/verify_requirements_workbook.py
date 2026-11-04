@@ -1,4 +1,4 @@
-﻿"""Validate the module-combined requirements and CI workbook."""
+"""Validate the module-combined requirements and CI workbook."""
 from pathlib import Path
 from zipfile import ZipFile
 import re
