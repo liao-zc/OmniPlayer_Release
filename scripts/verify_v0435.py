@@ -25,7 +25,7 @@ checks = {
     "small preference backup restores before Activity can cache stale values": "UserDataBackup.restorePreferencesIfNeeded(this)" in application and application.index("restorePreferencesIfNeeded") < application.index("backgroundScope.launch"),
     "activity-stop backup no longer copies files on the UI thread": "backgroundScope.launch" in application and "UserDataBackup.snapshot(this@OmniPlayerApplication)" in application,
     "home waits for storage bootstrap before restoring tasks and shows a cancellable loading state": "awaitStorageBootstrap()" in main and "initializeTorrentTasks()" in main and "正在准备媒体库" in main and "BackHandler(enabled = !startupReady)" in main,
-    "root migration does not repeat a failed copy unless shared-storage access changes": "relocateRootOnce" in storage and "failedRootMoves" in storage and "shared-access=$access" in storage,
+    "root migration serializes duplicate callers and retries when shared-storage access changes": "relocateRootOnce" in storage and "synchronized(failedRootMoves)" in storage and "shared-access=$access" in storage,
     "settings resume performs backup and root migration on IO": "withContext(Dispatchers.IO)" in settings and "UserDataBackup.restoreIfNeeded" in settings,
     "task deletion removes rows immediately and blocks polling from restoring deleting files": "removeTaskDownloads(context, task.id)" in tasks and "deletingFiles = task.deletingFiles + deleting" in tasks and "it.index !in task.deletingFiles" in stored,
     "deleting-file failure clears the pending marker so the task can recover": "task.deletingFiles = task.deletingFiles - deleting" in tasks and "删除失败" in tasks,
