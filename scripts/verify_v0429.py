@@ -23,7 +23,7 @@ checks={
  "fullscreen swipe and buttons use five second seeks": "const val seekStepMs = 5_000L" in gesture and "current.seekTo(target)" in player and "rewindTarget(before)" in player and "forwardTarget(before" in player,
  "seek/pause/play render large feedback with requested playback time": all(token in xml for token in ("player_gesture_feedback","player_gesture_icon","player_gesture_action","player_gesture_position","56dp")) and "showGestureFeedback(action, target)" in player and "refreshProgress(target)" in player and "formatTime(positionOverrideMs ?: displayPosition)" in player,
  "instrumentation checks five-second motion and clamped ends": all(token in gesture_tests for token in ("tc053_8_forwardUsesFiveSecondStep","tc053_9_rewindUsesFiveSecondStep","55_000L","65_000L","118_000L")),
- "build version advanced for this user-visible release": 'versionName = "0.4.35"' in read("app/build.gradle.kts") and 'versionCode = 76' in read("app/build.gradle.kts"),
+ "build version advanced for this user-visible release": 'versionName = "0.4.36"' in read("app/build.gradle.kts") and 'versionCode = 77' in read("app/build.gradle.kts"),
 }
 for name,passed in checks.items(): print(("PASS" if passed else "FAIL")+"\t"+name)
 (ROOT/"manual-shots").mkdir(exist_ok=True)

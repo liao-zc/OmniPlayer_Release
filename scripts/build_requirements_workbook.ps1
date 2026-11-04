@@ -93,11 +93,13 @@ V11|稳定性|应用启动恢复|再次打开软件时主页正常显示；恢�
 '@
 $requirements = $requirementsText | ConvertFrom-Csv -Delimiter '|'
 $requirements += [pscustomobject]@{ ID='V12'; 模块='任务管理'; 功能点='旧软件名下载目录迁移'; 最新需求简述='默认下载路径使用当前软件名 OmniPlayer；旧 FreeMangnetPlayer 或 FreeMagnetPlayer 路径中的下载数据迁移后仍可在列表中播放。'; 关联测试ID='CI-32'; 验收边界='受控文件迁移逐字节核对；用户自选目录不移动' }
-$requirements += [pscustomobject]@{ ID='V13'; 模块='任务管理'; 功能点='下载与播放图标区分'; 最新需求简述='播放图标与下载状态图标外形明显不同；下载中显示红色下载图标；暂停时显示黑色暂停图标；点击仍可暂停或继续。'; 关联测试ID='CI-33'; 验收边界='检查图标语义、状态颜色与点击切换' }
+$requirements += [pscustomobject]@{ ID='V13'; 模块='任务管理'; 功能点='下载与播放图标区分'; 最新需求简述='播放图标与下载状态图标外形明显不同；下载状态图标在下载中和非下载中均使用下载箭头；下载中显示红色下载图标；非下载中显示黑色下载箭头。'; 关联测试ID='CI-33'; 验收边界='检查图标语义、同一下载图形及两种状态颜色' }
 $requirements += [pscustomobject]@{ ID='V14'; 模块='任务管理'; 功能点='清理无效恢复任务'; 最新需求简述='重启恢复时仅恢复资源链接与任务 ID 匹配的任务；无效持久化任务及其孤立下载列表项不显示、不启动。'; 关联测试ID='CI-34'; 验收边界='有效哈希、哈希错配、无效链接与孤立列表项' }
 $requirements += [pscustomobject]@{ ID='V15'; 模块='更新与安装'; 功能点='Wi-Fi 更新网络容错'; 最新需求简述='更新检查对临时网络或服务器错误自动重试；更新包下载失败可断点续传；最终失败显示网络服务器错误信息，不丢弃已下载部分。'; 关联测试ID='CI-35'; 验收边界='受控 HTTP 临时失败和续传；不同 Wi-Fi 路由环境仍需真机验收' }
 $requirements += [pscustomobject]@{ ID='V16'; 模块='稳定性'; 功能点='白屏与生命周期恢复'; 最新需求简述='存储恢复和目录迁移不能阻塞应用首帧；取消视频播放后上一级页面正常显示且可操作；从当前页面返回上一级后页面正常显示且可操作；再次打开应用时主页和下载任务恢复后仍可操作。'; 关联测试ID='CI-36'; 验收边界='后台存储准备、连续播放器退出、Activity 重建和冷启动仪器回归；具体手机系统需真机复核' }
 $requirements += [pscustomobject]@{ ID='V17'; 模块='任务管理'; 功能点='删除任务后立即刷新列表'; 最新需求简述='点击下载任务的删除图标并确认后该任务立即从下载列表消失；异步清理期间周期刷新不能重新加入该任务；删除同一资源中的一个文件后其他文件继续保留；清理失败时待删标记解除并重新显示可诊断任务状态。'; 关联测试ID='CI-37'; 验收边界='受控任务/文件夹仪器测试覆盖同步移除、轮询刷新及异步清理完成' }
+$requirements += [pscustomobject]@{ ID='V18'; 模块='任务管理'; 功能点='下载任务图标暂停与继续'; 最新需求简述='点击下载图标可暂停当前任务；任务暂停后点击同一下载图标可继续当前任务；图标状态与实际任务状态保持同步。'; 关联测试ID='CI-38'; 验收边界='验证点击事件实际调用暂停或继续任务操作并更新任务状态' }
+$requirements += [pscustomobject]@{ ID='V19'; 模块='任务管理'; 功能点='单条和批量删除立即刷新'; 最新需求简述='确认单条删除后对应任务立即从列表消失；确认勾选删除后所有选中任务立即从列表消失；排序缓存及周期刷新不得继续显示已删除任务。'; 关联测试ID='CI-39'; 验收边界='覆盖图标删除和多选删除两种路径，并验证同一可观察列表对象更新后的排序快照变化' }
 
 $testsText = @'
 测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
@@ -135,11 +137,13 @@ CI-31|白屏与返回稳定性|scripts/verify_v0432.py; scripts/run_ui_regressio
 '@
 $testGroups = $testsText | ConvertFrom-Csv -Delimiter '|'
 $testGroups += [pscustomobject]@{ 测试ID='CI-32'; 模块='旧下载目录迁移'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; UserDataRetentionTest'; 检查内容='旧软件名默认目录迁移至 OmniPlayer；下载文件内容不变且任务仍可播放；自选目录保持不变。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控目录树和文件字节校验；外置设备路径需真机复核' }
-$testGroups += [pscustomobject]@{ 测试ID='CI-33'; 模块='任务状态图标'; '入口/测试'='scripts/verify_v0434.py; ManagedLibrary'; 检查内容='播放、下载中、暂停图标外形不同；运行态下载图标红色；暂停态暂停图标黑色；按钮状态切换有效。'; CI执行位置='library.yml 静态检查 + UI 回归'; '类型与边界'='代码色值和图标断言；截图色彩显示需模拟器确认' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-33'; 模块='任务状态图标'; '入口/测试'='scripts/verify_v0434.py; ManagedLibrary'; 检查内容='播放图标与下载箭头区分；下载和非下载状态始终使用下载箭头；下载中红色、非下载中黑色；暂停/继续操作有效。'; CI执行位置='library.yml 静态检查 + UI 回归'; '类型与边界'='代码图标、色值和状态操作断言；截图色彩显示需模拟器确认' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-34'; 模块='任务恢复清理'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; scripts/verify_v0434.py'; 检查内容='恢复任务 ID 与磁力哈希匹配；无效任务被跳过；孤立下载条目被清除；有效的暂停任务继续保留。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='有效/无效任务身份策略和下载库恢复回归' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-35'; 模块='更新网络容错'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; UpdateTransferPolicyTest; scripts/verify_v0434.py'; 检查内容='临时网络和 HTTP 408/429/5xx 自动重试；更新检查最多重试 3 次；安装包下载最多重试 5 次并保留 Range 断点；最后提示含 HTTP/网络错误。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='可控 HTTP 策略；家庭路由 DNS/TLS 差异需 Wi-Fi 真机验收' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-36'; 模块='稳定性'; '入口/测试'='LifecycleAndTaskDeletionTest; UserDataInstallProbeTest; scripts/verify_v0435.py; MainActivity'; 检查内容='小型SharedPreferences恢复在首次读取前完成；字体/M3U恢复、备份和旧目录迁移在专用后台线程执行；存储权限改变后重试原先失败的迁移，多个启动恢复调用不会并发搬迁同一路径；有效磁力播放器退出三轮后主页仍处于可交互状态；主页Activity重建后初始化完成；启动准备期间返回操作可以退出加载页。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控 Activity 场景和源码线程断言；手机厂商系统与真实媒体负载需真机复核' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-37'; 模块='任务管理'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0435.py; StoredVideos'; 检查内容='确认删除后任务列表数据立即移除；周期同步不会在后台清理完成前重建该条目；单文件删除仅隐藏待删文件并保留同任务其他文件；清理失败会解除待删状态并恢复错误项。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控下载任务和本地目录异步删除回归' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-38'; 模块='任务状态图标'; '入口/测试'='scripts/verify_current_turn.py; ManagedLibrary'; 检查内容='点击下载图标实际调用暂停；暂停任务点击同一图标实际调用继续；UI显示状态与任务状态同步。'; CI执行位置='library.yml 静态验收 + debug 构建'; '类型与边界'='源码操作链路断言；真机点击仍可手动复核' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-39'; 模块='任务列表刷新'; '入口/测试'='scripts/verify_current_turn.py; LifecycleAndTaskDeletionTest; ManagedLibrary'; 检查内容='图标单条删除和勾选批量删除确认后列表立即移除已删行；内容改变时排序快照同步更新；周期刷新不重显已删项。'; CI执行位置='library.yml 静态验收 + connectedDebugAndroidTest'; '类型与边界'='静态Compose状态键检查、数据层受控异步删除仪器回归；人工UI验收点击两种删除入口' }
 $originalMappings = @{}
 $testCases = @()
 $caseIndex = 0

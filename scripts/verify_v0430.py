@@ -27,7 +27,7 @@ checks = {
     "tracker refresh tries multiple HTTPS endpoints and preserves cached list on failure": "ENDPOINTS = listOf(" in trackers and trackers.count("https://") >= 4 and "return cached" in trackers,
     "peer snapshots are stored every 30 seconds while reconnect cadence remains 10 seconds": "ticks % 60 == 0" in tasks and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks,
     "task and library writes are coalesced while completion is persisted immediately": "if (ticks % 5 == 0 || completionJustReached)" in tasks and "if (ticks % 4 == 0) schedule()" in tasks and "if (ticks++ % 20 == 0 || completionJustReached) persist()" in tasks,
-    "current release version is 0.4.35": 'versionName = "0.4.35"' in build and "versionCode = 76" in build,
+    "current release version is 0.4.36": 'versionName = "0.4.36"' in build and "versionCode = 77" in build,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)

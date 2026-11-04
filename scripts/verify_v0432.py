@@ -36,7 +36,7 @@ check("V02 in-app file browser navigation", "返回上级" in browser and "取�
       "目录浏览显示返回上级与取消；逐级返回只退一层；取消不改直播源配置。")
 check("V03 fullscreen controls auto-hide", "postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)" in player and "AUTO_HIDE_DELAY_MS = 5_000L" in source("magnet/src/main/java/com/omniplayer/magnet/player/FullscreenControlsPolicy.kt") and "overlay.visibility = View.GONE" in player and "overlay.visibility = View.VISIBLE" in player,
       "全屏控制条在停止操作5秒后隐藏；再次操作显示控制条并重新计时。")
-check("V04 operation icons distinct", "Icons.Default.PlayArrow" in tasks and "Icons.Default.Download" in tasks and "Icons.Default.Pause" in tasks and "Color(0xFFE53935)" in tasks and "tint = if (isPaused) Color.Black" in tasks,
+check("V04 operation icons distinct", "Icons.Default.PlayArrow" in tasks and "Icons.Default.Download" in tasks and "Icons.Default.Pause" not in tasks and "Color(0xFFE53935)" in tasks and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in tasks,
       "播放/打开使用三角播放图标；暂停/继续使用圆形图标，二者外形不同。")
 check("V05 four sortable task fields", all(label in sort_policy for label in ("NAME", "SIZE", "TIME", "SPEED")) and "descending" in sort_policy,
       "任务可按名称、大小、下载时间和下载速度排序；同一规则再次操作可反转顺序。")

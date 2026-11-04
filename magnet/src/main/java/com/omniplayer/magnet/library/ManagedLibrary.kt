@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -30,8 +29,11 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
     var descending by remember(kind) { mutableStateOf(true) }
     var sortMenu by remember(kind) { mutableStateOf(false) }
-    val sortedEntries = remember(entries, sortField, descending) {
-        TaskListSortPolicy.sort(entries, sortField, descending, entries.associate { entry -> entry.source to (TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.payloadRate ?: 0) })
+    // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
+    // contents so deletes cannot keep rendering a stale list snapshot.
+    val entrySnapshot = entries.toList()
+    val sortedEntries = remember(entrySnapshot, sortField, descending) {
+        TaskListSortPolicy.sort(entrySnapshot, sortField, descending, entrySnapshot.associate { entry -> entry.source to (TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.payloadRate ?: 0) })
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         val availableCount = if (kind == "下载") entries.count { entry ->
@@ -103,17 +105,18 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         if (compactTask) {
                             val task = TorrentTasks.tasks[taskId]
                             val isPaused = task?.paused ?: entry.status.contains("暂停")
+                            val isDownloading = task?.let { !it.paused && !it.complete && !it.cancelled && !it.clearing && !it.stopping && !it.queued } ?: entry.status.contains("下载中")
                             IconButton(onClick = {
                                 val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, kind == "下载") }.getOrNull()
                                 if (resolved != null) {
-                                    if (isPaused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)
+                                    if (resolved.paused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)
                                     onRefresh()
                                 }
                             }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.cancelled != true) {
                                 Icon(
-                                    imageVector = if (isPaused) Icons.Default.Pause else Icons.Default.Download,
+                                    imageVector = Icons.Default.Download,
                                     contentDescription = if (isPaused) "继续下载 ${entry.title}" else "暂停下载 ${entry.title}",
-                                    tint = if (isPaused) Color.Black else Color(0xFFE53935)
+                                    tint = if (isDownloading) Color(0xFFE53935) else Color.Black
                                 )
                             }
                         }

@@ -56,7 +56,7 @@ checks = {
     "pause/resume controls are available from task rows":
         "TorrentTasks.pause(resolved)" in managed
         and "TorrentTasks.resume(resolved)" in managed
-        and "Icons.Default.Pause" in managed and "Color(0xFFE53935)" in managed and "tint = if (isPaused) Color.Black" in managed,
+        and "Icons.Default.Pause" not in managed and "Color(0xFFE53935)" in managed and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in managed,
     "Media3 seek discontinuities reprioritize the torrent stream from the new playback position":
         "override fun onPositionDiscontinuity(" in player
         and "reason == Player.DISCONTINUITY_REASON_SEEK" in player
