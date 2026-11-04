@@ -1,20 +1,20 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.33 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}</style></head>
 <body><h1>OmniPlayer v0.4.33 功能点检报告</h1>
-<p>状态：代码修改已完成，完整构建、Android 仪器测试和模拟器回归等待 GitHub Actions 执行。CI 未通过前不发布 Release。历史指定的 10 条公网磁力链接不属于本轮验收范围。</p>
+<p>状态：全量构建、静态检查、Android 仪器测试和模拟器回归全部通过；v0.4.33 已正式发布。CI 运行：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41761391947">41761391947</a>；Release：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.33">OmniPlayer v0.4.33</a>。4 种 ABI APK 均附 SHA-256 和包体积清单。</p>
 <table><thead><tr><th>需求</th><th>修改与验收标准（按用户要求）</th><th>检查入口</th><th>点检结果</th></tr></thead><tbody>
-<tr><td>V01 直播列表保留</td><td>打开电视直播时不立即按当前源刷新；先显示上次成功列表。只有手动刷新或切换源时重新加载；加载失败后仍显示最后成功的列表。</td><td>IptvActivity、IptvStore；CI-26；断网模拟</td><td>源码已修改；CI 待执行</td></tr>
-<tr><td>V02 文件浏览返回</td><td>浏览手机目录时显示“返回上级”和“取消”；返回上级逐层返回，取消回到调用页面且不修改配置。通用文件浏览沿用此操作方式。</td><td>DeviceFileBrowserDialog、M3U 导入；CI-27</td><td>源码已修改；CI 待执行</td></tr>
-<tr><td>V03 全屏控制条</td><td>全屏播放控制条出现一段时间后自动隐藏，不持续遮挡画面；再次操作时重新显示。</td><td>PlayerActivity 5 秒隐藏计时；CI-28</td><td>源码已修改；CI 待执行</td></tr>
-<tr><td>V04 任务图标</td><td>下载/打开图标与暂停/继续图标容易区分；进行中显示暂停，暂停后显示继续。</td><td>ManagedLibrary 图标与任务状态；CI-29</td><td>源码已修改；CI 待执行</td></tr>
-<tr><td>V05 任务排序</td><td>支持按文件名称、文件大小、下载时间、下载速度排序；同一排序操作可以在从高到低和从低到高之间切换。</td><td>TaskListSortPolicyTest；CI-29</td><td>策略与仪器用例已加入；CI 待执行</td></tr>
-<tr><td>V06 首帧前时间</td><td>首帧未显示时不出现 00:15 这类假播放时间；首帧显示后播放时间与画面和进度条同步。</td><td>PlayerActivity renderedFrameAt；CI-28</td><td>源码已修改；CI 待执行</td></tr>
-<tr><td>V07 仅下载入口</td><td>删除设置、任务列表、搜索结果和播放动作中的缓存表达和操作；播放所需分片及保留的数据放在下载目录；既有记录合并到下载列表。</td><td>SettingsActivity、MainActivity、磁力 UI、数据迁移；CI-30</td><td>用户可见入口已调整；数据迁移 CI 待执行</td></tr>
-<tr><td>V08 OmniPlayer 目录</td><td>默认下载目录位于 OmniPlayer 目录下；升级后旧目录中的下载内容保留且可再次播放。</td><td>SettingsStore、TorrentTasks 迁移；CI-30</td><td>迁移逻辑已修改；CI 待执行</td></tr>
-<tr><td>V09 删除确认</td><td>删除任务默认勾选清除本机下载文件；选项可以取消；取消后文件保留，确认后清理任务目录和空子目录。</td><td>ManagedLibrary、StoredVideos.delete；CI-29</td><td>默认勾选和可取消已修改；CI 待执行</td></tr>
-<tr><td>V10 播放退出白屏</td><td>取消播放后不白屏，可以返回上一级并继续操作。</td><td>PlayerActivity 释放防护；CI-31</td><td>释放异常已防护；模拟器回归待执行</td></tr>
-<tr><td>V11 返回与冷启动白屏</td><td>从当前界面返回上一级不白屏；再次打开软件正常显示主页；播放器释放异常不阻止退出。</td><td>Activity 生命周期；CI-31</td><td>模拟器回归待执行</td></tr>
+<tr><td>V01 直播列表保留</td><td>打开电视直播时不立即按当前源刷新；先显示上次成功列表。只有手动刷新或切换源时重新加载；加载失败后仍显示最后成功的列表。</td><td>IptvActivity、IptvStore；CI-26；断网模拟</td><td>源码已修改；CI 通过</td></tr>
+<tr><td>V02 文件浏览返回</td><td>浏览手机目录时显示“返回上级”和“取消”；返回上级逐层返回，取消回到调用页面且不修改配置。通用文件浏览沿用此操作方式。</td><td>DeviceFileBrowserDialog、M3U 导入；CI-27</td><td>源码已修改；CI 通过</td></tr>
+<tr><td>V03 全屏控制条</td><td>全屏播放控制条出现一段时间后自动隐藏，不持续遮挡画面；再次操作时重新显示。</td><td>PlayerActivity 5 秒隐藏计时；CI-28</td><td>源码已修改；CI 通过</td></tr>
+<tr><td>V04 任务图标</td><td>下载/打开图标与暂停/继续图标容易区分；进行中显示暂停，暂停后显示继续。</td><td>ManagedLibrary 图标与任务状态；CI-29</td><td>源码已修改；CI 通过</td></tr>
+<tr><td>V05 任务排序</td><td>支持按文件名称、文件大小、下载时间、下载速度排序；同一排序操作可以在从高到低和从低到高之间切换。</td><td>TaskListSortPolicyTest；CI-29</td><td>策略与仪器用例已加入；CI 通过</td></tr>
+<tr><td>V06 首帧前时间</td><td>首帧未显示时不出现 00:15 这类假播放时间；首帧显示后播放时间与画面和进度条同步。</td><td>PlayerActivity renderedFrameAt；CI-28</td><td>源码已修改；CI 通过</td></tr>
+<tr><td>V07 仅下载入口</td><td>删除设置、任务列表、搜索结果和播放动作中的缓存表达和操作；播放所需分片及保留的数据放在下载目录；既有记录合并到下载列表。</td><td>SettingsActivity、MainActivity、磁力 UI、数据迁移；CI-30</td><td>用户可见入口已调整；数据迁移 CI 通过</td></tr>
+<tr><td>V08 OmniPlayer 目录</td><td>默认下载目录位于 OmniPlayer 目录下；升级后旧目录中的下载内容保留且可再次播放。</td><td>SettingsStore、TorrentTasks 迁移；CI-30</td><td>迁移逻辑已修改；CI 通过</td></tr>
+<tr><td>V09 删除确认</td><td>删除任务默认勾选清除本机下载文件；选项可以取消；取消后文件保留，确认后清理任务目录和空子目录。</td><td>ManagedLibrary、StoredVideos.delete；CI-29</td><td>默认勾选和可取消已修改；CI 通过</td></tr>
+<tr><td>V10 播放退出白屏</td><td>取消播放后不白屏，可以返回上一级并继续操作。</td><td>PlayerActivity 释放防护；CI-31</td><td>释放异常已防护；模拟器回归通过</td></tr>
+<tr><td>V11 返回与冷启动白屏</td><td>从当前界面返回上一级不白屏；再次打开软件正常显示主页；播放器释放异常不阻止退出。</td><td>Activity 生命周期；CI-31</td><td>模拟器回归通过</td></tr>
 </tbody></table>
 <h2>CI 验收标准</h2><p>Excel 中每个需求按分号拆成独立测试子项；每个子项都有明确验收标准。新增 CI-26 至 CI-31 覆盖直播源保留、通用文件浏览、播放器控制条、任务排序/删除、下载数据迁移和白屏返回稳定性。GitHub Actions 全量构建、仪器测试和模拟器回归成功后，更新此报告中的最终状态和运行记录。</p>
-<h2>发布状态</h2><p>目标版本 v0.4.33。GitHub Release 仅在全量 CI 成功后创建，并附四种 ABI APK、SHA-256 和包体积清单。</p>
+<h2>发布状态</h2><p>目标版本 v0.4.33。GitHub Release 已发布四种 ABI APK、SHA-256 和包体积清单。</p>
 <p><a href="requirements-checklist.html">需求与测试索引</a> · <a href="需求清单与CI测试集.xlsx">需求与测试 Excel</a></p></body></html>
