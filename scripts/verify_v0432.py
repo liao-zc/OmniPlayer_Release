@@ -34,7 +34,7 @@ check("V01 refresh failure preserves current channels", "channels = emptyList()"
       "手动刷新失败后，频道列表仍为刷新前最近一次成功的配置。")
 check("V02 in-app file browser navigation", "返回上级" in browser and "取消" in browser and "DeviceFileBrowserDialog" in settings,
       "目录浏览显示返回上级与取消；逐级返回只退一层；取消不改直播源配置。")
-check("V03 fullscreen controls auto-hide", "postDelayed(hide, 5_000L)" in player and "overlay.visibility = View.GONE" in player and "overlay.visibility = View.VISIBLE" in player,
+check("V03 fullscreen controls auto-hide", "postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)" in player and "AUTO_HIDE_DELAY_MS = 5_000L" in source("magnet/src/main/java/com/omniplayer/magnet/player/FullscreenControlsPolicy.kt") and "overlay.visibility = View.GONE" in player and "overlay.visibility = View.VISIBLE" in player,
       "全屏控制条在停止操作5秒后隐藏；再次操作显示控制条并重新计时。")
 check("V04 operation icons distinct", "Icons.Default.PlayArrow" in tasks and "Icons.Default.PauseCircleFilled" in tasks,
       "播放/打开使用三角播放图标；暂停/继续使用圆形图标，二者外形不同。")
@@ -52,7 +52,7 @@ check("V09 deletion checkbox defaults selected and is reversible", "var deleteDa
       "删除确认默认勾选清除下载文件；用户能取消勾选，取消后文件保留。")
 check("V10-V11 player release is guarded", "runCatching { old.stop() }" in player and "runCatching { old.release() }" in player and "override fun onDestroy()" in player,
       "取消播放或返回时播放器释放异常不会中断Activity退出；返回上级仍可继续操作。")
-check("V07 old task data migrates safely", "SettingsStore.relocateDirectory" in task_store and "updateDownload(context" in stored_videos,
+check("V07 old task data migrates safely", "SettingsStore.relocateDirectory" in task_store and "LibraryStore.saveCache(context" in stored_videos and "updateDownload(context" in library_store,
       "旧下载/播放数据迁移到OmniPlayer下载目录时保留原文件；列表记录指向可播放数据。")
 
 failed = [row for row in checks if not row[1]]
