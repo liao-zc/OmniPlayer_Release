@@ -25,9 +25,10 @@ jobs:
           python3 scripts/check_docs.py
           python3 scripts/verify_v0432.py
           python3 scripts/verify_v0437.py
+          python3 scripts/verify_v0438.py
           python3 scripts/verify_v0434.py
           python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_revision.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_revision.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
@@ -134,6 +135,7 @@ jobs:
             0.4.35) NOTES='修复启动与播放器退出时偶发白屏：备份恢复和下载目录迁移改为后台执行，启动期间显示可返回的准备界面；修复删除下载后列表被周期同步重新写回的问题。' ;;
             0.4.36) NOTES='修复下载任务状态图标：同一下载箭头在下载中显示红色、暂停或非下载时显示黑色，点击可暂停/继续；修复单条及批量删除后列表不立即刷新的问题。' ;;
             0.4.37) NOTES='调整磁力播放标题和设置图标，与电视直播界面保持一致；修复播放列表中失败说明重复显示；移除重复的软件更新入口；删除最后一个任务文件时，彻底清理本机文件、种子元数据、节点记录和下载历史。' ;;
+            0.4.38) NOTES='移除启动时恢复下载记录和存储目录的阻塞弹窗；任务与存储恢复改为后台执行，恢复失败时仍可直接使用主页。' ;;
             0.3.12) NOTES='磁力导航调整为播放、任务、收藏、历史；搜索栏操作顺序调整；已验证完整的缓存文件改为本地读取，避免重复下载。' ;;
             0.4.0) NOTES='完成 Gradle 架构重构：共享能力归入 core，磁力与直播拆成独立 library modules，由 OmniPlayer 应用壳组合；保留旧安装数据与功能入口。' ;;
             0.4.1) NOTES='Fullscreen seek recovery, one scrubber, PiP button removal, in-app back controls, ad dismissal and landscape layout.' ;;

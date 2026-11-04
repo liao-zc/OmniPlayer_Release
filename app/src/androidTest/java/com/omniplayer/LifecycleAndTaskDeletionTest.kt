@@ -30,9 +30,44 @@ import java.util.UUID
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONArray
+import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class LifecycleAndTaskDeletionTest {
+    @Test fun missingDownloadedTaskFilesDoNotBlockHomeStartup() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val oldTasks = prefs.getString("torrent-tasks", "[]") ?: "[]"
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val missingFolder = java.io.File(context.cacheDir, "manually-deleted-$hash")
+        missingFolder.deleteRecursively()
+        val deletedDownload = JSONObject()
+            .put("id", hash)
+            .put("source", "magnet:?xt=urn:btih:$hash")
+            .put("title", "manually-deleted-fixture")
+            .put("folder", missingFolder.absolutePath)
+            .put("download", true)
+            .put("retainedCache", true)
+            .put("selected", JSONArray().put(0))
+            .put("files", JSONArray().put(JSONObject().put("index", 0).put("path", "deleted.mp4").put("size", 128).put("done", 64)))
+        prefs.edit().putString("torrent-tasks", JSONArray(oldTasks).put(deletedDownload).toString()).commit()
+        val main = ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java))
+        try {
+            assertEventually("home startup with a manually removed download folder") {
+                var initialized = false
+                main.onActivity { initialized = it.startupInitializedForTest && !it.isFinishing }
+                initialized
+            }
+            assertTrue("missing-file task data should not block startup", TorrentTasks.tasks.containsKey(hash))
+            assertTrue("backing task folder remains absent", !missingFolder.exists())
+        } finally {
+            main.close()
+            TorrentTasks.tasks.remove(hash)
+            prefs.edit().putString("torrent-tasks", oldTasks).commit()
+        }
+    }
+
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }

@@ -106,6 +106,7 @@ $requirements += [pscustomobject]@{ ID='V16'; 模块='稳定性'; 功能点='白
 $requirements += [pscustomobject]@{ ID='V17'; 模块='任务管理'; 功能点='删除任务后立即刷新列表'; 最新需求简述='点击下载任务的删除图标并确认后该任务立即从下载列表消失；异步清理期间周期刷新不能重新加入该任务；删除同一资源中的一个文件后其他文件继续保留；清理失败时待删标记解除并重新显示可诊断任务状态。'; 关联测试ID='CI-37'; 验收边界='受控任务/文件夹仪器测试覆盖同步移除、轮询刷新及异步清理完成' }
 $requirements += [pscustomobject]@{ ID='V18'; 模块='任务管理'; 功能点='下载任务图标暂停与继续'; 最新需求简述='点击下载图标可暂停当前任务；任务暂停后点击同一下载图标可继续当前任务；图标状态与实际任务状态保持同步。'; 关联测试ID='CI-38'; 验收边界='验证点击事件实际调用暂停或继续任务操作并更新任务状态' }
 $requirements += [pscustomobject]@{ ID='V19'; 模块='任务管理'; 功能点='单条和批量删除立即刷新'; 最新需求简述='确认单条删除后对应任务立即从列表消失；确认勾选删除后所有选中任务立即从列表消失；排序缓存及周期刷新不得继续显示已删除任务。'; 关联测试ID='CI-39'; 验收边界='覆盖图标删除和多选删除两种路径，并验证同一可观察列表对象更新后的排序快照变化' }
+$requirements += [pscustomobject]@{ ID='V20'; 模块='稳定性'; 功能点='启动恢复不阻塞主页'; 最新需求简述='重新打开软件时，主页不显示“正在恢复下载记录和存储目录”弹窗；任务与存储恢复在后台执行；恢复失败不弹窗阻止使用主页。'; 关联测试ID='CI-46'; 验收边界='检查启动提示已移除；启动和Activity重建仪器回归验证主页可用' }
 
 $testsText = @'
 测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
@@ -156,6 +157,7 @@ $testGroups += [pscustomobject]@{ 测试ID='CI-42'; 模块='设置入口'; '入�
 $testGroups += [pscustomobject]@{ 测试ID='CI-43'; 模块='任务数据清理'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0437.py; TorrentTasks; PeerPool; HistoryStore'; 检查内容='删除最后一个已选文件后，任务目录、种子元数据、Peer 缓存、下载列表和下载历史均消失；异步完成前列表不重显任务。'; CI执行位置='connectedDebugAndroidTest + library.yml 静态验收'; '类型与边界'='仪器测试验证本地文件和持久化状态；不删除收藏' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-44'; 模块='磁播设置图标'; '入口/测试'='scripts/verify_v0437.py; MainActivity; IptvActivity'; 检查内容='磁播页使用与直播页相同的齿轮设置图标；点击仍打开磁播专属设置。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查共享图标类型、语义标签和 section 参数' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-45'; 模块='设置标题样式'; '入口/测试'='scripts/verify_v0437.py; SettingsActivity'; 检查内容='设置页面“设置”标题使用粗体字重；页面标题仍使用 titleLarge 字号。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查标题字重和排版样式声明' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-46'; 模块='启动恢复'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0438.py; MainActivity'; 检查内容='软件重新打开时不显示恢复下载记录和存储目录的阻塞弹窗；存储恢复与任务初始化在后台进行；恢复失败不弹窗阻止进入主页；Activity 重建后主页仍可用。'; CI执行位置='connectedDebugAndroidTest + library.yml 静态验收'; '类型与边界'='启动流程源码断言与主页生命周期仪器回归；缺失文件不会阻塞启动' }
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {

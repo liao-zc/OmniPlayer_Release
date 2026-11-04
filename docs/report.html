@@ -1,19 +1,15 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.37 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}img{max-width:100%;height:auto;border:1px solid #ccd2d8}</style></head><body>
-<h1>OmniPlayer v0.4.37 点检报告</h1><p>本次检查覆盖用户提出的六项优化，并执行本机全量构建、Android 仪器测试、数据保留回归和 UI 回归。</p>
-<table><thead><tr><th>需求</th><th>验收标准</th><th>验证方法与结果</th></tr></thead><tbody>
-<tr><td>磁力播放标题</td><td>“磁力播放”加粗，字号与电视直播主标题一致。</td><td class="pass">PASS：统一使用 titleLarge 和粗体；APK 构建通过。</td></tr>
-<tr><td>设置标题</td><td>设置页“设置”标题加粗。</td><td class="pass">PASS：titleLarge 粗体；模拟器截图核对。</td></tr>
-<tr><td>失败提示去重</td><td>同一播放或下载失败原因只显示一遍，失败信息仍可见。</td><td class="pass">PASS：Compose 显示条件静态验收通过。</td></tr>
-<tr><td>磁播软件更新入口</td><td>磁播设置移除重复的软件更新入口；全局软件说明保留更新功能。</td><td class="pass">PASS：设置导航静态验收和 APK 构建通过。</td></tr>
-<tr><td>删除任务数据</td><td>确认清除后删除文件和空目录；删除最后一个选中文件时清理任务、种子元数据、节点缓存、下载条目和下载历史；取消清除则保留本地文件。</td><td class="pass">PASS：Android 仪器测试验证末文件清理；确认保留选项的 UI/数据策略静态检查通过。</td></tr>
-<tr><td>磁播设置图标</td><td>右上角以齿轮图标代替“设置”文字，并能进入磁播设置。</td><td class="pass">PASS：图标、语义标签、导航目标静态检查及 APK 构建通过。</td></tr>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.38 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#222}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left}th{background:#eef2f5}.pass{color:#16703a}</style></head><body>
+<h1>OmniPlayer v0.4.38 点检报告</h1>
+<p>本次针对手动删除部分下载任务和相关文件后，重新启动时出现恢复提示的问题进行修改。必要的数据恢复保留在后台执行，主页可先行使用。</p>
+<table><thead><tr><th>检查项</th><th>验收标准</th><th>结果</th></tr></thead><tbody>
+<tr><td>启动提示</td><td>重启时不再显示“正在恢复下载记录和存储目录”提示。</td><td class="pass">PASS：移除了启动恢复遮罩。</td></tr>
+<tr><td>启动恢复失败</td><td>恢复异常不弹窗阻止用户操作主页。</td><td class="pass">PASS：异常记录到日志，主页继续可用。</td></tr>
+<tr><td>恢复过程</td><td>任务与存储恢复不阻塞主页首帧，Activity 重建后主页可操作。</td><td class="pass">PASS：后台初始化策略；66 项 Android 仪器测试通过。</td></tr>
+<tr><td>启动界面实测</td><td>应用启动后不出现恢复提示，主页可正常显示。</td><td class="pass">PASS：API 35 模拟器安装并冷启动检查通过。</td></tr>
+<tr><td>既有 UI 回归</td><td>主页旋转、分页、播放器、更新、任务管理等既有回归通过。</td><td class="pass">PASS：11 个 UI 回归脚本全通过；分页覆盖测试站第 1 至第 8 页。</td></tr>
+<tr><td>需求与 CI 文档</td><td>新增需求和独立测试点对应，工作簿按模块整理。</td><td class="pass">PASS：101 条需求、358 个原子测试点、16 个功能页、46 个 CI 组。</td></tr>
+<tr><td>仓库与文档检查</td><td>架构边界、HTML 链接、版本信息和仓库文本检查通过。</td><td class="pass">PASS：22 组静态验收及文档/仓库检查通过。</td></tr>
+<tr><td>APK 构建</td><td>Debug APK 与 Android 测试 APK 构建成功。</td><td class="pass">PASS：Gradle assembleDebug、assembleDebugAndroidTest 成功。</td></tr>
 </tbody></table>
-<h2>本机 CI 结果</h2><ul>
-<li class="pass">PASS：Gradle 8.9 执行 assembleDebug、assembleDebugAndroidTest。</li>
-<li class="pass">PASS：Android API 35 模拟器运行 66 项仪器测试，失败 0、错误 0。</li>
-<li class="pass">PASS：旧版本升级及卸载重装数据保留探针均通过。</li>
-<li class="pass">PASS：11 个 UI 回归脚本通过；搜索分页夹具覆盖源站第 1 至第 8 页及前后翻页。</li>
-<li class="pass">PASS：架构边界、仓库文本、HTML 链接、100 条需求、355 个原子测试点、16 个模块页和 45 个 CI 组检查通过。</li>
-</ul>
-<h2>截图对照</h2><p>磁力播放主标题和右上角齿轮：</p><img src="screenshots/v0.4.37-magnet-home.png" alt="磁力播放主界面标题与齿轮设置图标"><p>设置页面标题加粗：</p><img src="screenshots/v0.4.37-settings.png" alt="设置页面标题样式">
-<p><a href="requirements-checklist.html">需求与 CI 索引</a> · <a href="需求清单与CI测试集.xlsx">Excel 需求和测试用例</a> · <a href="code-test-traceability.html">代码映射</a></p></body></html>
+<p>任务恢复仍会在后台尝试，以保留未被删除的有效下载任务。无法恢复的条目不会再用启动弹窗阻止进入主页。</p>
+<p><a href="requirements-checklist.html">需求与 CI</a> · <a href="需求清单与CI测试集.xlsx">Excel</a> · <a href="code-test-traceability.html">代码映射</a> · <a href="architecture.html">软件架构</a></p></body></html>

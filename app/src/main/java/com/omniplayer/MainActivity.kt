@@ -151,8 +151,6 @@ class MainActivity : ComponentActivity() {
                 val canvas = DisplaySettings.background(this@MainActivity)
                 var availableUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
                 var startupReady by remember { mutableStateOf(false) }
-                var startupError by remember { mutableStateOf("") }
-                var startupRetry by remember { mutableIntStateOf(0) }
                 var showRetentionAccess by remember {
                     mutableStateOf(Build.VERSION.SDK_INT >= 30 &&
                         !Environment.isExternalStorageManager() &&
@@ -218,7 +216,6 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = selectedTab == "门户") { finish() }
                 BackHandler(enabled = selectedTab == "历史") { selectedTab = "播放" }
                 BackHandler(enabled = selectedTab in setOf("搜索", "播放", "下载", "收藏", "任务")) { selectedTab = "门户" }
-                BackHandler(enabled = !startupReady) { finish() }
 
                 fun reloadLibrary() {
                     TorrentTasks.tasks.values.forEach { StoredVideos.sync(this@MainActivity, it) }
@@ -231,17 +228,18 @@ class MainActivity : ComponentActivity() {
                     playbacks.addAll(LibraryStore.readPlaybacks(this@MainActivity))
                 }
 
-                LaunchedEffect(startupRetry) {
+                LaunchedEffect(Unit) {
                     try {
-                        startupError = ""
-                        startupReady = false
                         (application as OmniPlayerApplication).awaitStorageBootstrap()
                         initializeTorrentTasks()
                         reloadLibrary()
                         startupReady = true
                         startupInitializedForTest = true
                     } catch (error: Exception) {
-                        startupError = error.localizedMessage ?: "媒体库初始化失败"
+                        android.util.Log.e("OmniPlayer", "Background media restore failed", error)
+                        // Keep the home screen available if an old or manually
+                        // removed task file cannot be restored. A later launch
+                        // can retry without trapping the user behind a dialog.
                         startupReady = true
                     }
                 }
@@ -800,23 +798,6 @@ class MainActivity : ComponentActivity() {
                             availableUpdate = null
                         }) { Text("下载并更新") } },
                         dismissButton = { TextButton(onClick = { availableUpdate = null }) { Text("稍后") } }
-                    )
-                }
-                if (!startupReady) {
-                    AlertDialog(
-                        onDismissRequest = {},
-                        title = { Text("正在准备媒体库") },
-                        text = { Text("正在恢复下载记录和存储目录，完成后即可使用。") },
-                        confirmButton = { CircularProgressIndicator(Modifier.padding(16.dp)) }
-                    )
-                }
-                if (startupError.isNotBlank()) {
-                    AlertDialog(
-                        onDismissRequest = { startupError = "" },
-                        title = { Text("媒体库准备失败") },
-                        text = { Text(startupError) },
-                        confirmButton = { TextButton(onClick = { startupRetry++ }) { Text("重试") } },
-                        dismissButton = { TextButton(onClick = { startupError = "" }) { Text("继续") } }
                     )
                 }
                 if (showRetentionAccess) {

@@ -19,8 +19,10 @@ workflow = read(".github/workflows/library.yml")
 test = read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt")
 requirements = read("scripts/build_requirements_workbook.ps1")
 
+version_code = __import__("re").search(r"versionCode\s*=\s*(\d+)", build)
+version_name = __import__("re").search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', build)
 checks = {
-    "release version advances to v0.4.37": 'versionCode = 78' in build and 'versionName = "0.4.37"' in build,
+    "release version remains at or beyond v0.4.37 baseline": bool(version_code and int(version_code.group(1)) >= 78 and version_name and tuple(map(int, version_name.group(1).split("."))) >= (0, 4, 37)),
     "magnet home title is bold and matches live title style": 'Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)' in main and 'TopAppBar(' in live and 'title = { Text("电视直播", fontWeight = FontWeight.Bold) }' in live,
     "global settings title is bold and uses titleLarge": 'else -> "设置" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)' in settings,
     "magnet settings action is a gear icon and retains magnet section": 'Icon(Icons.Default.Settings, contentDescription = "磁播设置")' in main and 'putExtra("section", "magnet")' in main,
@@ -38,4 +40,4 @@ for name, passed in checks.items():
 failed = [name for name, passed in checks.items() if not passed]
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))
-print(f"PASS | {len(checks)} v0.4.37 static acceptance checks")
+print(f"PASS | {len(checks)} v0.4.37 baseline static acceptance checks")
