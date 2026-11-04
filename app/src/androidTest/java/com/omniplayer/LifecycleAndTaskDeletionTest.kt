@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,9 +57,7 @@ class LifecycleAndTaskDeletionTest {
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 assertEventually("player Activity resumed") { resumedPlayer.get() != null }
-                InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                    resumedPlayer.get()?.onBackPressedDispatcher?.onBackPressed()
-                }
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
                     assertFalse("home Activity finished after player back", activity.isFinishing)

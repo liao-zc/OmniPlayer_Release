@@ -12,7 +12,8 @@ object SettingsStore {
     fun resetFailedRootMoves() = synchronized(failedRootMoves) { failedRootMoves.clear() }
 
     private fun relocateRootOnce(source: File, target: File): Boolean {
-        val key = "${runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)} -> ${runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)}"
+        val access = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        val key = "${runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)} -> ${runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)} | shared-access=$access"
         synchronized(failedRootMoves) { if (key in failedRootMoves) return false }
         val moved = runCatching { relocateDirectory(source, target) }.getOrDefault(false)
         if (!moved) synchronized(failedRootMoves) { failedRootMoves.add(key) }
