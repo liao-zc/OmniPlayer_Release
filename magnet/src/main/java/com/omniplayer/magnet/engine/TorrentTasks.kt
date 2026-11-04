@@ -995,9 +995,17 @@ object TorrentTasks {
                         require(folder.name == task.id && folder.parentFile?.name in setOf("OmniPlayerTasks", "FreeMangnetPlayerTasks"))
                         require(!folder.exists() || folder.deleteRecursively()) { "任务文件删除失败：$folder" }
                     }
+                    val metadata = File(context.filesDir, "${task.id}.torrent")
+                    require(!metadata.exists() || metadata.delete()) { "种子元数据删除失败" }
                 }
             }
-            if (delete) { tasks.remove(task.id); LibraryStore.removeTaskDownloads(context, task.id); LibraryStore.removeTaskCaches(context, task.id) }
+            if (delete) {
+                tasks.remove(task.id)
+                LibraryStore.removeTaskDownloads(context, task.id)
+                LibraryStore.removeTaskCaches(context, task.id)
+                HistoryStore.removeTaskDownloads(context, task.id)
+                PeerPool.remove(context, task.id)
+            }
             task.stopping = false; task.clearing = task.deleteQueued; persist(); schedule()
             } catch (error: Exception) {
                 task.stopping = false; task.deleteQueued = false; task.clearing = false

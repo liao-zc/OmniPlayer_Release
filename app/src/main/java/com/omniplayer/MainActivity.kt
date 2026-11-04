@@ -400,12 +400,12 @@ class MainActivity : ComponentActivity() {
                     containerColor = canvas,
                     topBar = {
                         if (magnetSection) TopAppBar(
-                            title = { Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放") },
+                            title = { Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
                             navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else selectedTab = "门户" }) { Icon(Icons.Default.ArrowBack, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
-                            actions = { TextButton(
+                            actions = { IconButton(
                                 onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "magnet")) },
                                 modifier = Modifier.semantics { contentDescription = "磁播模块设置" }
-                            ) { Text("设置", color = Color.Black) } }
+                            ) { Icon(Icons.Default.Settings, contentDescription = "磁播设置") } }
                         )
                     },
                     bottomBar = {

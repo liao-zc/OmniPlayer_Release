@@ -61,6 +61,11 @@ object HistoryStore {
         else rawWrite(c,normalizedKind(kind),emptyList())
     }
     @Synchronized fun remove(c: Context, kind: String, source: String) = write(c,normalizedKind(kind),read(c,kind).filter { it.source!=source })
+    @Synchronized fun removeTaskDownloads(c: Context, taskId: String) {
+        write(c, "下载", read(c, "下载").filterNot { entry ->
+            runCatching { TorrentTasks.taskIdForSource(entry.source) == taskId }.getOrDefault(false)
+        })
+    }
 }
 
 @Composable fun HistoryScreen(onBack: () -> Unit, onOpen: (String, HistoryEntry) -> Unit) {

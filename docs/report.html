@@ -1,20 +1,19 @@
-<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.36 点检报告</title>
-<style>body{font:16px/1.65 system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.6rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}.pending{color:#965c00}</style></head>
-<body><h1>OmniPlayer v0.4.36 点检报告</h1>
-<p>本版针对偶发白屏与下载任务删除后列表不刷新的问题做生命周期和任务状态修复。代码排查发现两类风险：目录迁移/生命周期备份会进行文件复制；若把SharedPreferences恢复延后到后台，Activity可能先读取并缓存空配置。小型偏好文件因此在Application首次读取前恢复，导入字体/M3U文件及目录迁移留在后台；启动失败会显示可重试提示。该定位来自代码路径和模拟器回归，未取得复现手机的Logcat，设备特定根因仍需实机复测。</p>
-<table><thead><tr><th>ID</th><th>验收要求</th><th>实现与检查</th><th>状态</th></tr></thead><tbody>
-<tr><td>V12 / CI-32</td><td>默认下载路径使用 OmniPlayer；旧 FreeMangnetPlayer / FreeMagnetPlayer 路径的数据迁移后仍能播放；用户自选目录不被擅自更改。</td><td>扩展旧目录名识别并复用校验迁移流程。UserDataRetentionTest 和目录策略仪器用例通过。</td><td class="pass">通过：全量构建、仪器测试和模拟器回归。</td></tr>
-<tr><td>V13 / CI-33</td><td>播放图标与下载箭头不同；下载中为红色下载箭头，非下载状态仍为黑色下载箭头。</td><td>同一 Download 图标由 isDownloading 状态着色；无暂停图标切换。</td><td class="pass">通过：CI 41788859723 静态验收、APK 编译和 65/65 仪器测试。</td></tr>
-<tr><td>V14 / CI-34</td><td>无效或身份不匹配的持久化任务不应恢复；孤立或重复下载行不应显示为莫名任务；有效任务继续保留。</td><td>恢复时核对任务 ID 与磁力 infohash/资源 URL 摘要；恢复后清理孤立及重复下载行。身份校验和列表清理仪器用例通过。</td><td class="pass">通过：全量构建、仪器测试和模拟器回归。</td></tr>
-<tr><td>V15 / CI-35</td><td>更新检查遇到临时网络错误自动重试；APK 下载失败可从已下载位置续传；最终失败显示网络/HTTP 错误并保留部分下载。</td><td>版本检查最多重试三次；APK 传输最多重试五次并保留 Range 续传；临时 HTTP 错误和 Range 策略用例通过。</td><td class="pass">CI 通过。目标手机的 Wi‑Fi 路由/系统安装器尚未实机复测。</td></tr>
-<tr><td>V16 / CI-36.1</td><td>存储恢复和旧下载目录迁移不能阻塞应用首帧；偏好文件须在首次读取前恢复。</td><td>小型SharedPreferences先恢复；字体/M3U复制和目录迁移在串行后台工作线程执行；初始化失败有明确提示与重试。</td><td class="pass">通过：全量 CI 模拟器回归 41783150890；65 项 Android 仪器测试及 3 项数据保留测试通过。</td></tr>
-<tr><td>V16 / CI-36.2–36.4</td><td>取消视频后、逐级返回后及再次启动后，界面不白屏并保持可操作。</td><td>API 35 模拟器重复打开/退出播放器、返回主页并重建主页的仪器回归通过；播放器控制另由受控视频用例覆盖。设备厂商生命周期差异及用户手机仍需真机复核。</td><td class="pass">模拟器通过：全量 CI 41783150890；65 项 Android 仪器测试和 3 项数据保留测试通过。未取得用户手机 Logcat。</td></tr>
-<tr><td>V17 / CI-37.1–37.4</td><td>删除任务后立即刷新；异步清理中不重新出现；单文件删除保留其他文件；清理失败恢复可诊断状态。</td><td>删除时立即移除下载记录；清理标记阻止同步循环重建记录；单文件使用待删标记；失败时解除标记并恢复列表状态。</td><td class="pass">通过：全量 CI 模拟器回归 41783150890；65 项 Android 仪器测试及 3 项数据保留测试通过。</td></tr>
-<tr><td>V18 / CI-38</td><td>点击下载图标可暂停；暂停后点击同一图标可继续；图标状态与任务状态同步。</td><td>操作分支根据 resolved.paused 调用 TorrentTasks.pause/resume；当前静态验收已加入 verify_current_turn.py。</td><td class="pass">通过：CI 41788859723 检查按钮操作分支，APK 编译及 65/65 仪器测试通过。</td></tr>
-<tr><td>V19 / CI-39</td><td>单条删除和勾选批量删除确认后，任务列表立即移除已删项目。</td><td>排序使用 entries.toList() 内容快照作为 remember key，原列表对象内容变化时会重算排序，避免显示旧行。</td><td class="pass">通过：CI 41788859723 检查内容快照与删除刷新路径，APK 编译及 65/65 仪器测试通过。</td></tr>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.37 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}img{max-width:100%;height:auto;border:1px solid #ccd2d8}</style></head><body>
+<h1>OmniPlayer v0.4.37 点检报告</h1><p>本次检查覆盖用户提出的六项优化，并执行本机全量构建、Android 仪器测试、数据保留回归和 UI 回归。</p>
+<table><thead><tr><th>需求</th><th>验收标准</th><th>验证方法与结果</th></tr></thead><tbody>
+<tr><td>磁力播放标题</td><td>“磁力播放”加粗，字号与电视直播主标题一致。</td><td class="pass">PASS：统一使用 titleLarge 和粗体；APK 构建通过。</td></tr>
+<tr><td>设置标题</td><td>设置页“设置”标题加粗。</td><td class="pass">PASS：titleLarge 粗体；模拟器截图核对。</td></tr>
+<tr><td>失败提示去重</td><td>同一播放或下载失败原因只显示一遍，失败信息仍可见。</td><td class="pass">PASS：Compose 显示条件静态验收通过。</td></tr>
+<tr><td>磁播软件更新入口</td><td>磁播设置移除重复的软件更新入口；全局软件说明保留更新功能。</td><td class="pass">PASS：设置导航静态验收和 APK 构建通过。</td></tr>
+<tr><td>删除任务数据</td><td>确认清除后删除文件和空目录；删除最后一个选中文件时清理任务、种子元数据、节点缓存、下载条目和下载历史；取消清除则保留本地文件。</td><td class="pass">PASS：Android 仪器测试验证末文件清理；确认保留选项的 UI/数据策略静态检查通过。</td></tr>
+<tr><td>磁播设置图标</td><td>右上角以齿轮图标代替“设置”文字，并能进入磁播设置。</td><td class="pass">PASS：图标、语义标签、导航目标静态检查及 APK 构建通过。</td></tr>
 </tbody></table>
-<h2>验证范围</h2><p>Wi‑Fi 故障的自动重试由代码和 CI 覆盖，本次没有在目标手机复现 Wi‑Fi 场景。本仓库没有“网络检测失败，请点击重试”这段界面文案，因此不能据 CI 结果断言手机系统安装器或其它网络检测服务的问题已解决。</p>
-<p>需求与 CI 用例已同步到 <a href="需求清单与CI测试集.xlsx">按功能模块拆分的 Excel</a>；CI 执行入口是 <a href="../.github/workflows/library.yml">library.yml</a>。</p>
-</body></html>
+<h2>本机 CI 结果</h2><ul>
+<li class="pass">PASS：Gradle 8.9 执行 assembleDebug、assembleDebugAndroidTest。</li>
+<li class="pass">PASS：Android API 35 模拟器运行 66 项仪器测试，失败 0、错误 0。</li>
+<li class="pass">PASS：旧版本升级及卸载重装数据保留探针均通过。</li>
+<li class="pass">PASS：11 个 UI 回归脚本通过；搜索分页夹具覆盖源站第 1 至第 8 页及前后翻页。</li>
+<li class="pass">PASS：架构边界、仓库文本、HTML 链接、100 条需求、355 个原子测试点、16 个模块页和 45 个 CI 组检查通过。</li>
+</ul>
+<h2>截图对照</h2><p>磁力播放主标题和右上角齿轮：</p><img src="screenshots/v0.4.37-magnet-home.png" alt="磁力播放主界面标题与齿轮设置图标"><p>设置页面标题加粗：</p><img src="screenshots/v0.4.37-settings.png" alt="设置页面标题样式">
+<p><a href="requirements-checklist.html">需求与 CI 索引</a> · <a href="需求清单与CI测试集.xlsx">Excel 需求和测试用例</a> · <a href="code-test-traceability.html">代码映射</a></p></body></html>

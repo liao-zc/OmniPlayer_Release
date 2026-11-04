@@ -83,7 +83,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             color = if (compactTask && entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     }
                     if (!compactTask && entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                    if (!compactTask) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!compactTask && entry.status.isNotBlank() && entry.status != entry.unplayableReason) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         if (compactTask) {

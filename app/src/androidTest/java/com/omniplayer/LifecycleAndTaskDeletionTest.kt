@@ -16,6 +16,8 @@ import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.LibraryStore
 import com.omniplayer.magnet.PlayerActivity
 import com.omniplayer.magnet.StoredVideos
+import com.omniplayer.magnet.HistoryEntry
+import com.omniplayer.magnet.HistoryStore
 import com.omniplayer.magnet.TaskFile
 import com.omniplayer.magnet.TorrentTask
 import com.omniplayer.magnet.TorrentTasks
@@ -137,6 +139,48 @@ class LifecycleAndTaskDeletionTest {
             TorrentTasks.tasks.remove(hash)
             LibraryStore.removeTaskDownloads(context, hash)
             folder.deleteRecursively()
+        }
+    }
+
+    @Test fun deletingLastSelectedFileRemovesTaskFolderTorrentMetadataPeerCacheAndDownloadHistory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val source = "$magnet&so=0&dn=fixture.mp4"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val metadata = java.io.File(context.filesDir, "$hash.torrent")
+        val task = TorrentTask(hash, magnet, "delete-last-file-fixture", folder, download = true).apply {
+            files = listOf(TaskFile(0, "fixture.mp4", 64, 64))
+            selected = setOf(0)
+            complete = true
+            total = 64
+            done = 64
+        }
+        folder.mkdirs()
+        java.io.File(folder, "fixture.mp4").writeBytes(ByteArray(64) { it.toByte() })
+        metadata.writeText("fixture metadata")
+        SettingsStore.prefs(context).edit().putString("peers-$hash", "[]").commit()
+        TorrentTasks.tasks[hash] = task
+        LibraryStore.updateDownload(context, "fixture.mp4", source, "下载完成", 64, 64)
+        HistoryStore.record(context, "下载", HistoryEntry("fixture.mp4", source, System.currentTimeMillis()))
+        try {
+            assertNull(StoredVideos.delete(context, "下载", setOf(source), deleteData = true))
+            assertEventually("full cleanup after deleting the last selected file") {
+                hash !in TorrentTasks.tasks && !folder.exists() && !metadata.exists() &&
+                    !SettingsStore.prefs(context).contains("peers-$hash") &&
+                    LibraryStore.readDownloads(context).none { TorrentTasks.taskIdForSource(it.source) == hash } &&
+                    HistoryStore.read(context, "下载").none { TorrentTasks.taskIdForSource(it.source) == hash }
+            }
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+            LibraryStore.removeTaskCaches(context, hash)
+            HistoryStore.removeTaskDownloads(context, hash)
+            SettingsStore.prefs(context).edit().remove("peers-$hash").apply()
+            folder.deleteRecursively()
+            metadata.delete()
         }
     }
 

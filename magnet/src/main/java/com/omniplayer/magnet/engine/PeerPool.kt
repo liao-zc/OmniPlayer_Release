@@ -33,4 +33,8 @@ object PeerPool {
         }
         return added
     }
+    @Synchronized fun remove(c: Context, id: String) {
+        lastAttempt.remove(id)
+        SettingsStore.prefs(c).edit().remove("peers-$id").apply()
+    }
 }

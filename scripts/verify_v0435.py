@@ -1,4 +1,4 @@
-"""Static acceptance checks for startup responsiveness and immediate task deletion in v0.4.36."""
+"""Static acceptance checks for startup responsiveness and immediate task deletion in v0.4.37."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +31,7 @@ checks = {
     "deleting-file failure clears the pending marker so the task can recover": "task.deletingFiles = task.deletingFiles - deleting" in tasks and "删除失败" in tasks,
     "instrumentation covers repeated player exits, activity recreation, and immediate task row refresh": "repeatedPlayerExitAndHomeRecreationRemainInteractive" in instrumentation and "deletedDownloadIsRemovedBeforeTaskCleanupAndCannotBeRestoredByRefresh" in instrumentation,
     "requirements and CI map the lifecycle and deletion regressions": "CI-36" in matrix and "CI-37" in matrix and "CI-38" in matrix and "CI-39" in matrix and "scripts/verify_v0435.py" in workflow,
-    "release version advances": 'versionName = "0.4.36"' in read("app/build.gradle.kts") and "versionCode = 77" in read("app/build.gradle.kts"),
+    "release version advances": 'versionName = "0.4.37"' in read("app/build.gradle.kts") and "versionCode = 78" in read("app/build.gradle.kts"),
 }
 
 failed = []
@@ -41,4 +41,4 @@ for name, passed in checks.items():
         failed.append(name)
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))
-print(f"PASS | {len(checks)} v0.4.36 static acceptance checks")
+print(f"PASS | {len(checks)} v0.4.37 static acceptance checks")

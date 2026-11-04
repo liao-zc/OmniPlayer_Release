@@ -48,7 +48,9 @@ object StoredVideos {
         if (deleteData) for ((id, links) in grouped) {
             val task = TorrentTasks.tasks[id] ?: continue
             val indices = links.mapNotNull { Regex("[?&]so=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
-            if (indices.isEmpty()) TorrentTasks.cancel(task, true) else TorrentTasks.deleteFiles(task, indices)
+            val selectedFiles = task.selected
+            val removesAllSelectedFiles = selectedFiles.all { it in indices }
+            if (indices.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, true) else TorrentTasks.deleteFiles(task, indices)
         }
         LibraryStore.removeEntries(context, kind, sources)
         return null

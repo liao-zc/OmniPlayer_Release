@@ -20,6 +20,12 @@ G13|产品与通用|字体目录浏览|字体选择在应用内浏览设备目�
 G14|产品与通用|背景色名称与样本|雾蓝、暖白、浅绿、浅灰和淡紫使用视觉上可辨识且与名称一致的淡色；圆形样本与实际页面背景使用相同色值。|CI-24|色值映射和仪器截图回归
 G15|产品与通用|更新下载与安装包校验|Wi-Fi 短暂断连或服务器临时错误时有限次数自动续传；严格验证 HTTP Range 起点；使用可用 SHA-256 校验和；安装前验证 APK 包名和版本；校验失败不交给系统安装器。|CI-21|受控 Range 策略和 APK 完整性回归
 M22|磁力设置|目录选项精简|删除失效或冗余的绝对路径快捷按钮；保留明确的目录选择器和当前已保存目录。|CI-23|界面静态及截图回归
+M23|磁力播放|磁播标题样式|磁力播放主界面标题使用粗体；字号与电视直播标题一致。|CI-40|标题样式静态检查和模拟器截图
+M24|内容管理|失败提示去重|播放列表中同一失败原因只显示一次；失败状态仍清晰可见。|CI-41|列表显示条件检查
+M25|磁播设置|更新入口归一|磁播设置页面不显示重复的软件更新入口；主页设置的软件说明仍能进入更新功能。|CI-42|设置导航源码检查
+M26|内容管理|删除任务彻底清理|确认删除并选择清除本机文件后，删除选中文件及空目录；最后一个已选文件被删除时同时清除任务、种子元数据、节点记录和下载历史。|CI-43|本地文件树和持久化记录仪器测试
+M27|磁力播放|磁播设置图标|磁力播放右上角使用齿轮图标；图标样式与电视直播一致且可打开磁播设置。|CI-44|图标与点击行为源码检查
+G16|产品与通用|设置标题样式|设置页面“设置”标题使用粗体。|CI-45|标题样式源码检查和模拟器截图
 L01|电视直播|默认直播源|默认使用 testingcf IPTV_ALL；iptv-org 保留为非默认备用源。|CI-08|源码有默认项；实站质量未验证
 L02|电视直播|多源管理|可添加多个直播源；可编辑和删除直播源；可切换直播源；可直接输入或粘贴源地址；可选择手机内的 M3U 文件导入。|CI-08|源码有设置入口；文件选择设备测试待 CI
 L03|电视直播|切源刷新与记忆|切换源后立即刷新列表；再次进入恢复上次选择。|CI-08,CI-09|源码有状态持久化；设备回归待执行
@@ -144,65 +150,34 @@ $testGroups += [pscustomobject]@{ 测试ID='CI-36'; 模块='稳定性'; '入口/
 $testGroups += [pscustomobject]@{ 测试ID='CI-37'; 模块='任务管理'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0435.py; StoredVideos'; 检查内容='确认删除后任务列表数据立即移除；周期同步不会在后台清理完成前重建该条目；单文件删除仅隐藏待删文件并保留同任务其他文件；清理失败会解除待删状态并恢复错误项。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控下载任务和本地目录异步删除回归' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-38'; 模块='任务状态图标'; '入口/测试'='scripts/verify_current_turn.py; ManagedLibrary'; 检查内容='点击下载图标实际调用暂停；暂停任务点击同一图标实际调用继续；UI显示状态与任务状态同步。'; CI执行位置='library.yml 静态验收 + debug 构建'; '类型与边界'='源码操作链路断言；真机点击仍可手动复核' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-39'; 模块='任务列表刷新'; '入口/测试'='scripts/verify_current_turn.py; LifecycleAndTaskDeletionTest; ManagedLibrary'; 检查内容='图标单条删除和勾选批量删除确认后列表立即移除已删行；内容改变时排序快照同步更新；周期刷新不重显已删项。'; CI执行位置='library.yml 静态验收 + connectedDebugAndroidTest'; '类型与边界'='静态Compose状态键检查、数据层受控异步删除仪器回归；人工UI验收点击两种删除入口' }
-$originalMappings = @{}
+$testGroups += [pscustomobject]@{ 测试ID='CI-40'; 模块='磁力播放标题'; '入口/测试'='scripts/verify_v0437.py; MainActivity; IptvActivity'; 检查内容='磁力播放标题使用与电视直播相同的 titleLarge 样式和粗体字重。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查两个标题的排版样式声明' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-41'; 模块='播放失败提示'; '入口/测试'='scripts/verify_v0437.py; ManagedLibrary'; 检查内容='错误原因相同的状态字段与错误字段只渲染一行；错误内容仍显示。'; CI执行位置='library.yml 静态验收'; '类型与边界'='检查状态文案去重条件及错误显示条件' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-42'; 模块='设置入口'; '入口/测试'='scripts/verify_v0437.py; SettingsActivity'; 检查内容='磁播局部设置没有重复软件更新按钮；全局软件说明仍提供版本更新入口。'; CI执行位置='library.yml 静态验收'; '类型与边界'='分别检查磁播分区和软件说明分区导航' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-43'; 模块='任务数据清理'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0437.py; TorrentTasks; PeerPool; HistoryStore'; 检查内容='删除最后一个已选文件后，任务目录、种子元数据、Peer 缓存、下载列表和下载历史均消失；异步完成前列表不重显任务。'; CI执行位置='connectedDebugAndroidTest + library.yml 静态验收'; '类型与边界'='仪器测试验证本地文件和持久化状态；不删除收藏' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-44'; 模块='磁播设置图标'; '入口/测试'='scripts/verify_v0437.py; MainActivity; IptvActivity'; 检查内容='磁播页使用与直播页相同的齿轮设置图标；点击仍打开磁播专属设置。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查共享图标类型、语义标签和 section 参数' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-45'; 模块='设置标题样式'; '入口/测试'='scripts/verify_v0437.py; SettingsActivity'; 检查内容='设置页面“设置”标题使用粗体字重；页面标题仍使用 titleLarge 字号。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查标题字重和排版样式声明' }
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {
     $originalIds = @($requirement.'关联测试ID'.Split(',') | ForEach-Object { $_.Trim() })
-    $originalMappings[$requirement.ID] = $originalIds
-    $groups = @($testGroups | Where-Object { $originalIds -contains $_.'测试ID' })
     $caseIndex++
     $casePrefix = 'TC-{0:D3}' -f $caseIndex
     $subpoints = @($requirement.'最新需求简述' -split '；' | ForEach-Object { $_.Trim().TrimEnd('。') } | Where-Object { $_ })
-    $caseIds = @()
     for ($subIndex = 0; $subIndex -lt $subpoints.Count; $subIndex++) {
         $caseId = if ($subpoints.Count -gt 1) { '{0}.{1}' -f $casePrefix, ($subIndex + 1) } else { $casePrefix }
-        $caseIds += $caseId
         $testCases += [pscustomobject]@{
             '测试ID' = $caseId
-            '关联需求ID' = $requirement.ID
+            '需求ID' = $requirement.ID
             '模块' = $requirement.模块
             '功能需求点' = $requirement.功能点
             '需求验收点' = $subpoints[$subIndex]
-            '需求当前点检备注' = $requirement.源码点检
-            '测试用例' = $requirement.功能点 + $(if ($subpoints.Count -gt 1) { ' - 子项' + ($subIndex + 1) } else { '' })
-            '测试方法/入口' = (($groups | ForEach-Object { $_.'入口/测试' } | Select-Object -Unique) -join '；')
-            '测试步骤/检查' = $subpoints[$subIndex]
+            '点检备注' = $requirement.源码点检
+            '测试用例' = $subpoints[$subIndex]
+            'CI测试组' = ($originalIds -join ',')
             '验收标准' = $subpoints[$subIndex]
-            'CI执行映射' = ($originalIds -join ',')
-            '测试边界/备注' = (($groups | ForEach-Object { $_.'类型与边界' } | Select-Object -Unique) -join '；')
-            '最终验收结果' = '待验收'
-            '验收失败原因' = ''
+            '验收结果' = '待验收'
+            '失败原因' = ''
         }
-    }
-    $integrationIds = @($originalIds | ForEach-Object {
-        $groupNumber = [int]($_ -replace '^CI-', '')
-        'IT-{0:D2}' -f $groupNumber
-    })
-    $requirement.'关联测试ID' = (@($caseIds) + $integrationIds) -join ','
-}
-foreach ($group in $testGroups) {
-    $groupNumber = [int]($group.'测试ID' -replace '^CI-', '')
-    $integrationId = 'IT-{0:D2}' -f $groupNumber
-    $mappedRequirements = @($requirements | Where-Object { $originalMappings[$_.ID] -contains $group.'测试ID' } | ForEach-Object ID)
-    if ($mappedRequirements.Count -eq 0) { $mappedRequirements = @($requirements | ForEach-Object { $_.ID }) }
-    $mappedRows = @($requirements | Where-Object { $mappedRequirements -contains $_.ID })
-    $integrationModule = $mappedRows[0].模块
-    $testCases += [pscustomobject]@{
-        '测试ID' = $integrationId
-        '关联需求ID' = ($mappedRequirements -join ',')
-        '模块' = $integrationModule
-        '功能需求点' = (($mappedRows | ForEach-Object { $_.功能点 } | Select-Object -Unique) -join '；')
-        '需求验收点' = (($mappedRows | ForEach-Object { $_.最新需求简述 } | Select-Object -Unique) -join '；')
-        '需求当前点检备注' = (($mappedRows | ForEach-Object { $_.源码点检 } | Select-Object -Unique) -join '；')
-        '测试用例' = $group.模块 + '集成回归'
-        '测试方法/入口' = $group.'入口/测试'
-        '测试步骤/检查' = $group.'检查内容'
-        '验收标准' = $group.'检查内容'
-        'CI执行映射' = $group.'测试ID'
-        '测试边界/备注' = $group.'类型与边界'
-        '最终验收结果' = '待验收'
-        '验收失败原因' = ''
     }
 }
 
@@ -215,7 +190,7 @@ function Column-Name([int]$number) {
 function Build-Sheet($rows, [string[]]$columns) {
     $xml = [System.Text.StringBuilder]::new()
     [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="30"/><cols>')
-    $widths = @(16,18,24,52,42,16,34,48,52,52,22,44,20,38)
+    $widths = @(14,18,22,38,28,16,38,18,38,16,28)
     for ($i = 0; $i -lt $columns.Count; $i++) { [void]$xml.Append('<col min="').Append($i + 1).Append('" max="').Append($i + 1).Append('" width="').Append($widths[$i]).Append('" customWidth="1"/>') }
     [void]$xml.Append('</cols><sheetData>')
     $matrix = @(); $matrix += ,$columns
@@ -244,7 +219,7 @@ function Add-ZipText($archive, [string]$path, [string]$content) {
     $writer.Write($content); $writer.Dispose()
 }
 
-$testColumns = @('关联需求ID','模块','功能需求点','需求验收点','需求当前点检备注','测试ID','测试用例','测试方法/入口','测试步骤/检查','验收标准','CI执行映射','测试边界/备注','最终验收结果','验收失败原因')
+$testColumns = @('需求ID','模块','功能需求点','需求验收点','点检备注','测试ID','测试用例','CI测试组','验收标准','验收结果','失败原因')
 $outPath = Join-Path $PSScriptRoot '..\docs\需求清单与CI测试集.xlsx'
 $outPath = [IO.Path]::GetFullPath($outPath)
 if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
@@ -281,10 +256,9 @@ Add-ZipText $archive 'xl/_rels/workbook.xml.rels' $workbookRels
 Add-ZipText $archive 'xl/styles.xml' $styles
 for ($i = 0; $i -lt $sheetDescriptors.Count; $i++) {
     $descriptor = $sheetDescriptors[$i]
-    $rows = @($testCases | Where-Object { $_.模块 -eq $descriptor.Module } | Sort-Object '关联需求ID','测试ID')
+    $rows = @($testCases | Where-Object { $_.模块 -eq $descriptor.Module } | Sort-Object '需求ID','测试ID')
     Add-ZipText $archive ('xl/worksheets/sheet' + ($i + 1) + '.xml') (Build-Sheet $rows $testColumns)
 }
 $archive.Dispose(); $file.Dispose()
-$individualCaseCount = $testCases.Count - $testGroups.Count
-Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) test points: $individualCaseCount atomic requirement cases + $($testGroups.Count) integration cases, $($sheetDescriptors.Count) module sheets)"
+Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) one-row atomic test points, $($sheetDescriptors.Count) module sheets)"
 

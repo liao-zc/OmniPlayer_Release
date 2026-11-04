@@ -1,12 +1,11 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.36 需求与 CI 测试</title></head>
-<body><h1>OmniPlayer v0.4.36 需求与 CI 测试索引</h1>
-<p>按功能模块维护最新需求清单，逐条拆分验收点，并为每个功能点关联自动化测试用例。</p>
-<p><a href="需求清单与CI测试集.xlsx">下载按模块分表的需求与测试工作簿</a> · <a href="report.html">本版点检报告</a> · <a href="code-test-traceability.html">代码与测试映射</a></p>
-<h2>本版新增点检</h2><ul>
-<li>CI-38：任务暂停和继续均使用同一个下载箭头；下载时红色，非下载时黑色；点击会实际改变任务状态。</li>
-<li>CI-39：任务行删除与勾选批量删除后，列表立即移除已删除项目；排序快照和刷新结果不再保留旧行。</li>
-</ul>
-<h2>点检执行方式</h2>
-<p>工作簿由 <code>scripts/build_requirements_workbook.ps1</code> 生成。全量 CI 由 <a href="../.github/workflows/library.yml">library.yml</a> 执行，包含静态验收、APK 构建、Android 仪器测试和模拟器 UI 回归。当前具体通过状态以 <a href="report.html">点检报告</a> 为准。</p>
-</body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.37 需求与 CI 测试</title></head><body>
+<h1>OmniPlayer v0.4.37 需求与 CI 测试索引</h1><p>逐项需求、验收标准与 CI 测试用例保存在按功能拆分的工作簿中。</p>
+<p><a href="需求清单与CI测试集.xlsx">下载 Excel 需求与 CI 测试集</a> · <a href="report.html">点检报告</a> · <a href="code-test-traceability.html">代码与测试映射</a></p>
+<h2>本次需求与测试</h2><table border="1" cellpadding="6"><thead><tr><th>功能点</th><th>CI</th><th>验收标准</th></tr></thead><tbody>
+<tr><td>磁力播放标题样式</td><td>CI-40</td><td>标题为粗体，字号与电视直播标题相同。</td></tr>
+<tr><td>设置标题样式</td><td>CI-45</td><td>“设置”标题为粗体，保留 titleLarge 字号。</td></tr>
+<tr><td>失败提示去重</td><td>CI-41</td><td>同一个失败原因只显示一遍，内容仍清晰可见。</td></tr>
+<tr><td>磁播更新入口</td><td>CI-42</td><td>磁播设置移除重复更新入口；全局软件说明保留检查更新。</td></tr>
+<tr><td>删除任务数据</td><td>CI-43</td><td>确认清除后删除任务文件和关联记录；取消清除时保留本机文件。</td></tr>
+<tr><td>磁播设置图标</td><td>CI-44</td><td>使用齿轮图标并能打开磁播专属设置。</td></tr>
+</tbody></table><p>全量构建、静态检查和 Android 仪器测试结果见 <a href="report.html">点检报告</a>。</p></body></html>
