@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.runBlocking
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.LibraryStore
@@ -35,16 +36,18 @@ class LifecycleAndTaskDeletionTest {
             }
             repeat(3) {
                 main.onActivity { activity ->
-                    activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra("source", "invalid"))
+                    activity.startActivity(Intent(activity, PlayerActivity::class.java)
+                        .putExtra("source", "magnet:?xt=urn:btih:0000000000000000000000000000000000000000")
+                        .putExtra("title", "lifecycle-regression-fixture"))
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
-                    assertFalse(activity.isFinishing)
-                    assertTrue(activity.startupInitializedForTest)
-                    assertTrue(activity.window.decorView.isShown)
+                    assertFalse("home Activity finished after player back", activity.isFinishing)
+                    assertTrue("home storage bootstrap did not complete", activity.startupInitializedForTest)
                 }
+                assertTrue("home Activity did not resume after player back", main.state.isAtLeast(Lifecycle.State.RESUMED))
             }
             main.recreate()
             assertEventually("recreated home storage bootstrap") {

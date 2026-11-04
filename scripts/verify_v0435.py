@@ -21,7 +21,8 @@ matrix = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/library.yml")
 
 checks = {
-    "startup restore and root migration run on a background storage worker": "omni-storage-maintenance" in application and "backgroundScope.launch" in application and "awaitStorageBootstrap" in application,
+    "large imported-file restore and root migration run on a background storage worker": "omni-storage-maintenance" in application and "backgroundScope.launch" in application and "awaitStorageBootstrap" in application,
+    "small preference backup restores before Activity can cache stale values": "UserDataBackup.restorePreferencesIfNeeded(this)" in application and application.index("restorePreferencesIfNeeded") < application.index("backgroundScope.launch"),
     "activity-stop backup no longer copies files on the UI thread": "backgroundScope.launch" in application and "UserDataBackup.snapshot(this@OmniPlayerApplication)" in application,
     "home waits for storage bootstrap before restoring tasks and shows a cancellable loading state": "awaitStorageBootstrap()" in main and "initializeTorrentTasks()" in main and "正在准备媒体库" in main and "BackHandler(enabled = !startupReady)" in main,
     "root migration does not repeat a failed full-directory copy on every lifecycle resume": "relocateRootOnce" in storage and "failedRootMoves" in storage,

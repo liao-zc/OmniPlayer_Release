@@ -24,6 +24,11 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        // SharedPreferences may be loaded and cached as soon as the first
+        // Activity asks for them. Restore these small XML files before that;
+        // large imported font/playlist files and directory moves stay async.
+        runCatching { UserDataBackup.restorePreferencesIfNeeded(this) }
+            .onFailure { android.util.Log.e("OmniPlayer", "Preference restore failed", it) }
         registerActivityLifecycleCallbacks(this)
         // Directory migration may hash and copy large downloads if renameTo is
         // rejected by scoped storage. Never do that before the first frame.

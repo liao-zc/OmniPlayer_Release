@@ -35,17 +35,20 @@ object UserDataBackup {
     }
 
     /** Restore only missing preference files; current installation state always wins. */
-    fun restoreIfNeeded(context: Context): Int {
+    fun restorePreferencesIfNeeded(context: Context): Int {
         if (!isAvailable(context)) return 0
         val source = backupDirectory(context) ?: return 0
         val target = File(context.applicationInfo.dataDir, "shared_prefs")
         if (!source.isDirectory) return 0
         if (!target.isDirectory && !target.mkdirs()) return 0
-        val preferences = source.listFiles().orEmpty()
+        return source.listFiles().orEmpty()
             .filter { it.isFile && it.extension == "xml" }
             .count { copyAtomically(it, File(target, it.name), overwrite = false) }
-        return preferences + copyUserFiles(context, toBackup = false)
     }
+
+    /** Restore missing preferences and imported files; current installation state always wins. */
+    fun restoreIfNeeded(context: Context): Int =
+        restorePreferencesIfNeeded(context) + copyUserFiles(context, toBackup = false)
 
     private fun copyUserFiles(context: Context, toBackup: Boolean): Int {
         val sharedPrefsBackup = backupDirectory(context) ?: return 0
