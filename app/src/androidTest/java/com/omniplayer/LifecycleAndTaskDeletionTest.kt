@@ -1,8 +1,10 @@
 package com.omniplayer
 
+import android.Manifest
 import android.content.Intent
 import android.app.Activity
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
@@ -31,6 +33,10 @@ class LifecycleAndTaskDeletionTest {
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
         val main = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
         val resumedPlayer = AtomicReference<PlayerActivity?>()
         val resumedHome = AtomicBoolean(main.state.isAtLeast(Lifecycle.State.RESUMED))
