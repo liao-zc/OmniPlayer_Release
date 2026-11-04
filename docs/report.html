@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.32 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}</style></head>
-<body><h1>OmniPlayer v0.4.32 功能点检报告</h1>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.33 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}</style></head>
+<body><h1>OmniPlayer v0.4.33 功能点检报告</h1>
 <p>状态：代码修改已完成，完整构建、Android 仪器测试和模拟器回归等待 GitHub Actions 执行。CI 未通过前不发布 Release。历史指定的 10 条公网磁力链接不属于本轮验收范围。</p>
 <table><thead><tr><th>需求</th><th>修改与验收标准（按用户要求）</th><th>检查入口</th><th>点检结果</th></tr></thead><tbody>
 <tr><td>V01 直播列表保留</td><td>打开电视直播时不立即按当前源刷新；先显示上次成功列表。只有手动刷新或切换源时重新加载；加载失败后仍显示最后成功的列表。</td><td>IptvActivity、IptvStore；CI-26；断网模拟</td><td>源码已修改；CI 待执行</td></tr>
@@ -16,5 +16,5 @@
 <tr><td>V11 返回与冷启动白屏</td><td>从当前界面返回上一级不白屏；再次打开软件正常显示主页；播放器释放异常不阻止退出。</td><td>Activity 生命周期；CI-31</td><td>模拟器回归待执行</td></tr>
 </tbody></table>
 <h2>CI 验收标准</h2><p>Excel 中每个需求按分号拆成独立测试子项；每个子项都有明确验收标准。新增 CI-26 至 CI-31 覆盖直播源保留、通用文件浏览、播放器控制条、任务排序/删除、下载数据迁移和白屏返回稳定性。GitHub Actions 全量构建、仪器测试和模拟器回归成功后，更新此报告中的最终状态和运行记录。</p>
-<h2>发布状态</h2><p>目标版本 v0.4.32。GitHub Release 仅在全量 CI 成功后创建，并附四种 ABI APK、SHA-256 和包体积清单。</p>
+<h2>发布状态</h2><p>目标版本 v0.4.33。GitHub Release 仅在全量 CI 成功后创建，并附四种 ABI APK、SHA-256 和包体积清单。</p>
 <p><a href="requirements-checklist.html">需求与测试索引</a> · <a href="需求清单与CI测试集.xlsx">需求与测试 Excel</a></p></body></html>

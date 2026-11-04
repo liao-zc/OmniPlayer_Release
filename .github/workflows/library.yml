@@ -123,6 +123,7 @@ jobs:
           done
           case "$VERSION" in
             0.4.32) NOTES='修复直播页启动时的自动刷新并保留最近成功频道列表；统一下载目录和任务管理；增加四种任务排序及可取消的文件删除确认；优化全屏控制条自动隐藏、首帧前计时与退出稳定性。' ;;
+            0.4.33) NOTES='修复直播频道列表仅在手动刷新或切换直播源时更新，并在刷新失败时保留上次成功内容；为手机文件浏览增加应用内返回；优化全屏控制条自动隐藏、下载任务排序与删除确认；改进首帧前计时和播放退出稳定性。' ;;
             0.3.12) NOTES='磁力导航调整为播放、任务、收藏、历史；搜索栏操作顺序调整；已验证完整的缓存文件改为本地读取，避免重复下载。' ;;
             0.4.0) NOTES='完成 Gradle 架构重构：共享能力归入 core，磁力与直播拆成独立 library modules，由 OmniPlayer 应用壳组合；保留旧安装数据与功能入口。' ;;
             0.4.1) NOTES='Fullscreen seek recovery, one scrubber, PiP button removal, in-app back controls, ad dismissal and landscape layout.' ;;
