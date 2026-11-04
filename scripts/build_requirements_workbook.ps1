@@ -162,11 +162,17 @@ foreach ($requirement in $requirements) {
             '测试ID' = $caseId
             '关联需求ID' = $requirement.ID
             '模块' = $requirement.模块
+            '功能需求点' = $requirement.功能点
+            '需求验收点' = $subpoints[$subIndex]
+            '需求当前点检备注' = $requirement.源码点检
             '测试用例' = $requirement.功能点 + $(if ($subpoints.Count -gt 1) { ' - 子项' + ($subIndex + 1) } else { '' })
-            '测试入口' = (($groups | ForEach-Object { $_.'入口/测试' } | Select-Object -Unique) -join '；')
-            '验收检查' = $subpoints[$subIndex]
-            'CI执行组' = ($originalIds -join ',')
-            '执行与边界' = (($groups | ForEach-Object { $_.'类型与边界' } | Select-Object -Unique) -join '；')
+            '测试方法/入口' = (($groups | ForEach-Object { $_.'入口/测试' } | Select-Object -Unique) -join '；')
+            '测试步骤/检查' = $subpoints[$subIndex]
+            '验收标准' = $subpoints[$subIndex]
+            'CI执行映射' = ($originalIds -join ',')
+            '测试边界/备注' = (($groups | ForEach-Object { $_.'类型与边界' } | Select-Object -Unique) -join '；')
+            '最终验收结果' = '待验收'
+            '验收失败原因' = ''
         }
     }
     $integrationIds = @($originalIds | ForEach-Object {
@@ -180,16 +186,23 @@ foreach ($group in $testGroups) {
     $integrationId = 'IT-{0:D2}' -f $groupNumber
     $mappedRequirements = @($requirements | Where-Object { $originalMappings[$_.ID] -contains $group.'测试ID' } | ForEach-Object ID)
     if ($mappedRequirements.Count -eq 0) { $mappedRequirements = @($requirements | ForEach-Object { $_.ID }) }
-    $integrationModule = ($requirements | Where-Object { $_.ID -eq $mappedRequirements[0] } | Select-Object -First 1).模块
+    $mappedRows = @($requirements | Where-Object { $mappedRequirements -contains $_.ID })
+    $integrationModule = $mappedRows[0].模块
     $testCases += [pscustomobject]@{
         '测试ID' = $integrationId
         '关联需求ID' = ($mappedRequirements -join ',')
         '模块' = $integrationModule
+        '功能需求点' = (($mappedRows | ForEach-Object { $_.功能点 } | Select-Object -Unique) -join '；')
+        '需求验收点' = (($mappedRows | ForEach-Object { $_.最新需求简述 } | Select-Object -Unique) -join '；')
+        '需求当前点检备注' = (($mappedRows | ForEach-Object { $_.源码点检 } | Select-Object -Unique) -join '；')
         '测试用例' = $group.模块 + '集成回归'
-        '测试入口' = $group.'入口/测试'
-        '验收检查' = $group.'检查内容'
-        'CI执行组' = $group.'测试ID'
-        '执行与边界' = $group.'类型与边界'
+        '测试方法/入口' = $group.'入口/测试'
+        '测试步骤/检查' = $group.'检查内容'
+        '验收标准' = $group.'检查内容'
+        'CI执行映射' = $group.'测试ID'
+        '测试边界/备注' = $group.'类型与边界'
+        '最终验收结果' = '待验收'
+        '验收失败原因' = ''
     }
 }
 
@@ -202,8 +215,7 @@ function Column-Name([int]$number) {
 function Build-Sheet($rows, [string[]]$columns) {
     $xml = [System.Text.StringBuilder]::new()
     [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="30"/><cols>')
-    if ($columns.Count -eq 6) { $widths = @(10,16,24,62,28,32) }
-    else { $widths = @(12,18,16,28,46,58,18,42) }
+    $widths = @(16,18,24,52,42,16,34,48,52,52,22,44,20,38)
     for ($i = 0; $i -lt $columns.Count; $i++) { [void]$xml.Append('<col min="').Append($i + 1).Append('" max="').Append($i + 1).Append('" width="').Append($widths[$i]).Append('" customWidth="1"/>') }
     [void]$xml.Append('</cols><sheetData>')
     $matrix = @(); $matrix += ,$columns
@@ -232,8 +244,7 @@ function Add-ZipText($archive, [string]$path, [string]$content) {
     $writer.Write($content); $writer.Dispose()
 }
 
-$reqColumns = @('ID','模块','功能点','最新需求简述','关联测试ID','源码点检')
-$testColumns = @('测试ID','关联需求ID','模块','测试用例','测试入口','验收检查','CI执行组','执行与边界')
+$testColumns = @('关联需求ID','模块','功能需求点','需求验收点','需求当前点检备注','测试ID','测试用例','测试方法/入口','测试步骤/检查','验收标准','CI执行映射','测试边界/备注','最终验收结果','验收失败原因')
 $outPath = Join-Path $PSScriptRoot '..\docs\需求清单与CI测试集.xlsx'
 $outPath = [IO.Path]::GetFullPath($outPath)
 if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
@@ -242,9 +253,7 @@ $archive = [System.IO.Compression.ZipArchive]::new($file, [System.IO.Compression
 $moduleNames = @($requirements | Select-Object -ExpandProperty 模块 -Unique)
 $sheetDescriptors = @()
 foreach ($module in $moduleNames) {
-    $safeModule = $module.Replace('/', '、')
-    $sheetDescriptors += [pscustomobject]@{ Name = "$safeModule-需求"; Kind = '需求'; Module = $module }
-    $sheetDescriptors += [pscustomobject]@{ Name = "$safeModule-CI"; Kind = 'CI'; Module = $module }
+    $sheetDescriptors += [pscustomobject]@{ Name = $module; Module = $module }
 }
 $typesBuilder = [System.Text.StringBuilder]::new('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>')
 $sheetBuilder = [System.Text.StringBuilder]::new()
@@ -272,11 +281,10 @@ Add-ZipText $archive 'xl/_rels/workbook.xml.rels' $workbookRels
 Add-ZipText $archive 'xl/styles.xml' $styles
 for ($i = 0; $i -lt $sheetDescriptors.Count; $i++) {
     $descriptor = $sheetDescriptors[$i]
-    $rows = if ($descriptor.Kind -eq '需求') { @($requirements | Where-Object { $_.模块 -eq $descriptor.Module }) } else { @($testCases | Where-Object { $_.模块 -eq $descriptor.Module }) }
-    $columns = if ($descriptor.Kind -eq '需求') { $reqColumns } else { $testColumns }
-    Add-ZipText $archive ('xl/worksheets/sheet' + ($i + 1) + '.xml') (Build-Sheet $rows $columns)
+    $rows = @($testCases | Where-Object { $_.模块 -eq $descriptor.Module } | Sort-Object '关联需求ID','测试ID')
+    Add-ZipText $archive ('xl/worksheets/sheet' + ($i + 1) + '.xml') (Build-Sheet $rows $testColumns)
 }
 $archive.Dispose(); $file.Dispose()
 $individualCaseCount = $testCases.Count - $testGroups.Count
-Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) test cases: $individualCaseCount subpoint cases + $($testGroups.Count) integration cases)"
+Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) test points: $individualCaseCount atomic requirement cases + $($testGroups.Count) integration cases, $($sheetDescriptors.Count) module sheets)"
 
