@@ -25,7 +25,7 @@ checks = {
     "historical playback data migrates into download entries": "migrateCachesToDownloads" in library and "write(context, DOWNLOADS" in library and "LibraryStore.migrateCachesToDownloads" in main,
     "default media directory uses OmniPlayer Downloads": '"OmniPlayer"' in settings_store and '"Downloads"' in settings_store,
     "complete local file is reused without torrent playback": "StoredVideos.verifiedLocalFile(current, candidate) != null" in player and "if (verifiedLocalFile) DefaultDataSource.Factory(this)" in player and "it.length() >= file.size" in stored,
-    "download files are removed only on explicit delete confirmation": "TorrentTasks.cancel(current, true)" in player and "if (delete)" in tasks and "LibraryStore.removeDownload(context, task.source)" in tasks,
+    "download rows and data are removed only on explicit delete confirmation": "TorrentTasks.cancel(current, true)" in player and "if (delete)" in tasks and "task.deleteQueued = true" in tasks and "LibraryStore.removeTaskDownloads(context, task.id)" in tasks,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)
