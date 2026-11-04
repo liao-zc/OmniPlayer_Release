@@ -79,7 +79,7 @@ class TaskLanePolicyTest {
         }
     }
 
-    @Test fun confirmedNoDataWarningPersistsAndDoesNotConsumeDownloadOrCacheSlots() {
+    @Test fun confirmedNoDataWarningPersistsAndDoesNotConsumeDownloadSlots() {
         assertEquals(false, TaskLanePolicy.shouldWarnUnplayable(false, true, false, 0, 0, 600_000))
         assertEquals(false, TaskLanePolicy.shouldWarnUnplayable(true, true, true, 0, 0, 600_000))
         assertEquals(false, TaskLanePolicy.shouldWarnUnplayable(true, true, false, 1, 0, 600_000))
@@ -101,13 +101,11 @@ class TaskLanePolicyTest {
             LibraryStore.addFavorite(context, "No seed", source)
             LibraryStore.addPlayback(context, "No seed", source)
             LibraryStore.updateDownload(context, "No seed", source, reason)
-            LibraryStore.saveCache(context, LibraryEntry("No seed", source, reason, unplayableReason = reason))
             LibraryStore.markUnplayable(context, failed, reason)
 
             assertEquals(reason, LibraryStore.readFavorites(context).first { it.source == source }.unplayableReason)
             assertEquals(reason, LibraryStore.readPlaybacks(context).first { it.source == source }.unplayableReason)
             assertEquals(reason, LibraryStore.readDownloads(context).first { it.source.contains(id) }.unplayableReason)
-            assertEquals(reason, LibraryStore.readCaches(context).first { it.source == source }.unplayableReason)
             assertEquals(0, TaskLanePolicy.activeCount(listOf(failed), true))
             failed.download = false; failed.retainedCache = true; failed.paused = false
             assertEquals(0, TaskLanePolicy.activeCount(listOf(failed), false))

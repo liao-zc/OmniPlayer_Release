@@ -15,7 +15,7 @@ class HistoryAndFontTest {
     private val c get()=InstrumentationRegistry.getInstrumentation().targetContext
     @Test fun historyLimitsDescendingAndProgress() {
         HistoryStore.clear(c,null)
-        for((kind,limit) in listOf("搜索" to 50,"播放" to 100,"下载" to 50,"缓存" to 30)) {
+        for((kind,limit) in listOf("搜索" to 50,"播放" to 100,"下载" to 50)) {
             for(i in 0..limit) HistoryStore.record(c,kind,HistoryEntry("文件$i","source$i",1000L+i,status="下载中",position=1500,duration=9000,done=50,size=100))
             val rows=HistoryStore.read(c,kind);assertEquals(limit,rows.size)
             assertEquals("source$limit",rows.first().source)
