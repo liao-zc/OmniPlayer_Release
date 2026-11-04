@@ -56,7 +56,9 @@ class LifecycleAndTaskDeletionTest {
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 assertEventually("player Activity resumed") { resumedPlayer.get() != null }
-                resumedPlayer.get()?.onBackPressedDispatcher?.onBackPressed()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    resumedPlayer.get()?.onBackPressedDispatcher?.onBackPressed()
+                }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
                     assertFalse("home Activity finished after player back", activity.isFinishing)
