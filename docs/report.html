@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.34 点检报告</title>
 <style>body{font:16px/1.65 system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.6rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}</style></head>
 <body><h1>OmniPlayer v0.4.34 功能点检报告</h1>
-<p>四项需求的代码点检、全量构建、Android 仪器测试和模拟器回归均已通过。GitHub Actions：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41767341712">41767341712</a>；正式 Release：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.34">OmniPlayer v0.4.34</a>。Release 含四种 ABI APK、SHA-256 清单和包体积清单；本地通用 APK 位于 <code>dist/OmniPlayer-debug.apk</code>。</p>
+<p>四项需求的代码点检、全量构建、Android 仪器测试和模拟器回归均已通过。GitHub Actions：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41767341712">41767341712</a>；正式 Release：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.34">OmniPlayer v0.4.34</a>。Release 含四种 ABI APK、SHA-256 清单和包体积清单；本地通用 APK 位于 <code>dist/OmniPlayer-0.4.34-universal-debug.apk</code>。</p>
 <table><thead><tr><th>ID</th><th>验收要求</th><th>实现与检查</th><th>状态</th></tr></thead><tbody>
 <tr><td>V12 / CI-32</td><td>默认下载路径使用 OmniPlayer；旧 FreeMangnetPlayer / FreeMagnetPlayer 路径的数据迁移后仍能播放；用户自选目录不被擅自更改。</td><td>扩展旧目录名识别并复用校验迁移流程。UserDataRetentionTest 和目录策略仪器用例通过。</td><td class="pass">通过：全量构建、仪器测试和模拟器回归。</td></tr>
 <tr><td>V13 / CI-33</td><td>下载图标与播放图标形状不同；下载中为红色下载图标，暂停时为黑色暂停图标；按钮仍可切换暂停/继续。</td><td>任务栏分别显示 Download 与 Pause，并按任务状态着色；静态图标断言通过。</td><td class="pass">通过：代码验收与全量模拟器回归。</td></tr>
