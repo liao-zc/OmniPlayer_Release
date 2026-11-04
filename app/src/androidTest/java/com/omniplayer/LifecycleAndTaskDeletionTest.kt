@@ -1,8 +1,10 @@
 package com.omniplayer
 
 import android.content.Intent
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.os.SystemClock
-import android.view.KeyEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class LifecycleAndTaskDeletionTest {
@@ -28,6 +31,17 @@ class LifecycleAndTaskDeletionTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
         val main = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
+        val resumedPlayer = AtomicReference<PlayerActivity?>()
+        val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) { if (activity is PlayerActivity) resumedPlayer.set(activity) }
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) { if (activity is PlayerActivity) resumedPlayer.compareAndSet(activity, null) }
+        }
+        (app.applicationContext as Application).registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
             assertEventually("home storage bootstrap") {
                 var ready = false
@@ -41,7 +55,8 @@ class LifecycleAndTaskDeletionTest {
                         .putExtra("title", "lifecycle-regression-fixture"))
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                assertEventually("player Activity resumed") { resumedPlayer.get() != null }
+                resumedPlayer.get()?.onBackPressedDispatcher?.onBackPressed()
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
                     assertFalse("home Activity finished after player back", activity.isFinishing)
@@ -56,6 +71,7 @@ class LifecycleAndTaskDeletionTest {
                 ready
             }
         } finally {
+            (app.applicationContext as Application).unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
             main.close()
         }
     }
