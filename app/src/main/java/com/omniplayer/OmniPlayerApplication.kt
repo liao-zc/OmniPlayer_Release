@@ -6,21 +6,46 @@ import android.os.Bundle
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 
 class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallbacks {
+    private val storageDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "omni-storage-maintenance").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + storageDispatcher)
+    private val storageBootstrap = CompletableDeferred<Unit>()
+
+    suspend fun awaitStorageBootstrap() = storageBootstrap.await()
+
     override fun onCreate() {
         super.onCreate()
-        // Restore before Activities or torrent services read preferences.
-        UserDataBackup.restoreIfNeeded(this)
-        AppUpdater.reconcileMissingUpdateArtifact(this)
-        // Move older app-private BT folders while the old package data is still present.
-        SettingsStore.root(this, download = true)
-        SettingsStore.root(this, download = false)
         registerActivityLifecycleCallbacks(this)
+        // Directory migration may hash and copy large downloads if renameTo is
+        // rejected by scoped storage. Never do that before the first frame.
+        backgroundScope.launch {
+            try {
+                UserDataBackup.restoreIfNeeded(this@OmniPlayerApplication)
+                AppUpdater.reconcileMissingUpdateArtifact(this@OmniPlayerApplication)
+                SettingsStore.root(this@OmniPlayerApplication, download = true)
+                SettingsStore.root(this@OmniPlayerApplication, download = false)
+            } catch (error: Exception) {
+                android.util.Log.e("OmniPlayer", "Storage bootstrap failed", error)
+            } finally {
+                storageBootstrap.complete(Unit)
+            }
+        }
     }
 
     override fun onActivityStopped(activity: Activity) {
-        UserDataBackup.snapshot(this)
+        backgroundScope.launch {
+            runCatching { UserDataBackup.snapshot(this@OmniPlayerApplication) }
+                .onFailure { android.util.Log.e("OmniPlayer", "User data snapshot failed", it) }
+        }
     }
 
     override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit

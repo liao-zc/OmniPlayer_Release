@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +39,8 @@ import kotlinx.coroutines.withContext
 class SettingsActivity : ComponentActivity() {
     private var attemptedPendingUpdate = false
     private var directorySelected: ((String) -> Unit)? = null
+    private var hadAllFilesAccess = false
+
     private fun importCustomFont(source: java.io.File): Boolean {
         val result = runCatching {
             require(source.extension.lowercase() in setOf("ttf", "otf")) { "请选择 TTF 或 OTF 字体文件" }
@@ -68,7 +71,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        TorrentTasks.initialize(this)
+        hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val prefs = SettingsStore.prefs(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
@@ -342,18 +345,31 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+        lifecycleScope.launch {
+            (application as com.omniplayer.OmniPlayerApplication).awaitStorageBootstrap()
+            TorrentTasks.initialize(this@SettingsActivity)
+            TorrentTasks.migrateStorageRoots(this@SettingsActivity)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         PendingUpdateInstaller.resume(this)
-        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            UserDataBackup.restoreIfNeeded(this)
-            SettingsStore.root(this, download = true)
-            SettingsStore.root(this, download = false)
-            TorrentTasks.initialize(this)
-            TorrentTasks.migrateStorageRoots(this)
+        val hasAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        if (hasAccess && !hadAllFilesAccess) {
+            lifecycleScope.launch {
+                (application as com.omniplayer.OmniPlayerApplication).awaitStorageBootstrap()
+                SettingsStore.resetFailedRootMoves()
+                withContext(Dispatchers.IO) {
+                    UserDataBackup.restoreIfNeeded(this@SettingsActivity)
+                    SettingsStore.root(this@SettingsActivity, download = true)
+                    SettingsStore.root(this@SettingsActivity, download = false)
+                }
+                TorrentTasks.initialize(this@SettingsActivity)
+                TorrentTasks.migrateStorageRoots(this@SettingsActivity)
+            }
         }
+        hadAllFilesAccess = hasAccess
     }
 }
 

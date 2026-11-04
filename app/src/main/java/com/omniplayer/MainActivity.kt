@@ -65,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,6 +88,18 @@ class MainActivity : ComponentActivity() {
     private var searchBridge: MagnetSearchBridge? = null
     private var searchNeedsFormSubmit = false
     private var navigateHome: (() -> Unit)? = null
+    private var torrentTasksReady = false
+    private var hadAllFilesAccess = false
+    internal var startupInitializedForTest = false
+        private set
+
+    private suspend fun initializeTorrentTasks() {
+        if (!torrentTasksReady) {
+            TorrentTasks.initialize(this)
+            torrentTasksReady = true
+        }
+        TorrentTasks.migrateStorageRoots(this)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -97,13 +110,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PendingUpdateInstaller.resume(this)
-        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            UserDataBackup.restoreIfNeeded(this)
-            SettingsStore.root(this, download = true)
-            SettingsStore.root(this, download = false)
-            TorrentTasks.initialize(this)
-            TorrentTasks.migrateStorageRoots(this)
+        val hasAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        if (hasAccess && !hadAllFilesAccess) {
+            lifecycleScope.launch {
+                (application as OmniPlayerApplication).awaitStorageBootstrap()
+                SettingsStore.resetFailedRootMoves()
+                withContext(Dispatchers.IO) {
+                    UserDataBackup.restoreIfNeeded(this@MainActivity)
+                    SettingsStore.root(this@MainActivity, download = true)
+                    SettingsStore.root(this@MainActivity, download = false)
+                }
+                initializeTorrentTasks()
+            }
         }
+        hadAllFilesAccess = hasAccess
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,7 +132,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()
         val updateState = SettingsStore.prefs(this).getString("update-state", "")
         if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this)
-        TorrentTasks.initialize(this)
+        hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) }?.toString()?.let(::normalizeMagnetUri)
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -130,6 +150,9 @@ class MainActivity : ComponentActivity() {
             )) {
                 val canvas = DisplaySettings.background(this@MainActivity)
                 var availableUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
+                var startupReady by remember { mutableStateOf(false) }
+                var startupError by remember { mutableStateOf("") }
+                var startupRetry by remember { mutableIntStateOf(0) }
                 var showRetentionAccess by remember {
                     mutableStateOf(Build.VERSION.SDK_INT >= 30 &&
                         !Environment.isExternalStorageManager() &&
@@ -195,6 +218,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = selectedTab == "门户") { finish() }
                 BackHandler(enabled = selectedTab == "历史") { selectedTab = "播放" }
                 BackHandler(enabled = selectedTab in setOf("搜索", "播放", "下载", "收藏", "任务")) { selectedTab = "门户" }
+                BackHandler(enabled = !startupReady) { finish() }
 
                 fun reloadLibrary() {
                     TorrentTasks.tasks.values.forEach { StoredVideos.sync(this@MainActivity, it) }
@@ -205,6 +229,21 @@ class MainActivity : ComponentActivity() {
                     favorites.addAll(LibraryStore.readFavorites(this@MainActivity))
                     playbacks.clear()
                     playbacks.addAll(LibraryStore.readPlaybacks(this@MainActivity))
+                }
+
+                LaunchedEffect(startupRetry) {
+                    try {
+                        startupError = ""
+                        startupReady = false
+                        (application as OmniPlayerApplication).awaitStorageBootstrap()
+                        initializeTorrentTasks()
+                        reloadLibrary()
+                        startupReady = true
+                        startupInitializedForTest = true
+                    } catch (error: Exception) {
+                        startupError = error.localizedMessage ?: "媒体库初始化失败"
+                        startupReady = true
+                    }
                 }
 
                 fun syncSearchResultSizes() {
@@ -224,7 +263,7 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            reloadLibrary()
+                            if (startupReady) reloadLibrary()
                             if (requestedEngine == null) {
                             searchProviders = SearchEngineStore.load(this@MainActivity)
                             selectedName = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
@@ -238,7 +277,10 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
-                LaunchedEffect(Unit) { while (true) { reloadLibrary(); syncSearchResultSizes(); delay(1500) } }
+                LaunchedEffect(startupReady) {
+                    if (!startupReady) return@LaunchedEffect
+                    while (true) { reloadLibrary(); syncSearchResultSizes(); delay(1500) }
+                }
 
                 LaunchedEffect(searchTrigger) {
                     if (searchTrigger == 0) return@LaunchedEffect
@@ -760,6 +802,23 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { availableUpdate = null }) { Text("稍后") } }
                     )
                 }
+                if (!startupReady) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("正在准备媒体库") },
+                        text = { Text("正在恢复下载记录和存储目录，完成后即可使用。") },
+                        confirmButton = { CircularProgressIndicator(Modifier.padding(16.dp)) }
+                    )
+                }
+                if (startupError.isNotBlank()) {
+                    AlertDialog(
+                        onDismissRequest = { startupError = "" },
+                        title = { Text("媒体库准备失败") },
+                        text = { Text(startupError) },
+                        confirmButton = { TextButton(onClick = { startupRetry++ }) { Text("重试") } },
+                        dismissButton = { TextButton(onClick = { startupError = "" }) { Text("继续") } }
+                    )
+                }
                 if (showRetentionAccess) {
                     AlertDialog(
                         onDismissRequest = {
@@ -808,10 +867,14 @@ class MainActivity : ComponentActivity() {
         view?.evaluateJavascript(script, null)
     }
     private fun openTorrent(item: MagnetResult, mode: String) {
-        startActivity(Intent(this, PlayerActivity::class.java)
-            .putExtra("source", item.magnet)
-            .putExtra("title", item.title)
-            .putExtra("mode", mode))
+        lifecycleScope.launch {
+            (application as OmniPlayerApplication).awaitStorageBootstrap()
+            initializeTorrentTasks()
+            startActivity(Intent(this@MainActivity, PlayerActivity::class.java)
+                .putExtra("source", item.magnet)
+                .putExtra("title", item.title)
+                .putExtra("mode", mode))
+        }
     }
 
     private fun isMagnet(value: String) = normalizeMagnetUri(value) != null

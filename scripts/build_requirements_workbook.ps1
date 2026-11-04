@@ -96,6 +96,8 @@ $requirements += [pscustomobject]@{ ID='V12'; 模块='任务管理'; 功能点='
 $requirements += [pscustomobject]@{ ID='V13'; 模块='任务管理'; 功能点='下载与播放图标区分'; 最新需求简述='播放图标与下载状态图标外形明显不同；下载中显示红色下载图标；暂停时显示黑色暂停图标；点击仍可暂停或继续。'; 关联测试ID='CI-33'; 验收边界='检查图标语义、状态颜色与点击切换' }
 $requirements += [pscustomobject]@{ ID='V14'; 模块='任务管理'; 功能点='清理无效恢复任务'; 最新需求简述='重启恢复时仅恢复资源链接与任务 ID 匹配的任务；无效持久化任务及其孤立下载列表项不显示、不启动。'; 关联测试ID='CI-34'; 验收边界='有效哈希、哈希错配、无效链接与孤立列表项' }
 $requirements += [pscustomobject]@{ ID='V15'; 模块='更新与安装'; 功能点='Wi-Fi 更新网络容错'; 最新需求简述='更新检查对临时网络或服务器错误自动重试；更新包下载失败可断点续传；最终失败显示网络服务器错误信息，不丢弃已下载部分。'; 关联测试ID='CI-35'; 验收边界='受控 HTTP 临时失败和续传；不同 Wi-Fi 路由环境仍需真机验收' }
+$requirements += [pscustomobject]@{ ID='V16'; 模块='稳定性'; 功能点='白屏与生命周期恢复'; 最新需求简述='存储恢复和目录迁移不能阻塞应用首帧；取消视频播放后上一级页面正常显示且可操作；从当前页面返回上一级后页面正常显示且可操作；再次打开应用时主页和下载任务恢复后仍可操作。'; 关联测试ID='CI-36'; 验收边界='后台存储准备、连续播放器退出、Activity 重建和冷启动仪器回归；具体手机系统需真机复核' }
+$requirements += [pscustomobject]@{ ID='V17'; 模块='任务管理'; 功能点='删除任务后立即刷新列表'; 最新需求简述='点击下载任务的删除图标并确认后该任务立即从下载列表消失；异步清理期间周期刷新不能重新加入该任务；删除同一资源中的一个文件后其他文件继续保留；清理失败时待删标记解除并重新显示可诊断任务状态。'; 关联测试ID='CI-37'; 验收边界='受控任务/文件夹仪器测试覆盖同步移除、轮询刷新及异步清理完成' }
 
 $testsText = @'
 测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
@@ -136,6 +138,8 @@ $testGroups += [pscustomobject]@{ 测试ID='CI-32'; 模块='旧下载目录迁�
 $testGroups += [pscustomobject]@{ 测试ID='CI-33'; 模块='任务状态图标'; '入口/测试'='scripts/verify_v0434.py; ManagedLibrary'; 检查内容='播放、下载中、暂停图标外形不同；运行态下载图标红色；暂停态暂停图标黑色；按钮状态切换有效。'; CI执行位置='library.yml 静态检查 + UI 回归'; '类型与边界'='代码色值和图标断言；截图色彩显示需模拟器确认' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-34'; 模块='任务恢复清理'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; scripts/verify_v0434.py'; 检查内容='恢复任务 ID 与磁力哈希匹配；无效任务被跳过；孤立下载条目被清除；有效的暂停任务继续保留。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='有效/无效任务身份策略和下载库恢复回归' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-35'; 模块='更新网络容错'; '入口/测试'='LegacyTaskAndDownloadPolicyTest; UpdateTransferPolicyTest; scripts/verify_v0434.py'; 检查内容='临时网络和 HTTP 408/429/5xx 自动重试；更新检查最多重试 3 次；安装包下载最多重试 5 次并保留 Range 断点；最后提示含 HTTP/网络错误。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='可控 HTTP 策略；家庭路由 DNS/TLS 差异需 Wi-Fi 真机验收' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-36'; 模块='稳定性'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0435.py; MainActivity'; 检查内容='存储备份/恢复和旧目录迁移在专用后台线程执行；播放器取消三轮后返回主页仍处于可交互状态；主页 Activity 重建后下载记录恢复且仍可交互；启动准备期间返回操作可以退出加载页。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控 Activity 场景和源码线程断言；手机厂商系统与真实媒体负载需真机复核' }
+$testGroups += [pscustomobject]@{ 测试ID='CI-37'; 模块='任务管理'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0435.py; StoredVideos'; 检查内容='确认删除后任务列表数据立即移除；周期同步不会在后台清理完成前重建该条目；单文件删除仅隐藏待删文件并保留同任务其他文件；清理失败会解除待删状态并恢复错误项。'; CI执行位置='connectedDebugAndroidTest + library.yml'; '类型与边界'='受控下载任务和本地目录异步删除回归' }
 $originalMappings = @{}
 $testCases = @()
 $caseIndex = 0

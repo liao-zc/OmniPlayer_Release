@@ -3,7 +3,7 @@ set +e
 mkdir -p manual-shots
 failed=0
 : > manual-shots/ui-regression-status.tsv
-for test_script in scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_recent_requirements.py scripts/verify_player_ui.py scripts/verify_local_player_ui.py scripts/verify_update_flow.py scripts/verify_dobt_subtitle_search.py scripts/verify_task_replay_controls.py scripts/verify_v0429.py scripts/verify_v0432.py; do
+for test_script in scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/verify_recent_requirements.py scripts/verify_player_ui.py scripts/verify_local_player_ui.py scripts/verify_update_flow.py scripts/verify_dobt_subtitle_search.py scripts/verify_task_replay_controls.py scripts/verify_v0429.py scripts/verify_v0432.py scripts/verify_v0435.py; do
   printf 'START %s\n' "$test_script"
   /usr/bin/python3 "$test_script"
   result=$?

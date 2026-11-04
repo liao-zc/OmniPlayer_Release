@@ -122,6 +122,13 @@ object LibraryStore {
     }
 
     @Synchronized
+    fun removeTaskDownloads(context: Context, taskId: String) {
+        write(context, DOWNLOADS, read(context, DOWNLOADS).filterNot { entry ->
+            runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull() == taskId
+        })
+    }
+
+    @Synchronized
     fun readCaches(context: Context): List<LibraryEntry> = read(context, "cache-entries").sortedByDescending { it.time }
     /** Fold historical partial-playback entries into the single visible download library. */
     @Synchronized
@@ -146,7 +153,10 @@ object LibraryStore {
         val existing = rows.indexOfFirst { it.source == entry.source }
         val previous = rows.getOrNull(existing)
         val normalized = entry.copy(
-            status = entry.unplayableReason.ifBlank { if (entry.totalBytes > 0 && entry.downloadedBytes >= entry.totalBytes) "下载完成" else "下载中，可播放" },
+            status = entry.unplayableReason.ifBlank {
+                entry.status.takeIf { it.startsWith("删除失败") || it.startsWith("清理失败") }
+                    ?: if (entry.totalBytes > 0 && entry.downloadedBytes >= entry.totalBytes) "下载完成" else "下载中，可播放"
+            },
             time = previous?.time?.takeIf { it > 0 } ?: entry.time
         )
         if (existing >= 0) rows[existing] = normalized else rows.add(0, normalized)

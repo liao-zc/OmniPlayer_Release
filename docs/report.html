@@ -1,14 +1,17 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.34 点检报告</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.35 点检报告</title>
 <style>body{font:16px/1.65 system-ui,sans-serif;max-width:1050px;margin:2rem auto;padding:0 1.25rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.6rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}</style></head>
-<body><h1>OmniPlayer v0.4.34 功能点检报告</h1>
-<p>四项需求的代码点检、全量构建、Android 仪器测试和模拟器回归均已通过。GitHub Actions：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/41767341712">41767341712</a>；正式 Release：<a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.4.34">OmniPlayer v0.4.34</a>。Release 含四种 ABI APK、SHA-256 清单和包体积清单；本地通用 APK 位于 <code>dist/OmniPlayer-0.4.34-universal-debug.apk</code>。</p>
+<body><h1>OmniPlayer v0.4.35 点检报告</h1>
+<p>本版针对偶发白屏与下载任务删除后列表不刷新的问题做生命周期和任务状态修复。白屏的已确认风险点是 Application 启动、Activity 恢复及停止回调在主线程同步复制/校验存储内容；发生目录迁移时可能遍历并哈希大量下载数据。新版本将这些工作移至串行后台线程，主页在准备期间提供可返回状态。CI 与正式 Release 结果将在发布验证通过后写入此报告。</p>
 <table><thead><tr><th>ID</th><th>验收要求</th><th>实现与检查</th><th>状态</th></tr></thead><tbody>
 <tr><td>V12 / CI-32</td><td>默认下载路径使用 OmniPlayer；旧 FreeMangnetPlayer / FreeMagnetPlayer 路径的数据迁移后仍能播放；用户自选目录不被擅自更改。</td><td>扩展旧目录名识别并复用校验迁移流程。UserDataRetentionTest 和目录策略仪器用例通过。</td><td class="pass">通过：全量构建、仪器测试和模拟器回归。</td></tr>
 <tr><td>V13 / CI-33</td><td>下载图标与播放图标形状不同；下载中为红色下载图标，暂停时为黑色暂停图标；按钮仍可切换暂停/继续。</td><td>任务栏分别显示 Download 与 Pause，并按任务状态着色；静态图标断言通过。</td><td class="pass">通过：代码验收与全量模拟器回归。</td></tr>
 <tr><td>V14 / CI-34</td><td>无效或身份不匹配的持久化任务不应恢复；孤立或重复下载行不应显示为莫名任务；有效任务继续保留。</td><td>恢复时核对任务 ID 与磁力 infohash/资源 URL 摘要；恢复后清理孤立及重复下载行。身份校验和列表清理仪器用例通过。</td><td class="pass">通过：全量构建、仪器测试和模拟器回归。</td></tr>
 <tr><td>V15 / CI-35</td><td>更新检查遇到临时网络错误自动重试；APK 下载失败可从已下载位置续传；最终失败显示网络/HTTP 错误并保留部分下载。</td><td>版本检查最多重试三次；APK 传输最多重试五次并保留 Range 续传；临时 HTTP 错误和 Range 策略用例通过。</td><td class="pass">CI 通过。目标手机的 Wi‑Fi 路由/系统安装器尚未实机复测。</td></tr>
+<tr><td>V16 / CI-36.1</td><td>存储恢复和旧下载目录迁移不能阻塞应用首帧。</td><td>Application 使用串行后台存储工作线程执行备份恢复和目录迁移；主线程等待通过可见加载状态，不执行文件哈希复制。</td><td>待完整 CI</td></tr>
+<tr><td>V16 / CI-36.2–36.4</td><td>取消视频后、逐级返回后及再次启动后，界面不白屏并保持可操作。</td><td>连续播放器退出、主页恢复和 Activity 重建仪器回归；设备厂商生命周期差异仍需真机复核。</td><td>待完整 CI</td></tr>
+<tr><td>V17 / CI-37.1–37.4</td><td>删除任务后立即刷新；异步清理中不重新出现；单文件删除保留其他文件；清理失败恢复可诊断状态。</td><td>删除时立即移除下载记录；清理标记阻止同步循环重建记录；单文件使用待删标记；失败时解除标记并恢复列表状态。</td><td>待完整 CI</td></tr>
 </tbody></table>
 <h2>验证范围</h2><p>Wi‑Fi 故障的自动重试由代码和 CI 覆盖，本次没有在目标手机复现 Wi‑Fi 场景。本仓库没有“网络检测失败，请点击重试”这段界面文案，因此不能据 CI 结果断言手机系统安装器或其它网络检测服务的问题已解决。</p>
 <p>需求与 CI 用例已同步到 <a href="需求清单与CI测试集.xlsx">按功能模块拆分的 Excel</a>；CI 执行入口是 <a href="../.github/workflows/library.yml">library.yml</a>。</p>

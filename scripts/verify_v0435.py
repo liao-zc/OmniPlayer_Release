@@ -1,0 +1,43 @@
+"""Static acceptance checks for startup responsiveness and immediate task deletion in v0.4.35."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+application = read("app/src/main/java/com/omniplayer/OmniPlayerApplication.kt")
+main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
+settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
+storage = read("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt")
+backup = read("core/src/main/java/com/omniplayer/core/preferences/UserDataBackup.kt")
+tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
+library = read("magnet/src/main/java/com/omniplayer/magnet/library/LibraryStore.kt")
+stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
+instrumentation = read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt")
+matrix = read("scripts/build_requirements_workbook.ps1")
+workflow = read(".github/workflows/library.yml")
+
+checks = {
+    "startup restore and root migration run on a background storage worker": "omni-storage-maintenance" in application and "backgroundScope.launch" in application and "awaitStorageBootstrap" in application,
+    "activity-stop backup no longer copies files on the UI thread": "backgroundScope.launch { UserDataBackup.snapshot" in application,
+    "home waits for storage bootstrap before restoring tasks and shows a cancellable loading state": "awaitStorageBootstrap()" in main and "initializeTorrentTasks()" in main and "正在准备媒体库" in main and "BackHandler(enabled = !startupReady)" in main,
+    "root migration does not repeat a failed full-directory copy on every lifecycle resume": "relocateRootOnce" in storage and "failedRootMoves" in storage,
+    "settings resume performs backup and root migration on IO": "withContext(Dispatchers.IO)" in settings and "UserDataBackup.restoreIfNeeded" in settings,
+    "task deletion removes rows immediately and blocks polling from restoring deleting files": "removeTaskDownloads(context, task.id)" in tasks and "deletingFiles = task.deletingFiles + deleting" in tasks and "it.index !in task.deletingFiles" in stored,
+    "deleting-file failure clears the pending marker so the task can recover": "task.deletingFiles = task.deletingFiles - deleting" in tasks and "删除失败" in tasks,
+    "instrumentation covers repeated player exits, activity recreation, and immediate task row refresh": "repeatedPlayerExitAndHomeRecreationRemainInteractive" in instrumentation and "deletedDownloadIsRemovedBeforeTaskCleanupAndCannotBeRestoredByRefresh" in instrumentation,
+    "requirements and CI map the lifecycle and deletion regressions": "CI-36" in matrix and "CI-37" in matrix and "scripts/verify_v0435.py" in workflow,
+    "release version advances": 'versionName = "0.4.35"' in read("app/build.gradle.kts") and "versionCode = 76" in read("app/build.gradle.kts"),
+}
+
+failed = []
+for name, passed in checks.items():
+    print(f"{'PASS' if passed else 'FAIL'} | {name}")
+    if not passed:
+        failed.append(name)
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))
+print(f"PASS | {len(checks)} v0.4.35 static acceptance checks")

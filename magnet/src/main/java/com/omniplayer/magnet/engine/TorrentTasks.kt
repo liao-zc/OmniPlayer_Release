@@ -52,6 +52,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
         }
     fun recentSelectionChanges(): List<String> = synchronized(selectionChanges) { selectionChanges.toList() }
     var deletedFiles by mutableStateOf<Set<Int>>(emptySet())
+    var deletingFiles by mutableStateOf<Set<Int>>(emptySet())
     var playingIndex by mutableIntStateOf(-1)
     var status by mutableStateOf("等待任务调度…")
     var unplayableReason by mutableStateOf("")
@@ -115,6 +116,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var job: Job? = null
     var lastUsed = System.currentTimeMillis()
     var stopping = false
+    var deleteQueued = false
     var clearing by mutableStateOf(false)
     var destination: File? = null
     var moving = false
@@ -198,13 +200,27 @@ object TorrentTasks {
     }
 
     /** Rebase in-memory task paths after the user grants shared-storage access. */
-    fun migrateStorageRoots(c: Context) {
+    suspend fun migrateStorageRoots(c: Context) {
         if (!initialized) return
-        tasks.values.forEach { task ->
-            task.folder = SettingsStore.durableTaskPath(context, task.folder.absolutePath)
-            task.destination = task.destination?.let { SettingsStore.durableTaskPath(context, it.absolutePath) }
+        val snapshot = tasks.values.toList()
+        val rebased = withContext(Dispatchers.IO) {
+            snapshot.map { task ->
+                Triple(
+                    task,
+                    SettingsStore.durableTaskPath(context, task.folder.absolutePath),
+                    task.destination?.let { SettingsStore.durableTaskPath(context, it.absolutePath) }
+                )
+            }
         }
-        persist()
+        withContext(Dispatchers.Main.immediate) {
+            rebased.forEach { (task, folder, destination) ->
+                if (tasks[task.id] === task) {
+                    task.folder = folder
+                    task.destination = destination
+                }
+            }
+            persist()
+        }
     }
     private fun hasData(folder: File) = folder.isDirectory && folder.walkTopDown().any { it.isFile && it.length() > 0 }
     fun obtain(c: Context, raw: String, title: String, download: Boolean): TorrentTask {
@@ -911,7 +927,12 @@ object TorrentTasks {
     }
     fun deleteFiles(task: TorrentTask, indices: Set<Int>) {
         if (task.stopping || task.clearing || task.viewers > 0) return
-        val files = task.files.filter { it.index in indices }
+        val deleting = indices - task.deletedFiles - task.deletingFiles
+        if (deleting.isEmpty()) return
+        val files = task.files.filter { it.index in deleting }
+        task.deletingFiles = task.deletingFiles + deleting
+        LibraryStore.removeFileReferences(context, task.id, deleting)
+        task.status = "正在删除所选文件…"
         task.paused = true; task.stopping = true; task.handle = null
         task.job?.cancel()
         scope.launch {
@@ -932,21 +953,35 @@ object TorrentTasks {
                         }
                     }
                 }
-                task.deletedFiles = task.deletedFiles + indices
-                task.selected = task.selected - indices
-                if (task.playingIndex in indices) { task.playingIndex = -1; task.streaming = false }
-                task.files = task.files.map { if (it.index in indices) it.copy(done = 0) else it }
-                LibraryStore.removeFileReferences(context, task.id, indices)
+                task.deletedFiles = task.deletedFiles + deleting
+                task.deletingFiles = task.deletingFiles - deleting
+                task.selected = task.selected - deleting
+                if (task.playingIndex in deleting) { task.playingIndex = -1; task.streaming = false }
+                task.files = task.files.map { if (it.index in deleting) it.copy(done = 0) else it }
                 task.status = "所选文件已删除，其他文件保留；任务已暂停"
-            } catch (error: Exception) { task.status = "删除失败：${error.localizedMessage}" }
+            } catch (error: Exception) {
+                task.deletingFiles = task.deletingFiles - deleting
+                task.status = "删除失败：${error.localizedMessage}"
+            }
             task.stopping = false; persist(); schedule()
         }
     }
     fun cancel(task: TorrentTask, delete: Boolean = false) {
         task.cancelled = true; task.paused = true; task.status = if (delete) "正在清理任务文件…" else "已取消，已下载文件保留"
-        if (task.stopping) return
+        if (delete) {
+            task.deleteQueued = true
+            task.clearing = true
+            LibraryStore.removeTaskDownloads(context, task.id)
+        }
+        if (task.stopping) {
+            if (delete) scope.launch {
+                while (task.stopping) delay(40)
+                if (task.id in tasks) cancel(task, true)
+            }
+            return
+        }
         task.stopping = true
-        task.clearing = delete
+        task.clearing = task.deleteQueued
         task.handle = null
         task.job?.cancel()
         scope.launch {
@@ -962,10 +997,10 @@ object TorrentTasks {
                     }
                 }
             }
-            if (delete) { tasks.remove(task.id); LibraryStore.removeDownload(context, task.source); LibraryStore.removeTaskCaches(context, task.id) }
-            task.stopping = false; task.clearing = false; persist(); schedule()
+            if (delete) { tasks.remove(task.id); LibraryStore.removeTaskDownloads(context, task.id); LibraryStore.removeTaskCaches(context, task.id) }
+            task.stopping = false; task.clearing = task.deleteQueued; persist(); schedule()
             } catch (error: Exception) {
-                task.stopping = false; task.clearing = false
+                task.stopping = false; task.deleteQueued = false; task.clearing = false
                 task.status = "清理失败：${error.localizedMessage}"
                 persist()
             }

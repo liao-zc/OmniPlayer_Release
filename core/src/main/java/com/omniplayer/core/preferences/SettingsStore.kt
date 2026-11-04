@@ -6,6 +6,19 @@ import java.io.File
 import java.security.MessageDigest
 
 object SettingsStore {
+    private val failedRootMoves = mutableSetOf<String>()
+
+    /** Retry root moves after storage permission changes; a previous denial is transient. */
+    fun resetFailedRootMoves() = synchronized(failedRootMoves) { failedRootMoves.clear() }
+
+    private fun relocateRootOnce(source: File, target: File): Boolean {
+        val key = "${runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)} -> ${runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)}"
+        synchronized(failedRootMoves) { if (key in failedRootMoves) return false }
+        val moved = runCatching { relocateDirectory(source, target) }.getOrDefault(false)
+        if (!moved) synchronized(failedRootMoves) { failedRootMoves.add(key) }
+        return moved
+    }
+
     fun isLegacyDownloadFolderName(name: String): Boolean = name.lowercase() in setOf(
         "freemagnetplayer", "freemangnetplayer", "freemangetplayer"
     )
@@ -41,7 +54,7 @@ object SettingsStore {
                 .any { isLegacyDownloadFolderName(it.name) }
             if (hasLegacyAppName) {
                 val target = durableRoot(c, true)
-                if (configured.canonicalFile != target.canonicalFile && relocateDirectory(configured, target)) {
+                if (configured.canonicalFile != target.canonicalFile && relocateRootOnce(configured, target)) {
                     prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, target.absolutePath).commit()
                     return target
                 }
@@ -56,7 +69,7 @@ object SettingsStore {
             }
             if (!isAppScoped || durableMediaBase(c) == null) return configured
             val durable = durableRoot(c, download)
-            if (relocateDirectory(configured, durable)) {
+            if (relocateRootOnce(configured, durable)) {
                 prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, durable.absolutePath).commit()
                 return durable
             }
@@ -67,7 +80,7 @@ object SettingsStore {
         // Fall back to the old writable path only on devices without mounted shared media.
         if (durableMediaBase(c) == null) return configured ?: legacy
         val durable = durableRoot(c, download)
-        if (relocateDirectory(legacy, durable)) {
+        if (relocateRootOnce(legacy, durable)) {
             prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()
             return durable
         }
