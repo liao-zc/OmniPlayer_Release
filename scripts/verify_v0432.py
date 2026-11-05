@@ -45,7 +45,7 @@ check("V07 visible task UI is download-only", all("缓存" not in text for text 
       "磁播设置、导航、任务入口、搜索操作和播放页只显示下载功能；旧数据迁移到下载列表。")
 check("V07 historical records fold into downloads", "migrateCachesToDownloads" in main and "write(context, DOWNLOADS" in library_store,
       "升级后原已保存内容合并到下载列表，按磁力链接去重且保留字节数、总大小和时间。")
-check("V08 OmniPlayer download directory", '"OmniPlayer"' in source("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt") and '"Downloads"' in source("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt"),
+check("V08 OmniPlayer Android/data app-owned download directory", 'getExternalFilesDir(null) ?: c.filesDir' in source("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt") and '"Downloads"' in source("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt"),
       "默认下载目录位于OmniPlayer/Downloads；旧数据迁移或仍可重新关联。")
 check("V09 deletion checkbox defaults selected and is reversible", "var deleteData by remember { mutableStateOf(true) }" in tasks and "Checkbox(deleteData, { deleteData = it })" in tasks,
       "删除确认默认勾选清除下载文件；用户能取消勾选，取消后文件保留。")

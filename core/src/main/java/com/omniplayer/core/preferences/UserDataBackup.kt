@@ -5,9 +5,9 @@ import android.os.Environment
 import android.system.Os
 import java.io.File
 
-/** Keeps small user preferences outside the app sandbox for recovery after uninstall/reinstall. */
+/** Keeps a recovery snapshot with this app's Android/data/<applicationId>/files directory. */
 object UserDataBackup {
-    private const val BACKUP_FOLDER = "Android/media/com.OmniPlayer/Recovery/shared_prefs"
+    private const val BACKUP_FOLDER = "Recovery/shared_prefs"
 
     private fun storageBase(context: Context): File? = runCatching {
         if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) null
@@ -17,16 +17,16 @@ object UserDataBackup {
         runCatching { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false)
     } ?: false
 
-    private fun backupDirectory(context: Context): File? = storageBase(context)?.let { File(it, BACKUP_FOLDER) }
-    private fun legacyBackupDirectory(context: Context): File? = storageBase(context)?.let {
-        File(it, "Android/media/OmniPlayer/Recovery/shared_prefs")
-    }
+    private fun backupDirectory(context: Context): File = File(
+        context.getExternalFilesDir(null) ?: context.filesDir,
+        BACKUP_FOLDER
+    )
 
     /** Snapshot all SharedPreferences after an Activity leaves the foreground. */
     fun snapshot(context: Context): Int {
         if (!isAvailable(context)) return 0
         val source = File(context.applicationInfo.dataDir, "shared_prefs")
-        val target = backupDirectory(context) ?: return 0
+        val target = backupDirectory(context)
         if (!source.isDirectory && !source.mkdirs()) return 0
         if (!target.isDirectory && !target.mkdirs()) return 0
         val preferences = source.listFiles().orEmpty()
@@ -38,9 +38,7 @@ object UserDataBackup {
     /** Restore only missing preference files; current installation state always wins. */
     fun restorePreferencesIfNeeded(context: Context): Int {
         if (!isAvailable(context)) return 0
-        val source = backupDirectory(context)?.takeIf { it.isDirectory }
-            ?: legacyBackupDirectory(context)?.takeIf { it.isDirectory }
-            ?: return 0
+        val source = backupDirectory(context).takeIf { it.isDirectory } ?: return 0
         val target = File(context.applicationInfo.dataDir, "shared_prefs")
         if (!source.isDirectory) return 0
         if (!target.isDirectory && !target.mkdirs()) return 0
@@ -54,11 +52,9 @@ object UserDataBackup {
         restorePreferencesIfNeeded(context) + copyUserFiles(context, toBackup = false)
 
     private fun copyUserFiles(context: Context, toBackup: Boolean): Int {
-        val sharedPrefsBackup = backupDirectory(context) ?: return 0
-        val oldSharedPrefs = if (toBackup) null else legacyBackupDirectory(context)
+        val sharedPrefsBackup = backupDirectory(context)
         val sourceRoot = if (toBackup) context.filesDir else File(
-            (if (File(sharedPrefsBackup.parentFile, "files").exists()) sharedPrefsBackup.parentFile else oldSharedPrefs?.parentFile)
-                ?: sharedPrefsBackup.parentFile,
+            sharedPrefsBackup.parentFile,
             "files"
         )
         val targetRoot = if (toBackup) File(sharedPrefsBackup.parentFile, "files") else context.filesDir

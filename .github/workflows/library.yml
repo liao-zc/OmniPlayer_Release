@@ -61,14 +61,6 @@ jobs:
       - name: Build APK and Android instrumentation APK
         id: build_apk
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
-      - name: Build previous release APK for in-place upgrade verification
-        run: |
-          # v0.4.20 is the most recent published APK baseline for in-place upgrade verification.
-          git worktree add --detach "$RUNNER_TEMP/omni-previous" v0.4.20
-          (cd "$RUNNER_TEMP/omni-previous" && gradle --no-daemon assembleDebug)
-          mkdir -p ci-artifacts
-          cp "$RUNNER_TEMP/omni-previous/app/build/outputs/apk/debug/app-debug.apk" ci-artifacts/OmniPlayer-previous.apk
-          git worktree remove --force "$RUNNER_TEMP/omni-previous"
       - name: Preserve universal CI APK before ABI packaging
         run: |
           mkdir -p ci-artifacts
@@ -169,7 +161,7 @@ jobs:
             0.4.29) NOTES='修正通用背景色圆形样本；修复磁力狗源站分页跟随下一页链接并突破过期页数；将直播控制栏收进播放器；任务列表调整为两行布局；全屏快进/快退改为 5 秒并显示操作图标、目标时间和同步进度。' ;;
             0.4.26) NOTES='细化功能需求的逐项验收用例；新增磁力播放器全屏手势，左滑后退、右滑前进、单击暂停或恢复，并加入手势策略仪器回归。' ;;
             0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
-            0.4.40) NOTES='统一下载、缓存和恢复数据的默认根目录为 Android/media/com.OmniPlayer；升级时保留并迁移旧目录数据。' ;;
+            0.4.41) NOTES='新应用包名为 com.OmniPlayer；下载与播放数据默认保存于 Android/data/com.OmniPlayer/files；旧包名数据不迁移，后续同包升级保留用户数据。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"
@@ -185,9 +177,6 @@ jobs:
             ci-artifacts/OmniPlayer-debug-universal.apk
             scripts/run_ui_regressions.sh
             scripts/run_android_regressions.sh
-            scripts/verify_uninstall_reinstall.sh
-            app/src/androidTest/java/com/omniplayer/UserDataInstallProbeTest.kt
-            ci-artifacts/OmniPlayer-previous.apk
             scripts/summarize_ci_results.py
             scripts/verify_update_flow.py
             scripts/verify_user_data_retention.py

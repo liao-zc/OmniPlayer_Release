@@ -93,7 +93,7 @@ class UpdateInstallReconcileTest {
         val oldUpdateState = prefs.getString("update-state", null)
         val oldPending = prefs.getString("pending-update-apk", null)
         val oldPath = prefs.getString("update-apk-path", null)
-        val mediaRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer")
+        val mediaRoot = context.getExternalFilesDir(null) ?: context.filesDir
         val mediaFile = File(mediaRoot, "Downloads/retention-check.dat").apply {
             parentFile!!.mkdirs()
             writeBytes(byteArrayOf(2, 4, 6, 8))

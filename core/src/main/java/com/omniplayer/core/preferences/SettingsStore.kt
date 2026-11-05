@@ -30,17 +30,9 @@ object SettingsStore {
         c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir,
         if (download) "Downloads" else "Cache"
     )
-    private fun durableMediaBase(c: Context): File? {
-        // The user-selected product data folder is deliberately independent of
-        // the Android applicationId so app updates/signing retain one location.
-        // Android 11+ requires the app's all-files access grant to write here.
-        if (runCatching { Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED }.getOrDefault(true)) return null
-        return File(Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer")
-    }
-
-    /** All default download/cache data lives below Android/media/com.OmniPlayer. */
+    /** App-owned storage resolves to Android/data/<applicationId>/files on Android. */
     fun durableRoot(c: Context, download: Boolean): File = File(
-        durableMediaBase(c) ?: File(Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer"),
+        c.getExternalFilesDir(null) ?: c.filesDir,
         if (download) "Downloads" else "Cache"
     )
 
@@ -60,21 +52,6 @@ object SettingsStore {
                 }
             }
         }
-        // Migrate the immediately previous shared-storage default as well as
-        // app-scoped legacy defaults; custom user-selected folders are kept.
-        if (configured != null) {
-            val previousProductDefault = File(
-                File(Environment.getExternalStorageDirectory(), "Android/media/OmniPlayer"),
-                if (download) "Downloads" else "Cache"
-            )
-            if (runCatching { configured.canonicalFile == previousProductDefault.canonicalFile }.getOrDefault(false)) {
-                val target = durableRoot(c, download)
-                if (relocateRootOnce(configured, target)) {
-                    prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, target.absolutePath).commit()
-                }
-                return target
-            }
-        }
         val appOwnedRoots = (listOfNotNull(c.getExternalFilesDir(null)) + c.externalMediaDirs.filterNotNull())
             .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (configured != null && runCatching { configured.canonicalFile != legacy.canonicalFile }.getOrDefault(true)) {
@@ -91,9 +68,8 @@ object SettingsStore {
             return durable
         }
 
-        // Android/media is owned by this app but survives removal of its APK.
-        // Fall back to the old writable path only on devices without mounted shared media.
-        if (durableMediaBase(c) == null) return configured ?: legacy
+        // New installs keep their data in Android/data/<applicationId>/files;
+        // Android preserves this app-owned directory across in-place upgrades.
         val durable = durableRoot(c, download)
         if (relocateRootOnce(legacy, durable)) {
             prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()

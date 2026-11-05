@@ -8,7 +8,7 @@ from pathlib import Path
 
 OUT = Path("manual-shots")
 OUT.mkdir(exist_ok=True)
-PACKAGE = "com.freemangnetplayer"
+PACKAGE = "com.OmniPlayer"
 
 
 _ui_snapshot = None

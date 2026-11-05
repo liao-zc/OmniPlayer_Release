@@ -45,7 +45,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           emulator-boot-timeout: 600
           disable-animations: true
-          script: set -e; adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell appops set com.freemangnetplayer MANAGE_EXTERNAL_STORAGE allow; adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk; python3 scripts/compare_same_search.py
+          script: set -e; adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell appops set com.OmniPlayer MANAGE_EXTERNAL_STORAGE allow; adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk; python3 scripts/compare_same_search.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

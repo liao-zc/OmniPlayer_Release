@@ -114,10 +114,10 @@ class LifecycleAndTaskDeletionTest {
         assertFalse(TorrentTasks.isDownloading(task))
     }
 
-    @Test fun androidMediaPathUsesOmniPlayerFolder() {
+    @Test fun appDataPathUsesOmniPlayerFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = SettingsStore.durableRoot(context, download = true).absolutePath.replace('\\', '/')
-        val expected = "/Android/media/com.OmniPlayer/Downloads"
+        val expected = "/Android/data/com.OmniPlayer/files/Downloads"
         assertTrue("Default download directory must be exactly under $expected: $path", path.endsWith(expected))
     }
 

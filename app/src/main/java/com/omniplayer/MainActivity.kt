@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -151,11 +150,6 @@ class MainActivity : ComponentActivity() {
                 val canvas = DisplaySettings.background(this@MainActivity)
                 var availableUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
                 var startupReady by remember { mutableStateOf(false) }
-                var showRetentionAccess by remember {
-                    mutableStateOf(Build.VERSION.SDK_INT >= 30 &&
-                        !Environment.isExternalStorageManager() &&
-                        !prefs.getBoolean("retention-access-prompt-dismissed", false))
-                }
                 val updateScope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
                     val updatePrefs = SettingsStore.prefs(this@MainActivity)
@@ -800,32 +794,7 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { availableUpdate = null }) { Text("稍后") } }
                     )
                 }
-                if (showRetentionAccess) {
-                    AlertDialog(
-                        onDismissRequest = {
-                            prefs.edit().putBoolean("retention-access-prompt-dismissed", true).apply()
-                            showRetentionAccess = false
-                        },
-                        title = { Text("保留用户数据") },
-                        text = { Text("Android 会在卸载应用时清理应用专属目录。开启文件管理权限后，OmniPlayer 会把已下载文件、收藏和设置备份到公共 OmniPlayer 文件夹，重装后可恢复。") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                prefs.edit().putBoolean("retention-access-prompt-dismissed", true).apply()
-                                showRetentionAccess = false
-                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-                                runCatching { startActivity(intent) }.onFailure {
-                                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                                }
-                            }) { Text("开启并保留数据") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = {
-                                prefs.edit().putBoolean("retention-access-prompt-dismissed", true).apply()
-                                showRetentionAccess = false
-                            }) { Text("稍后") }
-                        }
-                    )
-                }
+
             }
         }
         inbound?.let { openTorrent(MagnetResult(magnetTitle(it), it), intent.getStringExtra("mode") ?: "parse") }

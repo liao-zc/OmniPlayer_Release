@@ -14,81 +14,60 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class UserDataRetentionTest {
-    @Test fun retentionAcrossReinstall() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val phase = InstrumentationRegistry.getArguments().getString("retentionPhase") ?: return
+    @Test fun appOwnedDataAndSettingsRemainStableAcrossRootResolution() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
-        val download = File(SettingsStore.durableRoot(context, download = true), "OmniPlayerTasks/ci-retention")
-        val cache = File(SettingsStore.durableRoot(context, download = false), "OmniPlayerTasks/ci-retention")
-        val legacyBase = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES) ?: context.filesDir
-        val legacyDownloadRoot = File(legacyBase, "Downloads")
-        val legacyCacheRoot = File(legacyBase, "Cache")
-        val media = File(download, "download-marker.dat")
-        val cached = File(cache, "cache-marker.dat")
-        val playlist = File(context.filesDir, "iptv-sources/ci-retention.m3u")
-        if (phase == "seed") {
-            SettingsStore.durableRoot(context, download = true).deleteRecursively()
-            SettingsStore.durableRoot(context, download = false).deleteRecursively()
-            prefs.edit().putString("download-path", legacyDownloadRoot.absolutePath)
-                .putString("cache-path", legacyCacheRoot.absolutePath).commit()
-            File(legacyDownloadRoot, "OmniPlayerTasks/ci-retention").mkdirs()
-            File(legacyCacheRoot, "OmniPlayerTasks/ci-retention").mkdirs()
-            File(legacyDownloadRoot, "OmniPlayerTasks/ci-retention/download-marker.dat").writeBytes(byteArrayOf(11, 22, 33, 44))
-            File(legacyCacheRoot, "OmniPlayerTasks/ci-retention/cache-marker.dat").writeBytes(byteArrayOf(55, 66, 77, 88))
-            assertEquals(SettingsStore.durableRoot(context, download = true).canonicalPath, SettingsStore.root(context, download = true).canonicalPath)
-            assertEquals(SettingsStore.durableRoot(context, download = false).canonicalPath, SettingsStore.root(context, download = false).canonicalPath)
-            download.mkdirs(); cache.mkdirs()
-            playlist.apply { parentFile!!.mkdirs(); writeText("#EXTM3U\n#EXTINF:-1,Retention test\nhttps://example.invalid/live.m3u8\n") }
-            prefs.edit().putString("favorite-entries", "reinstall-favorite-marker")
-                .putString("cache-entries", "reinstall-cache-marker")
-                .putString("download-entries", "reinstall-download-marker").commit()
-            assertTrue(UserDataBackup.snapshot(context) > 0)
-        } else if (phase == "verify") {
-            assertEquals("reinstall-favorite-marker", prefs.getString("favorite-entries", null))
-            assertEquals("reinstall-cache-marker", prefs.getString("cache-entries", null))
-            assertEquals("reinstall-download-marker", prefs.getString("download-entries", null))
-            assertNotNull(media.takeIf { it.isFile })
-            assertNotNull(cached.takeIf { it.isFile })
-            assertTrue(playlist.isFile)
-            assertTrue(playlist.readText().contains("Retention test"))
-            assertEquals(listOf<Byte>(11, 22, 33, 44), media.readBytes().toList())
-            assertEquals(listOf<Byte>(55, 66, 77, 88), cached.readBytes().toList())
-            media.delete(); cached.delete()
-            playlist.delete(); playlist.parentFile?.delete()
-            download.delete(); cache.delete()
-            prefs.edit().remove("favorite-entries").remove("cache-entries").remove("download-entries").commit()
-            UserDataBackup.snapshot(context)
-        } else {
-            throw AssertionError("Unknown retention test phase: $phase")
+        val oldDownload = prefs.getString("download-path", null)
+        val oldCache = prefs.getString("cache-path", null)
+        val markerKey = "ci-stable-data-marker"
+        val oldMarker = prefs.getString(markerKey, null)
+        val downloadRoot = SettingsStore.durableRoot(context, download = true)
+        val cacheRoot = SettingsStore.durableRoot(context, download = false)
+        val downloadMarker = File(downloadRoot, "OmniPlayerTasks/stable-path-probe/download.bin")
+        val cacheMarker = File(cacheRoot, "OmniPlayerTasks/stable-path-probe/cache.bin")
+        try {
+            prefs.edit().putString("download-path", downloadRoot.absolutePath)
+                .putString("cache-path", cacheRoot.absolutePath).putString(markerKey, "retained").commit()
+            downloadMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 4, 9, 16)) }
+            cacheMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(2, 8, 18, 32)) }
+            repeat(3) {
+                assertEquals(downloadRoot.canonicalPath, SettingsStore.root(context, download = true).canonicalPath)
+                assertEquals(cacheRoot.canonicalPath, SettingsStore.root(context, download = false).canonicalPath)
+                assertEquals("retained", prefs.getString(markerKey, null))
+                assertEquals(listOf<Byte>(1, 4, 9, 16), downloadMarker.readBytes().toList())
+                assertEquals(listOf<Byte>(2, 8, 18, 32), cacheMarker.readBytes().toList())
+            }
+        } finally {
+            downloadMarker.delete(); cacheMarker.delete()
+            downloadMarker.parentFile?.delete(); cacheMarker.parentFile?.delete()
+            fun restore(key: String, value: String?) {
+                if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
+            }
+            restore("download-path", oldDownload); restore("cache-path", oldCache); restore(markerKey, oldMarker)
         }
     }
 
-    @Test fun defaultBtFoldersAreOutsideAppPrivateExternalFiles() {
+    @Test fun defaultBtFoldersAreInsideOmniPlayerAppDataFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val privateExternal = context.getExternalFilesDir(null)?.canonicalFile
         val downloads = SettingsStore.durableRoot(context, download = true).canonicalFile
         val caches = SettingsStore.durableRoot(context, download = false).canonicalFile
 
-        val sharedRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer").canonicalFile
-        assertEquals(File(sharedRoot, "Downloads").canonicalPath, downloads.path)
-        assertEquals(File(sharedRoot, "Cache").canonicalPath, caches.path)
-        assertFalse(downloads.path.startsWith(privateExternal?.path.orEmpty()))
-        assertFalse(caches.path.startsWith(privateExternal?.path.orEmpty()))
+        assertNotNull("Android/data/<applicationId>/files should be available", privateExternal)
+        assertEquals(File(privateExternal, "Downloads").canonicalPath, downloads.path)
+        assertEquals(File(privateExternal, "Cache").canonicalPath, caches.path)
+        assertTrue(privateExternal!!.path.replace('\\', '/').contains("/Android/data/com.OmniPlayer/files"))
     }
 
     @Test fun recoverySnapshotUsesComOmniPlayerProductFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val marker = "ci-recovery-root-${System.nanoTime()}"
-        val target = File(
-            android.os.Environment.getExternalStorageDirectory(),
-            "Android/media/com.OmniPlayer/Recovery/shared_prefs/player-settings.xml"
-        )
+        val target = File(context.getExternalFilesDir(null) ?: context.filesDir, "Recovery/shared_prefs/player-settings.xml")
         try {
             prefs.edit().putString(marker, "saved").commit()
             assertTrue("preference snapshot should be written", UserDataBackup.snapshot(context) > 0)
-            assertTrue("recovery copy must be inside Android/media/com.OmniPlayer", target.isFile)
+            assertTrue("recovery copy must be inside Android/data/com.OmniPlayer/files", target.isFile)
             assertTrue(target.readText().contains(marker))
         } finally {
             prefs.edit().remove(marker).commit()
