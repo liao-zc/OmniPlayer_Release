@@ -71,7 +71,7 @@ class UserDataRetentionTest {
         val caches = SettingsStore.durableRoot(context, download = false).canonicalFile
 
         if (android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
-            val sharedRoot = File(android.os.Environment.getExternalStorageDirectory(), "OmniPlayer").canonicalFile
+            val sharedRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/OmniPlayer").canonicalFile
             assertTrue(downloads.path.startsWith(File(sharedRoot, "Downloads").canonicalPath))
             assertTrue(caches.path.startsWith(File(sharedRoot, "Cache").canonicalPath))
         } else {

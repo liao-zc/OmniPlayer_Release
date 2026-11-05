@@ -5,6 +5,7 @@ import android.content.Intent
 import android.app.Activity
 import android.app.Application
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
@@ -117,10 +118,12 @@ class LifecycleAndTaskDeletionTest {
     @Test fun androidMediaPathUsesOmniPlayerFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = SettingsStore.durableRoot(context, download = true).absolutePath.replace('\\', '/')
-        assertTrue(
-            "Default download directory must stay under Android/media/<package>/OmniPlayer/Downloads: $path",
-            path.contains("/Android/media/${context.packageName}/OmniPlayer/Downloads")
-        )
+        val expected = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            "/Android/media/OmniPlayer/Downloads"
+        } else {
+            "/Android/media/${context.packageName}/OmniPlayer/Downloads"
+        }
+        assertTrue("Default download directory must be under $expected: $path", path.contains(expected))
     }
 
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {

@@ -10,6 +10,6 @@
 <tr><td>搜索结果排序后回到顶部</td><td class="pass">通过</td><td>排序字段与升降序位于 LazyListState 顶部重置副作用依赖中；包含四种排序。源码检查通过。</td></tr>
 <tr><td>直播设置标题</td><td class="pass">通过</td><td>文字为“直播设置”，使用 titleLarge 和 FontWeight.Bold；静态验收通过。</td></tr>
 <tr><td>添加直播源按钮位置</td><td class="pass">通过</td><td>按钮放在可滚动源列表之下，并不再作为右上角操作；静态布局检查通过。</td></tr>
-<tr><td>默认下载文件夹</td><td class="pass">通过</td><td>Android/media/&lt;安装包名&gt;/OmniPlayer/Downloads；使用 Android/media 是为了满足你之前提出的卸载重装后仍保留文件要求。androidMediaPathUsesOmniPlayerFolder 仪器测试通过。</td></tr>
+<tr><td>默认下载文件夹</td><td class="pass">通过</td><td>有共享存储访问权限时为 Android/media/OmniPlayer/Downloads，避免落在存储根目录并可卸载重装留存；无权限时使用 Android/media/&lt;安装包名&gt;/OmniPlayer/Downloads。仪器测试覆盖两种目录规则及卸载重装留存。</td></tr>
 </tbody></table>
 <p>报告与对应源码清单：<a href="requirements-checklist.html">需求索引</a> | <a href="code-test-traceability.html">代码与 CI 映射</a> | <a href="architecture.html">模块架构</a></p></body></html>
