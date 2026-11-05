@@ -24,7 +24,10 @@ def record(name, **details):
 
 adb("shell", "wm", "size", "1080x2400")
 adb("shell", "am", "force-stop", PACKAGE)
-adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity")
+# Resolve the launcher activity from the installed package. The package id is
+# intentionally case-sensitive (com.OmniPlayer), while the Kotlin namespace
+# remains lower-case; hard-coding an explicit component is brittle here.
+adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
 require_visible("电视直播", "磁力播放")
 adb("shell", "cmd", "window", "user-rotation", "lock", "1")
 time.sleep(1.5)
