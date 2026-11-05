@@ -1,0 +1,73 @@
+package com.omniplayer.network
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class NetworkSite(
+    val id: String,
+    val name: String,
+    val homepage: String,
+    val searchTemplate: String,
+    val enabled: Boolean = true
+) {
+    fun searchUrl(query: String): String = searchTemplate.replace(
+        "{query}", Uri.encode(query).replace("+", "%20")
+    )
+}
+
+object NetworkSites {
+    val defaults = listOf(
+        NetworkSite("iqiyi", "爱奇艺", "https://www.iqiyi.com/", "https://so.iqiyi.com/so/q_{query}"),
+        NetworkSite("tencent", "腾讯视频", "https://v.qq.com/", "https://v.qq.com/x/search/?q={query}"),
+        NetworkSite("youku", "优酷", "https://youku.com/", "https://so.youku.com/search_video/q_{query}"),
+        NetworkSite("mango", "芒果TV", "https://www.mgtv.com/", "https://so.mgtv.com/so?k={query}"),
+        NetworkSite("bilibili", "bilibili", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}"),
+        NetworkSite("1905", "1905", "https://vip.1905.com/", "https://vip.1905.com/search/?q={query}"),
+        NetworkSite("ixigua", "西瓜视频", "https://www.ixigua.com/", "https://www.ixigua.com/search/{query}/")
+    )
+
+    fun load(context: Context): List<NetworkSite> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SITES, null)
+            ?: return defaults
+        return runCatching {
+            val json = JSONArray(raw)
+            (0 until json.length()).map { i -> json.getJSONObject(i).toSite() }
+                .filter { it.id.isNotBlank() && it.isHttp(it.homepage) && it.isHttp(it.searchTemplate.replace("{query}", "test")) }
+        }.getOrDefault(defaults)
+    }
+
+    fun save(context: Context, sites: List<NetworkSite>) {
+        val json = JSONArray()
+        sites.forEach { site -> json.put(JSONObject().put("id", site.id).put("name", site.name).put("home", site.homepage).put("search", site.searchTemplate).put("enabled", site.enabled)) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SITES, json.toString()).apply()
+    }
+
+    fun selected(context: Context): String {
+        val enabled = load(context).filter { it.enabled }
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
+        return enabled.firstOrNull { it.id == saved }?.id ?: enabled.firstOrNull()?.id ?: defaults.first().id
+    }
+    fun select(context: Context, id: String) {
+        require(load(context).any { it.id == id && it.enabled }) { "所选视频网站不存在或已停用" }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
+    }
+    fun downloadTree(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DOWNLOAD_TREE, null)
+    fun setDownloadTree(context: Context, value: String?) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DOWNLOAD_TREE, value).apply()
+    fun addHistory(context: Context, query: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val history = (prefs.getString(KEY_HISTORY, "") ?: "").split('\n').filter { it.isNotBlank() && it != query }
+        prefs.edit().putString(KEY_HISTORY, (listOf(query) + history).take(50).joinToString("\n")).apply()
+    }
+    fun history(context: Context): List<String> = (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HISTORY, "") ?: "").split('\n').filter(String::isNotBlank)
+    fun clearHistory(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_HISTORY).apply()
+
+    private fun JSONObject.toSite() = NetworkSite(getString("id"), getString("name"), getString("home"), getString("search"), optBoolean("enabled", true))
+    private fun NetworkSite.isHttp(value: String): Boolean = value.startsWith("https://", true) || value.startsWith("http://", true)
+    private const val PREFS = "network-player-settings"
+    private const val KEY_SITES = "sites"
+    private const val KEY_SELECTED = "selected-site"
+    private const val KEY_HISTORY = "search-history"
+    private const val KEY_DOWNLOAD_TREE = "download-tree-uri"
+}

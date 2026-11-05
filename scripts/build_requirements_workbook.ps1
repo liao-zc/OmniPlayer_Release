@@ -133,6 +133,13 @@ $requirements += [pscustomobject]@{ ID='V17'; 模块='任务管理'; 功能点='
 $requirements += [pscustomobject]@{ ID='V18'; 模块='任务管理'; 功能点='下载任务图标暂停与继续'; 最新需求简述='点击下载图标可暂停当前任务；任务暂停后点击同一下载图标可继续当前任务；图标状态与实际任务状态保持同步。'; 关联测试ID='CI-38'; 验收边界='验证点击事件实际调用暂停或继续任务操作并更新任务状态' }
 $requirements += [pscustomobject]@{ ID='V19'; 模块='任务管理'; 功能点='单条和批量删除立即刷新'; 最新需求简述='确认单条删除后对应任务立即从列表消失；确认勾选删除后所有选中任务立即从列表消失；排序缓存及周期刷新不得继续显示已删除任务。'; 关联测试ID='CI-39'; 验收边界='覆盖图标删除和多选删除两种路径，并验证同一可观察列表对象更新后的排序快照变化' }
 $requirements += [pscustomobject]@{ ID='V20'; 模块='稳定性'; 功能点='启动恢复不阻塞主页'; 最新需求简述='重新打开软件时，主页不显示“正在恢复下载记录和存储目录”弹窗；任务与存储恢复在后台执行；恢复失败不弹窗阻止使用主页。'; 关联测试ID='CI-46'; 验收边界='检查启动提示已移除；启动和Activity重建仪器回归验证主页可用' }
+$requirements += [pscustomobject]@{ ID='N01'; 模块='网络播放'; 功能点='独立主页入口'; 最新需求简述='主页显示网络播放入口；网站导航由 network 独立模块负责；磁播任务和直播源状态不受网站切换影响。'; 关联测试ID='CI-74'; 验收边界='主页入口与 Gradle 模块边界静态检查' }
+$requirements += [pscustomobject]@{ ID='N02'; 模块='网络播放'; 功能点='默认视频网站'; 最新需求简述='默认站点包含爱奇艺；默认站点包含腾讯视频；默认站点包含优酷；默认站点包含芒果TV；默认站点包含bilibili；默认站点包含1905；默认站点包含西瓜视频；无搜索词时打开当前站点首页。'; 关联测试ID='CI-74'; 验收边界='默认站点地址、选择状态及首页导航静态检查' }
+$requirements += [pscustomobject]@{ ID='N03'; 模块='网络播放'; 功能点='网站搜索与历史'; 最新需求简述='搜索栏可向当前站点提交关键词；搜索结果由对应站点展示；最近50条关键词按时间倒序保存；可从历史重新搜索；可清空网络播放搜索历史。'; 关联测试ID='CI-74'; 验收边界='搜索地址模板、历史上限、回填和清理静态检查' }
+$requirements += [pscustomobject]@{ ID='N04'; 模块='网络播放设置'; 功能点='视频网站管理'; 最新需求简述='可选择已启用网站；可新增自定义网站；可编辑网站名称、首页和搜索模板；可启用或停用网站；可删除自定义网站；至少保留一个启用网站。'; 关联测试ID='CI-74'; 验收边界='网站配置保存和启用边界静态检查' }
+$requirements += [pscustomobject]@{ ID='N05'; 模块='网络播放'; 功能点='网站与直链播放'; 最新需求简述='视频网站内容在原站网页中播放并沿用用户站点登录；用户可访问的常见直链视频可交给 Media3 播放器；直链播放器显示播放、暂停和进度拖动控件；不执行绕过会员或 DRM 的解析脚本。'; 关联测试ID='CI-74'; 验收边界='WebView 正常导航、直链播放器构建及解析限制静态检查；各站点登录播放需设备验收' }
+$requirements += [pscustomobject]@{ ID='N06'; 模块='网络播放设置'; 功能点='下载位置'; 最新需求简述='可选择网络播放文件下载文件夹；网页明确发起的普通文件下载保存至选择目录；未选择目录时使用 OmniPlayer 应用专属目录。'; 关联测试ID='CI-74'; 验收边界='SAF 目录保存和下载目标静态检查；真实站点下载需设备验收' }
+$requirements += [pscustomobject]@{ ID='N07'; 模块='产品与通用'; 功能点='全局网络播放设置入口'; 最新需求简述='主页全局设置包含网络播放设置入口；网站设置与磁播、直播设置分别保存。'; 关联测试ID='CI-74'; 验收边界='全局入口和独立偏好存储静态检查' }
 
 $testsText = @'
 测试ID|模块|入口/测试|检查内容|CI执行位置|类型与边界
@@ -218,6 +225,7 @@ Add-CiRow 'CI-70' '移除旧搜索源' 'SearchEngineStoreTest; SearchEngineSetti
 Add-CiRow 'CI-71' '本机读取延迟' 'TorrentSession.PIECE_FINISHED; TorrentTasks; TorrentFileDataSource; TorrentHttpStream' '校验完成事件唤醒读取等待；事件丢失后不迟于 50 ms 重查；回环读取块为 256 KiB；未校验数据不得读取。' 'verify_torrent_speed_config.py + connectedDebugAndroidTest' '事件可唤醒播放器，校验数据和回退检查均正确'
 Add-CiRow 'CI-72' '任务车道和 Peer 发现' 'TorrentTasks.schedule; trimCaches; TorrentSessionOptions; cancel' '下载车道使用 maxDownloads；播放/缓存车道和缓存淘汰使用 maxCaches；低供给时每 6 秒发现 Peer；会话状态文件按种子隔离并在彻底删除任务时清理；无调度状态变化时不重复持久化。' 'verify_torrent_tuning.py + connectedDebugAndroidTest' '缓存并发设置生效，任务间会话状态互不覆盖，删除任务清除状态文件，稳定调度周期不重复写任务库'
 Add-CiRow 'CI-73' '直播源设置按钮样式' 'IptvSettingsActivity; verify_current_iptv_settings.py' '添加和保存按钮同为浅青绿 tonal 样式；高度 44 dp；文本颜色与按钮样式协调。' 'verify_current_iptv_settings.py + verify_live_settings_ui.py' '界面截图确认按钮比当前小且底色更浅'
+Add-CiRow 'CI-74' '网络播放 feature' 'scripts/verify_network_feature.py; network library; NetworkHomeActivity; NetworkSettingsActivity; NetworkPlayerActivity' '检查独立主页入口、七个默认站点、站内搜索和50条历史、网站配置、直链播放、下载路径与解析限制边界。' 'library.yml 静态验收 + network/app Kotlin 编译' '静态代码路径可验证；站点实机播放和下载需设备网络验收'
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {

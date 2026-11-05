@@ -2,6 +2,7 @@ package com.omniplayer
 import com.omniplayer.core.*
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
+import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.settings.*
 
 import android.content.Intent
@@ -435,6 +436,12 @@ class MainActivity : ComponentActivity() {
                                         Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
                                         }
                                     }
+                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text("🌐", fontSize = 34.sp)
+                                            Column { Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodyMedium) }
+                                        }
+                                    }
                                 }
                                 else {
                                     Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -447,6 +454,12 @@ class MainActivity : ComponentActivity() {
                                         Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                             Text("🧲", fontSize = 38.sp)
                                             Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
+                                        }
+                                    }
+                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                            Text("🌐", fontSize = 38.sp)
+                                            Column { Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodyMedium) }
                                         }
                                     }
                                 }

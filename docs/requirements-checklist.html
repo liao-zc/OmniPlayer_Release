@@ -1,1 +1,11 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>OmniPlayer v0.4.44 需求与 CI 点检</title></head><body><h1>OmniPlayer v0.4.44 需求与 CI 点检</h1><p>历史需求明细及逐点验收标准见<a href="需求清单与CI测试集.xlsx">工作簿</a>。当前有 119 条需求、404 个单点测试、17 个模块 Sheet、73 个 CI 组。</p><table border="1" cellpadding="6"><tr><th>本轮功能</th><th>CI</th><th>验收结果</th></tr><tr><td>下载和缓存并发上限独立；缓存清理按缓存上限执行</td><td>CI-72</td><td>通过：源码检查及任务策略回归</td></tr><tr><td>低供给时 6 秒重查 Peer</td><td>CI-72</td><td>通过：源码检查</td></tr><tr><td>每个种子隔离 DHT 状态；删除任务时清理状态文件</td><td>CI-72</td><td>通过：源码检查</td></tr><tr><td>校验分片完成事件唤醒播放器读取</td><td>CI-71</td><td>通过：事件回调、等待通知、50 ms 回退检查源码验证</td></tr><tr><td>直播源按钮颜色和尺寸</td><td>CI-73</td><td>通过：浅青绿、44 dp、按钮样式一致</td></tr><tr><td>完整验证</td><td>Gradle、UI 回归、GitHub CI</td><td>本机 77 项仪器测试通过；远端 CI 与发布状态见点检报告</td></tr></table><p><a href="report.html">本轮报告</a> | <a href="code-test-traceability.html">代码映射</a></p></body></html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 功能点检清单</title></head>
+<body><h1>OmniPlayer 功能点检清单</h1>
+<p>历史需求明细及逐点验收标准见<a href="需求清单与CI测试集.xlsx">工作簿</a>。当前有126条需求、435个单点测试、19个模块页、74个CI组。</p>
+<table border="1" cellpadding="6"><tr><th>本轮功能</th><th>CI</th><th>验收结果</th></tr>
+<tr><td>网络播放独立 feature、主页入口和全局设置入口</td><td>CI-74</td><td>通过：模块边界及入口静态检查。</td></tr>
+<tr><td>七个默认网站、站内搜索与搜索历史</td><td>CI-74</td><td>通过：站点地址、搜索模板、历史上限和交互源码检查；实站搜索待设备验收。</td></tr>
+<tr><td>网站设置和下载目录</td><td>CI-74</td><td>通过：站点增删改启停、SAF 目录及默认目录静态检查；真实网站下载待设备验收。</td></tr>
+<tr><td>网站播放与普通直链播放</td><td>CI-74</td><td>通过：WebView 和 Media3 编译；各站登录、DRM 和机型播放待设备验收。</td></tr>
+<tr><td>会员解析脚本</td><td>—</td><td>未实现：会员内容由视频网站官方播放器处理；本应用不执行规避会员、DRM 或访问限制的脚本。</td></tr>
+</table><p><a href="report.html">功能点检报告</a> | <a href="architecture.html">软件架构</a></p></body></html>

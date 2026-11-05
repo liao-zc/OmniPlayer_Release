@@ -2,6 +2,7 @@ package com.omniplayer.settings
 import com.omniplayer.core.*
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
+import com.omniplayer.network.NetworkSettingsActivity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -156,6 +157,7 @@ class SettingsActivity : ComponentActivity() {
                         "menu" -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SettingCategory("直播设置", "直播源管理", onClick = { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) })
                             SettingCategory("磁播设置", "存储位置 · 搜索源 · 并发任务", onClick = { section = "magnet" })
+                            SettingCategory("网络播放设置", "视频网站 · 下载目录", onClick = { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) })
                             SettingCategory("通用设置", "字体 · 背景颜色", onClick = { section = "general" })
                             SettingCategory("软件说明", "版本与更新时间", onClick = { section = "about" })
                         }
