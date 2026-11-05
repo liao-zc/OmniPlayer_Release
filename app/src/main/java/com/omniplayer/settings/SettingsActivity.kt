@@ -79,7 +79,7 @@ class SettingsActivity : ComponentActivity() {
                 var updateRelease by remember { mutableStateOf<AppUpdater.Release?>(null) }
                 var updateStatus by remember { mutableStateOf("") }
                 var checkingUpdate by remember { mutableStateOf(false) }
-                var autoUpdate by remember { mutableStateOf(prefs.getBoolean("auto-update-check", false)) }
+                var autoUpdate by remember { mutableStateOf(prefs.getBoolean("auto-update-check", true)) }
                 val updateScope = rememberCoroutineScope()
                 val entrySection = intent.getStringExtra("section") ?: "menu"
                 var section by remember { mutableStateOf(entrySection) }

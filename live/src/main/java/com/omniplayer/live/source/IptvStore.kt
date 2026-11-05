@@ -28,6 +28,11 @@ object IptvStore {
     private const val WATCH_ROWS = "watch-history"
     private const val PLAYLIST_CACHE_PREFIX = "playlist-cache-"
 
+    fun isValidChannel(channel: IptvChannel): Boolean = channel.name.isNotBlank() &&
+        (channel.url.startsWith("https://", true) || channel.url.startsWith("http://", true))
+
+    fun needsInitialPlaylistRefresh(channels: List<IptvChannel>): Boolean = channels.none(::isValidChannel)
+
     fun watchHistory(context: Context): List<IptvWatch> = runCatching {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(WATCH_ROWS, "[]"))
         buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
@@ -69,7 +74,10 @@ object IptvStore {
 
     fun saveSources(context: Context, sources: List<IptvSource>) {
         val rows = JSONArray()
-        sources.filter { it.name.isNotBlank() && (it.url.startsWith("https://", true) || it.url.startsWith("http://", true) || it.url.startsWith("file:", true)) }.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("url", it.url.trim())) }
+        sources.filter { source ->
+            val url = source.url.trim()
+            source.name.isNotBlank() && (url.startsWith("https://", true) || url.startsWith("http://", true) || url.startsWith("file:", true) || (!url.contains("://") && java.io.File(url).isFile))
+        }.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("url", it.url.trim())) }
         context.getSharedPreferences(PREFS, 0).edit().putString("sources", rows.toString()).apply()
     }
 

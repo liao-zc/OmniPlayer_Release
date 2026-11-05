@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     val updatePrefs = SettingsStore.prefs(this@MainActivity)
                     while (true) {
-                        if (updatePrefs.getBoolean("auto-update-check", false) && !UpdatePromptGate.promptedThisProcess) {
+                        if (updatePrefs.getBoolean("auto-update-check", true) && !UpdatePromptGate.promptedThisProcess) {
                             runCatching { withContext(Dispatchers.IO) { AppUpdater.latest(this@MainActivity) } }
                                 .onSuccess { release ->
                                     if (release != null) {

@@ -5,8 +5,11 @@ import java.net.URL
 
 object IptvPlaylistRepository {
     fun fetch(url: String): String {
-        if (url.startsWith("file:", true)) {
-            return java.io.File(java.net.URI(url)).readText(Charsets.UTF_8)
+        if (url.startsWith("file:", true) || !url.contains("://")) {
+            val file = if (url.startsWith("file:", true)) java.io.File(java.net.URI(url)) else java.io.File(url)
+            require(file.isFile && file.canRead()) { "无法读取本地播放列表：$url" }
+            require(file.length() <= 80L * 1024 * 1024) { "播放列表超过 80 MB" }
+            return file.readText(Charsets.UTF_8)
         }
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000

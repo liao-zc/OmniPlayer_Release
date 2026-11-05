@@ -28,11 +28,12 @@ jobs:
           python3 scripts/verify_v0438.py
           python3 scripts/verify_v0434.py
           python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_revision.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
+          python3 scripts/verify_current_iptv_settings.py
           python3 scripts/verify_current_revision.py
           python3 scripts/verify_v0430.py
           python3 scripts/verify_cache_replay_rotation.py
@@ -162,6 +163,7 @@ jobs:
             0.4.26) NOTES='细化功能需求的逐项验收用例；新增磁力播放器全屏手势，左滑后退、右滑前进、单击暂停或恢复，并加入手势策略仪器回归。' ;;
             0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
             0.4.41) NOTES='新应用包名为 com.OmniPlayer；下载与播放数据默认保存于 Android/data/com.OmniPlayer/files；旧包名数据不迁移，后续同包升级保留用户数据。' ;;
+            0.4.42) NOTES='调整直播设置标题为左对齐，统一添加与保存直播源按钮样式；手机选择 M3U 文件后立即解析频道并使用原文件路径；直播列表为空或无有效频道时进入页面自动刷新；自动检查更新默认开启。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

@@ -16,7 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.io.File
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class IptvSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,11 +30,12 @@ class IptvSettingsActivity : ComponentActivity() {
                 var message by remember { mutableStateOf("") }
                 var showFileBrowser by remember { mutableStateOf(false) }
                 var selectedSourceIndex by remember { mutableIntStateOf(-1) }
+                var parsingFile by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text("\u76f4\u64ad\u8bbe\u7f6e", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Spacer(Modifier.width(48.dp))
+                        Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     Text("配置多个 M3U / M3U8 播放列表。默认源可直接编辑；保存后在直播页切换来源。", style = MaterialTheme.typography.bodySmall)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -40,19 +44,19 @@ class IptvSettingsActivity : ComponentActivity() {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(source.name, { value -> entries = entries.toMutableList().also { it[index] = it[index].copy(name = value) } }, Modifier.fillMaxWidth(), label = { Text("直播源名称") }, singleLine = true)
                                     OutlinedTextField(source.url, { value -> entries = entries.toMutableList().also { it[index] = it[index].copy(url = value) } }, Modifier.fillMaxWidth(), label = { Text("M3U / M3U8 地址") })
-                                    OutlinedButton(onClick = { selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth()) { Text("选择手机中的 M3U 文件") }
+                                    OutlinedButton(onClick = { selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
                                     if (entries.size > 1) TextButton(onClick = { entries = entries.toMutableList().also { it.removeAt(index) } }) { Text("删除此直播源") }
                                 }
                             }
                         }
                     }
-                    OutlinedButton(onClick = { entries = (entries + IptvSource("\u65b0\u76f4\u64ad\u6e90", "https://")).toMutableList() }, Modifier.fillMaxWidth()) { Text("\u6dfb\u52a0\u76f4\u64ad\u6e90") }
+                    Button(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("添加直播源") }
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = {
-                        val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://") || it.url.startsWith("http://") || it.url.startsWith("file:")) }
+                        val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://", true) || it.url.startsWith("http://", true) || it.url.startsWith("file:", true) || (!it.url.contains("://") && java.io.File(it.url).isFile)) }
                         if (valid.isEmpty()) message = "至少需要一个有效的 HTTP(S) 或本地文件直播源"
                         else { IptvStore.saveSources(this@IptvSettingsActivity, valid); message = "已保存 ${valid.size} 个直播源" }
-                    }, Modifier.fillMaxWidth().height(52.dp)) { Text("保存直播源") }
+                    }, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("保存直播源") }
                     Text(message, Modifier.padding(top = 8.dp))
                 }
                 if (showFileBrowser) DeviceFileBrowserDialog(
@@ -61,17 +65,29 @@ class IptvSettingsActivity : ComponentActivity() {
                     initialDirectory = android.os.Environment.getExternalStorageDirectory(),
                     onDismiss = { showFileBrowser = false; selectedSourceIndex = -1 },
                     onSelected = { picked ->
-                        runCatching {
-                            val folder = File(filesDir, "iptv-sources").apply { mkdirs() }
-                            val target = File(folder, "playlist-${System.currentTimeMillis()}.${picked.extension.lowercase()}")
-                            picked.inputStream().buffered().use { input -> target.outputStream().buffered().use({ output -> input.copyTo(output) }) }
-                            entries = entries.toMutableList().also { rows ->
-                                if (selectedSourceIndex in rows.indices) rows[selectedSourceIndex] = rows[selectedSourceIndex].copy(url = target.toURI().toString())
+                        val targetIndex = selectedSourceIndex
+                        parsingFile = true
+                        scope.launch {
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val body = IptvPlaylistRepository.fetch(picked.absolutePath)
+                                    IptvStore.parseM3u(body, picked.name)
+                                }
                             }
-                            showFileBrowser = false
-                            selectedSourceIndex = -1
-                            message = "已导入 ${picked.name}"
-                        }.onFailure { message = "导入失败：${it.localizedMessage ?: "无法读取文件"}" }
+                            parsingFile = false
+                            result.onSuccess { channels ->
+                                if (channels.isEmpty()) {
+                                    message = "未解析到有效频道，请检查 M3U 文件内容"
+                                } else if (targetIndex in entries.indices) {
+                                    entries = entries.toMutableList().also { rows -> rows[targetIndex] = rows[targetIndex].copy(url = picked.absolutePath) }
+                                    showFileBrowser = false
+                                    selectedSourceIndex = -1
+                                    message = "已解析 ${channels.size} 个频道，地址已设为 ${picked.absolutePath}"
+                                } else {
+                                    message = "直播源已变化，请重新选择要导入的直播源"
+                                }
+                            }.onFailure { message = "解析失败：${it.localizedMessage ?: "无法读取 M3U 文件"}" }
+                        }
                     }
                 )
             }

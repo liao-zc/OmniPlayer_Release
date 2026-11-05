@@ -1,0 +1,38 @@
+"""Acceptance checks for the current IPTV settings and first-entry refresh changes."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+settings = read("live/src/main/java/com/omniplayer/live/settings/IptvSettingsActivity.kt")
+activity = read("live/src/main/java/com/omniplayer/live/channels/IptvActivity.kt")
+repository = read("live/src/main/java/com/omniplayer/live/source/IptvPlaylistRepository.kt")
+store = read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt")
+global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
+main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
+test = read("app/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt")
+
+checks = {
+    "live settings title follows the back button at the left edge": 'Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically)' in settings and 'Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)' in settings and "Arrangement.SpaceBetween" not in settings,
+    "add and save source buttons share filled style, width, and height": 'Button(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, Modifier.fillMaxWidth().height(52.dp)' in settings and '}, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("保存直播源") }' in settings,
+    "selected M3U file is parsed immediately and its original path is shown as the source address": 'IptvPlaylistRepository.fetch(picked.absolutePath)' in settings and 'IptvStore.parseM3u(body, picked.name)' in settings and 'copy(url = picked.absolutePath)' in settings and "playlist-${System.currentTimeMillis()}" not in settings,
+    "playlist repository reads a direct local path and validates readable files": 'url.startsWith("file:", true) || !url.contains("://")' in repository and 'file.isFile && file.canRead()' in repository,
+    "direct local playlist paths are retained by source persistence": '(!url.contains("://") && java.io.File(url).isFile)' in store,
+    "a live page refreshes on entry only when its cached playlist has no valid channel": 'IptvStore.needsInitialPlaylistRefresh(channels)' in activity and 'if (IptvStore.needsInitialPlaylistRefresh(channels)) loadPlaylist()' in activity and 'fun needsInitialPlaylistRefresh(channels: List<IptvChannel>): Boolean' in store and 'emptyOrInvalidCachedPlaylistRequiresAnInitialRefresh' in test and 'validCachedPlaylistDoesNotRequireAnInitialRefresh' in test,
+    "new installations default automatic update checks to enabled": 'getBoolean("auto-update-check", true)' in global_settings and 'getBoolean("auto-update-check", true)' in main,
+    "a saved automatic update choice overrides the default": 'prefs.edit().putBoolean("auto-update-check", it).apply()' in global_settings,
+    "instrumentation covers parsing from the original selected-file path": 'loadsPlaylistFromTheSelectedPhoneFilePath' in test and 'IptvPlaylistRepository.fetch(file.absolutePath)' in test,
+}
+
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + name)
+failed = [name for name, passed in checks.items() if not passed]
+report = ROOT / "manual-shots" / "current-iptv-settings-verification.json"
+report.parent.mkdir(parents=True, exist_ok=True)
+report.write_text(json.dumps([{"check": name, "passed": passed} for name, passed in checks.items()], ensure_ascii=False, indent=2), encoding="utf-8")
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))
+print(f"PASS | {len(checks)} IPTV settings acceptance checks")

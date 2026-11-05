@@ -26,6 +26,7 @@ M25|磁播设置|更新入口归一|磁播设置页面不显示重复的软件�
 M26|内容管理|删除任务彻底清理|确认删除并选择清除本机文件后，删除选中文件及空目录；最后一个已选文件被删除时同时清除任务、种子元数据、节点记录和下载历史。|CI-43|本地文件树和持久化记录仪器测试
 M27|磁力播放|磁播设置图标|磁力播放右上角使用齿轮图标；图标样式与电视直播一致且可打开磁播设置。|CI-44|图标与点击行为源码检查
 G16|产品与通用|设置标题样式|设置页面“设置”标题使用粗体。|CI-45|标题样式源码检查和模拟器截图
+G17|产品与通用|自动更新默认开启|新安装时自动检查更新开关默认打开；用户主动关闭后的选择仍保留。|CI-69|检查设置默认值与显式关闭状态保存
 L01|电视直播|默认直播源|默认使用 testingcf IPTV_ALL；iptv-org 保留为非默认备用源。|CI-08|源码有默认项；实站质量未验证
 L02|电视直播|多源管理|可添加多个直播源；可编辑和删除直播源；可切换直播源；可直接输入或粘贴源地址；可选择手机内的 M3U 文件导入。|CI-08|源码有设置入口；文件选择设备测试待 CI
 L03|电视直播|切源刷新与记忆|切换源后立即刷新列表；再次进入恢复上次选择。|CI-08,CI-09|源码有状态持久化；设备回归待执行
@@ -38,6 +39,10 @@ L09|电视直播|收藏管理|可收藏频道；可取消收藏频道；收藏�
 L10|电视直播|观看历史|记录观看频道；可单条、多条或全部清除；源删除不抹掉历史记录。|CI-08,CI-12|已有历史仪器测试；界面操作待 CI
 L11|电视直播|失效入口处理|不显示失效的画中画按钮；功能入口必须可用且不可遮挡播放操作。|CI-09|静态按钮检查；真实画中画不列为已验证
 L12|电视直播|直播控制台尺寸与贴合|控制栏宽度受实际视频画面边界约束；全屏时根据视频宽高比居中适配，控制栏不伸出画面；控制栏保持紧凑高度并以轻量半透明方式叠加在视频底部。|CI-25|宽高比布局静态回归及播放器界面截图
+L13|电视直播|设置标题左对齐|“直播设置”标题紧跟返回按钮显示在左侧；标题不居中。|CI-65|标题栏布局静态检查
+L14|电视直播|底部操作按钮统一|“添加直播源”和“保存直播源”使用相同按钮风格；两者字体样式和高度一致。|CI-66|按钮类型、修饰符和尺寸静态检查
+L15|电视直播|手机M3U文件导入|选择手机 M3U 文件后立即解析频道；解析成功后地址字段显示所选文件的原始路径；使用该路径仍可重新读取并解析频道。|CI-67|受控本地M3U仪器测试与地址字段源码检查
+L16|电视直播|空频道列表自动刷新|打开直播页时若当前源没有有效频道列表，自动按当前直播源加载；存在有效列表时不自动刷新。|CI-68|无效缓存触发加载的源码检查及设备回归
 S01|磁力搜索|搜索引擎配置|保留现有源；移除美剧迷；默认 BDFlix；支持自定义、编辑、删除，最多 10 个。|CI-03,CI-05|设置迁移测试已配置；待 CI
 S02|磁力搜索|站点专属解析|dobt、BD、Pomo、HDZU 等按各自 DOM 解析，不用一个通用规则代替所有站点。|CI-03|WebView 夹具有覆盖；实站访问另记
 S03|磁力搜索|实际资源字段|每条结果显示磁力对应的真实文件名；每条结果显示准确文件大小；每条结果显示资源格式；每条结果显示发布日期或做种日期；每条结果显示可获取的热度；每条结果显示可获取的文件数；每条结果显示对应磁力链接。|CI-03|解析夹具覆盖部分字段；需逐源补齐
@@ -200,6 +205,11 @@ Add-CiRow 'CI-61' (U '\u65b0 App \u5b89\u88c5') 'app/build.gradle.kts; verify_us
 Add-CiRow 'CI-62' (U '\u9ed8\u8ba4\u4e0b\u8f7d\u8def\u5f84') 'LifecycleAndTaskDeletionTest; SettingsStore.durableRoot' (U '\u9ed8\u8ba4\u4e0b\u8f7d\u76ee\u5f55\u4e3a Android/data/com.OmniPlayer/files/Downloads\uff0c\u4e14\u7531\u5f53\u524d applicationId \u63d0\u4f9b\u3002') 'connectedDebugAndroidTest + verify_user_data_retention.py' (U '\u8bbe\u5907\u8def\u5f84\u65ad\u8a00\u4e0e\u9759\u6001\u6821\u9a8c')
 Add-CiRow 'CI-63' (U '\u7528\u6237\u6570\u636e\u9ed8\u8ba4\u4f4d\u7f6e') 'UserDataRetentionTest; SettingsStore; UserDataBackup' (U '\u7f13\u5b58\u548c\u6062\u590d\u526f\u672c\u5747\u4f4d\u4e8e Android/data/com.OmniPlayer/files \u76ee\u5f55\u5185\u3002') 'connectedDebugAndroidTest + verify_user_data_retention.py' (U '\u8def\u5f84\u4e00\u81f4\u6027\u68c0\u67e5')
 Add-CiRow 'CI-64' (U '\u540c\u5305\u540d\u5347\u7ea7') 'app/build.gradle.kts; AppUpdater' (U '\u540e\u7eed\u7248\u672c\u4fdd\u6301 com.OmniPlayer \u5305\u540d\uff1b\u540c\u5305\u540d\u5b89\u88c5\u66f4\u65b0\u540e\u4fdd\u7559 Android/data \u5e94\u7528\u4e13\u5c5e\u6587\u4ef6\u548c\u5185\u90e8\u8bbe\u7f6e\u3002') 'version/package static regression + updater test' (U '\u5305\u540d\u4e0d\u53d8\u4e14\u5347\u7ea7\u65f6\u4e0d\u5220\u6570\u636e')
+Add-CiRow 'CI-65' (U '\u76f4\u64ad\u8bbe\u7f6e\u6807\u9898') 'scripts/verify_current_iptv_settings.py; scripts/verify_live_settings_ui.py; IptvSettingsActivity' (U '\u76f4\u64ad\u8bbe\u7f6e\u6807\u9898\u7d27\u8ddf\u8fd4\u56de\u6309\u94ae\u5de6\u5bf9\u9f50\uff0c\u4e0d\u5728\u5c4f\u5e55\u4e2d\u592e\u3002') 'library.yml static checks + emulator UI bounds' (U '\u68c0\u67e5\u6807\u9898\u680f\u6c34\u5e73\u6392\u5217\u4e0e\u53d6\u6d88\u7a7a\u95f4\u5747\u5206\u5e03\u5e03\u5c40')
+Add-CiRow 'CI-66' (U '\u76f4\u64ad\u6e90\u6309\u94ae') 'scripts/verify_current_iptv_settings.py; scripts/verify_live_settings_ui.py; IptvSettingsActivity' (U '\u6dfb\u52a0\u76f4\u64ad\u6e90\u548c\u4fdd\u5b58\u76f4\u64ad\u6e90\u7684\u6309\u94ae\u98ce\u683c\u3001\u6587\u5b57\u6837\u5f0f\u3001\u5bbd\u5ea6\u4e0e\u9ad8\u5ea6\u4e00\u81f4\u3002') 'library.yml static checks + emulator UI bounds' (U '\u6309\u94ae\u7c7b\u578b\u3001\u4fee\u9970\u7b26\u548c\u6587\u5b57\u5c5e\u6027\u76f8\u540c')
+Add-CiRow 'CI-67' (U '\u624b\u673a M3U \u5bfc\u5165') 'IptvPlaylistParserTest; scripts/verify_current_iptv_settings.py; IptvPlaylistRepository' (U '\u9009\u62e9\u624b\u673a\u4e2d\u7684 M3U \u6587\u4ef6\u540e\u81ea\u52a8\u89e3\u6790\uff1b\u5730\u5740\u5b57\u6bb5\u4fdd\u5b58\u6240\u9009\u6587\u4ef6\u7684\u539f\u59cb\u8def\u5f84\uff1b\u6b64\u8def\u5f84\u53ef\u518d\u6b21\u8bfb\u53d6\u3002') 'connectedDebugAndroidTest + library.yml static checks' (U '\u4eea\u5668\u7528\u4f8b\u5728\u53d7\u63a7\u6587\u4ef6\u8def\u5f84\u4e2d\u8bfb\u53d6\u548c\u89e3\u6790\u9891\u9053\u540d\u79f0')
+Add-CiRow 'CI-68' (U '\u76f4\u64ad\u9996\u6b21\u52a0\u8f7d') 'scripts/verify_current_iptv_settings.py; IptvActivity; IptvPlaylistParserTest' (U '\u5f53\u9009\u4e2d\u6e90\u6ca1\u6709\u4efb\u4f55\u6709\u6548\u9891\u9053\u7f13\u5b58\u65f6\uff0c\u6253\u5f00\u76f4\u64ad\u9875\u81ea\u52a8\u8bf7\u6c42\u5f53\u524d\u6e90\uff1b\u6709\u6548\u9891\u9053\u4fdd\u6301\u4e0d\u81ea\u52a8\u5237\u65b0\u3002') 'connectedDebugAndroidTest + library.yml static checks' (U '\u7a7a\u5217\u8868\u3001\u65e0\u6548 URL \u548c\u6709\u6548\u7f13\u5b58\u5206\u652f\u6d4b\u8bd5')
+Add-CiRow 'CI-69' (U '\u81ea\u52a8\u66f4\u65b0\u9ed8\u8ba4\u503c') 'scripts/verify_current_iptv_settings.py; scripts/verify_live_settings_ui.py; SettingsActivity; MainActivity' (U '\u65b0\u5b89\u88c5\u7684\u81ea\u52a8\u66f4\u65b0\u5f00\u5173\u9ed8\u8ba4\u4e3a\u6253\u5f00\uff1b\u7528\u6237\u4e3b\u52a8\u5173\u95ed\u540e\u91cd\u542f\u4ecd\u4fdd\u6301\u5173\u95ed\u3002') 'library.yml static checks + emulator UI bounds' (U '\u8bbe\u7f6e\u4e0e\u4e3b\u9875\u66f4\u65b0\u63d0\u793a\u90fd\u4f7f\u7528\u540c\u4e00\u4e2a\u9ed8\u8ba4\u503c')
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {

@@ -76,7 +76,7 @@ class IptvActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var sources by remember { mutableStateOf(IptvStore.sources(context)) }
                 var selectedSource by remember { mutableStateOf(IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()) }
-                var channels by remember { mutableStateOf(sources.firstOrNull { it.name == selectedSource }?.let { IptvStore.cachedPlaylist(context, it.url) }.orEmpty()) }
+                var channels by remember { mutableStateOf(sources.firstOrNull { it.name == selectedSource }?.let { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) }.orEmpty()) }
                 var loading by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var group by remember { mutableStateOf("全部") }
@@ -113,6 +113,10 @@ class IptvActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(Unit) {
+                    if (IptvStore.needsInitialPlaylistRefresh(channels)) loadPlaylist()
+                }
+
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
                         val latest = IptvStore.sources(context)
@@ -122,7 +126,7 @@ class IptvActivity : ComponentActivity() {
                             selectedSource = fallback?.name.orEmpty()
                             if (fallback != null) {
                                 IptvStore.selectSource(context, fallback.name)
-                                channels = IptvStore.cachedPlaylist(context, fallback.url)
+                                channels = IptvStore.cachedPlaylist(context, fallback.url).filter(IptvStore::isValidChannel)
                             } else channels = emptyList()
                             speeds = emptyMap()
                             group = "全部"
@@ -159,7 +163,7 @@ class IptvActivity : ComponentActivity() {
                                 DropdownMenu(menu, { menu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
-                                    IptvStore.cachedPlaylist(context, src.url).takeIf { it.isNotEmpty() }?.let { channels = it }
+                                    IptvStore.cachedPlaylist(context, src.url).filter(IptvStore::isValidChannel).takeIf { it.isNotEmpty() }?.let { channels = it }
                                     speeds = emptyMap(); group = "全部"; menu = false
                                     loadPlaylist(src)
                                 }) } }

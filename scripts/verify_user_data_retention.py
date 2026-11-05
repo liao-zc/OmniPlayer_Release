@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 def read(p): return (root/p).read_text(encoding='utf-8')
 app=read('app/build.gradle.kts')
@@ -8,7 +8,7 @@ test=read('app/src/androidTest/java/com/omniplayer/UserDataRetentionTest.kt')
 updater=read('core/src/main/java/com/omniplayer/core/update/AppUpdater.kt')
 main=read('app/src/main/java/com/omniplayer/MainActivity.kt')
 checks={
- 'new application id is com.OmniPlayer and version advanced': 'applicationId = "com.OmniPlayer"' in app and 'versionCode = 82' in app and 'versionName = "0.4.41"' in app,
+ 'new application id is com.OmniPlayer and version advanced': 'applicationId = "com.OmniPlayer"' in app and 'versionCode = 83' in app and 'versionName = "0.4.42"' in app,
  'default downloads and playback data use Android app-owned external files': 'c.getExternalFilesDir(null) ?: c.filesDir' in store and 'if (download) "Downloads" else "Cache"' in store,
  'default roots are tested under Android/data/com.OmniPlayer/files': 'defaultBtFoldersAreInsideOmniPlayerAppDataFolder' in test and '/Android/data/com.OmniPlayer/files' in test,
  'recovery snapshots are stored inside the same app-owned files directory': 'context.getExternalFilesDir(null) ?: context.filesDir' in backup and 'Recovery/shared_prefs' in backup,
