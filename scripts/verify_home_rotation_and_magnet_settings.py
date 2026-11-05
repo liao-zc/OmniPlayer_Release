@@ -24,10 +24,15 @@ def record(name, **details):
 
 adb("shell", "wm", "size", "1080x2400")
 adb("shell", "am", "force-stop", PACKAGE)
-# Resolve the launcher activity from the installed package. The package id is
-# intentionally case-sensitive (com.OmniPlayer), while the Kotlin namespace
-# remains lower-case; hard-coding an explicit component is brittle here.
-adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+# Resolve the launcher component from PackageManager. The application id is
+# intentionally case-sensitive and differs from the Kotlin namespace.
+launcher = adb(
+    "shell", "cmd", "package", "resolve-activity", "--brief",
+    "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PACKAGE,
+).strip().splitlines()[-1]
+if "/" not in launcher:
+    raise AssertionError(f"No launcher activity resolved for {PACKAGE}: {launcher}")
+adb("shell", "am", "start", "-W", "-n", launcher)
 require_visible("电视直播", "磁力播放")
 adb("shell", "cmd", "window", "user-rotation", "lock", "1")
 time.sleep(1.5)
