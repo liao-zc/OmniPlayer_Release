@@ -13,6 +13,8 @@ receiver = read("core/src/main/java/com/omniplayer/core/update/UpdateReceivers.k
 manifest = read("app/src/main/AndroidManifest.xml") + read("core/src/main/AndroidManifest.xml")
 instrumentation = read("app/src/androidTest/java/com/omniplayer/UpdateInstallReconcileTest.kt")
 checks = {
+    "release lookup tries primary before public fallback": 'private const val API = "https://api.github.com/repos/liao-zc/OmniPlayer/releases/latest"' in updater and 'private const val FALLBACK_API = "https://api.github.com/repos/liao-zc/OmniPlayer_Release/releases/latest"' in updater and 'for (api in listOf(API, FALLBACK_API))' in updater,
+    "private repository HTTP errors fall through to fallback": 'code in 400..499 || attempt == 2' in updater and 'lastError = endpointError' in updater and 'val releaseJson = fetchedJson ?: throw IOException' in updater,
     "range resume uses current partial-file offset": 'val requestedOffset = part.length()' in service and 'setRequestProperty("Range", "bytes=$requestedOffset-")' in service and 'target.name + ".part"' in service,
     "range responses validated before appending": 'UpdateTransferPolicy.plan(code, requestedOffset' in service and 'if (plan.restartFromZero)' in service and 'file.seek(writeOffset)' in service and 'if (writeOffset != plan.writeOffset)' in service,
     "invalid range restarts and HTTP 200 replaces partial data": 'if (statusCode == 200) return ResponsePlan(writeOffset = 0L' in policy and 'start != requestedOffset' in policy and 'restartFromZero = true' in policy,

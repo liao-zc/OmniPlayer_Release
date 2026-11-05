@@ -17,34 +17,46 @@ object AppUpdater {
     data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "", val sha256: String? = null)
     const val ACTION_INSTALL_READY = "com.omniplayer.UPDATE_INSTALL_READY"
     private const val API = "https://api.github.com/repos/liao-zc/OmniPlayer/releases/latest"
+    private const val FALLBACK_API = "https://api.github.com/repos/liao-zc/OmniPlayer_Release/releases/latest"
 
     suspend fun latest(context: Context): Release? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         reconcileInstalledUpdate(context)
         var lastError: IOException? = null
-        var json: JSONObject? = null
-        for (attempt in 0..2) {
-            val connection = URL(API).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 15_000
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    throw IOException("版本服务器返回 HTTP $code（${connection.responseMessage.orEmpty()}）")
+        var fetchedJson: JSONObject? = null
+        // The primary repository may be private. Android has no GitHub login
+        // credentials, so visibility/authentication errors fall through to the
+        // public release-only repository without prompting the user.
+        for (api in listOf(API, FALLBACK_API)) {
+            var endpointError: IOException? = null
+            for (attempt in 0..2) {
+                val connection = URL(api).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 15_000
+                    connection.instanceFollowRedirects = true
+                    connection.setRequestProperty("Accept", "application/vnd.github+json")
+                    connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        endpointError = IOException("Release API returned HTTP $code (${connection.responseMessage.orEmpty()})")
+                        // Retrying 401/403/404 cannot make a private repository public.
+                        if (code in 400..499 || attempt == 2) break
+                        throw endpointError!!
+                    }
+                    fetchedJson = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    break
+                } catch (error: IOException) {
+                    endpointError = error
+                    if (attempt == 2) break
+                    kotlinx.coroutines.delay(800L shl attempt)
+                } finally {
+                    connection.disconnect()
                 }
-                json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                break
-            } catch (error: IOException) {
-                lastError = error
-                if (attempt == 2) break
-                kotlinx.coroutines.delay(800L shl attempt)
-            } finally {
-                connection.disconnect()
             }
+            if (fetchedJson != null) break
+            lastError = endpointError
         }
-        val releaseJson = json ?: throw IOException("当前网络暂时无法连接版本服务器；已自动重试 3 次。${lastError?.localizedMessage.orEmpty()}", lastError)
+        val releaseJson = fetchedJson ?: throw IOException("\u65e0\u6cd5\u4ece\u4e3b\u66f4\u65b0\u4ed3\u5e93\u6216\u516c\u5f00\u5907\u7528\u4ed3\u5e93\u83b7\u53d6\u7248\u672c\u4fe1\u606f\u3002 ${lastError?.localizedMessage.orEmpty()}", lastError)
         if (releaseJson.optBoolean("draft") || releaseJson.optBoolean("prerelease")) return@withContext null
         val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
         val remote = releaseJson.optString("tag_name").removePrefix("v")

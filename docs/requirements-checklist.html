@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 功能点检清单</title></head>
 <body><h1>OmniPlayer 功能点检清单</h1>
-<p>历史需求明细及逐点验收标准见<a href="需求清单与CI测试集.xlsx">工作簿</a>。当前有126条需求、435个单点测试、19个模块页、74个CI组。</p>
+<p>历史需求明细及逐点验收标准见<a href="需求清单与CI测试集.xlsx">工作簿</a>。当前有127条需求、437个单点测试、19个模块页、75个CI组。</p>
 <table border="1" cellpadding="6"><tr><th>本轮功能</th><th>CI</th><th>验收结果</th></tr>
 <tr><td>网络播放独立 feature、主页入口和全局设置入口</td><td>CI-74</td><td>通过：模块边界及入口静态检查。</td></tr>
 <tr><td>七个默认网站、站内搜索与搜索历史</td><td>CI-74</td><td>通过：站点地址、搜索模板、历史上限和交互源码检查；实站搜索待设备验收。</td></tr>
 <tr><td>网站设置和下载目录</td><td>CI-74</td><td>通过：站点增删改启停、SAF 目录及默认目录静态检查；真实网站下载待设备验收。</td></tr>
 <tr><td>网站播放与普通直链播放</td><td>CI-74</td><td>通过：WebView 和 Media3 编译；各站登录、DRM 和机型播放待设备验收。</td></tr>
 <tr><td>会员解析脚本</td><td>—</td><td>未实现：会员内容由视频网站官方播放器处理；本应用不执行规避会员、DRM 或访问限制的脚本。</td></tr>
-</table><p><a href="report.html">功能点检报告</a> | <a href="architecture.html">软件架构</a></p></body></html>
+<tr><td>Primary and public fallback release lookup</td><td>CI-75</td><td>Checks primary first; private or unavailable primary falls back to OmniPlayer_Release and selects a compatible ABI APK with its release notes.</td></tr></table><p><a href="report.html">功能点检报告</a> | <a href="architecture.html">软件架构</a></p></body></html>

@@ -27,6 +27,7 @@ M26|内容管理|删除任务彻底清理|确认删除并选择清除本机文�
 M27|磁力播放|磁播设置图标|磁力播放右上角使用齿轮图标；图标样式与电视直播一致且可打开磁播设置。|CI-44|图标与点击行为源码检查
 G16|产品与通用|设置标题样式|设置页面“设置”标题使用粗体。|CI-45|标题样式源码检查和模拟器截图
 G17|产品与通用|自动更新默认开启|新安装时自动检查更新开关默认打开；用户主动关闭后的选择仍保留。|CI-69|检查设置默认值与显式关闭状态保存
+G18|产品与通用|备用更新仓|自动更新先查主仓；主仓为私有、不可访问或请求失败时，再查公开 OmniPlayer_Release 仓并获取匹配设备架构的 APK 和更新说明。|CI-75|主仓失败后回退到公开仓；主仓成功时不重复查询备用仓。
 L01|电视直播|默认直播源|默认使用 testingcf IPTV_ALL；iptv-org 保留为非默认备用源。|CI-08|源码有默认项；实站质量未验证
 L02|电视直播|多源管理|可添加多个直播源；可编辑和删除直播源；可切换直播源；可直接输入或粘贴源地址；可选择手机内的 M3U 文件导入。|CI-08|源码有设置入口；文件选择设备测试待 CI
 L03|电视直播|切源刷新与记忆|切换源后立即刷新列表；再次进入恢复上次选择。|CI-08,CI-09|源码有状态持久化；设备回归待执行
@@ -226,6 +227,7 @@ Add-CiRow 'CI-71' '本机读取延迟' 'TorrentSession.PIECE_FINISHED; TorrentTa
 Add-CiRow 'CI-72' '任务车道和 Peer 发现' 'TorrentTasks.schedule; trimCaches; TorrentSessionOptions; cancel' '下载车道使用 maxDownloads；播放/缓存车道和缓存淘汰使用 maxCaches；低供给时每 6 秒发现 Peer；会话状态文件按种子隔离并在彻底删除任务时清理；无调度状态变化时不重复持久化。' 'verify_torrent_tuning.py + connectedDebugAndroidTest' '缓存并发设置生效，任务间会话状态互不覆盖，删除任务清除状态文件，稳定调度周期不重复写任务库'
 Add-CiRow 'CI-73' '直播源设置按钮样式' 'IptvSettingsActivity; verify_current_iptv_settings.py' '添加和保存按钮同为浅青绿 tonal 样式；高度 44 dp；文本颜色与按钮样式协调。' 'verify_current_iptv_settings.py + verify_live_settings_ui.py' '界面截图确认按钮比当前小且底色更浅'
 Add-CiRow 'CI-74' '网络播放 feature' 'scripts/verify_network_feature.py; network library; NetworkHomeActivity; NetworkSettingsActivity; NetworkPlayerActivity' '检查独立主页入口、七个默认站点、站内搜索和50条历史、网站配置、直链播放、下载路径与解析限制边界。' 'library.yml 静态验收 + network/app Kotlin 编译' '静态代码路径可验证；站点实机播放和下载需设备网络验收'
+Add-CiRow 'CI-75' (U '\\u5907\\u7528\\u66f4\\u65b0\\u4ed3') 'AppUpdater.latest; scripts/verify_update_flow.py' (U '\\u5148\\u8bf7\\u6c42\\u4e3b\\u4ed3\\uff1b\\u4e3b\\u4ed3\\u8fd4\\u56de 4xx \\u6216\\u8fde\\u63a5\\u8fde\\u7eed\\u5931\\u8d25\\u65f6\\u67e5\\u516c\\u5f00\\u5907\\u7528\\u4ed3\\uff1b\\u4e3b\\u4ed3\\u53ef\\u7528\\u65f6\\u4e0d\\u67e5\\u5907\\u7528\\u4ed3\\uff1b\\u6309\\u672c\\u673a ABI \\u4e0b\\u8f7d APK \\u5e76\\u663e\\u793a\\u66f4\\u65b0\\u8bf4\\u660e\\u3002') 'verify_update_flow.py + Gradle compile + controlled API fixture' (U '\\u53d7\\u63a7 API \\u5206\\u522b\\u8fd4\\u56de 404/200\\u3001\\u8d85\\u65f6\\u548c\\u65b0\\u7248\\u672c\\uff1b\\u68c0\\u67e5\\u4f9d\\u6b21\\u56de\\u9000\\u3001\\u7248\\u672c\\u6bd4\\u8f83\\u548c ABI \\u8d44\\u4ea7\\u9009\\u62e9\\u3002')
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {

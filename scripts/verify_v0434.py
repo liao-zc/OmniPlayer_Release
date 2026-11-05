@@ -18,7 +18,7 @@ checks = {
     "download state icon is distinct and colored by state": "Icons.Default.Download" in managed and "Icons.Default.Pause" not in managed and "Color(0xFFE53935)" in managed and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in managed,
     "restored task source must match persisted infohash": "PersistedTaskPolicy.validIdentity(id, source)" in tasks and "if (!PersistedTaskPolicy.validIdentity" in tasks,
     "orphaned download rows are removed after restoration": "LibraryStore.pruneOrphanDownloads(c, tasks.keys)" in tasks and "fun pruneOrphanDownloads" in library,
-    "release lookup retries transient Wi-Fi/server errors": "for (attempt in 0..2)" in updater and "当前网络暂时无法连接版本服务器" in updater,
+    "release lookup retries transient Wi-Fi/server errors": "for (attempt in 0..2)" in updater and "kotlinx.coroutines.delay(800L shl attempt)" in updater,
     "update package retries and resumes the partial Range download": "attempt >= 5" in transfer and 'setRequestProperty("Range", "bytes=$requestedOffset-")' in transfer,
     "instrumentation tests and requirement/CI mappings cover all four changes": "oldDefaultFolderSpellingsAreMigratedToOmniPlayer" in tests and "restoredTaskMustMatchItsPersistedMagnetHash" in tests and "CI-32" in matrix and "CI-35" in matrix,
 }
