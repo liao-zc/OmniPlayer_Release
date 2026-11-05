@@ -65,4 +65,5 @@ for page,count,title in [(7,1,"nezha-p7-0.mkv"),(6,1,"nezha-p6-0.mkv"),(5,1,"nez
 find_and_tap("返回搜索"); require_visible("解析资源")
 checks.append({"check":"previous-next-navigation-restores-source-page-results-and-back","passed":True})
 (OUT/"pagination-verification.json").write_text(json.dumps(checks,ensure_ascii=False,indent=2),encoding="utf-8")
+Path("search-test-prefs.xml").unlink(missing_ok=True)
 print("PASS: source pages, no client-side cap, deduplication, stale total recovery through page eight, reverse navigation, and return")

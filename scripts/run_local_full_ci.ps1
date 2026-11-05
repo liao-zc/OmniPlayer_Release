@@ -26,7 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Requirement workbook generation failed.' }
 $deviceText = (& adb devices) -join "`n"
 if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator before local full CI.' }
 Write-Host 'Building app, Android instrumentation tests, and UI inspector locally.'
-& $gradle --no-daemon assembleDebug assembleDebugAndroidTest :ui-inspector:assembleDebug
+& $gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest :ui-inspector:assembleDebug
 if ($LASTEXITCODE -ne 0) { throw 'Local Gradle build failed.' }
 $hadTorrentFixture = Test-Path 'optimization-fixture.json'
 $hadSearchFixture = Test-Path 'search-pages-expected.json'

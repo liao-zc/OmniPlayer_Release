@@ -2,60 +2,265 @@ package com.omniplayer.network
 
 import android.net.Uri
 import android.os.Bundle
+import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.delay
+import java.io.File
+import java.net.URL
 
-/** Plays an ordinary user-accessible video URL; protected-site extraction is intentionally not performed. */
+/** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
+    private var fullScreen = false
+    private var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-        if (!url.startsWith("https://") && !url.startsWith("http://")) { finish(); return }
+        val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
+        if (!local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
+        val initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra(EXTRA_POSITION, 0L)
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
+        val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
+        val uri = if (local && !rawUrl.startsWith("content://")) Uri.fromFile(File(rawUrl)) else Uri.parse(rawUrl)
         val headers = buildMap {
-            put("User-Agent", intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().ifBlank { System.getProperty("http.agent").orEmpty() })
+            put("User-Agent", intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36" })
             intent.getStringExtra(EXTRA_COOKIE)?.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
             intent.getStringExtra(EXTRA_REFERER)?.takeIf(String::isNotBlank)?.let { put("Referer", it) }
         }
-        val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)).build()
+        val dataSource = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
+        val player = ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(DefaultDataSource.Factory(this, dataSource))).build()
         exoPlayer = player
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
+        player.seekTo(initialPosition)
         player.playWhenReady = true
+        NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
+        originalOrientation = requestedOrientation
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                val view = remember { PlayerView(this).apply { useController = true; controllerShowTimeoutMs = 3500; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); this.player = player } }
-                AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-                DisposableEffect(Unit) { onDispose { view.player = null } }
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF19A89E), background = Color.Black, surface = Color(0xFF17191B))) {
+                var controlsVisible by remember { mutableStateOf(true) }
+                var tick by remember { mutableIntStateOf(0) }
+                var trackDialog by remember { mutableStateOf(false) }
+                var speedMenu by remember { mutableStateOf(false) }
+                var selectedTrackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
+                var gestureDelta by remember { mutableFloatStateOf(0f) }
+                var dragging by remember { mutableStateOf(false) }
+                var speed by remember { mutableFloatStateOf(1f) }
+                var duration by remember { mutableLongStateOf(0L) }
+                var position by remember { mutableLongStateOf(initialPosition) }
+                val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        delay(500)
+                        tick++
+                        val active = exoPlayer ?: break
+                        duration = active.duration.takeIf { it > 0 } ?: duration
+                        position = active.currentPosition.coerceAtLeast(0)
+                        NetworkLibrary.updateProgress(this@NetworkPlayerActivity, rawUrl, position, duration)
+                    }
+                }
+                LaunchedEffect(controlsVisible, player.isPlaying, fullScreen) {
+                    if (controlsVisible && player.isPlaying) { delay(4500); controlsVisible = false }
+                }
+                BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
+                val shownPosition = if (dragging) (position + (gestureDelta * duration / 450f).toLong()).coerceIn(0, duration.coerceAtLeast(0)) else position
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.fillMaxWidth().then(if (fullScreen) Modifier.weight(1f) else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp))
+                                .pointerInput(duration, fullScreen) {
+                                    detectHorizontalDragGestures(onHorizontalDrag = { change, amount ->
+                                        change.consume(); dragging = true; gestureDelta += amount
+                                    }, onDragEnd = {
+                                        if (dragging) {
+                                            val seek = (position + (gestureDelta * duration / size.width.coerceAtLeast(1)).toLong()).coerceIn(0, duration.coerceAtLeast(0))
+                                            player.seekTo(seek); position = seek
+                                        }
+                                        gestureDelta = 0f; dragging = false; controlsVisible = true
+                                    }, onDragCancel = { gestureDelta = 0f; dragging = false })
+                                }
+                                .clickable {
+                                    controlsVisible = true
+                                    if (player.isPlaying) player.pause() else player.play()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AndroidView(factory = { context -> PlayerView(context).apply {
+                                useController = false
+                                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                this.player = player
+                            } }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
+                            if (dragging) Surface(color = Color(0x99000000), shape = MaterialTheme.shapes.medium) {
+                                Text(if (gestureDelta < 0) "快退 ${formatTime(shownPosition)}" else "快进 ${formatTime(shownPosition)}", color = Color.White, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
+                            }
+                            if (controlsVisible) {
+                                if (!fullScreen) IconButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                                Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 56.dp, end = 56.dp))
+                                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "上一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                                    IconButton(onClick = { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }) { Icon(Icons.Default.FastRewind, "快退10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                    IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(64.dp)) {
+                                        Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "播放暂停", tint = Color.White, modifier = Modifier.size(52.dp))
+                                    }
+                                    IconButton(onClick = { player.seekTo((player.currentPosition + 10_000).coerceAtMost(duration)) }) { Icon(Icons.Default.FastForward, "快进10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                    IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "下一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                                }
+                                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xBB000000)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(formatTime(shownPosition), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    Slider(value = if (duration > 0) shownPosition.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                                        onValueChange = { position = it.toLong(); dragging = true },
+                                        onValueChangeFinished = { player.seekTo(position); dragging = false; controlsVisible = true },
+                                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f).height(34.dp))
+                                    Text(formatTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        if (!fullScreen) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(siteName, color = Color.LightGray, modifier = Modifier.weight(1f), maxLines = 1)
+                                Box {
+                                    TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×") }
+                                    DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
+                                        listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; player.setPlaybackSpeed(rate); speedMenu = false }) }
+                                    }
+                                }
+                                IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }
+                                IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) { Icon(Icons.Default.Subtitles, "字幕", tint = Color.White) }
+                                IconButton(onClick = { setFullScreen(true) }) { Icon(Icons.Default.Fullscreen, "全屏", tint = Color.White) }
+                            }
+                            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                        }
+                    }
+                    if (fullScreen && controlsVisible) {
+                        Row(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0x99000000), MaterialTheme.shapes.large), verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×", color = Color.White) }
+                                DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
+                                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; player.setPlaybackSpeed(rate); speedMenu = false }) }
+                                }
+                            }
+                            IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }
+                            IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) { Icon(Icons.Default.Subtitles, "字幕", tint = Color.White) }
+                            IconButton(onClick = { setFullScreen(false); controlsVisible = true }) { Icon(Icons.Default.FullscreenExit, "退出全屏", tint = Color.White) }
+                        }
+                    }
+                }
+                if (trackDialog) TrackPickerDialog(player.currentTracks, selectedTrackType, onDismiss = { trackDialog = false }, onSelect = { group, index, type ->
+                    if (index == null) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
+                    else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false)
+                        .setOverrideForType(TrackSelectionOverride(group!!, index)).build()
+                    trackDialog = false
+                })
+                tick.hashCode()
             }
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private fun setFullScreen(value: Boolean) {
+        if (fullScreen == value) return
+        fullScreen = value
+        if (value) {
+            originalOrientation = requestedOrientation
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        } else {
+            requestedOrientation = originalOrientation
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+
+    private fun playAdjacent(offset: Int) {
+        val rows = NetworkLibrary.playlist(this)
+        val currentUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        val current = rows.indexOfFirst { it.url == currentUrl }
+        val next = rows.getOrNull(current + offset) ?: return
+        val intent = android.content.Intent(this, NetworkPlayerActivity::class.java)
+            .putExtra(EXTRA_URL, next.url).putExtra(EXTRA_TITLE, next.title).putExtra(EXTRA_SITE, next.siteName)
+            .putExtra(EXTRA_POSTER, next.poster).putExtra(EXTRA_POSITION, next.positionMs)
+        startActivity(intent)
+        finish()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
     override fun onPause() { exoPlayer?.pause(); super.onPause() }
-    override fun onDestroy() { exoPlayer?.release(); exoPlayer = null; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
+    override fun onDestroy() { exoPlayer?.let { NetworkLibrary.updateProgress(this, intent.getStringExtra(EXTRA_URL).orEmpty(), it.currentPosition, it.duration.coerceAtLeast(0)); it.release() }; exoPlayer = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
 
     companion object {
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
+        const val EXTRA_SITE = "network-media-site"
         const val EXTRA_COOKIE = "network-media-cookie"
         const val EXTRA_USER_AGENT = "network-media-user-agent"
         const val EXTRA_REFERER = "network-media-referer"
+        const val EXTRA_POSTER = "network-media-poster"
+        const val EXTRA_POSITION = "network-media-position"
+        const val EXTRA_LOCAL = "network-media-local"
     }
+}
+
+@Composable
+private fun TrackPickerDialog(tracks: Tracks, type: Int, onDismiss: () -> Unit, onSelect: (androidx.media3.common.TrackGroup?, Int?, Int) -> Unit) {
+    val rows = buildList {
+        tracks.groups.forEach { group ->
+            if (group.type != type) return@forEach
+            for (i in 0 until group.length) {
+                val format = group.getTrackFormat(i)
+                val label = format.label ?: format.language ?: if (type == C.TRACK_TYPE_AUDIO) "音轨 ${i + 1}" else "字幕 ${i + 1}"
+                add(Triple(group.mediaTrackGroup, i, label))
+            }
+        }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (type == C.TRACK_TYPE_AUDIO) "选择音轨" else "选择字幕") },
+        text = { Column {
+            TextButton(onClick = { onSelect(null, null, type) }) { Text(if (type == C.TRACK_TYPE_TEXT) "关闭字幕" else "自动选择") }
+            rows.forEach { (group, index, label) -> TextButton(onClick = { onSelect(group, index, type) }) { Text(label) } }
+            if (rows.isEmpty()) Text("当前视频没有可用轨道")
+        } }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val seconds = (milliseconds.coerceAtLeast(0) / 1000)
+    return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%02d:%02d".format(seconds / 60, seconds % 60)
 }

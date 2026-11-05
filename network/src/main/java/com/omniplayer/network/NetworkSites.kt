@@ -2,8 +2,11 @@ package com.omniplayer.network
 
 import android.content.Context
 import android.net.Uri
+import com.omniplayer.core.SettingsStore
+import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class NetworkSite(
     val id: String,
@@ -53,8 +56,18 @@ object NetworkSites {
         require(load(context).any { it.id == id && it.enabled }) { "所选视频网站不存在或已停用" }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
     }
-    fun downloadTree(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DOWNLOAD_TREE, null)
-    fun setDownloadTree(context: Context, value: String?) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DOWNLOAD_TREE, value).apply()
+    fun downloadPath(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_DOWNLOAD_PATH, null)?.takeIf(String::isNotBlank)
+        ?: SettingsStore.root(context, true).absolutePath
+    fun downloadDirectory(context: Context): File = SettingsStore.validateRoot(downloadPath(context))
+    fun downloadDirectoryName(context: Context): String {
+        val saved = downloadPath(context)
+        return if (saved.startsWith("content://")) runCatching {
+            DocumentFile.fromTreeUri(context, Uri.parse(saved))?.name
+        }.getOrNull() ?: "已选择文件夹" else File(saved).name
+    }
+    fun setDownloadPath(context: Context, value: String?) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .edit().putString(KEY_DOWNLOAD_PATH, value).apply()
     fun addHistory(context: Context, query: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val history = (prefs.getString(KEY_HISTORY, "") ?: "").split('\n').filter { it.isNotBlank() && it != query }
@@ -69,5 +82,5 @@ object NetworkSites {
     private const val KEY_SITES = "sites"
     private const val KEY_SELECTED = "selected-site"
     private const val KEY_HISTORY = "search-history"
-    private const val KEY_DOWNLOAD_TREE = "download-tree-uri"
+    private const val KEY_DOWNLOAD_PATH = "download-path"
 }

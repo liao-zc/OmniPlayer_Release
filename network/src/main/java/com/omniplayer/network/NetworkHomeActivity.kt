@@ -1,271 +1,343 @@
 package com.omniplayer.network
 
-import android.app.DownloadManager
-import android.content.Context
-import android.net.Uri
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.os.Environment
-import android.view.View
-import android.view.WindowManager
-import android.webkit.CookieManager
-import android.webkit.DownloadListener
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.URL
+
+private enum class NetworkTab { Browse, Playlist, Tasks, History }
 
 class NetworkHomeActivity : ComponentActivity() {
-    private var browser: WebView? = null
-    private var fullScreenView: View? = null
-    private var fullScreenCallback: WebChromeClient.CustomViewCallback? = null
-    private var oldSystemUi = 0
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
-                var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkHomeActivity).filter { it.enabled }) }
+            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
+                var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkHomeActivity).filter { it.enabled }.ifEmpty { NetworkSites.defaults }) }
                 var selectedId by remember { mutableStateOf(NetworkSites.selected(this@NetworkHomeActivity)) }
                 var query by remember { mutableStateOf("") }
-                var currentUrl by remember { mutableStateOf("") }
-                var showHistory by remember { mutableStateOf(false) }
-                val lifecycleOwner = LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            sites = NetworkSites.load(this@NetworkHomeActivity).filter { it.enabled }
-                            selectedId = NetworkSites.selected(this@NetworkHomeActivity)
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
+                var videos by remember { mutableStateOf(emptyList<NetworkVideo>()) }
+                var loading by remember { mutableStateOf(false) }
+                var error by remember { mutableStateOf("") }
+                var tab by remember { mutableStateOf(NetworkTab.Browse) }
+                var showHistoryPicker by remember { mutableStateOf(false) }
+                var listRefresh by remember { mutableIntStateOf(0) }
+                val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
-                val history = remember(showHistory) { NetworkSites.history(this@NetworkHomeActivity) }
-                BackHandler {
-                    when {
-                        showHistory -> showHistory = false
-                        browser?.canGoBack() == true -> browser?.goBack()
-                        else -> finish()
+                val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+                fun loadPage(url: String) {
+                    loading = true; error = ""; tab = NetworkTab.Browse
+                    scope.launch {
+                        val result = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.fetch(site, url) } }
+                        result.onSuccess { videos = it; if (it.isEmpty()) error = "此页面没有提取到可显示的视频内容。" }
+                            .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
+                        loading = false
                     }
                 }
-                Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (browser?.canGoBack() == true) browser?.goBack() else finish() }) {
-                            Icon(Icons.Default.ArrowBack, "返回")
-                        }
-                        Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                LaunchedEffect(site.id) { loadPage(site.homepage) }
+                BackHandler(enabled = showHistoryPicker || tab != NetworkTab.Browse) {
+                    if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
+                }
+
+                Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8))) {
+                    Row(Modifier.fillMaxWidth().height(if (landscape) 54.dp else 58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
+                        Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
                         Box {
                             var expanded by remember { mutableStateOf(false) }
                             TextButton(onClick = { expanded = true }) { Text(site.name, maxLines = 1) }
                             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                                sites.forEach { item ->
-                                    DropdownMenuItem(text = { Text(item.name) }, onClick = {
-                                        selectedId = item.id
-                                        NetworkSites.select(this@NetworkHomeActivity, item.id)
-                                        currentUrl = item.homepage
-                                        browser?.loadUrl(item.homepage)
-                                        expanded = false
-                                    })
+                                sites.forEach { item -> DropdownMenuItem(text = { Text(item.name) }, onClick = {
+                                    selectedId = item.id; NetworkSites.select(this@NetworkHomeActivity, item.id); expanded = false
+                                }) }
+                            }
+                        }
+                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史") }
+                        IconButton(onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "网播设置") }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
+                            placeholder = { Text("搜索${site.name}视频") },
+                            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } })
+                        )
+                        IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } }) {
+                            Icon(Icons.Default.Search, "搜索")
+                        }
+                    }
+                    if (tab == NetworkTab.Browse) {
+                        when {
+                            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(videos, key = { it.id }) { video ->
+                                    VideoCard(video, landscape, onPlay = { resolveAndOpen(video, site, false) }, onDownload = { resolveAndOpen(video, site, true) })
                                 }
                             }
                         }
-                        IconButton(onClick = { showHistory = true }) { Icon(Icons.Default.History, "搜索历史") }
-                        IconButton(onClick = { startActivity(android.content.Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "视频网站设置") }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
+                    } else {
+                        NetworkManagementTab(
                             modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            placeholder = { Text("搜索${site.name}视频") },
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-                                val value = query.trim()
-                                if (value.isNotEmpty()) {
-                                    NetworkSites.addHistory(this@NetworkHomeActivity, value)
-                                    currentUrl = site.searchUrl(value)
-                                    browser?.loadUrl(currentUrl)
-                                }
-                            })
-                        )
-                        IconButton(onClick = {
-                            val value = query.trim()
-                            if (value.isNotEmpty()) {
-                                NetworkSites.addHistory(this@NetworkHomeActivity, value)
-                                currentUrl = site.searchUrl(value)
-                                browser?.loadUrl(currentUrl)
+                            tab = tab,
+                            playlist = NetworkLibrary.playlist(this@NetworkHomeActivity),
+                            history = NetworkLibrary.history(this@NetworkHomeActivity),
+                            tasks = NetworkDownloads.list(this@NetworkHomeActivity),
+                            onRefresh = { listRefresh++ },
+                            onOpenRecord = { record -> openRecord(record) },
+                            onDeleteRecord = { list, id -> NetworkLibrary.remove(this@NetworkHomeActivity, list, id); listRefresh++ },
+                            onClearHistory = { NetworkLibrary.clear(this@NetworkHomeActivity, NetworkLibrary.HISTORY_KEY); listRefresh++ },
+                            onClearRecords = { key -> NetworkLibrary.clear(this@NetworkHomeActivity, key); listRefresh++ },
+                            onClearTasks = { NetworkDownloads.list(this@NetworkHomeActivity).forEach { NetworkDownloads.delete(this@NetworkHomeActivity, it.id) }; listRefresh++ },
+                            onPauseTask = { id -> NetworkDownloads.pause(this@NetworkHomeActivity, id); listRefresh++ },
+                            onResumeTask = { id -> NetworkDownloads.resume(this@NetworkHomeActivity, id); listRefresh++ },
+                            onDeleteTask = { id -> NetworkDownloads.delete(this@NetworkHomeActivity, id); listRefresh++ },
+                            onOpenTask = { task ->
+                                if (task.status == "completed") startActivity(Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
+                                    .putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
+                                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
+                                    .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true))
                             }
-                        }) { Icon(Icons.Default.Search, "搜索") }
+                        )
                     }
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { context -> createBrowser(context).also { browser = it; it.loadUrl(currentUrl.ifBlank { site.homepage }) } },
-                        update = { view -> if (currentUrl.isNotBlank() && view.url != currentUrl) view.loadUrl(currentUrl) }
+                    listRefresh.hashCode()
+                    NavigationBar(containerColor = Color.White) {
+                        NavigationBarItem(selected = tab == NetworkTab.Browse || tab == NetworkTab.Playlist, onClick = { tab = NetworkTab.Playlist; listRefresh++ }, icon = { Icon(Icons.Default.VideoLibrary, null) }, label = { Text("播放列表") })
+                        NavigationBarItem(selected = tab == NetworkTab.Tasks, onClick = { tab = NetworkTab.Tasks; listRefresh++ }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
+                        NavigationBarItem(selected = tab == NetworkTab.History, onClick = { tab = NetworkTab.History; listRefresh++ }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
+                    }
+                }
+                if (showHistoryPicker) AlertDialog(
+                    onDismissRequest = { showHistoryPicker = false }, title = { Text("搜索历史") },
+                    text = { LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(NetworkSites.history(this@NetworkHomeActivity), key = { it }) { term ->
+                            TextButton(onClick = { query = term; showHistoryPicker = false; loadPage(site.searchUrl(term)) }, modifier = Modifier.fillMaxWidth()) { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()) }
+                        }
+                    } },
+                    confirmButton = { TextButton(onClick = { NetworkSites.clearHistory(this@NetworkHomeActivity); showHistoryPicker = false }) { Text("清空") } },
+                    dismissButton = { TextButton(onClick = { showHistoryPicker = false }) { Text("关闭") } }
+                )
+            }
+        }
+    }
+
+    private fun search(site: NetworkSite, raw: String, submit: (String) -> Unit) {
+        val value = raw.trim()
+        if (value.isNotEmpty()) submit(value)
+    }
+
+    private fun resolveAndOpen(video: NetworkVideo, site: NetworkSite, download: Boolean) {
+        lifecycleScope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.resolvePublicMedia(video, site) } }
+            val resolved = result.getOrNull()
+            if (resolved?.mediaUrl.isNullOrBlank()) {
+                android.widget.Toast.makeText(this@NetworkHomeActivity, "未找到公开可播放的视频直链；需要登录、会员或 DRM 授权的内容由网站官方播放器提供。", android.widget.Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val record = NetworkRecord(video.id, video.title, resolved!!.mediaUrl, site.name, video.poster)
+            NetworkLibrary.addToPlaylist(this@NetworkHomeActivity, record)
+            if (download) {
+                if (resolved.mediaUrl.substringBefore('?').endsWith(".m3u8", true)) {
+                    android.widget.Toast.makeText(this@NetworkHomeActivity, "HLS 播放列表暂不作为单个下载文件处理。", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    NetworkDownloads.enqueue(this@NetworkHomeActivity, resolved, site.name)
+                    android.widget.Toast.makeText(this@NetworkHomeActivity, "已加入网播下载任务", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                NetworkLibrary.recordHistory(this@NetworkHomeActivity, record)
+                startActivity(Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
+                    .putExtra(NetworkPlayerActivity.EXTRA_URL, resolved.mediaUrl)
+                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, video.title)
+                    .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
+                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, video.url)
+                    .putExtra(NetworkPlayerActivity.EXTRA_POSTER, video.poster))
+            }
+        }
+    }
+
+    private fun openRecord(record: NetworkRecord) {
+        NetworkLibrary.recordHistory(this, record)
+        startActivity(Intent(this, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, record.url)
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, record.title)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE, record.siteName)
+            .putExtra(NetworkPlayerActivity.EXTRA_POSTER, record.poster)
+            .putExtra(NetworkPlayerActivity.EXTRA_POSITION, record.positionMs))
+    }
+}
+
+@Composable
+private fun VideoCard(video: NetworkVideo, landscape: Boolean, onPlay: () -> Unit, onDownload: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
+        Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            NetworkPoster(video.poster, Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (video.description.isNotBlank()) Text(video.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onPlay) { Icon(Icons.Default.PlayArrow, "播放${video.title}") }
+            IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "下载${video.title}") }
+        }
+    }
+}
+
+@Composable
+private fun NetworkPoster(url: String, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, url) {
+        value = if (url.startsWith("https://")) withContext(Dispatchers.IO) {
+            runCatching { URL(url).openConnection().apply { connectTimeout = 8000; readTimeout = 8000 }.getInputStream().use(BitmapFactory::decodeStream) }.getOrNull()
+        } else null
+    }
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFE3E9EC)), contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(Icons.Default.Home, null, tint = Color(0xFF9AA8AE))
+    }
+}
+
+@Composable
+private fun NetworkManagementTab(
+    modifier: Modifier = Modifier,
+    tab: NetworkTab,
+    playlist: List<NetworkRecord>,
+    history: List<NetworkRecord>,
+    tasks: List<NetworkDownloadTask>,
+    onRefresh: () -> Unit,
+    onOpenRecord: (NetworkRecord) -> Unit,
+    onDeleteRecord: (String, String) -> Unit,
+    onClearHistory: () -> Unit,
+    onClearRecords: (String) -> Unit,
+    onClearTasks: () -> Unit,
+    onPauseTask: (String) -> Unit,
+    onResumeTask: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onOpenTask: (NetworkDownloadTask) -> Unit
+) {
+    LaunchedEffect(tab) { while (true) { kotlinx.coroutines.delay(1000); onRefresh() } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var selected by remember(tab) { mutableStateOf(emptySet<String>()) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.History -> history; else -> emptyList() }
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(when (tab) { NetworkTab.Playlist -> "播放列表"; NetworkTab.Tasks -> "下载任务"; NetworkTab.History -> "播放历史"; else -> "网播" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { selected = when (tab) { NetworkTab.Playlist, NetworkTab.History -> rows.map { it.id }.toSet(); NetworkTab.Tasks -> tasks.map { it.id }.toSet(); else -> emptySet() } }) { Text("全选") }
+            TextButton(onClick = { selected = emptySet() }) { Text("取消选择") }
+            TextButton(enabled = selected.isNotEmpty(), onClick = {
+                when (tab) {
+                    NetworkTab.Playlist -> selected.forEach { onDeleteRecord(NetworkLibrary.PLAYLIST_KEY, it) }
+                    NetworkTab.History -> selected.forEach { onDeleteRecord(NetworkLibrary.HISTORY_KEY, it) }
+                    NetworkTab.Tasks -> selected.forEach(onDeleteTask)
+                    else -> Unit
+                }
+                selected = emptySet()
+            }) { Text("删除所选(${selected.size})") }
+            TextButton(onClick = { confirmClear = true }) { Text("清空") }
+        }
+        when (tab) {
+            NetworkTab.Playlist, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(rows, key = { it.id }) { row ->
+                    ListItem(
+                        headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text("${row.siteName} · ${formatDuration(row.positionMs)} / ${formatDuration(row.durationMs)}", maxLines = 1) },
+                        leadingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(row.id in selected, { checked -> selected = if (checked) selected + row.id else selected - row.id }); NetworkPoster(row.poster, Modifier.size(52.dp, 42.dp)) } },
+                        trailingContent = { Row {
+                            IconButton(onClick = { onOpenRecord(row) }) { Icon(Icons.Default.PlayArrow, "打开") }
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("网络播放记录", row.url))
+                                android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+                            }) { Icon(Icons.Default.ContentCopy, "复制") }
+                            IconButton(onClick = { onDeleteRecord(if (tab == NetworkTab.Playlist) NetworkLibrary.PLAYLIST_KEY else NetworkLibrary.HISTORY_KEY, row.id) }) { Icon(Icons.Default.Delete, "删除") }
+                        } },
+                        modifier = Modifier.clickable { onOpenRecord(row) }
                     )
                 }
-                if (showHistory) Dialog(onDismissRequest = { showHistory = false }) {
-                    Surface(shape = MaterialTheme.shapes.large) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("搜索历史", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { NetworkSites.clearHistory(this@NetworkHomeActivity); showHistory = false }) { Text("清空") }
-                            }
-                            LazyColumn {
-                                items(history, key = { it }) { term ->
-                                    TextButton(onClick = {
-                                        query = term
-                                        currentUrl = site.searchUrl(term)
-                                        browser?.loadUrl(currentUrl)
-                                        showHistory = false
-                                    }, modifier = Modifier.fillMaxWidth()) { Text(term, modifier = Modifier.fillMaxWidth()) }
-                                }
-                            }
-                        }
-                    }
+            }
+            NetworkTab.Tasks -> if (tasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(tasks, key = { it.id }) { task ->
+                    val progress = if (task.total > 0) "${formatBytes(task.bytes)}/${formatBytes(task.total)} · ${task.progress}% · ${formatBytes(task.speed)}/s" else "${formatBytes(task.bytes)} · ${task.status}"
+                    ListItem(headlineContent = { Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text(progress, maxLines = 1) },
+                        leadingContent = { Checkbox(task.id in selected, { checked -> selected = if (checked) selected + task.id else selected - task.id }) }, trailingContent = { Row {
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("网络下载", task.url))
+                                android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+                            }) { Icon(Icons.Default.ContentCopy, "复制") }
+                            if (task.status == "downloading") IconButton(onClick = { onPauseTask(task.id) }) { Icon(Icons.Default.Pause, "暂停") }
+                            else if (task.status != "completed") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续") }
+                            if (task.status == "completed") IconButton(onClick = { onOpenTask(task) }) { Icon(Icons.Default.PlayArrow, "打开") }
+                            IconButton(onClick = { onDeleteTask(task.id) }) { Icon(Icons.Default.Delete, "删除") }
+                        } }, modifier = Modifier.clickable { onOpenTask(task) })
                 }
             }
+            else -> Unit
         }
     }
-
-    private fun createBrowser(context: Context): WebView = WebView(context).apply {
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.setSupportMultipleWindows(false)
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val scheme = request.url.scheme.orEmpty()
-                if (scheme != "https" && scheme != "http") return true
-                if (request.isForMainFrame && request.url.path.orEmpty().substringAfterLast('/').substringBefore('?').substringAfterLast('.').lowercase() in setOf("mp4", "m3u8", "webm", "mkv", "mov")) {
-                    startActivity(android.content.Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
-                        .putExtra(NetworkPlayerActivity.EXTRA_URL, request.url.toString())
-                        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, request.url.lastPathSegment.orEmpty())
-                        .putExtra(NetworkPlayerActivity.EXTRA_REFERER, view.url.orEmpty())
-                        .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, view.settings.userAgentString)
-                        .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, CookieManager.getInstance().getCookie(request.url.toString()).orEmpty()))
-                    return true
-                }
-                return false
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("清空当前列表？") },
+        text = { Text(if (tab == NetworkTab.Tasks) "将删除任务和对应本机文件。" else "只清除当前列表记录。") },
+        confirmButton = { TextButton(onClick = {
+            when (tab) {
+                NetworkTab.Playlist -> onClearRecords(NetworkLibrary.PLAYLIST_KEY)
+                NetworkTab.Tasks -> onClearTasks()
+                NetworkTab.History -> onClearHistory()
+                else -> Unit
             }
-        }
-        webChromeClient = object : WebChromeClient() {
-            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                if (fullScreenView != null) { callback.onCustomViewHidden(); return }
-                fullScreenView = view
-                fullScreenCallback = callback
-                oldSystemUi = window.decorView.systemUiVisibility
-                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-                window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-                (window.decorView as? FrameLayout)?.addView(view, FrameLayout.LayoutParams(-1, -1))
-            }
+            selected = emptySet(); confirmClear = false
+        }) { Text("确认清空") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } }
+    )
+}
 
-            override fun onHideCustomView() { hideCustomView() }
-        }
-        setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            enqueueDownload(url, userAgent, contentDisposition, mimeType, browser?.url.orEmpty())
-        })
-    }
+private fun formatDuration(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "%02d:%02d".format(seconds / 60, seconds % 60)
+}
 
-    private fun enqueueDownload(url: String, userAgent: String, disposition: String, mimeType: String, referer: String) {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return
-        val name = android.webkit.URLUtil.guessFileName(url, disposition, mimeType)
-        val customTree = NetworkSites.downloadTree(this)
-        if (customTree != null) {
-            lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(this@NetworkHomeActivity, Uri.parse(customTree))
-                            ?: error("下载目录不可用")
-                        val output = root.createFile(mimeType.ifBlank { "application/octet-stream" }, name) ?: error("无法创建下载文件")
-                        val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                        connection.instanceFollowRedirects = true
-                        connection.connectTimeout = 15000
-                        connection.readTimeout = 30000
-                        connection.setRequestProperty("User-Agent", userAgent)
-                        referer.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Referer", it) }
-                        CookieManager.getInstance().getCookie(url)?.takeIf(String::isNotBlank)?.let { connection.setRequestProperty("Cookie", it) }
-                        connection.connect()
-                        check(connection.responseCode in 200..299) { "网站返回 ${connection.responseCode}" }
-                        contentResolver.openOutputStream(output.uri, "w")?.use { sink -> connection.inputStream.use { it.copyTo(sink) } }
-                            ?: error("无法写入下载文件")
-                        connection.disconnect()
-                        output.uri
-                    }
-                }
-                result.onSuccess { Toast.makeText(this@NetworkHomeActivity, "已保存到所选目录", Toast.LENGTH_LONG).show() }
-                    .onFailure { Toast.makeText(this@NetworkHomeActivity, "下载失败：${it.localizedMessage}", Toast.LENGTH_LONG).show() }
-            }
-            return
-        }
-        val request = DownloadManager.Request(Uri.parse(url)).apply {
-            setTitle(name)
-            setDescription("网络播放下载")
-            setMimeType(mimeType)
-            addRequestHeader("User-Agent", userAgent)
-            referer.takeIf(String::isNotBlank)?.let { addRequestHeader("Referer", it) }
-            CookieManager.getInstance().getCookie(url)?.takeIf(String::isNotBlank)?.let { addRequestHeader("Cookie", it) }
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setDestinationInExternalFilesDir(this@NetworkHomeActivity, Environment.DIRECTORY_DOWNLOADS, "OmniPlayer/Network/$name")
-        }
-        runCatching { (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request) }
-            .onSuccess { Toast.makeText(this, "已加入下载任务", Toast.LENGTH_SHORT).show() }
-            .onFailure { Toast.makeText(this, "无法下载：${it.localizedMessage}", Toast.LENGTH_LONG).show() }
-    }
-
-    private fun hideCustomView() {
-        val view = fullScreenView ?: return
-        (view.parent as? FrameLayout)?.removeView(view)
-        fullScreenView = null
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        window.decorView.systemUiVisibility = oldSystemUi
-        fullScreenCallback?.onCustomViewHidden()
-        fullScreenCallback = null
-    }
-
-    override fun onBackPressed() {
-        if (fullScreenView != null) hideCustomView() else super.onBackPressed()
-    }
-
-    override fun onDestroy() {
-        hideCustomView()
-        browser?.apply { stopLoading(); loadUrl("about:blank"); clearHistory(); removeAllViews(); destroy() }
-        browser = null
-        super.onDestroy()
-    }
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024 -> "%.1fMB".format(bytes / 1024.0 / 1024)
+    bytes >= 1024 -> "%.1fKB".format(bytes / 1024.0)
+    else -> "${bytes}B"
 }

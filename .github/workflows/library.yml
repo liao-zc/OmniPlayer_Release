@@ -69,7 +69,7 @@ jobs:
           echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Build APK and Android instrumentation APK
         id: build_apk
-        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
       - name: Preserve universal CI APK before ABI packaging
         run: |
           mkdir -p ci-artifacts

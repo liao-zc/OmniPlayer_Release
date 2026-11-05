@@ -1,4 +1,4 @@
-"""Static acceptance checks for the isolated Network Playback feature."""
+"""Static acceptance checks for Network Playback's native catalog and player."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,8 +8,11 @@ app_gradle = read("app/build.gradle.kts")
 home = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
+catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 network_home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
 network_settings = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
+downloads = read("network/src/main/java/com/omniplayer/network/NetworkDownloads.kt")
+library = read("network/src/main/java/com/omniplayer/network/NetworkLibrary.kt")
 network_player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 manifest = read("network/src/main/AndroidManifest.xml")
 
@@ -23,18 +26,25 @@ expected = {
     'NetworkSite("ixigua", "西瓜视频", "https://www.ixigua.com/"',
 }
 checks = {
-    "network is a Gradle library composed by app": 'include(":app", ":core", ":magnet", ":live", ":network"' in settings and 'implementation(project(":network"))' in app_gradle,
-    "home has an independent Network Playback entry": "NetworkHomeActivity::class.java" in home and 'Text("网络播放"' in home,
-    "global settings links the separate network settings screen": 'SettingCategory("网络播放设置"' in global_settings and "NetworkSettingsActivity::class.java" in global_settings,
-    "all seven requested video sites are built in": all(row in sites for row in expected),
-    "search URLs encode terms and search history retains at most 50 terms": 'Uri.encode(query)' in sites and '.take(50)' in sites and "clearHistory(context" in sites,
-    "network home has search, history, site selector and a WebView": all(token in network_home for token in ("Icons.Default.Search", "Icons.Default.History", "DropdownMenu", "AndroidView", "site.searchUrl(value)", "site.homepage")),
-    "WebView has no JavaScript bridge and disallows local file access": "addJavascriptInterface" not in network_home and "settings.allowFileAccess = false" in network_home and "settings.allowContentAccess = false" in network_home,
-    "users can add, edit, enable and delete custom websites": all(token in network_settings for token in ("添加视频网站", "编辑视频网站", "Switch(checked", "Icons.Default.Delete", "NetworkSites.save")),
-    "download destination can be chosen and direct downloads use the chosen folder": "OpenDocumentTree()" in network_settings and "NetworkSites.downloadTree" in network_home and "DocumentFile.fromTreeUri" in network_home,
-    "direct user-accessible media links use a separate Media3 player": "NetworkPlayerActivity::class.java" in network_home and "androidx.media3.exoplayer.ExoPlayer" in network_player and "PlayerView" in network_player,
-    "site playback stays in the official site and no VIP parser executes": "NetworkPlayerActivity" in manifest and "本版本不提供绕过会员、DRM" in network_settings and "video_vip.user.js" not in network_home + network_settings,
-    "network activity declarations stay inside the network library": all(activity in manifest for activity in ("NetworkHomeActivity", "NetworkSettingsActivity", "NetworkPlayerActivity")),
+    "network is an independent Gradle library composed by app": 'include(":app", ":core", ":magnet", ":live", ":network"' in settings and 'implementation(project(":network"))' in app_gradle,
+    "portrait home cards expose Network Playback with compact scrollable layout": "NetworkHomeActivity::class.java" in home and 'Text("网络播放"' in home and "verticalScroll(rememberScrollState())" in home and "height(if (landscape) 90.dp else 94.dp)" in home,
+    "global setting uses the requested 网播设置 label": 'SettingCategory("网播设置"' in global_settings and "NetworkSettingsActivity::class.java" in global_settings,
+    "all seven default video sites retain their requested addresses": all(row in sites for row in expected),
+    "search history retains at most 50 recent terms and supports clearing": 'Uri.encode(query)' in sites and '.take(50)' in sites and "clearHistory(context" in sites,
+    "network home uses native extracted cards, search/history, and management tabs": all(token in network_home for token in ("NetworkCatalog.fetch", "Icons.Default.Search", "Icons.Default.History", "NetworkTab.Playlist", "NetworkTab.Tasks", "NetworkTab.History")),
+    "switching sites refreshes the selected site's home without task polling navigating away": "LaunchedEffect(site.id) { loadPage(site.homepage) }" in network_home and "LaunchedEffect(tab) { while (true)" in network_home,
+    "website entries show name and homepage only, and custom-site deletion is available": 'Text(site.name' in network_settings and 'Text(site.homepage' in network_settings and "搜索地址模板：" not in network_settings and "删除视频网站" in network_settings,
+    "download path defaults to the Magnet OmniPlayer root": "SettingsStore.root(context, true).absolutePath" in sites,
+    "download folder selection uses the Android folder picker without broad storage access": "OpenDocumentTree()" in network_settings and "takePersistableUriPermission" in network_settings and "MANAGE_EXTERNAL_STORAGE" not in network_settings and "NetworkDirectoryPicker" not in network_settings,
+    "chosen SAF folders support download, pause, resume, deletion, and completed-file playback": all(token in downloads for token in ("DocumentFile.fromTreeUri", "openOutputStream", '"Range"', '"wa"', "fun pause", "fun resume", "fun delete")) and "content://" in network_player,
+    "catalog extracts native site cards and public video metadata without embedding site pages": all(token in catalog for token in ("Jsoup.connect", "application/ld+json", "video-card", "video-item", "resolvePublicMedia")) and "WebView" not in network_home,
+    "login, member-only and protected-content listings are filtered": "isRestricted" in catalog and all(token in catalog for token in ("登录后", "会员专享", "仅会员", "请登录")),
+    "ad frames and download-app prompts are not displayed": "AndroidView" not in network_home and "WebView" not in network_home and "DownloadListener" not in network_home,
+    "playlist, download tasks, and playback history have independent persisted stores": all(token in library for token in ("PLAYLIST_KEY", "HISTORY_KEY")) and "network-player-downloads" in downloads,
+    "network management lists support copy, selection, delete, and clear controls": all(token in network_home for token in ("复制", "全选", "取消选择", "删除所选", "清空", "onClearTasks")),
+    "network video uses the in-app Media3 player with seek, speed, tracks, orientation, and controls": all(token in network_player for token in ("ExoPlayer", "PlayerView", "Slider(", "TrackPickerDialog", "setPlaybackSpeed", "setFullScreen", "playAdjacent")),
+    "network activities remain declared in the feature library": all(activity in manifest for activity in ("NetworkHomeActivity", "NetworkSettingsActivity", "NetworkPlayerActivity")),
+    "network management content stays above the persistent bottom navigation": "modifier = Modifier.weight(1f)," in network_home and "private fun NetworkManagementTab(\n    modifier: Modifier = Modifier," in network_home and "Column(modifier.fillMaxWidth().padding" in network_home,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)

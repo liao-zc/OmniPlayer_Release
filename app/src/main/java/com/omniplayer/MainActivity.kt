@@ -417,10 +417,10 @@ class MainActivity : ComponentActivity() {
                         when (selectedTab) {
                             "门户" -> {
                                 val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                                Column(Modifier.fillMaxSize().padding(if (landscape) 12.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 16.dp)) {
-                                Spacer(Modifier.height(if (landscape) 0.dp else 22.dp))
-                                Text("OmniPlayer", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = teal)
-                                Text("万能播放器", style = MaterialTheme.typography.titleMedium, color = ink)
+                                Column(Modifier.fillMaxSize().then(if (landscape) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(if (landscape) 12.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 8.dp)) {
+                                Spacer(Modifier.height(if (landscape) 0.dp else 4.dp))
+                                Text("OmniPlayer", style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = teal)
+                                Text("万能播放器", style = MaterialTheme.typography.bodyLarge, color = ink)
                                 Spacer(Modifier.height(if (landscape) 0.dp else 12.dp))
                                 val cardModifier = if (landscape) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxWidth().height(148.dp)
                                 if (landscape) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -444,22 +444,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 else {
-                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Text("📺", fontSize = 38.sp)
-                                            Column { Text("电视直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodyMedium) }
+                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            Text("📺", fontSize = 32.sp)
+                                            Column { Text("电视直播", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
-                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Text("🧲", fontSize = 38.sp)
-                                            Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
+                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            Text("🧲", fontSize = 32.sp)
+                                            Column { Text("磁力播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
-                                    Card(Modifier.fillMaxWidth().height(148.dp).clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                            Text("🌐", fontSize = 38.sp)
-                                            Column { Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodyMedium) }
+                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            Text("🌐", fontSize = 32.sp)
+                                            Column { Text("网络播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
                                 }
