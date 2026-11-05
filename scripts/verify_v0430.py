@@ -1,4 +1,4 @@
-"""Focused regression checks for OmniPlayer v0.4.30 changes."""
+﻿"""Focused regression checks for OmniPlayer v0.4.30 changes."""
 from pathlib import Path
 import json
 
@@ -23,7 +23,7 @@ checks = {
     "previous-file button is first in standard and overlay control rows": all(layout.index('android:id="@+id/player_previous"') < layout.index(f'android:id="@+id/{rewind}"') for layout, rewind in zip(layouts, ("exo_rew", "player_rewind"))),
     "read-ahead urgent window is byte-bounded and current piece remains top priority": "val ahead = (64L * 1024 * 1024 / pieceLength).coerceIn(1L, 16L).toInt()" in source and "handle.piecePriority(piece, Priority.TOP_PRIORITY)" in source,
     "stream keeps sequential delivery after first verified piece while seeks reset its range": "Keep sequential delivery after the first verified piece" in tasks and "handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)" not in tasks and "handle.setSequentialRange(wantedPiece, last)" in tasks and "handle.setPieceDeadline(wantedPiece, 0)" in tasks,
-    "low-rate connected tasks trigger DHT only after sustained low supply": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "lowSupply -> 15_000" in tasks,
+    "low-rate connected tasks trigger DHT only after sustained low supply": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "noPeer || stalled || lowSupply -> 6_000" in tasks,
     "tracker refresh tries multiple HTTPS endpoints and preserves cached list on failure": "ENDPOINTS = listOf(" in trackers and trackers.count("https://") >= 4 and "return cached" in trackers,
     "peer snapshots are stored every 30 seconds while reconnect cadence remains 10 seconds": "ticks % 60 == 0" in tasks and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks,
     "task and library writes are coalesced while completion is persisted immediately": "if (ticks % 5 == 0 || completionJustReached)" in tasks and "if (ticks % 4 == 0) schedule()" in tasks and "if (ticks++ % 20 == 0 || completionJustReached) persist()" in tasks,
@@ -36,3 +36,4 @@ for name, passed in checks.items():
 failed = [name for name, passed in checks.items() if not passed]
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))
+
