@@ -117,7 +117,10 @@ class LifecycleAndTaskDeletionTest {
     @Test fun androidMediaPathUsesOmniPlayerFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val path = SettingsStore.durableRoot(context, download = true).absolutePath.replace('\\', '/')
-        assertTrue(path.contains("/Android/media/${context.packageName}/OmniPlayer/Downloads"))
+        assertTrue(
+            "Default download directory must stay under Android/media/<package>/OmniPlayer/Downloads: $path",
+            path.contains("/Android/media/${context.packageName}/OmniPlayer/Downloads")
+        )
     }
 
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {

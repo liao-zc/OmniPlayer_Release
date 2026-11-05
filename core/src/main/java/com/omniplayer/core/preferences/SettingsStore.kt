@@ -31,11 +31,10 @@ object SettingsStore {
         if (download) "Downloads" else "Cache"
     )
     private fun durableMediaBase(c: Context): File? {
-        val shared = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            Environment.getExternalStorageDirectory()
-        } else {
-            c.externalMediaDirs.firstOrNull()
-        }
+        // Keep the default under Android/media/<package> regardless of whether
+        // the user granted all-files access. That permission must not move the
+        // app's default download directory to the shared storage root.
+        val shared = c.externalMediaDirs.firstOrNull()
         // `externalMediaDirs` may point to Android/media/<package> before that
         // directory exists on a fresh install. Checking the state of that leaf
         // path incorrectly falls back to Android/data; check the mounted shared
