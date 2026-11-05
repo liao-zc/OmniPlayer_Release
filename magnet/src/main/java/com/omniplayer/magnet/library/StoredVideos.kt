@@ -45,12 +45,17 @@ object StoredVideos {
         val grouped = sources.groupBy { source -> Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase() }
         if (deleteData && grouped.keys.any { id -> TorrentTasks.tasks[id]?.let { it.stopping || it.clearing || it.moving } == true }) return "文件正在移动或清理，请稍后重试"
         if (deleteData && grouped.keys.any { (TorrentTasks.tasks[it]?.viewers ?: 0) > 0 }) return "请先退出所选视频的播放器，再删除文件"
-        if (deleteData) for ((id, links) in grouped) {
+        for ((id, links) in grouped) {
             val task = TorrentTasks.tasks[id] ?: continue
             val indices = links.mapNotNull { Regex("[?&]so=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
             val selectedFiles = task.selected
-            val removesAllSelectedFiles = selectedFiles.all { it in indices }
-            if (indices.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, true) else TorrentTasks.deleteFiles(task, indices)
+            val removesAllSelectedFiles = indices.isEmpty() || selectedFiles.all { it in indices }
+            if (deleteData) {
+                if (removesAllSelectedFiles) TorrentTasks.cancel(task, true) else TorrentTasks.deleteFiles(task, indices)
+            } else {
+                task.selected = selectedFiles - indices
+                if (task.selected.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, false) else TorrentTasks.persist()
+            }
         }
         LibraryStore.removeEntries(context, kind, sources)
         return null

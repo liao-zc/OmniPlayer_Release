@@ -1,15 +1,15 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OmniPlayer v0.4.38 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#222}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left}th{background:#eef2f5}.pass{color:#16703a}</style></head><body>
-<h1>OmniPlayer v0.4.38 点检报告</h1>
-<p>本次针对手动删除部分下载任务和相关文件后，重新启动时出现恢复提示的问题进行修改。必要的数据恢复保留在后台执行，主页可先行使用。</p>
-<table><thead><tr><th>检查项</th><th>验收标准</th><th>结果</th></tr></thead><tbody>
-<tr><td>启动提示</td><td>重启时不再显示“正在恢复下载记录和存储目录”提示。</td><td class="pass">PASS：移除了启动恢复遮罩。</td></tr>
-<tr><td>启动恢复失败</td><td>恢复异常不弹窗阻止用户操作主页。</td><td class="pass">PASS：异常记录到日志，主页继续可用。</td></tr>
-<tr><td>恢复过程</td><td>任务与存储恢复不阻塞主页首帧，Activity 重建后主页可操作。</td><td class="pass">PASS：后台初始化策略；66 项 Android 仪器测试通过。</td></tr>
-<tr><td>启动界面实测</td><td>应用启动后不出现恢复提示，主页可正常显示。</td><td class="pass">PASS：API 35 模拟器安装并冷启动检查通过。</td></tr>
-<tr><td>既有 UI 回归</td><td>主页旋转、分页、播放器、更新、任务管理等既有回归通过。</td><td class="pass">PASS：11 个 UI 回归脚本全通过；分页覆盖测试站第 1 至第 8 页。</td></tr>
-<tr><td>需求与 CI 文档</td><td>新增需求和独立测试点对应，工作簿按模块整理。</td><td class="pass">PASS：101 条需求、358 个原子测试点、16 个功能页、46 个 CI 组。</td></tr>
-<tr><td>仓库与文档检查</td><td>架构边界、HTML 链接、版本信息和仓库文本检查通过。</td><td class="pass">PASS：22 组静态验收及文档/仓库检查通过。</td></tr>
-<tr><td>APK 构建</td><td>Debug APK 与 Android 测试 APK 构建成功。</td><td class="pass">PASS：Gradle assembleDebug、assembleDebugAndroidTest 成功。</td></tr>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer v0.4.39 点检报告</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#222}table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccd2d8;padding:.55rem;text-align:left;vertical-align:top}th{background:#eef2f5}.pass{color:#16703a}</style></head><body>
+<h1>OmniPlayer v0.4.39 点检报告</h1>
+<p>点检日期：2026-11-05。构建：assembleDebug + assembleDebugAndroidTest 通过。Android API 35 模拟器：70 项 app 仪器测试全部通过；core/live/magnet 模块测试通过。静态检查、架构检查、需求 Excel 校验均通过。</p>
+<p>需求表：108 条；原子 CI 测试点：369 行，拆分为 17 个功能 sheet；CI 测试组：59 组。测试表保存在 <a href="需求清单与CI测试集.xlsx">需求清单与 CI 测试集.xlsx</a>。</p>
+<table><thead><tr><th>功能点</th><th>结果</th><th>验证方式与说明</th></tr></thead><tbody>
+<tr><td>任务列表删除后不再恢复</td><td class="pass">通过</td><td>持久化删除标记、周期同步阻止、重启跳过和显式下载恢复均检查；explicitDeleteMarkerSurvivesLibraryRefreshUntilDownloadIsRequested 仪器测试通过。</td></tr>
+<tr><td>播放页与任务列表下载状态同步</td><td class="pass">通过</td><td>两端都基于 TorrentTask.download 和 isDownloading 状态操作；启动、停止、暂停和继续分支已静态核对，状态策略仪器测试通过。活动为红色，非活动为黑色。</td></tr>
+<tr><td>任务列表打开文件不触发下载</td><td class="pass">通过</td><td>打开使用 play 模式；下载控件只在点击下载图标时调用。通过入口参数和状态源静态校验。</td></tr>
+<tr><td>下载图标颜色与传输状态一致</td><td class="pass">通过</td><td>颜色根据共用 isDownloading 状态显示；状态策略的活动、暂停、排队和完成分支仪器测试通过。</td></tr>
+<tr><td>搜索结果排序后回到顶部</td><td class="pass">通过</td><td>排序字段与升降序位于 LazyListState 顶部重置副作用依赖中；包含四种排序。源码检查通过。</td></tr>
+<tr><td>直播设置标题</td><td class="pass">通过</td><td>文字为“直播设置”，使用 titleLarge 和 FontWeight.Bold；静态验收通过。</td></tr>
+<tr><td>添加直播源按钮位置</td><td class="pass">通过</td><td>按钮放在可滚动源列表之下，并不再作为右上角操作；静态布局检查通过。</td></tr>
+<tr><td>默认下载文件夹</td><td class="pass">通过</td><td>Android/media/&lt;安装包名&gt;/OmniPlayer/Downloads；使用 Android/media 是为了满足你之前提出的卸载重装后仍保留文件要求。androidMediaPathUsesOmniPlayerFolder 仪器测试通过。</td></tr>
 </tbody></table>
-<p>任务恢复仍会在后台尝试，以保留未被删除的有效下载任务。无法恢复的条目不会再用启动弹窗阻止进入主页。</p>
-<p><a href="requirements-checklist.html">需求与 CI</a> · <a href="需求清单与CI测试集.xlsx">Excel</a> · <a href="code-test-traceability.html">代码映射</a> · <a href="architecture.html">软件架构</a></p></body></html>
+<p>报告与对应源码清单：<a href="requirements-checklist.html">需求索引</a> | <a href="code-test-traceability.html">代码与 CI 映射</a> | <a href="architecture.html">模块架构</a></p></body></html>

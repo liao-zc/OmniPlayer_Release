@@ -12,7 +12,7 @@ tests = read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTe
 requirements = read("scripts/build_requirements_workbook.ps1")
 
 checks = {
-    "release advances to v0.4.38": 'versionCode = 79' in build and 'versionName = "0.4.38"' in build,
+    "current release is newer than v0.4.38": int(__import__("re").search(r"versionCode\s*=\s*(\d+)", build).group(1)) >= 80 and tuple(map(int, __import__("re").search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', build).group(1).split("."))) >= (0, 4, 39),
     "startup no longer displays a restore progress dialog": "正在恢复下载记录和存储目录" not in main and "正在准备媒体库" not in main,
     "startup no longer displays a restore failure dialog": "媒体库准备失败" not in main and "startupError" not in main and "startupRetry" not in main,
     "task restore runs asynchronously after the first UI composition": "LaunchedEffect(Unit)" in main and "awaitStorageBootstrap()" in main and "initializeTorrentTasks()" in main,

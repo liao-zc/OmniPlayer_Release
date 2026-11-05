@@ -50,13 +50,15 @@ checks = {
         and "Icons.Default.Refresh" in player
         and "Icons.Default.Wifi" in player
         and "current.total).coerceIn(0f, 1f)" not in player,
-    "download state uses a single download control with state color":
+    "download state uses one control and derives color from the shared active state":
         "Icons.Default.Download" in player
-        and "current.download) Color(0xFFE53935)" in player,
-    "pause/resume controls are available from task rows":
-        "TorrentTasks.pause(resolved)" in managed
-        and "TorrentTasks.resume(resolved)" in managed
-        and "Icons.Default.Pause" not in managed and "Color(0xFFE53935)" in managed and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in managed,
+        and "TorrentTasks.isDownloading(current)" in player
+        and "tint = if (TorrentTasks.isDownloading(current)) Color(0xFFE53935) else Color(0xFF263238)" in player,
+    "task rows can stop, continue and explicitly start downloads with shared state color":
+        "TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)" in managed
+        and "resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)" in managed
+        and "else -> TorrentTasks.download(resolved)" in managed
+        and "Icons.Default.Pause" not in managed and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in managed,
     "Media3 seek discontinuities reprioritize the torrent stream from the new playback position":
         "override fun onPositionDiscontinuity(" in player
         and "reason == Player.DISCONTINUITY_REASON_SEEK" in player

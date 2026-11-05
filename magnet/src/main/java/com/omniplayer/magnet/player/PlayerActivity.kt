@@ -276,11 +276,14 @@ class PlayerActivity : ComponentActivity() {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
-                                if (current.download) TorrentTasks.stopDownload(current)
-                                else if (current.selected.isEmpty()) playerMessage = "请至少选择一个要下载的文件"
-                                else { releasePlayer(); TorrentTasks.download(current) }
+                                when {
+                                    TorrentTasks.isDownloading(current) -> TorrentTasks.stopDownload(current)
+                                    current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
+                                    current.selected.isEmpty() -> playerMessage = "\u8bf7\u81f3\u5c11\u9009\u62e9\u4e00\u4e2a\u8981\u4e0b\u8f7d\u7684\u6587\u4ef6"
+                                    else -> { releasePlayer(); TorrentTasks.download(current) }
+                                }
                             }, enabled = !current.moving && !current.stopping && !current.clearing) {
-                                Icon(Icons.Default.Download, if (current.download) "停止下载" else "下载", tint = if (current.download) Color(0xFFE53935) else Color(0xFF263238))
+                                Icon(Icons.Default.Download, if (TorrentTasks.isDownloading(current)) "\u505c\u6b62\u4e0b\u8f7d" else "\u4e0b\u8f7d", tint = if (TorrentTasks.isDownloading(current)) Color(0xFFE53935) else Color(0xFF263238))
                             }
                             IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }) { Icon(Icons.Default.Delete, "删除文件", tint = Color(0xFF263238)) }
                         }

@@ -104,18 +104,22 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         }) { Text("重新尝试") }
                         if (compactTask) {
                             val task = TorrentTasks.tasks[taskId]
-                            val isPaused = task?.paused ?: entry.status.contains("暂停")
-                            val isDownloading = task?.let { !it.paused && !it.complete && !it.cancelled && !it.clearing && !it.stopping && !it.queued } ?: entry.status.contains("下载中")
+                            val isDownloading = task?.let { TorrentTasks.isDownloading(it) } ?: false
                             IconButton(onClick = {
-                                val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, kind == "下载") }.getOrNull()
+                                val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, false) }.getOrNull()
                                 if (resolved != null) {
-                                    if (resolved.paused) TorrentTasks.resume(resolved) else TorrentTasks.pause(resolved)
+                                    when {
+                                        resolved.complete -> Unit
+                                        resolved.download && TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)
+                                        resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)
+                                        else -> TorrentTasks.download(resolved)
+                                    }
                                     onRefresh()
                                 }
-                            }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.cancelled != true) {
+                            }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.clearing != true) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
-                                    contentDescription = if (isPaused) "继续下载 ${entry.title}" else "暂停下载 ${entry.title}",
+                                    contentDescription = if (isDownloading) "\u53d6\u6d88\u4e0b\u8f7d ${entry.title}" else "\u5f00\u59cb\u6216\u7ee7\u7eed\u4e0b\u8f7d ${entry.title}",
                                     tint = if (isDownloading) Color(0xFFE53935) else Color.Black
                                 )
                             }

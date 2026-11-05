@@ -98,6 +98,21 @@ V10|稳定性|播放退出与页面返回|取消视频播放后界面不白屏�
 V11|稳定性|应用启动恢复|再次打开软件时主页正常显示；恢复保存的列表和任务期间不出现白屏；发生播放器释放异常时仍可退出播放页。|CI-31|模拟器冷启动与恢复回归
 '@
 $requirements = $requirementsText | ConvertFrom-Csv -Delimiter '|'
+function U([string]$value) { [System.Text.RegularExpressions.Regex]::Unescape($value) }
+$reqColumns = @($requirements[0].PSObject.Properties.Name)
+function Add-RequirementRow($id,$module,$feature,$summary,$tests,$notes) {
+    $row = [ordered]@{}
+    $values = @($id,$module,$feature,$summary,$tests,$notes)
+    for ($i = 0; $i -lt $reqColumns.Count; $i++) { $row[$reqColumns[$i]] = $values[$i] }
+    $script:requirements += [pscustomobject]$row
+}
+Add-RequirementRow 'V21' (U '\u78c1\u529b\u4efb\u52a1') (U '\u5220\u9664\u4e0d\u518d\u6062\u590d') (U '\u4ece\u4efb\u52a1\u5217\u8868\u6216\u64ad\u653e\u9875\u5220\u9664\u540e\u4efb\u52a1\u7acb\u5373\u6d88\u5931\uff1b\u540e\u53f0\u540c\u6b65\u548c\u91cd\u542f\u4e0d\u91cd\u65b0\u6dfb\u52a0\uff1b\u518d\u6b21\u660e\u786e\u70b9\u51fb\u4e0b\u8f7d\u624d\u91cd\u65b0\u521b\u5efa\u3002') 'CI-47,CI-48,CI-49,CI-50' (U '\u5220\u9664\u6807\u8bb0\u4e0e\u6062\u590d\u4eea\u5668\u56de\u5f52')
+Add-RequirementRow 'V22' (U '\u78c1\u529b\u4efb\u52a1') (U '\u4e24\u9875\u4e0b\u8f7d\u72b6\u6001\u540c\u6b65') (U '\u64ad\u653e\u9875\u548c\u4efb\u52a1\u5217\u8868\u5171\u7528\u4e0b\u8f7d\u72b6\u6001\uff1b\u4efb\u4e00\u5904\u5f00\u59cb\u3001\u6682\u505c\u3001\u7ee7\u7eed\u6216\u53d6\u6d88\u4e0b\u8f7d\uff0c\u53e6\u4e00\u5904\u7acb\u5373\u540c\u6b65\uff1b\u56fe\u6807\u989c\u8272\u4e0e\u72b6\u6001\u4e00\u81f4\u3002') 'CI-51,CI-52,CI-53,CI-54' (U '\u4e24\u4e2a\u754c\u9762\u64cd\u4f5c\u94fe\u8def\u4e0e\u72b6\u6001\u56de\u5f52')
+Add-RequirementRow 'V23' (U '\u78c1\u529b\u4efb\u52a1') (U '\u6253\u5f00\u4e0d\u81ea\u52a8\u4e0b\u8f7d') (U '\u5728\u4efb\u52a1\u5217\u8868\u6253\u5f00\u6587\u4ef6\u65f6\u53ea\u6253\u5f00\u64ad\u653e\uff0c\u4e0d\u542f\u52a8\u4e0b\u8f7d\u72b6\u6001\u3002') 'CI-55' (U '\u6253\u5f00\u5165\u53e3\u548c\u72b6\u6001\u56de\u5f52')
+Add-RequirementRow 'V24' (U '\u78c1\u529b\u641c\u7d22') (U '\u6392\u5e8f\u540e\u8fd4\u56de\u9876\u90e8') (U '\u641c\u7d22\u7ed3\u679c\u5207\u6362\u6392\u5e8f\u6216\u5347\u964d\u5e8f\u540e\uff0c\u663e\u793a\u5f53\u524d\u7ed3\u679c\u9876\u90e8\u3002') 'CI-56' 'Compose list scroll regression'
+Add-RequirementRow 'V25' (U '\u76f4\u64ad\u8bbe\u7f6e') (U '\u6807\u9898\u6587\u5b57\u6837\u5f0f') (U '\u9875\u9762\u9876\u90e8\u663e\u793a\u7c97\u4f53\u201c\u76f4\u64ad\u8bbe\u7f6e\u201d\u3002') 'CI-57' 'Title and bold-weight check'
+Add-RequirementRow 'V26' (U '\u76f4\u64ad\u8bbe\u7f6e') (U '\u6dfb\u52a0\u76f4\u64ad\u6e90') (U '\u6dfb\u52a0\u76f4\u64ad\u6e90\u6309\u94ae\u653e\u5728\u9875\u9762\u4e0b\u65b9\uff0c\u4e0d\u653e\u5728\u53f3\u4e0a\u89d2\u3002') 'CI-58' 'Settings layout check'
+Add-RequirementRow 'V27' (U '\u78c1\u529b\u8bbe\u7f6e') (U '\u9ed8\u8ba4\u4e0b\u8f7d\u8def\u5f84') (U '\u9ed8\u8ba4\u4e0b\u8f7d\u8def\u5f84\u4e3a Android/data/<\u5305\u540d>/files/OmniPlayer/Downloads\uff0c\u6587\u4ef6\u5939\u4f7f\u7528\u5f53\u524d\u8f6f\u4ef6\u540d\u3002') 'CI-59' 'Android data path instrumentation check'
 $requirements += [pscustomobject]@{ ID='V12'; 模块='任务管理'; 功能点='旧软件名下载目录迁移'; 最新需求简述='默认下载路径使用当前软件名 OmniPlayer；旧 FreeMangnetPlayer 或 FreeMagnetPlayer 路径中的下载数据迁移后仍可在列表中播放。'; 关联测试ID='CI-32'; 验收边界='受控文件迁移逐字节核对；用户自选目录不移动' }
 $requirements += [pscustomobject]@{ ID='V13'; 模块='任务管理'; 功能点='下载与播放图标区分'; 最新需求简述='播放图标与下载状态图标外形明显不同；下载状态图标在下载中和非下载中均使用下载箭头；下载中显示红色下载图标；非下载中显示黑色下载箭头。'; 关联测试ID='CI-33'; 验收边界='检查图标语义、同一下载图形及两种状态颜色' }
 $requirements += [pscustomobject]@{ ID='V14'; 模块='任务管理'; 功能点='清理无效恢复任务'; 最新需求简述='重启恢复时仅恢复资源链接与任务 ID 匹配的任务；无效持久化任务及其孤立下载列表项不显示、不启动。'; 关联测试ID='CI-34'; 验收边界='有效哈希、哈希错配、无效链接与孤立列表项' }
@@ -158,6 +173,26 @@ $testGroups += [pscustomobject]@{ 测试ID='CI-43'; 模块='任务数据清理';
 $testGroups += [pscustomobject]@{ 测试ID='CI-44'; 模块='磁播设置图标'; '入口/测试'='scripts/verify_v0437.py; MainActivity; IptvActivity'; 检查内容='磁播页使用与直播页相同的齿轮设置图标；点击仍打开磁播专属设置。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查共享图标类型、语义标签和 section 参数' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-45'; 模块='设置标题样式'; '入口/测试'='scripts/verify_v0437.py; SettingsActivity'; 检查内容='设置页面“设置”标题使用粗体字重；页面标题仍使用 titleLarge 字号。'; CI执行位置='library.yml 静态验收 + APK 构建'; '类型与边界'='检查标题字重和排版样式声明' }
 $testGroups += [pscustomobject]@{ 测试ID='CI-46'; 模块='启动恢复'; '入口/测试'='LifecycleAndTaskDeletionTest; scripts/verify_v0438.py; MainActivity'; 检查内容='软件重新打开时不显示恢复下载记录和存储目录的阻塞弹窗；存储恢复与任务初始化在后台进行；恢复失败不弹窗阻止进入主页；Activity 重建后主页仍可用。'; CI执行位置='connectedDebugAndroidTest + library.yml 静态验收'; '类型与边界'='启动流程源码断言与主页生命周期仪器回归；缺失文件不会阻塞启动' }
+$testColumnsByPosition = @($testGroups[0].PSObject.Properties.Name)
+function Add-CiRow($id,$module,$entry,$check,$where,$boundary) {
+    $row = [ordered]@{}
+    $values = @($id,$module,$entry,$check,$where,$boundary)
+    for ($i = 0; $i -lt $testColumnsByPosition.Count; $i++) { $row[$testColumnsByPosition[$i]] = $values[$i] }
+    $script:testGroups += [pscustomobject]$row
+}
+Add-CiRow 'CI-47' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; TorrentTasks.cancel; StoredVideos' (U '\u4efb\u52a1\u884c\u5373\u65f6\u79fb\u9664\uff1b\u4fdd\u7559\u6587\u4ef6\u4e0e\u6e05\u7406\u6587\u4ef6\u4e24\u79cd\u65b9\u5f0f\u90fd\u4e0d\u91cd\u73b0\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u5f02\u6b65\u4efb\u52a1\u6e05\u7406\u56de\u5f52')
+Add-CiRow 'CI-48' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; restorePersistedTasks' (U '\u91cd\u542f\u6062\u590d\u65f6\u8df3\u8fc7\u5df2\u5220\u9664\u6807\u8bb0\u7684\u4efb\u52a1\u5e76\u6e05\u9664\u5b64\u7acb\u5217\u8868\u9879\u3002') 'connectedDebugAndroidTest' (U '\u6301\u4e45\u5316\u4efb\u52a1\u4e0e\u6807\u8bb0\u56de\u5f52')
+Add-CiRow 'CI-49' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; LibraryStore.updateDownload' (U '\u5468\u671f\u540c\u6b65\u4e0d\u91cd\u65b0\u521b\u5efa\u4e0b\u8f7d\u5217\u8868\u884c\u6216\u4efb\u52a1\u8bb0\u5f55\u3002') 'connectedDebugAndroidTest' (U '\u6a21\u62df\u540e\u53f0\u5ef6\u8fdf\u5237\u65b0')
+Add-CiRow 'CI-50' (U '\u5220\u9664\u4efb\u52a1') 'TorrentTasks.obtain; TorrentTasks.download' (U '\u4ec5\u7528\u6237\u518d\u6b21\u660e\u786e\u70b9\u51fb\u4e0b\u8f7d\u624d\u91cd\u65b0\u52a0\u5165\u5217\u8868\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u64ad\u653e\u6253\u5f00\u4e0d\u6e05\u9664\u6807\u8bb0')
+Add-CiRow 'CI-51' (U '\u4e0b\u8f7d\u72b6\u6001\u540c\u6b65') 'ManagedLibrary; PlayerActivity; TorrentTasks.isDownloading' (U '\u4efb\u52a1\u5217\u8868\u505c\u6b62\u540e\uff0c\u64ad\u653e\u9875\u6309\u94ae\u53d8\u9ed1\u4e14\u4e0b\u8f7d\u505c\u6b62\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u5171\u7528\u4efb\u52a1\u72b6\u6001\u56de\u5f52')
+Add-CiRow 'CI-52' (U '\u4e0b\u8f7d\u72b6\u6001\u540c\u6b65') 'ManagedLibrary; PlayerActivity; TorrentTasks.resume' (U '\u4efb\u52a1\u5217\u8868\u7ee7\u7eed\u540e\uff0c\u64ad\u653e\u9875\u6309\u94ae\u663e\u7ea2\u4e14\u663e\u793a\u4e0b\u8f7d\u4e2d\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u6682\u505c\u3001\u6392\u961f\u548c\u4e0b\u8f7d\u4e2d\u72b6\u6001\u533a\u5206')
+Add-CiRow 'CI-53' (U '\u4e0b\u8f7d\u72b6\u6001\u540c\u6b65') 'PlayerActivity; TorrentTasks.stopDownload' (U '\u64ad\u653e\u9875\u53d6\u6d88\u4e0b\u8f7d\u540e\uff0c\u4efb\u52a1\u5217\u8868\u663e\u975e\u4e0b\u8f7d\u72b6\u6001\u5e76\u505c\u6b62\u4f20\u8f93\u3002') 'connectedDebugAndroidTest' (U '\u4fdd\u7559\u8fdb\u5ea6\u4f46\u65e0\u6d3b\u52a8\u4f20\u8f93')
+Add-CiRow 'CI-54' (U '\u4e0b\u8f7d\u72b6\u6001\u540c\u6b65') 'PlayerActivity; TorrentTasks.download; ManagedLibrary' (U '\u64ad\u653e\u9875\u5f00\u59cb\u540e\uff0c\u4efb\u52a1\u5217\u8868\u663e\u7ea2\u8272\u4e0b\u8f7d\u72b6\u6001\uff1b\u975e\u4e0b\u8f7d\u65f6\u56fe\u6807\u4e3a\u9ed1\u8272\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u989c\u8272\u7531\u5171\u7528\u4e0b\u8f7d\u72b6\u6001\u51b3\u5b9a')
+Add-CiRow 'CI-55' (U '\u4efb\u52a1\u5217\u8868\u6253\u5f00') 'ManagedLibrary; PlayerActivity' (U '\u70b9\u64ad\u653e\u6216\u6253\u5f00\u4e0d\u8c03\u7528\u4e0b\u8f7d\u64cd\u4f5c\uff1b\u672a\u5b8c\u6210\u6587\u4ef6\u6253\u5f00\u540e\u4e0b\u8f7d\u6807\u5fd7\u4fdd\u6301\u5173\u95ed\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u6838\u5bf9\u64cd\u4f5c\u53c2\u6570\u4e0e\u4efb\u52a1\u72b6\u6001')
+Add-CiRow 'CI-56' (U '\u641c\u7d22\u7ed3\u679c\u6392\u5e8f') 'SearchResultsScreen; MagnetSearchUi' (U '\u5207\u6362\u4e00\u79cd\u6392\u5e8f\u6216\u5347\u964d\u5e8f\u540e\uff0c\u5217\u8868\u56de\u5230\u7b2c\u4e00\u6761\u7ed3\u679c\u3002') 'verify_current_turn.py + emulator regression' (U '\u8986\u76d6\u5b57\u6bb5\u4e0e\u6b63\u53cd\u987a\u5e8f')
+Add-CiRow 'CI-57' (U '\u76f4\u64ad\u8bbe\u7f6e\u6807\u9898') 'IptvSettingsActivity' (U '\u6807\u9898\u4e3a\u76f4\u64ad\u8bbe\u7f6e\uff0c\u5e76\u4f7f\u7528\u7c97\u4f53\u5b57\u91cd\u3002') 'verify_current_turn.py + APK build' (U '\u68c0\u67e5\u6587\u5b57\u548c\u5b57\u91cd')
+Add-CiRow 'CI-58' (U '\u76f4\u64ad\u6e90\u6dfb\u52a0') 'IptvSettingsActivity' (U '\u6dfb\u52a0\u6309\u94ae\u4f4d\u4e8e\u6e90\u5217\u8868\u4e0b\u65b9\uff0c\u9875\u9762\u53f3\u4e0a\u89d2\u4e0d\u663e\u793a\u6dfb\u52a0\u6309\u94ae\u3002') 'verify_current_turn.py + APK build' (U '\u9759\u6001\u4e0e\u5e03\u5c40\u68c0\u67e5')
+Add-CiRow 'CI-59' (U '\u9ed8\u8ba4\u4e0b\u8f7d\u8def\u5f84') 'LifecycleAndTaskDeletionTest; SettingsStore.durableRoot' (U '\u9ed8\u8ba4\u8def\u5f84\u4e3a Android/media/<package>/OmniPlayer/Downloads\uff1b\u6587\u4ef6\u5939\u540d\u4e3a OmniPlayer\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u4f7f\u7528\u5f53\u524d\u5305\u540d\u7684\u4eea\u5668\u56de\u5f52')
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {
@@ -263,4 +298,3 @@ for ($i = 0; $i -lt $sheetDescriptors.Count; $i++) {
 }
 $archive.Dispose(); $file.Dispose()
 Write-Host "Created $outPath ($($requirements.Count) requirements, $($testCases.Count) one-row atomic test points, $($sheetDescriptors.Count) module sheets)"
-

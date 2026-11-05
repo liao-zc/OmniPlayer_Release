@@ -194,7 +194,7 @@ fun SearchResultsScreen(
     val visibleResults = sortedResults.distinctBy { magnetIdentity(it.magnet) }
     val canGoPrevious = page > 1
     val canGoNext = nextAvailable && (totalPages <= 0 || page < totalPages)
-    LaunchedEffect(page, keyword) { list.scrollToItem(0) }
+    LaunchedEffect(page, keyword, sortMode, sortDescending) { list.scrollToItem(0) }
     Column(Modifier.fillMaxSize().background(DisplaySettings.background(context)).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrevious, enabled = canGoPrevious, modifier = Modifier.size(48.dp).semantics { contentDescription = "上一页" }) { Icon(Icons.Default.KeyboardArrowLeft, "上一页") }

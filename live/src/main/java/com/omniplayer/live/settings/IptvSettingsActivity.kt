@@ -30,8 +30,8 @@ class IptvSettingsActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text("电视直播设置", style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }) { Text("添加") }
+                        Text("\u76f4\u64ad\u8bbe\u7f6e", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Spacer(Modifier.width(48.dp))
                     }
                     Text("配置多个 M3U / M3U8 播放列表。默认源可直接编辑；保存后在直播页切换来源。", style = MaterialTheme.typography.bodySmall)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -46,6 +46,8 @@ class IptvSettingsActivity : ComponentActivity() {
                             }
                         }
                     }
+                    OutlinedButton(onClick = { entries = (entries + IptvSource("\u65b0\u76f4\u64ad\u6e90", "https://")).toMutableList() }, Modifier.fillMaxWidth()) { Text("\u6dfb\u52a0\u76f4\u64ad\u6e90") }
+                    Spacer(Modifier.height(8.dp))
                     Button(onClick = {
                         val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://") || it.url.startsWith("http://") || it.url.startsWith("file:")) }
                         if (valid.isEmpty()) message = "至少需要一个有效的 HTTP(S) 或本地文件直播源"

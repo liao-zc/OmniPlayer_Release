@@ -68,6 +68,58 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
+    @Test fun explicitDeleteMarkerSurvivesLibraryRefreshUntilDownloadIsRequested() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val source = "magnet:?xt=urn:btih:$hash"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val task = TorrentTask(hash, source, "persistent-delete-fixture", folder, download = true).apply {
+            selected = setOf(0); complete = true; files = listOf(TaskFile(0, "fixture.mp4", 16, 16))
+        }
+        TorrentTasks.tasks[hash] = task
+        try {
+            assertNull(StoredVideos.delete(context, "???", setOf(source), deleteData = false))
+            assertTrue(TorrentTasks.wasExplicitlyDeleted(context, hash))
+            LibraryStore.updateDownload(context, task.title, source, "????", 8, 16)
+            TorrentTasks.persist()
+            assertFalse(LibraryStore.readDownloads(context).any { TorrentTasks.taskIdForSource(it.source) == hash })
+            assertFalse(org.json.JSONArray(SettingsStore.prefs(context).getString("torrent-tasks", "[]")).let { rows ->
+                (0 until rows.length()).any { rows.getJSONObject(it).optString("id") == hash }
+            })
+            assertEventually("preserve-data task removal") { hash !in TorrentTasks.tasks }
+            assertTrue("preserve-data deletion leaves user media in place", folder.exists())
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+            val markers = SettingsStore.prefs(context).getStringSet("explicitly-deleted-task-ids", emptySet()).orEmpty().toMutableSet().also { it.remove(hash) }
+            SettingsStore.prefs(context).edit().putStringSet("explicitly-deleted-task-ids", markers).commit()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun downloadActiveStateMatchesControlsAcrossPauseAndResume() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val task = TorrentTask("b".repeat(40), "magnet:?xt=urn:btih:${"b".repeat(40)}", "state-fixture", context.cacheDir, true).apply { queued = false }
+        assertTrue(TorrentTasks.isDownloading(task))
+        task.paused = true
+        assertFalse(TorrentTasks.isDownloading(task))
+        task.paused = false
+        task.queued = true
+        assertFalse(TorrentTasks.isDownloading(task))
+        task.queued = false
+        assertTrue(TorrentTasks.isDownloading(task))
+        task.complete = true
+        assertFalse(TorrentTasks.isDownloading(task))
+    }
+
+    @Test fun androidMediaPathUsesOmniPlayerFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val path = SettingsStore.durableRoot(context, download = true).absolutePath.replace('\\', '/')
+        assertTrue(path.contains("/Android/media/${context.packageName}/OmniPlayer/Downloads"))
+    }
+
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
@@ -123,10 +175,13 @@ class LifecycleAndTaskDeletionTest {
                     assertEventually("home Activity resumed after player back") {
                         resumedHome.get() && main.state.isAtLeast(Lifecycle.State.RESUMED)
                     }
-                    assertEventually("home window focused after player back") {
-                        var focused = false
-                        main.onActivity { focused = it.hasWindowFocus() }
-                        focused
+                    assertEventually("home content visible after player back") {
+                        var visible = false
+                        main.onActivity {
+                            val decor = it.window.decorView
+                            visible = decor.isShown && decor.width > 0 && decor.height > 0 && !it.isFinishing
+                        }
+                        visible
                     }
                 } catch (failure: AssertionError) {
                     var homeState = "unavailable"

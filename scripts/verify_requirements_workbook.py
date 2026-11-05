@@ -54,6 +54,10 @@ for line in source.splitlines():
     match = re.search(r"测试ID='(CI-[0-9]{2})'.*?'入口/测试'='([^']*)'", line)
     if match:
         group_entries[match.group(1)] = match.group(2)
+for line in source.splitlines():
+    match = re.search(r"Add-CiRow '(CI-[0-9]{2})'.*", line)
+    if match:
+        group_entries[match.group(1)] = line
 known_ci = set(group_entries)
 assert known_ci, "No CI test groups declared by the workbook generator"
 runner = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh"))

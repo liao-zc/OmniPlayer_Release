@@ -41,7 +41,7 @@ object SettingsStore {
         }
     }
 
-    /** User media lives outside Android/data so it survives uninstall/reinstall. */
+    /** Shared Android media location survives uninstall/reinstall and uses the current product folder name. */
     fun durableRoot(c: Context, download: Boolean): File = File(
         File(durableMediaBase(c) ?: c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir, "OmniPlayer"),
         if (download) "Downloads" else "Cache"

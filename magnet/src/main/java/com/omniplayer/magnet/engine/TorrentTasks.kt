@@ -129,6 +129,24 @@ object TorrentTasks {
     private lateinit var context: Context
     private var initialized = false
     var serviceRunning = false
+    private const val DELETED_TASKS = "explicitly-deleted-task-ids"
+
+    private fun deletedTaskIds(c: Context): Set<String> =
+        SettingsStore.prefs(c).getStringSet(DELETED_TASKS, emptySet()).orEmpty().toSet()
+
+    fun wasExplicitlyDeleted(c: Context, taskId: String): Boolean = taskId in deletedTaskIds(c)
+
+    fun isDownloading(task: TorrentTask): Boolean = task.download && !task.paused && !task.complete && !task.cancelled && !task.clearing && !task.stopping && !task.queued
+
+    private fun clearDeletedMarker(taskId: String) {
+        val ids = deletedTaskIds(context).toMutableSet()
+        if (ids.remove(taskId)) SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
+    }
+
+    private fun markDeleted(taskId: String) {
+        val ids = deletedTaskIds(context).toMutableSet()
+        if (ids.add(taskId)) SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
+    }
     @Volatile private var trackers = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce", "udp://tracker.torrent.eu.org:451/announce",
@@ -165,6 +183,7 @@ object TorrentTasks {
             val row = saved.getJSONObject(i)
             val id = row.getString("id")
             val source = normalizeMagnetUri(row.getString("source")) ?: row.getString("source")
+            if (wasExplicitlyDeleted(c, id)) return@runCatching
             if (!PersistedTaskPolicy.validIdentity(id, source) || tasks.containsKey(id)) return@runCatching
             val restoredFolder = SettingsStore.durableTaskPath(c, row.getString("folder"))
             val task = TorrentTask(id, source, row.getString("title"),
@@ -230,6 +249,7 @@ object TorrentTasks {
         val id = Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(source)?.groupValues?.get(1)?.lowercase()
             ?: MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
         require(tasks[id]?.clearing != true) { "当前资源正在清理，请稍后重试解析" }
+        if (download) clearDeletedMarker(id)
         val task = tasks[id] ?: run {
             // Reuse existing download data before migrating historical playback data.
             val downloadFolder = SettingsStore.taskFolder(c, true, id)
@@ -854,6 +874,7 @@ object TorrentTasks {
         }
     }
     fun download(task: TorrentTask) {
+        clearDeletedMarker(task.id)
         recordHistory(task,"下载")
         if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
         task.download = true; task.retainedCache = true
@@ -968,15 +989,14 @@ object TorrentTasks {
     }
     fun cancel(task: TorrentTask, delete: Boolean = false) {
         task.cancelled = true; task.paused = true; task.status = if (delete) "正在清理任务文件…" else "已取消，已下载文件保留"
-        if (delete) {
-            task.deleteQueued = true
-            task.clearing = true
-            LibraryStore.removeTaskDownloads(context, task.id)
-        }
+        markDeleted(task.id)
+        task.deleteQueued = true
+        task.clearing = true
+        LibraryStore.removeTaskDownloads(context, task.id)
         if (task.stopping) {
-            if (delete) scope.launch {
+            scope.launch {
                 while (task.stopping) delay(40)
-                if (task.id in tasks) cancel(task, true)
+                if (task.id in tasks) cancel(task, delete)
             }
             return
         }
@@ -999,15 +1019,16 @@ object TorrentTasks {
                     require(!metadata.exists() || metadata.delete()) { "种子元数据删除失败" }
                 }
             }
-            if (delete) {
-                tasks.remove(task.id)
-                LibraryStore.removeTaskDownloads(context, task.id)
-                LibraryStore.removeTaskCaches(context, task.id)
-                HistoryStore.removeTaskDownloads(context, task.id)
-                PeerPool.remove(context, task.id)
-            }
+            tasks.remove(task.id)
+            LibraryStore.removeTaskDownloads(context, task.id)
+            LibraryStore.removeTaskCaches(context, task.id)
+            HistoryStore.removeTaskDownloads(context, task.id)
+            PeerPool.remove(context, task.id)
             task.stopping = false; task.clearing = task.deleteQueued; persist(); schedule()
             } catch (error: Exception) {
+                val ids = deletedTaskIds(context).toMutableSet()
+                ids.remove(task.id)
+                SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
                 task.stopping = false; task.deleteQueued = false; task.clearing = false
                 task.status = "清理失败：${error.localizedMessage}"
                 persist()
@@ -1034,8 +1055,9 @@ object TorrentTasks {
     fun persist() {
         if (!initialized) return
         val rows = JSONArray()
-        tasks.values.filter { it.download && !it.clearing }.forEach { LibraryStore.updateDownload(context, it.title, it.source, it.status, it.done, it.total) }
-        tasks.values.filter { !it.clearing }.forEach { rows.put(JSONObject().put("id", it.id).put("source", it.source).put("title", it.title)
+        val deleted = deletedTaskIds(context)
+        tasks.values.filter { it.download && !it.clearing && it.id !in deleted }.forEach { LibraryStore.updateDownload(context, it.title, it.source, it.status, it.done, it.total) }
+        tasks.values.filter { !it.clearing && it.id !in deleted }.forEach { rows.put(JSONObject().put("id", it.id).put("source", it.source).put("title", it.title)
             .put("folder", it.folder.absolutePath).put("destination", it.destination?.absolutePath ?: "").put("download", it.download).put("paused", it.paused)
             .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
         SettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()

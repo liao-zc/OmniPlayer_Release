@@ -90,6 +90,7 @@ object LibraryStore {
     @Synchronized
     fun updateDownload(context: Context, title: String, source: String, status: String, downloaded: Long = 0, total: Long = 0) {
         val hash = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase()
+        if (hash != null && TorrentTasks.wasExplicitlyDeleted(context, hash)) return
         val task = TorrentTasks.tasks[hash]
         if (task != null && task.files.isNotEmpty()) {
             val existingRows = read(context, DOWNLOADS)
