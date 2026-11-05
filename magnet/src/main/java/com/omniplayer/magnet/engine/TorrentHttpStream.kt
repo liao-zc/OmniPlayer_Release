@@ -76,7 +76,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 (if (range != null) "Content-Range: bytes $start-$end/$size\r\n" else "") + "Connection: close\r\n\r\n"
             output.write(headers.toByteArray()); output.flush()
             if (request[0] == "HEAD") return
-            source = TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock)
+            source = TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal)
             lastDataSource = source
             clients[socket] = source
             source.open(DataSpec.Builder().setUri(Uri.fromFile(java.io.File(task.folder, target.path))).setPosition(start).setLength(length).build())

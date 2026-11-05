@@ -227,20 +227,14 @@ open class TorrentSession(
     }
 
     private fun onPieceFinished(pieceFinishedAlert: PieceFinishedAlert) {
-        // The modern player handles its own buffering; do not log every downloaded piece.
-        if (!torrentSessionOptions.shouldStream) return
         val torrentHandle = pieceFinishedAlert.handle()
-
-        val pieceIndex = pieceFinishedAlert.pieceIndex()
-
-        if (pieceIndex < torrentSessionBuffer.startIndex || pieceIndex > torrentSessionBuffer.endIndex) {
-            Log.w(Tag, "Out of range piece downloaded.")
-            return
-        }
-
-        torrentSessionBuffer.setPieceDownloaded(pieceIndex)
-
         if (torrentSessionOptions.shouldStream) {
+            val pieceIndex = pieceFinishedAlert.pieceIndex()
+            if (pieceIndex < torrentSessionBuffer.startIndex || pieceIndex > torrentSessionBuffer.endIndex) {
+                Log.w(Tag, "Out of range piece downloaded.")
+                return
+            }
+            torrentSessionBuffer.setPieceDownloaded(pieceIndex)
             torrentHandle.setBufferPriorities(torrentSessionBuffer)
         }
 

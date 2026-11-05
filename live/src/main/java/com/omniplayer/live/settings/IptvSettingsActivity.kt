@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -50,13 +51,13 @@ class IptvSettingsActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Button(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("添加直播源") }
+                    FilledTonalButton(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, modifier = Modifier.fillMaxWidth().height(44.dp), enabled = !parsingFile, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCEFEB), contentColor = iptvTeal)) { Text("添加直播源") }
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = {
+                    FilledTonalButton(onClick = {
                         val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://", true) || it.url.startsWith("http://", true) || it.url.startsWith("file:", true) || (!it.url.contains("://") && java.io.File(it.url).isFile)) }
                         if (valid.isEmpty()) message = "至少需要一个有效的 HTTP(S) 或本地文件直播源"
                         else { IptvStore.saveSources(this@IptvSettingsActivity, valid); message = "已保存 ${valid.size} 个直播源" }
-                    }, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("保存直播源") }
+                    }, modifier = Modifier.fillMaxWidth().height(44.dp), enabled = !parsingFile, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFDCEFEB), contentColor = iptvTeal)) { Text("保存直播源") }
                     Text(message, Modifier.padding(top = 8.dp))
                 }
                 if (showFileBrowser) DeviceFileBrowserDialog(

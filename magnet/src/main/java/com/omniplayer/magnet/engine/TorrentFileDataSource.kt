@@ -13,7 +13,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 
 /** Read only verified torrent pieces, including after seeking into an uncached region. */
-class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any) : BaseDataSource(false) {
+class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any, private val pieceSignal: java.lang.Object) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
     private var position = 0L
@@ -115,7 +115,12 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
             if (SystemClock.elapsedRealtime() >= deadline) {
                 throw IOException("piece 尚未校验；piece=$piece，文件偏移=$absolute")
             }
-            try { Thread.sleep(20) } catch (interrupted: InterruptedException) {
+            try {
+                synchronized(pieceSignal) {
+                    val available = synchronized(nativeLock) { handleProvider()?.takeIf { it.isValid }?.havePiece(piece) == true }
+                    if (!available) pieceSignal.wait(50)
+                }
+            } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("读取已取消", interrupted)
             }

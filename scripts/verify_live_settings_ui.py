@@ -1,4 +1,4 @@
-"""Device UI checks for IPTV source settings and the default update switch."""
+﻿"""Device UI checks for IPTV source settings and the default update switch."""
 from pathlib import Path
 import re
 import sys
@@ -47,5 +47,5 @@ add_size = (add_bounds[2] - add_bounds[0], add_bounds[3] - add_bounds[1])
 save_size = (save_bounds[2] - save_bounds[0], save_bounds[3] - save_bounds[1])
 if add_size != save_size:
     raise RuntimeError(f"Add/save source controls differ in size: {add_size} vs {save_size}")
-capture.screenshot("iptv-settings-v0.4.42.png")
+capture.screenshot("iptv-settings-v0.4.44.png")
 print(f"PASS IPTV settings UI: left title {title_bounds}; matching source buttons {add_size}")

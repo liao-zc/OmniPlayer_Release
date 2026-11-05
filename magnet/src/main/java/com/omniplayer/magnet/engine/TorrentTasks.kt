@@ -100,6 +100,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var lastPayloadAt = System.currentTimeMillis()
     var retainedCache by mutableStateOf(false)
     val nativeLock = Any()
+    val pieceAvailabilitySignal: java.lang.Object = Object()
     var selectionPaused = false
     var streaming = false
     @Volatile var playbackFromLocalFile = false
@@ -323,16 +324,17 @@ object TorrentTasks {
     }
     fun schedule() {
         if (!initialized) return
+        var stateChanged = false
         trimCaches()
         if (!serviceRunning) return
         for (download in listOf(true, false)) {
             var active = TaskLanePolicy.activeCount(tasks.values, download)
-            val limit = SettingsStore.maxDownloads(context)
+            val limit = if (download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
             if (active > limit) {
                 for (task in tasks.values.filter { it.download == download && TaskLanePolicy.active(it) }
                     .sortedWith(compareBy<TorrentTask> { TaskLanePolicy.playbackPriority(it) }.thenBy { it.lastUsed })) {
                     if (active <= limit) break
-                    task.queued = true; task.engine?.pause(); task.status = "排队中：并发数量已调整"; active--
+                    task.queued = true; task.engine?.pause(); task.status = "排队中：并发数量已调整"; active--; stateChanged = true
                 }
             }
             val lane = tasks.values.filter { it.download == download }
@@ -343,24 +345,26 @@ object TorrentTasks {
                     victim.queued = true
                     victim.engine?.pause()
                     victim.status = "播放任务优先，当前任务已排队"
+                    stateChanged = true
                     active--
                 }
             }
             for (task in lane.sortedWith(compareByDescending<TorrentTask> { TaskLanePolicy.playbackPriority(it) }.thenByDescending { it.lastUsed })) {
                 if (task.cancelled || task.stopping || task.clearing || task.paused || task.moving) continue
                 if (task.engine != null) {
-                    if (task.queued && (active < limit || task.complete)) { task.queued = false; resumeEngine(task); if (!task.complete) active++ }
+                    if (task.queued && (active < limit || task.complete)) { task.queued = false; resumeEngine(task); if (!task.complete) active++; stateChanged = true }
                     continue
                 }
                 if (task.job?.isActive == true || (task.complete && task.viewers == 0)) continue
-                if (active >= limit && !task.complete) { task.queued = true; task.status = "排队中：已达到该类任务数量 $limit"; continue }
+                if (active >= limit && !task.complete) { if (!task.queued) stateChanged = true; task.queued = true; task.status = "排队中：已达到该类任务数量 $limit"; continue }
                 task.queued = false
                 task.status = "正在连接种子并获取文件信息…"
+                stateChanged = true
                 if (!task.complete) active++
                 start(task)
             }
         }
-        persist()
+        if (stateChanged) persist()
     }
     private fun connectExplicitPeers(task: TorrentTask, handle: TorrentHandle) {
                             // jlibtorrent 1.2 does not import the standard x.pe extension.
@@ -387,12 +391,17 @@ object TorrentTasks {
                 withContext(Dispatchers.IO) {
                     task.folder.mkdirs()
                     task.files = emptyList()
+                    val sessionStateFile = File(context.filesDir, "torrent-session-state-${task.id}.bin")
+                    val legacySessionState = File(context.filesDir, "torrent-session-state-v2.bin")
+                    if (!sessionStateFile.exists() && legacySessionState.isFile) {
+                        runCatching { legacySessionState.copyTo(sessionStateFile, overwrite = false) }
+                    }
                     val options = TorrentSessionOptions(downloadLocation = task.folder, onlyDownloadLargestFile = false,
                         shouldStream = false, streamBufferSize = 4, enableLogging = false, dhtNodeMinimum = 0,
                         downloadRateLimit = 0, uploadRateLimit = 0, connectionsLimit = 300,
                         // 复用上次保存的 DHT 路由表，跳过冷启动的 bootstrap 空窗期。
                         // 文件名带 libtorrent 大版本号，升级引擎后自动丢弃旧格式状态。
-                        sessionStateFile = File(context.filesDir, "torrent-session-state-v2.bin"))
+                        sessionStateFile = sessionStateFile)
                     // Keep several independently operated bootstrap routers. A short
                     // override here used to discard libtorrent's broader defaults.
                     options.settingsPack.setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
@@ -424,6 +433,9 @@ object TorrentTasks {
                     val engine = TorrentSession(options)
                     task.engine = engine
                     engine.listener = object : QuietTorrentListener() {
+                        override fun onPieceFinished(handle: TorrentHandle, state: TorrentSessionStatus) {
+                            synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }
+                        }
                         override fun onAddTorrent(handle: TorrentHandle, state: TorrentSessionStatus) {
                             task.handle = engine.retainHandle(handle)
                             handle.setDownloadLimit(0); handle.setUploadLimit(0)
@@ -491,7 +503,7 @@ object TorrentTasks {
                             if (noPeer || stalled || lowSupply) {
                                 task.handle?.takeIf { it.isValid }?.let { handle -> runCatching { currentEngine?.discoverPeers(handle) } }
                             }
-                            delay(when { noPeer || stalled -> 6_000; lowSupply -> 15_000; else -> 12_000 })
+                            delay(when { noPeer || stalled || lowSupply -> 6_000; else -> 12_000 })
                         } else delay(10_000)
                     }
                 }
@@ -1017,6 +1029,8 @@ object TorrentTasks {
                     }
                     val metadata = File(context.filesDir, "${task.id}.torrent")
                     require(!metadata.exists() || metadata.delete()) { "种子元数据删除失败" }
+                    listOf(File(context.filesDir, "torrent-session-state-${task.id}.bin"),
+                        File(context.filesDir, "torrent-session-state-${task.id}.bin.tmp")).forEach { runCatching { it.delete() } }
                 }
             }
             tasks.remove(task.id)
@@ -1049,7 +1063,7 @@ object TorrentTasks {
     }
     private fun trimCaches() {
         val values = tasks.values.filter { !it.download && !it.retainedCache && !it.clearing }.sortedBy { it.lastUsed }
-        var excess = values.size - SettingsStore.maxDownloads(context)
+        var excess = values.size - SettingsStore.maxCaches(context)
         for (task in values) if (excess > 0 && task.viewers == 0) { cancel(task, true); excess-- }
     }
     fun persist() {

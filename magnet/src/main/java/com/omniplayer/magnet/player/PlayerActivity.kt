@@ -448,7 +448,7 @@ class PlayerActivity : ComponentActivity() {
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 3_000).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 if (verifiedLocalFile) DefaultDataSource.Factory(this)
-                else DataSource.Factory { TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock) }
+                else DataSource.Factory { TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal) }
             )).build()
         var playedOnce = false
         task.renderedFrameAt = 0L

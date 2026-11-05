@@ -17,7 +17,7 @@ test = read("app/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt")
 
 checks = {
     "live settings title follows the back button at the left edge": 'Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically)' in settings and 'Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)' in settings and "Arrangement.SpaceBetween" not in settings,
-    "add and save source buttons share filled style, width, and height": 'Button(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, Modifier.fillMaxWidth().height(52.dp)' in settings and '}, Modifier.fillMaxWidth().height(52.dp), enabled = !parsingFile) { Text("保存直播源") }' in settings,
+    "add and save source buttons use matched compact tonal style": 'FilledTonalButton(onClick = { entries = (entries + IptvSource(' in settings and '.height(44.dp)' in settings and 'containerColor = Color(0xFFDCEFEB), contentColor = iptvTeal' in settings,
     "selected M3U file is parsed immediately and its original path is shown as the source address": 'IptvPlaylistRepository.fetch(picked.absolutePath)' in settings and 'IptvStore.parseM3u(body, picked.name)' in settings and 'copy(url = picked.absolutePath)' in settings and "playlist-${System.currentTimeMillis()}" not in settings,
     "playlist repository reads a direct local path and validates readable files": 'url.startsWith("file:", true) || !url.contains("://")' in repository and 'file.isFile && file.canRead()' in repository,
     "direct local playlist paths are retained by source persistence": '(!url.contains("://") && java.io.File(url).isFile)' in store,
