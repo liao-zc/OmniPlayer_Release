@@ -36,8 +36,12 @@ object SettingsStore {
         } else {
             c.externalMediaDirs.firstOrNull()
         }
+        // `externalMediaDirs` may point to Android/media/<package> before that
+        // directory exists on a fresh install. Checking the state of that leaf
+        // path incorrectly falls back to Android/data; check the mounted shared
+        // volume instead, then let the app create its OmniPlayer directory.
         return shared?.takeIf {
-            runCatching { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }.getOrDefault(false)
+            runCatching { Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED }.getOrDefault(false)
         }
     }
 
