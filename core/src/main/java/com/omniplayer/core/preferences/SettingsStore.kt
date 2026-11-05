@@ -31,25 +31,16 @@ object SettingsStore {
         if (download) "Downloads" else "Cache"
     )
     private fun durableMediaBase(c: Context): File? {
-        // Keep the default under Android/media, never at the shared-storage
-        // root. With shared-storage access, use a product-owned directory that
-        // Android does not remove as package-private media during uninstall;
-        // otherwise use the app's system-provided media directory.
-        val shared = if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            File(Environment.getExternalStorageDirectory(), "Android/media")
-        } else {
-            c.externalMediaDirs.firstOrNull()
-        }
-        // `externalMediaDirs` may point to Android/media/<package> before that
-        // directory exists on a fresh install. Check the mounted volume itself.
-        return shared?.takeIf {
-            runCatching { Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED }.getOrDefault(false)
-        }
+        // The user-selected product data folder is deliberately independent of
+        // the Android applicationId so app updates/signing retain one location.
+        // Android 11+ requires the app's all-files access grant to write here.
+        if (runCatching { Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED }.getOrDefault(true)) return null
+        return File(Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer")
     }
 
-    /** Shared Android media location survives uninstall/reinstall and uses the current product folder name. */
+    /** All default download/cache data lives below Android/media/com.OmniPlayer. */
     fun durableRoot(c: Context, download: Boolean): File = File(
-        File(durableMediaBase(c) ?: c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir, "OmniPlayer"),
+        durableMediaBase(c) ?: File(Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer"),
         if (download) "Downloads" else "Cache"
     )
 
@@ -69,6 +60,21 @@ object SettingsStore {
                 }
             }
         }
+        // Migrate the immediately previous shared-storage default as well as
+        // app-scoped legacy defaults; custom user-selected folders are kept.
+        if (configured != null) {
+            val previousProductDefault = File(
+                File(Environment.getExternalStorageDirectory(), "Android/media/OmniPlayer"),
+                if (download) "Downloads" else "Cache"
+            )
+            if (runCatching { configured.canonicalFile == previousProductDefault.canonicalFile }.getOrDefault(false)) {
+                val target = durableRoot(c, download)
+                if (relocateRootOnce(configured, target)) {
+                    prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, target.absolutePath).commit()
+                }
+                return target
+            }
+        }
         val appOwnedRoots = (listOfNotNull(c.getExternalFilesDir(null)) + c.externalMediaDirs.filterNotNull())
             .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (configured != null && runCatching { configured.canonicalFile != legacy.canonicalFile }.getOrDefault(true)) {
@@ -76,13 +82,13 @@ object SettingsStore {
             val isAppScoped = selected != null && appOwnedRoots.any {
                 selected == it || selected.path.startsWith(it.path + File.separator)
             }
-            if (!isAppScoped || durableMediaBase(c) == null) return configured
+            if (!isAppScoped) return configured
             val durable = durableRoot(c, download)
             if (relocateRootOnce(configured, durable)) {
                 prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, durable.absolutePath).commit()
                 return durable
             }
-            return configured
+            return durable
         }
 
         // Android/media is owned by this app but survives removal of its APK.
@@ -93,7 +99,7 @@ object SettingsStore {
             prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()
             return durable
         }
-        return configured ?: legacy
+        return durable
     }
 
     /** Rebase a persisted task path after its legacy app-specific directory was moved. */

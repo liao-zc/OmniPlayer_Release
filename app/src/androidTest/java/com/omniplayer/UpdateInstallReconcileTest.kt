@@ -93,15 +93,15 @@ class UpdateInstallReconcileTest {
         val oldUpdateState = prefs.getString("update-state", null)
         val oldPending = prefs.getString("pending-update-apk", null)
         val oldPath = prefs.getString("update-apk-path", null)
-        val mediaRoot = context.externalMediaDirs.first()
-        val mediaFile = File(mediaRoot, "OmniPlayer/Downloads/retention-check.dat").apply {
+        val mediaRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer")
+        val mediaFile = File(mediaRoot, "Downloads/retention-check.dat").apply {
             parentFile!!.mkdirs()
             writeBytes(byteArrayOf(2, 4, 6, 8))
         }
         val missingApk = File(context.filesDir, "uninstalled/OmniPlayer-99.0.0.apk")
         try {
-            prefs.edit().putString("download-path", File(mediaRoot, "OmniPlayer/Downloads").absolutePath)
-                .putString("cache-path", File(mediaRoot, "OmniPlayer/Cache").absolutePath)
+            prefs.edit().putString("download-path", File(mediaRoot, "Downloads").absolutePath)
+                .putString("cache-path", File(mediaRoot, "Cache").absolutePath)
                 .putString("favorite-entries", "favorite-preserved")
                 .putString("cache-entries", "cache-preserved")
                 .putString("torrent-tasks", "tasks-preserved")

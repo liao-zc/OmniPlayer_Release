@@ -70,16 +70,30 @@ class UserDataRetentionTest {
         val downloads = SettingsStore.durableRoot(context, download = true).canonicalFile
         val caches = SettingsStore.durableRoot(context, download = false).canonicalFile
 
-        if (android.os.Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
-            val sharedRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/OmniPlayer").canonicalFile
-            assertTrue(downloads.path.startsWith(File(sharedRoot, "Downloads").canonicalPath))
-            assertTrue(caches.path.startsWith(File(sharedRoot, "Cache").canonicalPath))
-        } else {
-            assertTrue(downloads.path.contains("Android${File.separator}media${File.separator}${context.packageName}"))
-            assertTrue(caches.path.contains("Android${File.separator}media${File.separator}${context.packageName}"))
-        }
+        val sharedRoot = File(android.os.Environment.getExternalStorageDirectory(), "Android/media/com.OmniPlayer").canonicalFile
+        assertEquals(File(sharedRoot, "Downloads").canonicalPath, downloads.path)
+        assertEquals(File(sharedRoot, "Cache").canonicalPath, caches.path)
         assertFalse(downloads.path.startsWith(privateExternal?.path.orEmpty()))
         assertFalse(caches.path.startsWith(privateExternal?.path.orEmpty()))
+    }
+
+    @Test fun recoverySnapshotUsesComOmniPlayerProductFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val marker = "ci-recovery-root-${System.nanoTime()}"
+        val target = File(
+            android.os.Environment.getExternalStorageDirectory(),
+            "Android/media/com.OmniPlayer/Recovery/shared_prefs/player-settings.xml"
+        )
+        try {
+            prefs.edit().putString(marker, "saved").commit()
+            assertTrue("preference snapshot should be written", UserDataBackup.snapshot(context) > 0)
+            assertTrue("recovery copy must be inside Android/media/com.OmniPlayer", target.isFile)
+            assertTrue(target.readText().contains(marker))
+        } finally {
+            prefs.edit().remove(marker).commit()
+            UserDataBackup.snapshot(context)
+        }
     }
 
     @Test fun cacheAndDownloadFoldersMoveWithoutLosingTheirContents() {
