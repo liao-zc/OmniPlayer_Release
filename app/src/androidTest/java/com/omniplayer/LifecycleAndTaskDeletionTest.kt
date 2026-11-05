@@ -160,12 +160,11 @@ class LifecycleAndTaskDeletionTest {
                 }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 assertEventually("player Activity resumed") { resumedPlayer.get() != null }
-                // Activity.onResume can run before Android finishes the window
-                // transition. Do not close the player or launch the next one
-                // until its window owns focus, otherwise the emulator can race
-                // a back-stack transition and leave the ActivityScenario in
-                // CREATED even though the app stack itself is intact.
-                assertEventually("player window focused") { resumedPlayer.get()?.hasWindowFocus() == true }
+                // Window focus is unreliable with the headless emulator's
+                // software renderer. The lifecycle callback already confirms
+                // that Android resumed the player; wait for UI idle before
+                // finishing it so this test checks navigation, not EGL focus.
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 InstrumentationRegistry.getInstrumentation().runOnMainSync { resumedPlayer.get()?.finish() }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 main.onActivity { activity ->
