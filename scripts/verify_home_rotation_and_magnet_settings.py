@@ -22,6 +22,9 @@ def record(name, **details):
     )
 
 
+# Some connected-test runners remove the target APK after the final feature
+# module suite; install it again before this first UI regression.
+adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("shell", "wm", "size", "1080x2400")
 adb("shell", "am", "force-stop", PACKAGE)
 # Resolve the launcher through Android's normal intent routing. The app id is
