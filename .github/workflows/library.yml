@@ -138,9 +138,9 @@ jobs:
             APK="OmniPlayer-$VERSION-$ABI.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "release-assets/$APK"
             python3 scripts/verify_apk_abi.py "release-assets/$APK" "$ABI"
-            sha256sum "release-assets/$APK" >> release-assets/SHA256SUMS
             stat -c '%n %s bytes' "release-assets/$APK" >> release-assets/APK-SIZES.txt
           done
+          (cd release-assets && sha256sum OmniPlayer-*.apk > SHA256SUMS)
           case "$VERSION" in
             0.5.2) NOTES='新增独立网络播放模块，内置七个视频网站首页浏览与站内搜索；新增公开备用更新仓 OmniPlayer_Release，自动更新优先查询主仓，主仓不可用时回退到公开仓；发布四种 ABI APK，并附带 SHA-256 校验文件。' ;;
             0.4.32) NOTES='修复直播页启动时的自动刷新并保留最近成功频道列表；统一下载目录和任务管理；增加四种任务排序及可取消的文件删除确认；优化全屏控制条自动隐藏、首帧前计时与退出稳定性。' ;;

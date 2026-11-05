@@ -8,17 +8,28 @@ try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $normalized = $Version.Trim().TrimStart('v')
 if ($normalized -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid semantic version: $Version" }
 $tag = "v$normalized"
-$existing = & gh release view $tag --repo $ReleaseRepository --json tagName 2>$null
+$existing = $null
+try {
+    $existing = & gh release view $tag --repo $ReleaseRepository --json tagName 2>&1
+} catch {
+    # On Windows PowerShell, gh's stderr can become a terminating error even
+    # when a missing release is the expected first-publication result.
+}
 if ($LASTEXITCODE -eq 0) { throw "$ReleaseRepository already has $tag; refusing to overwrite a published release." }
-$primary = & gh release view $tag --repo $SourceRepository --json name,body,isDraft,isPrerelease | ConvertFrom-Json
+$primary = & gh release view $tag --repo $SourceRepository --json name,isDraft,isPrerelease | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "Could not read $tag from $SourceRepository." }
 if ($primary.isDraft -or $primary.isPrerelease) { throw "Only a published stable release can be mirrored: $tag" }
+$bodyBase64 = & gh api "repos/$SourceRepository/releases/tags/$tag" --jq '.body | @base64'
+if ($LASTEXITCODE -ne 0) { throw "Could not read the release notes from $SourceRepository." }
+try {
+    $releaseNotes = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($bodyBase64 -join '').Trim()))
+} catch {
+    throw 'Release notes were not valid UTF-8 base64 data.'
+}
 $mirrorRoot = Join-Path $env:TEMP ("OmniPlayer-release-mirror-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $mirrorRoot | Out-Null
 try {
-    $patterns = @('OmniPlayer-' + $normalized + '-*.apk','SHA256SUMS','APK-SIZES.txt')
     $downloadArgs = @('release','download',$tag,'--repo',$SourceRepository,'--dir',$mirrorRoot)
-    foreach ($pattern in $patterns) { $downloadArgs += @('--pattern',$pattern) }
     & gh @downloadArgs
     if ($LASTEXITCODE -ne 0) { throw "Could not download release assets from $SourceRepository." }
     $apks = @(Get-ChildItem -LiteralPath $mirrorRoot -Filter "OmniPlayer-$normalized-*.apk")
@@ -26,15 +37,20 @@ try {
     $sumsPath = Join-Path $mirrorRoot 'SHA256SUMS'
     if (-not (Test-Path -LiteralPath $sumsPath)) { throw 'SHA256SUMS is missing.' }
     $sumLines = Get-Content -LiteralPath $sumsPath
+    $normalizedSums = @()
     foreach ($apk in $apks) {
-        $line = $sumLines | Where-Object { $_ -match ('\s' + [regex]::Escape($apk.Name) + '$') } | Select-Object -First 1
+        $line = $sumLines | Where-Object { $_ -match ('\s(?:release-assets[/\\])?' + [regex]::Escape($apk.Name) + '$') } | Select-Object -First 1
         if (-not $line) { throw "No SHA256 entry for $($apk.Name)." }
         $expected = ($line -split '\s+')[0].ToLowerInvariant()
         $actual = (Get-FileHash -LiteralPath $apk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $expected) { throw "SHA256 mismatch for $($apk.Name)." }
+        $normalizedSums += "$expected  $($apk.Name)"
     }
+    [System.IO.File]::WriteAllLines($sumsPath,$normalizedSums,[System.Text.UTF8Encoding]::new($false))
+    & gh release upload $tag $sumsPath --repo $SourceRepository --clobber
+    if ($LASTEXITCODE -ne 0) { throw "Could not correct the SHA256SUMS asset in $SourceRepository." }
     $notesPath = Join-Path $mirrorRoot 'release-notes.txt'
-    [System.IO.File]::WriteAllText($notesPath,[string]$primary.body,[System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($notesPath,$releaseNotes,[System.Text.UTF8Encoding]::new($false))
     $assets = @($apks.FullName) + @($sumsPath,(Join-Path $mirrorRoot 'APK-SIZES.txt'))
     & gh release create $tag @assets --repo $ReleaseRepository --title ([string]$primary.name) --notes-file $notesPath
     if ($LASTEXITCODE -ne 0) { throw "Could not publish $tag to $ReleaseRepository." }
