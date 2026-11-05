@@ -1,4 +1,4 @@
-name: OmniPlayer full audit, UI regressions, search pagination, and APK
+﻿name: OmniPlayer full audit, UI regressions, search pagination, and APK
 on:
   push:
     branches: [main, omni-sync-main]
@@ -33,6 +33,7 @@ jobs:
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
           python3 scripts/verify_current_turn.py
+          python3 scripts/verify_torrent_speed_config.py
           python3 scripts/verify_current_iptv_settings.py
           python3 scripts/verify_current_revision.py
           python3 scripts/verify_v0430.py
@@ -164,6 +165,7 @@ jobs:
             0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
             0.4.41) NOTES='新应用包名为 com.OmniPlayer；下载与播放数据默认保存于 Android/data/com.OmniPlayer/files；旧包名数据不迁移，后续同包升级保留用户数据。' ;;
             0.4.42) NOTES='调整直播设置标题为左对齐，统一添加与保存直播源按钮样式；手机选择 M3U 文件后立即解析频道并使用原文件路径；直播列表为空或无有效频道时进入页面自动刷新；自动检查更新默认开启。' ;;
+            0.4.43) NOTES='删除内置 clg.im 搜索源并迁移已保存配置，保留 clg63.top；缩短播放器校验分片的读取检查间隔并增大回环流传输块；更新需求、CI 与点检报告。公网实际速度提升尚未取得同条件对照数据。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"

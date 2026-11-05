@@ -64,7 +64,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         while (!local.exists()) {
             if (handleProvider() == null || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
             if (SystemClock.elapsedRealtime() >= deadline) throw IOException("尚无可播放分片，资源节点未提供数据")
-            try { Thread.sleep(50) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("读取已取消", e) }
+            try { Thread.sleep(20) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("读取已取消", e) }
         }
         file = RandomAccessFile(local, "r").apply { seek(position) }
         opened = true
@@ -115,7 +115,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
             if (SystemClock.elapsedRealtime() >= deadline) {
                 throw IOException("piece 尚未校验；piece=$piece，文件偏移=$absolute")
             }
-            try { Thread.sleep(50) } catch (interrupted: InterruptedException) {
+            try { Thread.sleep(20) } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("读取已取消", interrupted)
             }

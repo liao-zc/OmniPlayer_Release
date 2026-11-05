@@ -80,7 +80,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
             lastDataSource = source
             clients[socket] = source
             source.open(DataSpec.Builder().setUri(Uri.fromFile(java.io.File(task.folder, target.path))).setPosition(start).setLength(length).build())
-            val buffer = ByteArray(32 * 1024)
+            val buffer = ByteArray(256 * 1024)
             while (!closed) {
                 val count = source.read(buffer, 0, buffer.size)
                 if (count < 0) break

@@ -55,6 +55,7 @@ S09|磁力搜索|搜索历史|搜索框旁有历史入口；保存最近 50 条�
 S10|磁力搜索|搜索状态与返回|搜索时仅显示进度；失败/未完成有稳定提示和返回；无空白死路；关闭无关网页验证提示。|CI-05|部分静态检查；网络异常 UI 待设备验证
 S11|磁力搜索|广告与网页元数据|自动关闭可关闭广告；隐藏引擎来源、采集网站等多余字段。|CI-03,CI-05|搜索脚本检查；站点广告样本覆盖不足
 S12|磁力搜索|复制磁力|可从资源文件选择界面复制当前文件对应磁力链接。|CI-05,CI-13|源码和可访问性回归；手动复制待设备验收
+S13|磁力搜索|移除旧搜索源|内置列表不含 clg.im；升级时清除已保存的 clg.im；保留 clg63.top；旧默认源自动切换到可用源。|CI-70|搜索源迁移仪器测试
 M01|磁力解析|元数据与状态|区分元数据、Peer、握手、有效数据、缓冲等状态；失败信息持续可见且有重试/诊断。|CI-10,CI-11|状态策略测试有覆盖；公网节点受资源影响
 M02|磁力解析|文件列表与大小|解析后显示每个文件的真实文件名；解析后显示文件类型；解析后显示准确文件大小；元数据已知时立即展示，不等待首个数据分片；未知元数据明确显示读取中。|CI-10,CI-17|文件元数据代码可见；未知容器时长只能读取中
 M03|磁力解析|任务并发|播放中的资源获得最高数据优先级；最大下载数量默认值为 5；所有需要保留的数据统一进入下载任务；已完成任务不占活动任务数量。|CI-10,CI-11|任务槽位仪器测试；本轮 CI 待运行
@@ -72,6 +73,7 @@ M14|磁力播放|视频格式|可下载任意文件；视频由 Media3/LibVLC �
 M15|磁力播放|取消下载|停止未完成下载时停止网络任务；取消操作不删除已完成文件；取消操作不删除已经取得的下载文件；删除完成文件必须由用户在任务管理中主动执行。|CI-11|完成内容仪器测试已有；取消完整闭环待 CI
 M16|磁力播放|播放器内文件复制|解析多个文件时可选择目标文件并复制对应 magnet URI。|CI-05,CI-13|源码已实现；系统剪贴板设备测试待 CI
 M17|磁力播放|网络速率与播放优先级|应用不人为限制缓存速度；应用不人为限制下载速度；当前播放所需数据优先于后台下载任务；播放失败后后台任务可继续；实际吞吐受 Peer、做种和网络状况影响，不承诺固定公网速率。|CI-10,CI-20|优先级受控测试；公网吞吐不作为固定验收值
+M28|磁力播放|本机读取延迟|播放器读取校验分片的轮询间隔为 20 ms；回环流采用 256 KiB 传输块；仍只读取校验完成的数据。|CI-71|源码检查与 Android 仪器回归；端到端速度待同条件测量
 M18|磁力播放|全屏手势控制|全屏向左滑动后退5秒；全屏向右滑动前进5秒；后退不得越过视频起点；前进不得越过视频终点；全屏单击正在播放的视频时暂停；再次单击暂停的视频时恢复播放；短滑动或垂直滑动不改变播放位置；快进、快退与按钮统一为5秒步幅；手势跳转应触发当前播放分片优先级调整。|CI-13|手势策略仪器测试；触屏设备实测待 CI
 M19|磁力播放|全屏操作反馈与时间轴|快进/快退时在视频中央显示醒目的对应图标；暂停时显示暂停图标；继续播放时显示播放图标；快进/快退反馈显示目标播放时间；所有全屏操作立即同步当前时间、总时长和可拖动进度条；操作提示短暂显示后自动消失。|CI-13|布局与状态脚本检查、Android 仪器测试及 UI 截图
 M20|磁力播放|磁力下载和边下边播调度|播放中的当前片段保持最高优先级；预取窗口按字节限制为64MiB且当前片段优先；低于1KiB/s但仍有节点时持续15秒后补做DHT节点查询；公共Tracker列表依次回退多个HTTPS来源且所有远程来源失败时保留内置和缓存列表；PeerPool节点快照每30秒写入一次；任务历史与缓存库同步间隔为2.5秒且任务完成时立即同步；首个分片校验后保持顺序下载标记直至完成或用户主动跳转；用户跳转后目标分片立即获得最高优先级并从目标位置顺序下载；这些调度优化不改变已有下载数量限制和任务恢复规则。|CI-10,CI-20|静态策略检查与受控BT fixture；公网速度仍受Peer供给影响
@@ -210,6 +212,8 @@ Add-CiRow 'CI-66' (U '\u76f4\u64ad\u6e90\u6309\u94ae') 'scripts/verify_current_i
 Add-CiRow 'CI-67' (U '\u624b\u673a M3U \u5bfc\u5165') 'IptvPlaylistParserTest; scripts/verify_current_iptv_settings.py; IptvPlaylistRepository' (U '\u9009\u62e9\u624b\u673a\u4e2d\u7684 M3U \u6587\u4ef6\u540e\u81ea\u52a8\u89e3\u6790\uff1b\u5730\u5740\u5b57\u6bb5\u4fdd\u5b58\u6240\u9009\u6587\u4ef6\u7684\u539f\u59cb\u8def\u5f84\uff1b\u6b64\u8def\u5f84\u53ef\u518d\u6b21\u8bfb\u53d6\u3002') 'connectedDebugAndroidTest + library.yml static checks' (U '\u4eea\u5668\u7528\u4f8b\u5728\u53d7\u63a7\u6587\u4ef6\u8def\u5f84\u4e2d\u8bfb\u53d6\u548c\u89e3\u6790\u9891\u9053\u540d\u79f0')
 Add-CiRow 'CI-68' (U '\u76f4\u64ad\u9996\u6b21\u52a0\u8f7d') 'scripts/verify_current_iptv_settings.py; IptvActivity; IptvPlaylistParserTest' (U '\u5f53\u9009\u4e2d\u6e90\u6ca1\u6709\u4efb\u4f55\u6709\u6548\u9891\u9053\u7f13\u5b58\u65f6\uff0c\u6253\u5f00\u76f4\u64ad\u9875\u81ea\u52a8\u8bf7\u6c42\u5f53\u524d\u6e90\uff1b\u6709\u6548\u9891\u9053\u4fdd\u6301\u4e0d\u81ea\u52a8\u5237\u65b0\u3002') 'connectedDebugAndroidTest + library.yml static checks' (U '\u7a7a\u5217\u8868\u3001\u65e0\u6548 URL \u548c\u6709\u6548\u7f13\u5b58\u5206\u652f\u6d4b\u8bd5')
 Add-CiRow 'CI-69' (U '\u81ea\u52a8\u66f4\u65b0\u9ed8\u8ba4\u503c') 'scripts/verify_current_iptv_settings.py; scripts/verify_live_settings_ui.py; SettingsActivity; MainActivity' (U '\u65b0\u5b89\u88c5\u7684\u81ea\u52a8\u66f4\u65b0\u5f00\u5173\u9ed8\u8ba4\u4e3a\u6253\u5f00\uff1b\u7528\u6237\u4e3b\u52a8\u5173\u95ed\u540e\u91cd\u542f\u4ecd\u4fdd\u6301\u5173\u95ed\u3002') 'library.yml static checks + emulator UI bounds' (U '\u8bbe\u7f6e\u4e0e\u4e3b\u9875\u66f4\u65b0\u63d0\u793a\u90fd\u4f7f\u7528\u540c\u4e00\u4e2a\u9ed8\u8ba4\u503c')
+Add-CiRow 'CI-70' '移除旧搜索源' 'SearchEngineStoreTest; SearchEngineSettings; MagnetSearchUi' '内置列表与升级后的保存列表均无 clg.im；clg63.top 保留；旧默认源自动切换。' 'connectedDebugAndroidTest' '真实配置迁移仪器测试'
+Add-CiRow 'CI-71' '本机读取延迟' 'TorrentFileDataSource; TorrentHttpStream' '校验分片轮询间隔为 20 ms；回环读取块为 256 KiB；未校验数据不得读取。' 'source check + connectedDebugAndroidTest' '速度百分比仅依据同设备同资源前后实测'
 $testCases = @()
 $caseIndex = 0
 foreach ($requirement in $requirements) {

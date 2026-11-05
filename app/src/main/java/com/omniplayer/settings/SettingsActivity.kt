@@ -89,7 +89,7 @@ class SettingsActivity : ComponentActivity() {
                 var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
                 var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
                 var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
-                var engine by remember { mutableStateOf(prefs.getString("search-name", "clg.im") ?: "clg.im") }
+                var engine by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
                 var message by remember { mutableStateOf("") }
                 var directoryMessage by remember { mutableStateOf("") }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }

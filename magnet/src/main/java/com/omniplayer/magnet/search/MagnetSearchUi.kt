@@ -75,7 +75,6 @@ data class SearchProvider(
 data class MagnetResult(val title: String, val magnet: String, val bytes: Long = 0, val sizeText: String = "", val type: String = "视频", val heat: String = "", val publishedAt: String = "", val format: String = "", val fileCount: Int = 0)
 
 val builtInProviders = listOf(
-    SearchProvider("clg.im", "https://clg.im/"),
     SearchProvider("clg63.top", "https://clg63.top/"),
     SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/"),
     SearchProvider("BD电影首发站", "https://www.bdflixs.com/", "https://www.bdflixs.com/?s=%s"),

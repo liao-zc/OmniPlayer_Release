@@ -34,13 +34,13 @@ object SearchEngineStore {
                 (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row ->
                     SearchProvider(row.optString("name"), row.optString("homepage"), row.optString("queryUrl").takeIf(String::isNotBlank))
                 } }
-            }.getOrDefault(emptyList()).filter(::valid).filterNot { it.homepage.contains("mjf2020.com", true) }.take(10)
+            }.getOrDefault(emptyList()).filter(::valid).filterNot { isRemovedEngine(it.homepage) }.take(10)
             if (loaded.isNotEmpty()) {
                 val missingClg = builtInProviders.filter { it.name == "clg63.top" && loaded.none { row -> row.homepage.contains("clg63.top", true) } }
                 val upgraded = (loaded + missingClg).take(10)
                 val hadRemovedEngine = runCatching {
                     val rows = JSONArray(raw)
-                    (0 until rows.length()).any { rows.optJSONObject(it)?.optString("homepage").orEmpty().contains("mjf2020.com", true) }
+                    (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
                 }.getOrDefault(false)
                 val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
                 val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name ?: DEFAULT_NAME
@@ -51,7 +51,7 @@ object SearchEngineStore {
         }
         val legacyName = prefs.getString("custom-name", "")?.trim().orEmpty()
         val legacyUrl = prefs.getString("custom-url", "")?.trim().orEmpty()
-        val migrated = (builtInProviders + if (legacyName.isNotBlank() && !legacyUrl.contains("mjf2020.com", true) && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
+        val migrated = (builtInProviders + if (legacyName.isNotBlank() && !isRemovedEngine(legacyUrl) && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
             listOf(SearchProvider(legacyName, legacyUrl, legacyUrl.takeIf { it.contains("%s") })) else emptyList()).distinctBy { it.name }.take(10)
         save(context, migrated, DEFAULT_NAME)
         return migrated
@@ -68,6 +68,11 @@ object SearchEngineStore {
         SettingsStore.prefs(context).edit().putString(KEY, rows.toString())
             .putString("search-name", selected.name).putString("search-url", selected.homepage).apply()
     }
+
+    private fun isRemovedEngine(url: String): Boolean = runCatching {
+        val host = android.net.Uri.parse(url).host.orEmpty().lowercase()
+        host == "clg.im" || host.endsWith(".clg.im") || host == "mjf2020.com" || host.endsWith(".mjf2020.com")
+    }.getOrDefault(false)
 
     private fun valid(engine: SearchProvider) = engine.name.isNotBlank() &&
         (engine.homepage.startsWith("https://", true) || engine.homepage.startsWith("http://", true)) &&

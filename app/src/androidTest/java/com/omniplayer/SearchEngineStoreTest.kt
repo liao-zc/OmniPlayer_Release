@@ -29,22 +29,38 @@ class SearchEngineStoreTest {
         }
     }
 
-    @Test fun keepsSixEnginesAndSupportsEditDeleteAndTenEngineLimit() {
+    @Test fun removesClgImFromSavedEnginesAndMigratesDefault() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
         try {
-            org.junit.Assert.assertTrue(original.size >= 6)
-            org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("clg.im", true) })
+            SearchEngineStore.save(context, original + SearchProvider("clg.im", "https://clg.im/"), "clg.im")
+            val upgraded = SearchEngineStore.load(context)
+            org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("clg.im", true) })
+            org.junit.Assert.assertTrue(upgraded.any { it.homepage.contains("clg63.top", true) })
+            assertEquals(SearchEngineStore.defaultName(), prefs.getString("search-name", null))
+        } finally {
+            SearchEngineStore.save(context, original, originalDefault)
+        }
+    }
+
+    @Test fun keepsEnginesAndSupportsEditDeleteAndTenEngineLimit() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val original = SearchEngineStore.load(context)
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        try {
+            org.junit.Assert.assertTrue(original.size >= 5)
+            org.junit.Assert.assertTrue(original.none { it.homepage.contains("clg.im", true) })
             org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("clg63.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })
             assertEquals("BD电影首发站", SearchEngineStore.defaultName())
-            val edited = original.map { if (it.name == "clg.im") it.copy(name = "clg edited") else it }
+            val edited = original.map { if (it.name == "clg63.top") it.copy(name = "clg edited") else it }
             val withoutOne = edited.filterNot { it.name == "高清族" }
             SearchEngineStore.save(context, withoutOne, "BD电影首发站")
             assertEquals(original.size - 1, SearchEngineStore.load(context).size)
-            assertEquals("clg edited", SearchEngineStore.load(context).first().name)
+            org.junit.Assert.assertTrue(SearchEngineStore.load(context).any { it.name == "clg edited" })
             var rejectedTooMany = false
             try {
                 SearchEngineStore.save(context, (0..10).map { SearchProvider("E$it", "https://e$it.example/") }, "E0")
