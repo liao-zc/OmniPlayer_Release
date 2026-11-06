@@ -56,8 +56,12 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.lifecycle.lifecycleScope
 import org.libtorrent4j.TorrentHandle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -95,7 +99,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        activePlayer.get()?.takeIf { it !== this }?.let { previous ->
+        activePlayer.get()?.takeIf { it !== this && !it.isFinishing && !it.isDestroyed }?.let { previous ->
             previous.superseded = true; previous.requested = false
             previous.releasePlayer()
             previous.task?.let { if (previous.attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); previous.attached = false } }
@@ -140,6 +144,7 @@ class PlayerActivity : ComponentActivity() {
                 LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
+                var torrentFavorite by remember(current) { mutableStateOf(current?.let { LibraryStore.isTorrentFavorite(this, it.source) } == true) }
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
@@ -312,6 +317,11 @@ class PlayerActivity : ComponentActivity() {
                         if (current.files.isNotEmpty()) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("真实文件列表（${current.files.size} 项）", Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    if (torrentFavorite) LibraryStore.removeTorrentFavorite(this@PlayerActivity, current.source)
+                                    else LibraryStore.addTorrentFavorite(this@PlayerActivity, current.title, current.source)
+                                    torrentFavorite = !torrentFavorite
+                                }) { Text(if (torrentFavorite) "已收藏解析结果" else "收藏解析结果") }
                                 TextButton(onClick = { fileDialog = true }) { Text("选择文件") }
                             }
                             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
@@ -439,6 +449,15 @@ class PlayerActivity : ComponentActivity() {
         val localFile = verifiedPath ?: File(task.folder, file.path)
         val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
         val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
+        if (verifiedLocalFile) lifecycleScope.launch(Dispatchers.IO) {
+            val facts = MediaFacts.probeLocalFile(localFile)
+            if (facts.first > 0L || facts.second > 0) {
+                MediaFacts.save(this@PlayerActivity, StoredVideos.fileSource(task, file), facts.first, facts.second)
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && this@PlayerActivity.task === task && task.playingIndex == file.index) durationCacheKey = ""
+                }
+            }
+        }
         // Keep task playback diagnostics aligned with the actual data source.
         task.playbackFromLocalFile = verifiedLocalFile
         task.streaming = !verifiedLocalFile
@@ -465,6 +484,18 @@ class PlayerActivity : ComponentActivity() {
                     MediaFacts.save(this@PlayerActivity, source, media.duration, media.videoSize.height)
                     durationCacheKey = ""
                     LibraryStore.addPlayback(this@PlayerActivity, file.path.substringAfterLast('/'), source, savedPosition, media.duration.coerceAtLeast(0))
+                    // Some device decoders accept audio but silently reject the video codec.
+                    // Retry once with LibVLC if audio plays without a video frame or dimensions.
+                    if (media !is VlcTorrentPlayer && MediaFormats.isVideo(file.path)) {
+                        window.decorView.postDelayed({
+                            if (player === media && !isDestroyed && media.isPlaying && media.videoSize.height <= 0) {
+                                savedPosition = media.currentPosition.coerceAtLeast(0L)
+                                playerMessage = "Switching video decoder"
+                                releasePlayer()
+                                startPlayback(task, file, forceSoftware = true)
+                            }
+                        }, 8_000L)
+                    }
                 }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -499,7 +530,7 @@ class PlayerActivity : ComponentActivity() {
                             return@post
                         }
                         if (error.errorCode >= 3000 || media is VlcTorrentPlayer) requested = false
-                        playerMessage = "播放失败：${error.errorCodeName}；可重试或查看网络诊断"
+                        playerMessage = error.message?.takeIf { it.isNotBlank() } ?: "播放失败：${error.errorCodeName}；可重试或查看网络诊断"
                         task.playbackFailed = true
                         if (!task.download) TorrentTasks.pause(task)
                         TorrentTasks.schedule()

@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
                             "播放" -> ManagedLibrary("播放列表", playbacks, "播放", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
                             "任务" -> ManagedLibrary("下载任务", downloads, "下载", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
                             "下载" -> { selectedTab = "任务" }
-                            "收藏" -> ManagedLibrary("我的收藏", favorites, "收藏", { openTorrent(MagnetResult(it.title, it.source), "play") }, { reloadLibrary() })
+                            "收藏" -> ManagedLibrary("我的收藏", favorites, "收藏", { entry -> openTorrent(MagnetResult(entry.title, entry.source), if (entry.favoriteScope == "torrent") "parse" else "play") }, { reloadLibrary() })
                             else -> SearchHome(
                                 keyword = keyword,
                                 onKeywordChange = { keyword = it; error = "" },

@@ -8,6 +8,9 @@ object MediaFormats {
     private val softwareContainers = setOf("avi", "divx", "wmv", "asf", "rm", "rmvb", "flv", "f4v", "mpeg", "mpg", "mpe", "vob", "ogv", "ogg", "mxf", "h265", "265", "hevc", "qt")
     fun extension(path: String) = path.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
     fun isVideo(path: String) = extension(path) in extensions
+    /** Video resources are playable only after the video output exposes a real frame size. */
+    fun hasRenderableTracks(path: String, videoHeight: Int, audioTrackCount: Int): Boolean =
+        if (isVideo(path)) videoHeight > 0 else audioTrackCount > 0
     fun useSoftware(path: String) = extension(path) in softwareContainers
-    fun shouldRetryWithSoftware(path: String) = extension(path) == "mkv" && !useSoftware(path)
+    fun shouldRetryWithSoftware(path: String) = extension(path) in setOf("mkv", "avi", "divx") && !useSoftware(path)
 }

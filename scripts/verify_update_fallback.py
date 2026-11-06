@@ -16,6 +16,7 @@ checks = {
     "release notes and published digest reach the update model": 'releaseJson.optString("body").trim()' in updater and 'chosen.optString("digest")' in updater,
     "main README identifies the public mirror": 'https://github.com/liao-zc/OmniPlayer_Release/releases' in readme,
     "release mirroring validates all ABI packages before publishing": '$apks.Count -ne 4' in mirror and 'SHA256 mismatch' in mirror,
+    "release mirroring leaves the primary repository checksum asset untouched": 'gh release upload $tag $sumsPath --repo $SourceRepository' not in mirror and "Publish the matching manifest only to the mirror" in mirror,
 }
 for label, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + label)

@@ -16,22 +16,45 @@ try {
     # when a missing release is the expected first-publication result.
 }
 if ($LASTEXITCODE -eq 0) { throw "$ReleaseRepository already has $tag; refusing to overwrite a published release." }
+$apiRelease = & gh api "repos/$SourceRepository/releases/tags/$tag" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $apiRelease) { throw "Could not read $tag from $SourceRepository." }
 $primary = & gh release view $tag --repo $SourceRepository --json name,isDraft,isPrerelease | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "Could not read $tag from $SourceRepository." }
 if ($primary.isDraft -or $primary.isPrerelease) { throw "Only a published stable release can be mirrored: $tag" }
-$bodyBase64 = & gh api "repos/$SourceRepository/releases/tags/$tag" --jq '.body | @base64'
-if ($LASTEXITCODE -ne 0) { throw "Could not read the release notes from $SourceRepository." }
-try {
-    $releaseNotes = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($bodyBase64 -join '').Trim()))
-} catch {
-    throw 'Release notes were not valid UTF-8 base64 data.'
-}
+$releaseNotes = [string]$apiRelease.body
 $mirrorRoot = Join-Path $env:TEMP ("OmniPlayer-release-mirror-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $mirrorRoot | Out-Null
 try {
-    $downloadArgs = @('release','download',$tag,'--repo',$SourceRepository,'--dir',$mirrorRoot)
-    & gh @downloadArgs
-    if ($LASTEXITCODE -ne 0) { throw "Could not download release assets from $SourceRepository." }
+    $repositoryRoot = Split-Path $PSScriptRoot -Parent
+    $localReleaseRoot = Join-Path $repositoryRoot "dist/v$normalized"
+    $expectedNames = @("OmniPlayer-$normalized-arm64-v8a.apk", "OmniPlayer-$normalized-armeabi-v7a.apk", "OmniPlayer-$normalized-x86.apk", "OmniPlayer-$normalized-x86_64.apk")
+    $localApks = @($expectedNames | ForEach-Object { Join-Path $localReleaseRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
+    if ($localApks.Count -eq 4 -and (Test-Path (Join-Path $localReleaseRoot 'SHA256SUMS')) -and (Test-Path (Join-Path $localReleaseRoot 'APK-SIZES.txt'))) {
+        # Local full-CI release jobs already built and checked each ABI. Reuse
+        # those files to avoid downloading hundreds of MB from a private repo.
+        foreach ($path in $localApks) { Copy-Item -LiteralPath $path -Destination $mirrorRoot }
+        Copy-Item -LiteralPath (Join-Path $localReleaseRoot 'SHA256SUMS') -Destination $mirrorRoot
+        Copy-Item -LiteralPath (Join-Path $localReleaseRoot 'APK-SIZES.txt') -Destination $mirrorRoot
+    } else {
+        # Private repositories return 404 through unauthenticated browser-download URLs.
+        $token = (& gh auth token).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($token)) { throw 'GitHub authentication is required to fetch release assets.' }
+        $previousProgressPreference = $ProgressPreference
+        $ProgressPreference = 'SilentlyContinue'
+        try {
+            $requiredNames = $expectedNames + @('SHA256SUMS', 'APK-SIZES.txt')
+            foreach ($assetName in $requiredNames) {
+                $asset = $apiRelease.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+                if (-not $asset) { throw "Release asset is missing from $SourceRepository`: $assetName" }
+                $targetPath = Join-Path $mirrorRoot $assetName
+                Invoke-WebRequest -UseBasicParsing -Uri $asset.url -Headers @{ Authorization = "Bearer $token"; Accept = 'application/octet-stream' } -OutFile $targetPath -TimeoutSec 600
+                if ((Get-Item -LiteralPath $targetPath).Length -ne [long]$asset.size) { throw "Incomplete release asset download: $assetName" }
+            }
+        } finally {
+            $token = $null
+            $ProgressPreference = $previousProgressPreference
+        }
+    }
     $apks = @(Get-ChildItem -LiteralPath $mirrorRoot -Filter "OmniPlayer-$normalized-*.apk")
     if ($apks.Count -ne 4) { throw "Expected four ABI APKs, found $($apks.Count)." }
     $sumsPath = Join-Path $mirrorRoot 'SHA256SUMS'
@@ -47,8 +70,9 @@ try {
         $normalizedSums += "$expected  $($apk.Name)"
     }
     [System.IO.File]::WriteAllLines($sumsPath,$normalizedSums,[System.Text.UTF8Encoding]::new($false))
-    & gh release upload $tag $sumsPath --repo $SourceRepository --clobber
-    if ($LASTEXITCODE -ne 0) { throw "Could not correct the SHA256SUMS asset in $SourceRepository." }
+    # The mirror may use local APKs whose signatures differ from the primary
+    # release assets. Publish the matching manifest only to the mirror; never
+    # overwrite the source release's checksum asset with a different APK set.
     $notesPath = Join-Path $mirrorRoot 'release-notes.txt'
     [System.IO.File]::WriteAllText($notesPath,$releaseNotes,[System.Text.UTF8Encoding]::new($false))
     $assets = @($apks.FullName) + @($sumsPath,(Join-Path $mirrorRoot 'APK-SIZES.txt'))

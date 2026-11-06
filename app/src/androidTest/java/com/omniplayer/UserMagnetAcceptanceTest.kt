@@ -1,0 +1,64 @@
+﻿package com.omniplayer
+
+import android.content.Intent
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.core.app.ActivityScenario
+import com.omniplayer.magnet.PlayerActivity
+import com.omniplayer.magnet.TorrentTasks
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class UserMagnetAcceptanceTest {
+    @Test fun suppliedMagnetResolvesAndRendersVideo() {
+        assumeTrue(
+            "Real magnet playback acceptance is opt-in because it requires live peers for this exact hash",
+            InstrumentationRegistry.getArguments().getString("realMagnetAcceptance") == "true"
+        )
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val hash = InstrumentationRegistry.getArguments().getString("hash", "2BBBEE8956892338B47F0284F0C16D0C513092A5").lowercase()
+        assertTrue("acceptance BTIH must be 40 hexadecimal characters", hash.matches(Regex("[a-f0-9]{40}")))
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val stateFile = File(context.filesDir, "torrent-check.json")
+        val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
+            .putExtra("source", magnet).putExtra("title", "user magnet acceptance").putExtra("mode", "play"))
+        var last = JSONObject()
+        var metadataSeen = false
+        var firstFrameAt = 0L
+        var firstProgressAt = 0L
+        var firstPosition = 0L
+        val deadline = System.currentTimeMillis() + 6 * 60_000L
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                last = runCatching { JSONObject(stateFile.readText()) }.getOrDefault(JSONObject())
+                if (last.optString("id").equals(hash, true) && last.optBoolean("metadata")) metadataSeen = true
+                if (metadataSeen && last.optLong("renderedFrameAt") > 0L && last.optInt("videoHeight") > 0 && last.optLong("duration") > 0L) {
+                    if (firstFrameAt == 0L) {
+                        firstFrameAt = System.currentTimeMillis()
+                        firstPosition = last.optLong("position")
+                    }
+                    if (last.optLong("position") - firstPosition >= 15_000L) {
+                        firstProgressAt = System.currentTimeMillis()
+                        break
+                    }
+                }
+                Thread.sleep(1_000L)
+            }
+            Log.i("UserMagnetAcceptance", "state=" + last.toString())
+            assertTrue("torrent metadata/file list was not resolved: $last", metadataSeen)
+            val videoFiles = last.optJSONArray("files")
+            assertTrue("resolved metadata has no video file: $last", videoFiles != null && (0 until videoFiles.length()).any { videoFiles.getJSONObject(it).optString("path").substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "rmvb", "rm", "ogv", "m2ts", "divx") })
+            assertTrue("no video frame or duration was produced: $last", firstFrameAt > 0L)
+            assertTrue("video playback position did not advance 15 seconds: $last", firstProgressAt > 0L)
+        } finally {
+            TorrentTasks.tasks[hash]?.let { runCatching { TorrentTasks.pause(it) } }
+            scenario.close()
+        }
+    }
+}

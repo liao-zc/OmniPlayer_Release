@@ -1,1 +1,25 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer v0.5.4 点检报告</title></head><body><h1>OmniPlayer v0.5.4 点检报告</h1><h2>本轮变更点检</h2><table border="1" cellpadding="6"><tr><th>需求</th><th>结果</th><th>点检说明</th></tr><tr><td>网播默认下载路径显示设备完整路径</td><td>通过</td><td>默认路径来自磁播共用的 Android/data/com.OmniPlayer/files/Downloads 根目录，并在设置页显示实际绝对路径。</td></tr><tr><td>网播应用内下载文件夹选择器</td><td>静态通过；设备授权选择需真机复核</td><td>使用与磁播相同的应用内目录浏览方式，包含返回上级、取消、选择当前文件夹和系统返回；真实设备目录授权因模拟器环境不具代表性，列为边界项。</td></tr><tr><td>视频网站信息卡片压缩</td><td>通过（静态）</td><td>每项只显示网站名称和首页地址两行；缩小垂直内边距和编辑按钮尺寸。</td></tr><tr><td>主页标题与搜索工具栏对齐</td><td>通过（静态与 UI）</td><td>标题栏固定 56dp 并靠左加粗；搜索、历史、三点菜单位于同一行，菜单可进入网播设置。</td></tr><tr><td>主页底部导航和收藏</td><td>通过（静态与 UI）</td><td>底栏为播放、任务、收藏、历史；视频卡片提供收藏/取消入口，收藏列表支持原有删除、复制、多选和清空。</td></tr></table><h2>本地全量回归</h2><table border="1" cellpadding="6"><tr><th>检查</th><th>结果</th><th>验收依据</th></tr><tr><td>静态 CI 检查</td><td>通过</td><td>本地 CI 脚本所列 Python 检查全部通过；本轮 verify_network_feature.py 为 22/22。</td></tr><tr><td>构建</td><td>通过</td><td>App、network、AndroidTest、单元测试及 UI inspector 构建完成。</td></tr><tr><td>Android 15 仪器测试</td><td>通过</td><td>App 75 项；NetworkPlaybackUiTest 本轮额外运行 1 项通过。</td></tr><tr><td>UI 回归</td><td>通过</td><td>13/13 UI 回归脚本通过；本地总检查记录 40/40。</td></tr><tr><td>需求与 CI 工作簿</td><td>通过</td><td>141 条需求、469 个原子测试点、19 个模块页、89 个 CI 组；生成与校验通过。</td></tr><tr><td>文档和仓库检查</td><td>通过</td><td>HTML 链接、UTF-8、版本、仓库文本及架构边界检查通过。</td></tr><tr><td>真实网站搜索/播放</td><td>未作为通过项</td><td>第三方网站结构和网络可达性不同；本地模拟器回归不替代真实设备与真实网络播放验收。</td></tr><tr><td>真机文件夹授权后写入</td><td>待设备确认</td><td>应用内目录浏览逻辑已静态检查，仍需在用户手机上确认 Android 系统文件访问授权后可写入。</td></tr></table><p>本地全量 CI 已通过。远程工作流按既定约定只执行稳定签名 APK 打包和发布，不重复运行全量测试。</p><p><a href="requirements-checklist.html">需求与CI清单</a> | <a href="需求清单与CI测试集.xlsx">Excel 工作簿</a> | <a href="architecture.html">软件架构</a> | <a href="code-test-traceability.html">代码与测试映射</a></p><p>Release v0.5.4 发布完成后，此处补充双仓 APK 与校验信息。</p></body></html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OmniPlayer 0.5.5 点检报告</title>
+<style>body{font:16px/1.65 system-ui,sans-serif;max-width:980px;margin:2rem auto;padding:0 1rem;color:#202b34}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5dc;padding:.55rem;text-align:left;vertical-align:top}th{background:#edf3f5}.pass{color:#087443}.fail{color:#a32020}.pending{color:#a34b00}</style></head>
+<body><h1>OmniPlayer 0.5.5 点检报告</h1>
+<p>日期：2026-11-06。常规 CI 在本地执行；指定 BTIH 的真实节点发现、下载和播放验收交由 GitHub Actions 模拟器执行。</p>
+<h2>本轮修改与本地验证</h2>
+<ul>
+<li>播放器仅在获得有效视频画面尺寸后才报告视频可播放；无画面时切换兼容解码路径。</li>
+<li>解码器进入 IDLE 或播放器 Activity 快速关闭时，不再错误显示加载状态或重复结束 Activity。</li>
+<li>完成 144 条需求、479 个原子测试点、20 个模块页和 93 组 CI 的工作簿生成与校验。</li>
+<li>本地 HTML 文档、静态检查和受控 AVI 播放回归通过。受控样本不代表指定磁力验收通过。</li>
+</ul>
+<h2>指定磁力验收</h2>
+<p>BTIH：<code>2bbbee8956892338b47f0284f0c16d0c513092a5</code></p>
+<table><tr><th>检查项</th><th>本地 Android 15 模拟器结果</th></tr>
+<tr><td>种子元数据</td><td>通过：4.2 秒取得元数据，文件列表共 207 个 AVI。</td></tr>
+<tr><td>连接节点</td><td>失败：peers、seeds、DHT 节点均为 0；tracker 请求超时。</td></tr>
+<tr><td>媒体数据</td><td>失败：接收 0 字节，未验证分片。</td></tr>
+<tr><td>视频画面与进度</td><td>失败：视频尺寸 0×0、无首帧、播放位置未前进。</td></tr>
+<tr><td>本地验收结论</td><td class="fail">未通过。6 分 21 秒仪器测试失败；仅证明磁力元数据可解析。</td></tr>
+<tr><td>云端验收</td><td class="pending">待执行 GitHub Actions：user-magnet-acceptance.yml。必须取得首帧并播放前进至少 15 秒。</td></tr></table>
+<p>在云端指定 BTIH 验收通过前，不创建新 Release。云端测试失败时会保留任务状态、日志和测试报告作为诊断证据。</p>
+<p><a href="需求清单与CI测试集.xlsx">需求与 CI 工作簿</a> | <a href="code-test-traceability.html">代码与测试追踪</a> | <a href="requirements-checklist.html">需求清单</a></p>
+</body></html>

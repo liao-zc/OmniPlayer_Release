@@ -36,28 +36,34 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var deleteIds by remember { mutableStateOf(setOf<String>()) }
                 var message by remember { mutableStateOf("") }
                 var folderPath by remember { mutableStateOf(NetworkSites.downloadPath(this@NetworkSettingsActivity)) }
+                var savedFolderPath by remember { mutableStateOf(NetworkSites.downloadPath(this@NetworkSettingsActivity)) }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var showFolderChooser by remember { mutableStateOf(false) }
+                var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
                 BackHandler(enabled = showFolderChooser) {
                     val current = java.io.File(folderPath).canonicalFile
                     val root = java.io.File(folderRoot).canonicalFile
                     val parent = current.parentFile
-                    if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else showFolderChooser = false
+                    if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else {
+                        folderPath = savedFolderPath
+                        showFolderChooser = false
+                    }
                 }
-                BackHandler(enabled = !showFolderChooser) { finish() }
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BackHandler(enabled = showDirectoryPickerPrompt) { showDirectoryPickerPrompt = false }
+                BackHandler(enabled = !showFolderChooser && !showDirectoryPickerPrompt) { finish() }
+                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("网播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(sites, key = { it.id }) { site ->
                             ElevatedCard(Modifier.fillMaxWidth()) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(site.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
-                                        IconButton(onClick = { editing = site }) { Icon(Icons.Default.Edit, "编辑${site.name}") }
+                                        IconButton(onClick = { editing = site }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "编辑${site.name}") }
                                     }
                                     Text(site.homepage, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                 }
@@ -79,11 +85,22 @@ class NetworkSettingsActivity : ComponentActivity() {
                             folderRoot = Environment.getExternalStorageDirectory().canonicalPath
                             val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }
                             folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot
-                            showFolderChooser = true
+                            showDirectoryPickerPrompt = true
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
+                if (showDirectoryPickerPrompt) AlertDialog(
+                    onDismissRequest = { showDirectoryPickerPrompt = false },
+                    title = { Text("选择存储文件夹") },
+                    text = { Text("使用应用内文件夹选择器。可按“返回上级”浏览，也可随时取消，不会修改当前下载位置。") },
+                    confirmButton = { TextButton(onClick = {
+                        showDirectoryPickerPrompt = false
+                        folderPath = savedFolderPath
+                        showFolderChooser = true
+                    }) { Text("开始浏览") } },
+                    dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false }) { Text("取消并返回") } }
+                )
                 if (showFolderChooser) {
                     val current = java.io.File(folderPath)
                     val canonical = runCatching { current.canonicalFile }.getOrDefault(java.io.File(folderRoot))
@@ -91,13 +108,13 @@ class NetworkSettingsActivity : ComponentActivity() {
                     val parent = canonical.parentFile
                     val canGoUp = canonical != root && parent != null && parent.path.startsWith(root.path)
                     val directories = remember(folderPath) { current.listFiles().orEmpty().filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } }
-                    Dialog(onDismissRequest = { showFolderChooser = false }) {
+                    Dialog(onDismissRequest = { folderPath = savedFolderPath; showFolderChooser = false }) {
                         Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
                                 Text("选择下载文件夹", style = MaterialTheme.typography.titleLarge)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     TextButton(enabled = canGoUp, onClick = { folderPath = parent!!.absolutePath }) { Text("↑ 返回上级") }
-                                    TextButton(onClick = { showFolderChooser = false }) { Text("取消") }
+                                    TextButton(onClick = { folderPath = savedFolderPath; showFolderChooser = false }) { Text("取消") }
                                 }
                                 Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -112,9 +129,11 @@ class NetworkSettingsActivity : ComponentActivity() {
                                         .onSuccess {
                                             NetworkSites.setDownloadPath(this@NetworkSettingsActivity, it.absolutePath)
                                             folderPath = it.canonicalPath
+                                            savedFolderPath = it.canonicalPath
+                                            message = "已选择下载文件夹"
                                             showFolderChooser = false
                                         }
-                                        .onFailure { message = "目录不可用：${it.localizedMessage}"; showFolderChooser = false }
+                                        .onFailure { message = "目录不可用：${it.localizedMessage}" }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("选择此文件夹") }
                             }
                         }

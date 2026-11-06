@@ -58,7 +58,7 @@ object NetworkSites {
     }
     fun downloadPath(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getString(KEY_DOWNLOAD_PATH, null)?.takeIf(String::isNotBlank)
-        ?: SettingsStore.root(context, true).absolutePath
+        ?: SettingsStore.durableRoot(context, true).apply { if (!isDirectory) mkdirs() }.absolutePath
     fun downloadDirectory(context: Context): File = SettingsStore.validateRoot(downloadPath(context))
     fun downloadDirectoryName(context: Context): String {
         val saved = downloadPath(context)

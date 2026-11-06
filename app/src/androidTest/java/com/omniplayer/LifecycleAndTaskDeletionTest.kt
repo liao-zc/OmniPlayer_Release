@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.app.Activity
 import android.app.Application
+import android.view.TextureView
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,8 +16,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.runBlocking
 import com.omniplayer.core.SettingsStore
+import com.omniplayer.core.MediaFacts
+import com.omniplayer.core.MediaFormats
 import com.omniplayer.magnet.LibraryStore
 import com.omniplayer.magnet.PlayerActivity
+import com.omniplayer.magnet.VlcTorrentPlayer
 import com.omniplayer.magnet.StoredVideos
 import com.omniplayer.magnet.HistoryEntry
 import com.omniplayer.magnet.HistoryStore
@@ -23,6 +29,7 @@ import com.omniplayer.magnet.TorrentTask
 import com.omniplayer.magnet.TorrentTasks
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,11 +37,141 @@ import java.util.UUID
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.DefaultDataSource
 import org.json.JSONArray
 import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class LifecycleAndTaskDeletionTest {
+    @Test fun completedAviMetadataCanBeReadFromTheLocalContainer() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = java.io.File(context.cacheDir, "fixture_mjpeg.avi")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("fixture_mjpeg.avi").use { input ->
+            fixture.outputStream().use { output -> input.copyTo(output) }
+        }
+        try {
+            val (durationMs, videoHeight) = MediaFacts.probeLocalFile(fixture)
+            assertTrue("AVI duration should come from its container metadata", durationMs in 1_500L..2_500L)
+            assertEquals("AVI video height should be readable before first playback frame", 240, videoHeight)
+            assertTrue("AVI should use the software decoder directly", MediaFormats.useSoftware(fixture.name))
+            assertFalse("AVI should not wait for a hardware-decoder failure before using LibVLC", MediaFormats.shouldRetryWithSoftware(fixture.name))
+        } finally { fixture.delete() }
+    }
+
+    @Test fun audioTrackAloneCannotMarkVideoAsRenderable() {
+        assertFalse("an AVI audio stream without a video frame must remain a playback failure", MediaFormats.hasRenderableTracks("episode.avi", 0, 1))
+        assertTrue("a video becomes playable after the decoder reports its picture dimensions", MediaFormats.hasRenderableTracks("episode.avi", 240, 1))
+        assertTrue("audio-only content remains playable", MediaFormats.hasRenderableTracks("episode.mp3", 0, 1))
+    }
+
+    @Test fun completedAviRendersOrReportsDecodeFailureWithoutCrashingLibVlcPlayer() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
+        val folder = java.io.File(context.cacheDir, "vlc-avi-${UUID.randomUUID()}").apply { mkdirs() }
+        val mediaFile = java.io.File(folder, "fixture_mjpeg.avi")
+        instrumentationContext.assets.open("fixture_mjpeg.avi").use { input -> mediaFile.outputStream().use { input.copyTo(it) } }
+        val terminalState = CountDownLatch(1)
+        val frameReady = AtomicBoolean(false)
+        val failureMessage = AtomicReference<String?>()
+        val playerRef = AtomicReference<VlcTorrentPlayer?>()
+        val viewRef = AtomicReference<androidx.media3.ui.PlayerView?>()
+        val scenario = ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java))
+        try {
+            scenario.onActivity { activity ->
+                val row = TaskFile(0, mediaFile.name, mediaFile.length(), mediaFile.length())
+                val task = TorrentTask("a".repeat(40), "magnet:?xt=urn:btih:${"a".repeat(40)}", "AVI fixture", folder, false).apply {
+                    files = listOf(row); selected = setOf(0); complete = true
+                }
+                val player = VlcTorrentPlayer(activity, task, row, readVerifiedLocalFile = true)
+                player.addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() { frameReady.set(true); terminalState.countDown() }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failureMessage.set(error.message); terminalState.countDown() }
+                })
+                val view = androidx.media3.ui.PlayerView(activity)
+                view.player = player
+                activity.findViewById<ViewGroup>(android.R.id.content).addView(view, FrameLayout.LayoutParams(640, 480))
+                playerRef.set(player); viewRef.set(view)
+                player.prepare(); player.play()
+            }
+            assertTrue("AVI must either render or report a decoder error without crashing", terminalState.await(20, TimeUnit.SECONDS))
+            if (frameReady.get()) scenario.onActivity {
+                assertTrue("AVI dimensions must reach playback controls", (playerRef.get()?.videoSize?.height ?: 0) > 0)
+                assertTrue("AVI duration must reach playback controls", (playerRef.get()?.duration ?: 0L) > 0L)
+            } else {
+                assertTrue("unsupported AVI must report its video-output failure", failureMessage.get().orEmpty().contains("视频轨道未输出画面"))
+            }
+        } finally {
+            scenario.onActivity { viewRef.getAndSet(null)?.player = null; playerRef.getAndSet(null)?.release() }
+            scenario.close()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun completedH264FileRendersVideoThroughTheProductionMedia3Path() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
+        val folder = java.io.File(context.cacheDir, "avi-playback-${UUID.randomUUID()}").apply { mkdirs() }
+        val mediaFile = java.io.File(folder, "fixture_h264.mp4")
+        instrumentationContext.assets.open("fixture_h264.mp4").use { input -> mediaFile.outputStream().use { input.copyTo(it) } }
+        val renderedFrame = CountDownLatch(1)
+        val videoSizeReady = CountDownLatch(1)
+        val playerRef = AtomicReference<ExoPlayer?>()
+        val scenario = ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java))
+        try {
+            scenario.onActivity { activity ->
+                val surface = androidx.media3.ui.PlayerView(activity)
+                activity.findViewById<ViewGroup>(android.R.id.content).addView(surface, FrameLayout.LayoutParams(640, 480))
+                val player = ExoPlayer.Builder(activity)
+                    .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(activity).setEnableDecoderFallback(true))
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(activity)))
+                    .build()
+                player.addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() { renderedFrame.countDown() }
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { if (videoSize.height > 0) videoSizeReady.countDown() }
+                })
+                playerRef.set(player)
+                surface.player = player
+                player.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(mediaFile)))
+                player.prepare()
+                player.play()
+            }
+            assertTrue("MP4 should expose a video track", videoSizeReady.await(15, TimeUnit.SECONDS))
+            assertTrue("MP4 should render a video frame", renderedFrame.await(15, TimeUnit.SECONDS))
+            scenario.onActivity {
+                assertEquals("MP4 video dimensions should be reported", 240, playerRef.get()?.videoSize?.height)
+                assertTrue("MP4 duration should be available to controls", (playerRef.get()?.duration ?: 0L) in 1_500L..2_500L)
+            }
+        } finally {
+            scenario.onActivity { playerRef.getAndSet(null)?.release() }
+            scenario.close()
+            folder.deleteRecursively()
+        }
+    }
+    @Test fun torrentParseResultFavoriteIsDistinctAndReopensInParseMode() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val oldFavorites = prefs.getString("favorite-entries", "[]") ?: "[]"
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val source = "magnet:?xt=urn:btih:$hash&dn=multi-file-fixture"
+        try {
+            LibraryStore.addTorrentFavorite(context, "multi-file-fixture", source)
+            assertTrue(LibraryStore.isTorrentFavorite(context, source))
+            LibraryStore.addFavorite(context, "video-1.avi", "$source&so=0")
+            assertTrue("group and file favorites are stored as separate entries", LibraryStore.readFavorites(context).count { it.source.contains(hash, true) } == 2)
+            assertTrue(LibraryStore.readFavorites(context).any { it.favoriteScope == "torrent" })
+            LibraryStore.removeTorrentFavorite(context, source)
+            assertFalse(LibraryStore.isTorrentFavorite(context, source))
+            assertTrue("removing the group favorite preserves the individual video favorite", LibraryStore.readFavorites(context).any { it.favoriteScope == "file" && it.title == "video-1.avi" })
+        } finally {
+            prefs.edit().putString("favorite-entries", oldFavorites).commit()
+        }
+    }
+
     @Test fun missingDownloadedTaskFilesDoNotBlockHomeStartup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
@@ -167,6 +304,7 @@ class LifecycleAndTaskDeletionTest {
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                 InstrumentationRegistry.getInstrumentation().runOnMainSync { resumedPlayer.get()?.finish() }
                 InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                assertEventually("player Activity destroyed after back") { resumedPlayer.get() == null }
                 main.onActivity { activity ->
                     assertFalse("home Activity finished after player back", activity.isFinishing)
                     assertTrue("home storage bootstrap did not complete", activity.startupInitializedForTest)

@@ -13,7 +13,9 @@ data class LibraryEntry(
     val time: Long = System.currentTimeMillis(),
     val position: Long = 0,
     val duration: Long = 0,
-    val unplayableReason: String = ""
+    val unplayableReason: String = "",
+    /** "torrent" favorites retain the whole parse result; older rows default to a file favorite. */
+    val favoriteScope: String = "file"
 )
 
 object LibraryStore {
@@ -86,6 +88,42 @@ object LibraryStore {
         if (existing >= 0) values[existing] = entry else values.add(0, entry)
         write(context, FAVORITES, values)
     }
+
+    @Synchronized
+    fun isTorrentFavorite(context: Context, source: String): Boolean {
+        val id = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull()
+        return read(context, FAVORITES).any { entry ->
+            entry.favoriteScope == "torrent" && if (id != null)
+                runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull() == id
+            else canonicalTorrentSource(entry.source) == canonicalTorrentSource(source)
+        }
+    }
+
+    @Synchronized
+    fun addTorrentFavorite(context: Context, title: String, source: String) {
+        val canonical = canonicalTorrentSource(source)
+        val id = runCatching { TorrentTasks.taskIdForSource(canonical) }.getOrNull()
+        val rows = read(context, FAVORITES).toMutableList()
+        rows.removeAll { entry -> entry.favoriteScope == "torrent" &&
+            if (id != null) runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull() == id
+            else canonicalTorrentSource(entry.source) == canonical
+        }
+        rows.add(0, LibraryEntry(title.ifBlank { "磁力解析结果" }, canonical, "已收藏解析结果", favoriteScope = "torrent"))
+        write(context, FAVORITES, rows)
+    }
+
+    @Synchronized
+    fun removeTorrentFavorite(context: Context, source: String) {
+        val id = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull()
+        write(context, FAVORITES, read(context, FAVORITES).filterNot { entry ->
+            entry.favoriteScope == "torrent" && if (id != null)
+                runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull() == id
+            else canonicalTorrentSource(entry.source) == canonicalTorrentSource(source)
+        })
+    }
+
+    private fun canonicalTorrentSource(source: String): String = source
+        .replace(Regex("([?&])so=\\d+(&)?")) { match -> if (match.groupValues[2].isNotEmpty()) match.groupValues[1] else "" }
 
     @Synchronized
     fun updateDownload(context: Context, title: String, source: String, status: String, downloaded: Long = 0, total: Long = 0) {
@@ -219,6 +257,7 @@ object LibraryStore {
                 downloadedBytes = item.optLong("downloaded"),
                 totalBytes = item.optLong("total"), time=item.optLong("time",0), position=item.optLong("position"), duration=item.optLong("duration")
                 , unplayableReason = item.optString("unplayableReason")
+                , favoriteScope = item.optString("favoriteScope", "file")
             ).takeIf { it.source.isNotBlank() }
         }
     }.getOrDefault(emptyList())
@@ -232,7 +271,8 @@ object LibraryStore {
                 .put("status", entry.status)
                 .put("downloaded", entry.downloadedBytes)
                 .put("total", entry.totalBytes).put("time",entry.time).put("position",entry.position).put("duration",entry.duration)
-                .put("unplayableReason", entry.unplayableReason))
+                .put("unplayableReason", entry.unplayableReason)
+                .put("favoriteScope", entry.favoriteScope))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
         if(key==DOWNLOADS || key=="cache-entries") values.forEach { entry -> HistoryStore.update(context,if(key==DOWNLOADS) "下载" else "缓存", HistoryEntry(entry.title,entry.source,entry.time,entry.status,done=entry.downloadedBytes,size=entry.totalBytes)) }

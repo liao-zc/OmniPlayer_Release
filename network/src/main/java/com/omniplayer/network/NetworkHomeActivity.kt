@@ -85,12 +85,12 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8))) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                    Row(Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF087F79)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                        Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
                         Box {
                             var expanded by remember { mutableStateOf(false) }
-                            TextButton(onClick = { expanded = true }) { Text(site.name, maxLines = 1) }
+                            TextButton(onClick = { expanded = true }) { Text(site.name, color = Color.White, maxLines = 1) }
                             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                                 sites.forEach { item -> DropdownMenuItem(text = { Text(item.name) }, onClick = {
                                     selectedId = item.id; NetworkSites.select(this@NetworkHomeActivity, item.id); expanded = false
@@ -98,19 +98,21 @@ class NetworkHomeActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
+                            value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
                             placeholder = { Text("搜索${site.name}视频") },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } })
                         )
                         IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } }) {
-                            Icon(Icons.Default.Search, "搜索")
+                            Icon(Icons.Default.Search, "搜索", tint = Color.White)
                         }
-                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史") }
+                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史", tint = Color.White) }
                         Box {
-                            IconButton(onClick = { showSearchActions = true }) { Icon(Icons.Default.MoreVert, "更多设置") }
+                            IconButton(onClick = { showSearchActions = true }) { Icon(Icons.Default.MoreVert, "更多设置", tint = Color.White) }
                             DropdownMenu(expanded = showSearchActions, onDismissRequest = { showSearchActions = false }) {
                                 DropdownMenuItem(text = { Text("网播设置") }, onClick = {
                                     showSearchActions = false

@@ -18,7 +18,7 @@ import org.videolan.libvlc.interfaces.IMedia
 import org.json.JSONObject
 
 /** Media3 control-compatible software decoder for RealMedia containers. */
-class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, readVerifiedLocalFile: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
+class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: TaskFile, readVerifiedLocalFile: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
     data class TrackChoice(val id: Int, val label: String, val selected: Boolean)
     private val torrentTask = task
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
@@ -42,18 +42,29 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
     private var playingEventAt = 0L
     @Volatile private var lastEvent = "created"
     @Volatile private var lastAction = ""
+    private val recentEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val refresh = object : Runnable {
         override fun run() { if (!released) {
+            // Older AVI streams occasionally expose the real video ES after
+            // LibVLC has already selected its synthetic "Disable" entry.
+            // Re-select the first decodable video track as soon as demux adds it.
+            if (decoder.videoTrack < 0) decoder.videoTracks.orEmpty().firstOrNull { it.id >= 0 }?.let { track ->
+                decoder.setVideoTrack(track.id)
+                lastAction = "select-video-track:${track.id}"
+            }
             if (ready && wanted && playingEventAt > 0 && android.os.SystemClock.elapsedRealtime() - playingEventAt > 10000 &&
-                decoder.videoTracksCount <= 0 && decoder.audioTracksCount <= 0) {
-                error = PlaybackException("文件没有可解码的音视频轨道", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
+                !MediaFormats.hasRenderableTracks(file.path, videoSize.height, decoder.audioTracksCount)) {
+                error = PlaybackException("视频轨道未输出画面；文件可能损坏或视频编码不受支持", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
             }
             invalidateState(); main.postDelayed(this, 250)
         } }
     }
     fun debugInfo() = (stream?.debugInfo() ?: JSONObject().put("source", "verified-local-file")).put("vlcLastEvent", lastEvent).put("vlcLastAction", lastAction)
         .put("vlcIsPlaying", decoder.isPlaying).put("vlcVideoTracks", decoder.videoTracksCount)
-        .put("vlcAudioTracks", decoder.audioTracksCount).put("vlcLengthMs", decoder.length)
+        .put("vlcAudioTracks", decoder.audioTracksCount).put("vlcLengthMs", decoder.length).put("vlcTimeMs", decoder.time)
+        .put("vlcSelectedVideoTrack", decoder.videoTrack).put("vlcVideoTrackChoices", org.json.JSONArray(decoder.videoTracks.orEmpty().map { "${it.id}:${it.name}" }))
+        .put("vlcPlaybackError", error?.message.orEmpty()).put("vlcRecentEvents", org.json.JSONArray(recentEvents))
+        .put("videoSize", "${videoSize.width}x${videoSize.height}")
         .put("videoOutputClass", output?.javaClass?.name.orEmpty()).put("vlcViewsAttached", decoder.vlcVout.areViewsAttached())
 
     /** Expose LibVLC's actual elementary stream tracks to the shared player UI. */
@@ -70,10 +81,13 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
 
     init {
         val media = Media(library, mediaUri)
-        // High-resolution HEVC (including Dolby Vision releases) is too costly
-        // to decode in software on many Android TV/phone CPUs. Prefer MediaCodec
-        // and let LibVLC fall back itself when the device lacks a compatible one.
-        media.setHWDecoderEnabled(true, false)
+        // AVI/DivX often contains MPEG-4 Part 2 or other legacy codecs that
+        // Android's MediaCodec cannot render. Use LibVLC software decoding and
+        // its FFmpeg demuxer for these containers; retain hardware decode for
+        // the modern containers handled by this fallback player.
+        val legacyAvi = MediaFormats.extension(file.path) in setOf("avi", "divx")
+        media.setHWDecoderEnabled(!legacyAvi, false)
+        if (legacyAvi) media.addOption(":demux=avformat")
         decoder.media = media; media.release()
         val directory = file.path.substringBeforeLast('/', "")
         task.files.filter { candidate ->
@@ -89,6 +103,8 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
         }
         decoder.setEventListener { event ->
             lastEvent = event.type.toString()
+            if (recentEvents.size >= 24) recentEvents.removeAt(0)
+            recentEvents.add(event.type.toString())
             main.post {
             if (!released) {
                 when (event.type) {
@@ -109,20 +125,22 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
     override fun getState(): State {
         if (released) return State.Builder().build()
         val duration = decoder.length
-        val canPlay = ready && (decoder.videoTracksCount > 0 || decoder.audioTracksCount > 0)
+        val canPlay = ready && MediaFormats.hasRenderableTracks(file.path, videoSize.height, decoder.audioTracksCount)
         val data = MediaItemData.Builder(item.mediaId.ifEmpty { mediaUri.toString() }).setMediaItem(item)
             .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).setIsSeekable(true).build()
         val commands = Player.Commands.Builder().addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
             Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
             Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TRACKS, Player.COMMAND_SET_VIDEO_SURFACE, Player.COMMAND_RELEASE).build()
-        return State.Builder().setAvailableCommands(commands).setPlaylist(listOf(data)).setCurrentMediaItemIndex(0)
+        val playbackState = if (error != null) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else if (canPlay) Player.STATE_READY else Player.STATE_BUFFERING
+        val state = State.Builder().setAvailableCommands(commands).setPlaylist(listOf(data)).setCurrentMediaItemIndex(0)
             .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(if (error != null) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else if (canPlay) Player.STATE_READY else Player.STATE_BUFFERING)
-            .setIsLoading(!canPlay && error == null).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed))
+            .setPlaybackState(playbackState).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000).setVideoSize(videoSize)
             .setNewlyRenderedFirstFrame(rendered).setContentPositionMs(decoder.time.coerceAtLeast(0))
-            .setContentBufferedPositionMs { decoder.time.coerceAtLeast(0) }.build()
+            .setContentBufferedPositionMs { decoder.time.coerceAtLeast(0) }
+        if (playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED && !canPlay) state.setIsLoading(true)
+        return state.build()
     }
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         wanted = playWhenReady
@@ -143,7 +161,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
         decoder.vlcVout.detachViews(); ownedOutputSurface?.release(); ownedOutputSurface = null; output = videoOutput
         when (videoOutput) {
             is SurfaceView -> {
-                decoder.vlcVout.setVideoView(videoOutput)
+                decoder.vlcVout.setVideoSurface(videoOutput.holder.surface, videoOutput.holder)
                 videoOutput.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                     if (!released && output === videoOutput) decoder.vlcVout.setWindowSize((right-left).coerceAtLeast(1), (bottom-top).coerceAtLeast(1))
                 }
@@ -170,9 +188,13 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, file: TaskFile, read
     private fun onVlcVideoLayout(width: Int, height: Int, sarNum: Int, sarDen: Int) {
         main.post {
             if (!released) {
-                videoSize = VideoSize(width, height, 0, if (sarDen > 0) sarNum.toFloat()/sarDen else 1f)
-                rendered = true
-                if (torrentTask.renderedFrameAt == 0L) torrentTask.renderedFrameAt = System.currentTimeMillis()
+                if (width > 0 && height > 0) {
+                    videoSize = VideoSize(width, height, 0, if (sarDen > 0) sarNum.toFloat()/sarDen else 1f)
+                    rendered = true
+                    if (torrentTask.renderedFrameAt == 0L) torrentTask.renderedFrameAt = System.currentTimeMillis()
+                } else {
+                    lastAction = "ignored-invalid-video-layout:${width}x${height}"
+                }
                 invalidateState()
             }
         }
