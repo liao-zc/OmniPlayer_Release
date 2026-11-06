@@ -66,6 +66,13 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
             val end = if (values?.getOrNull(0)?.isEmpty() == true) size - 1
                 else (values?.getOrNull(1)?.toLongOrNull() ?: size - 1).coerceAtMost(size - 1)
             val output = socket.getOutputStream()
+            val startupPending = task.streaming && task.sequentialStartupActive && task.renderedFrameAt == 0L
+            if (CachePlaybackPolicy.deferAviIndexRange(target.path, startupPending, start, size)) {
+                response = "416 Deferred AVI startup index"
+                output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nConnection: close\r\n\r\n".toByteArray())
+                output.flush()
+                return
+            }
             if (start !in 0 until size || end < start) {
                 output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nConnection: close\r\n\r\n".toByteArray()); return
             }
@@ -76,7 +83,11 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 (if (range != null) "Content-Range: bytes $start-$end/$size\r\n" else "") + "Connection: close\r\n\r\n"
             output.write(headers.toByteArray()); output.flush()
             if (request[0] == "HEAD") return
-            source = TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal)
+            source = TorrentFileDataSource(
+                { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
+                startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
+                startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } }
+            )
             lastDataSource = source
             clients[socket] = source
             source.open(DataSpec.Builder().setUri(Uri.fromFile(java.io.File(task.folder, target.path))).setPosition(start).setLength(length).build())

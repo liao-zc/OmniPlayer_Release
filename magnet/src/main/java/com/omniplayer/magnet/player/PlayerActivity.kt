@@ -98,6 +98,7 @@ class PlayerActivity : ComponentActivity() {
     private var cachedMediaFacts = 0L to 0
     private var cachedHistoryDuration = 0L
     private val verifiedLocalRetryAttempts = mutableSetOf<String>()
+    private var aviHeaderProbeKey = ""
     companion object { private var activePlayer = java.lang.ref.WeakReference<PlayerActivity>(null) }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -172,8 +173,66 @@ class PlayerActivity : ComponentActivity() {
                                             StoredVideos.verifiedLocalFile(current, candidate) != null
                                     }
                                 } else null
+                                if (attached && current.streaming && current.renderedFrameAt == 0L && requestedVideo != null &&
+                                    MediaFormats.extension(requestedVideo.path) == "avi") {
+                                    val firstPieceVerified = synchronized(current.nativeLock) {
+                                        current.handle?.takeIf { it.isValid }?.let { handle ->
+                                            current.streamRangeStart >= 0 && handle.havePiece(current.streamRangeStart)
+                                        } == true
+                                    }
+                                    val partialFile = listOfNotNull(current.folder, current.destination)
+                                        .asSequence().map { File(it, requestedVideo.path) }.firstOrNull { it.isFile && it.length() > 4096L }
+                                    val probeKey = "${current.id}:${requestedVideo.index}"
+                                    if (firstPieceVerified && partialFile != null && aviHeaderProbeKey != probeKey) {
+                                        aviHeaderProbeKey = probeKey
+                                        lifecycleScope.launch(Dispatchers.IO) {
+                                            val facts = MediaFacts.probeAviHeader(partialFile)
+                                            if (facts.first > 0L || facts.second > 0) {
+                                                MediaFacts.save(this@PlayerActivity, StoredVideos.fileSource(current, requestedVideo), facts.first, facts.second)
+                                                withContext(Dispatchers.Main) { if (!isFinishing && task === current) durationCacheKey = "" }
+                                            } else withContext(Dispatchers.Main) { if (aviHeaderProbeKey == probeKey) aviHeaderProbeKey = "" }
+                                        }
+                                    }
+                                }
                                 val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null
-                                if (attached && requested && player == null && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
+                                val aviDuration = requestedVideo?.let { MediaFacts.read(this@PlayerActivity, StoredVideos.fileSource(current, it)).first } ?: 0L
+                                val waitForAviCompletion = requestedVideo?.let { candidate ->
+                                    CachePlaybackPolicy.waitForAviDownloadToFinish(
+                                        candidate.path, candidate.size, aviDuration, current.payloadRate,
+                                        completeLocalFile?.index == candidate.index
+                                    )
+                                } == true
+                                if (attached && requested && requestedVideo != null && !current.streaming && completeLocalFile == null) {
+                                    // Keep the torrent downloading even when measured swarm throughput
+                                    // cannot sustain AVI playback; start from the verified local copy later.
+                                    TorrentTasks.playFile(current, requestedVideo.index)
+                                }
+                                if (waitForAviCompletion && player == null) {
+                                    playerMessage = "AVI 供片速度不足以连续播放，正在完成下载；完成后将自动从本地播放"
+                                } else if (playerMessage.startsWith("AVI 供片速度不足以连续播放")) {
+                                    playerMessage = ""
+                                }
+                                val activePlayer = player
+                                if (attached && requested && activePlayer != null && requestedVideo != null &&
+                                    CachePlaybackPolicy.handoffCompletedStream(
+                                        isStreaming = current.streaming,
+                                        isPlayingRequested = activePlayer.playWhenReady,
+                                        isAlreadyLocal = current.playbackFromLocalFile,
+                                        completeLocalCopyExists = completeLocalFile?.index == requestedVideo.index
+                                    )) {
+                                    // Keep playback alive through the final AVI index/tail reads. Once every
+                                    // piece is verified on disk, stop depending on the HTTP/BT range server.
+                                    savedPosition = activePlayer.currentPosition.coerceAtLeast(0L)
+                                    autoPlay = activePlayer.playWhenReady
+                                    TorrentTasks.playLocalFile(current, requestedVideo.index)
+                                    releasePlayer()
+                                    runCatching { startPlayback(current, requestedVideo) }.onFailure {
+                                        releasePlayer()
+                                        playerMessage = "本地完整文件切换失败：${it.localizedMessage}"
+                                        retryAfter = System.currentTimeMillis() + 3000
+                                    }
+                                }
+                                if (attached && requested && player == null && !waitForAviCompletion && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
                                     val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
                                         ?: current.files.filter { it.video && it.index !in current.deletedFiles }.sortedWith(compareByDescending<TaskFile> { it.index in current.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()
                                     if (file != null) {
@@ -226,7 +285,8 @@ class PlayerActivity : ComponentActivity() {
                                         .put("verifiedPieceMilliseconds", if (current.verifiedPieceAt > 0) current.verifiedPieceAt - current.startedAt else -1)
                                         .put("playbackMilliseconds", if (current.playbackAt > 0) current.playbackAt - current.startedAt else -1).put("rebufferCount", current.rebufferCount)
                                         .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("localPlaybackPath", localPath?.absolutePath.orEmpty()).put("localPlaybackCandidates", localCandidates).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
-                                        .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration ?: 0).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
+                                        .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration?.takeIf { it > 0L } ?: currentVideo?.let { MediaFacts.read(this@PlayerActivity, StoredVideos.fileSource(current, it)).first } ?: 0L).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
+                                        .put("aviWaitForCompletion", waitForAviCompletion).put("aviPayloadBytesPerSecond", current.payloadRate)
                                         .put("payloadRate", current.payloadRate).put("payloadBytes", current.payloadBytes)
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
@@ -471,7 +531,11 @@ class PlayerActivity : ComponentActivity() {
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 3_000).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 if (verifiedLocalFile) DefaultDataSource.Factory(this)
-                else DataSource.Factory { TorrentFileDataSource({ task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal) }
+                else DataSource.Factory { TorrentFileDataSource(
+                    { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
+                    startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
+                    startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } }
+                ) }
             )).build()
         var playedOnce = false
         task.renderedFrameAt = 0L

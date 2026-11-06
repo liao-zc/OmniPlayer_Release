@@ -60,12 +60,12 @@ for line in source.splitlines():
         group_entries[match.group(1)] = line
 known_ci = set(group_entries)
 assert known_ci, "No CI test groups declared by the workbook generator"
-runner = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh"))
+runner = "scripts/run_user_magnet_acceptance.ps1\n" + "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
 android_tests = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "app/src/androidTest").rglob("*.kt"))
 for row in all_rows:
     for group in row[7].split(","):
         assert group in known_ci, f"Unknown CI group {group} in {row[5]}"
-        for script in re.findall(r"scripts/[A-Za-z0-9_.-]+\.(?:py|sh)", group_entries[group]):
+        for script in re.findall(r"scripts/[A-Za-z0-9_.-]+\.(?:py|sh|ps1)", group_entries[group]):
             assert (ROOT / script).is_file(), f"Missing CI script for {row[5]}: {script}"
             assert Path(script).name in runner, f"CI script is not invoked by workflow: {row[5]} -> {script}"
         for test_name in re.findall(r"\b([A-Z][A-Za-z0-9]+Test)\b", group_entries[group]):

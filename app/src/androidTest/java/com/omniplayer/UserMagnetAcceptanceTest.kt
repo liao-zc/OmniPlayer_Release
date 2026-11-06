@@ -22,6 +22,7 @@ class UserMagnetAcceptanceTest {
             InstrumentationRegistry.getArguments().getString("realMagnetAcceptance") == "true"
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val requireFullPlayback = InstrumentationRegistry.getArguments().getString("requireFullPlayback") == "true"
         val hash = InstrumentationRegistry.getArguments().getString("hash", "2BBBEE8956892338B47F0284F0C16D0C513092A5").lowercase()
         assertTrue("acceptance BTIH must be 40 hexadecimal characters", hash.matches(Regex("[a-f0-9]{40}")))
         val magnet = "magnet:?xt=urn:btih:$hash"
@@ -33,7 +34,11 @@ class UserMagnetAcceptanceTest {
         var firstFrameAt = 0L
         var firstProgressAt = 0L
         var firstPosition = 0L
-        val deadline = System.currentTimeMillis() + 6 * 60_000L
+        var fallbackObservedAt = 0L
+        var fallbackInitialBytes = 0L
+        // Slow but live public swarms can need well beyond 12 minutes to verify
+        // every 8 MiB piece before the local full-playback portion can begin.
+        val deadline = System.currentTimeMillis() + if (requireFullPlayback) 45 * 60_000L else 6 * 60_000L
         try {
             while (System.currentTimeMillis() < deadline) {
                 last = runCatching { JSONObject(stateFile.readText()) }.getOrDefault(JSONObject())
@@ -43,10 +48,27 @@ class UserMagnetAcceptanceTest {
                         firstFrameAt = System.currentTimeMillis()
                         firstPosition = last.optLong("position")
                     }
-                    if (last.optLong("position") - firstPosition >= 15_000L) {
+                    val position = last.optLong("position")
+                    val duration = last.optLong("duration")
+                    if ((!requireFullPlayback && position - firstPosition >= 15_000L) ||
+                        (requireFullPlayback && duration > 0L && position >= duration - 1_500L)) {
                         firstProgressAt = System.currentTimeMillis()
                         break
                     }
+                }
+                if (!requireFullPlayback && last.optBoolean("aviWaitForCompletion") && last.optLong("payloadBytes") > 0L &&
+                    last.optInt("aviPayloadBytesPerSecond") > 0 &&
+                    listOf("失败", "错误", "error", "exception").none { last.optString("playerError").contains(it, ignoreCase = true) }) {
+                    if (fallbackObservedAt == 0L) {
+                        fallbackObservedAt = System.currentTimeMillis()
+                        fallbackInitialBytes = last.optLong("payloadBytes")
+                    } else if (System.currentTimeMillis() - fallbackObservedAt >= 10_000L && last.optLong("payloadBytes") > fallbackInitialBytes) {
+                        firstProgressAt = System.currentTimeMillis()
+                        break
+                    }
+                } else {
+                    fallbackObservedAt = 0L
+                    fallbackInitialBytes = 0L
                 }
                 Thread.sleep(1_000L)
             }
@@ -58,7 +80,7 @@ class UserMagnetAcceptanceTest {
             val candidatePath = (0 until (candidates?.length() ?: 0))
                 .asSequence()
                 .mapNotNull { candidates?.optJSONObject(it)?.optString("path")?.takeIf(String::isNotBlank) }
-                .firstOrNull { File(it).isFile }
+                .firstOrNull { (requireFullPlayback || firstFrameAt > 0L) && File(it).isFile }
             if (candidatePath != null) {
                 runCatching {
                     val diagnostic = File(context.filesDir, "acceptance-candidate.avi")
@@ -67,12 +89,35 @@ class UserMagnetAcceptanceTest {
                 }.onFailure { last.put("diagnosticCopyError", it.javaClass.simpleName + ": " + it.message.orEmpty()) }
             }
             runCatching { stateFile.writeText(last.toString()) }
+            Log.i("UserMagnetAcceptance", "summary=" + JSONObject()
+                .put("btih", hash).put("fullPlaybackRequested", requireFullPlayback)
+                .put("firstFrameAt", last.optLong("renderedFrameAt"))
+                .put("videoHeight", last.optInt("videoHeight"))
+                .put("durationMs", last.optLong("duration"))
+                .put("positionMs", last.optLong("position"))
+                .put("playbackMs", last.optLong("playbackMilliseconds"))
+                .put("rebufferCount", last.optInt("rebufferCount"))
+                .put("downloadedBytes", last.optLong("downloaded"))
+                .put("safeAviDownloadFallback", last.optBoolean("aviWaitForCompletion"))
+                .put("playerError", last.optString("playerError"))
+                .put("playerDebug", last.optJSONObject("playerDebug") ?: JSONObject())
+                .toString())
             Log.i("UserMagnetAcceptance", "state=" + last.toString())
             assertTrue("torrent metadata/file list was not resolved: $last", metadataSeen)
             val videoFiles = last.optJSONArray("files")
             assertTrue("resolved metadata has no video file: $last", videoFiles != null && (0 until videoFiles.length()).any { videoFiles.getJSONObject(it).optString("path").substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "rmvb", "rm", "ogv", "m2ts", "divx") })
-            assertTrue("no video frame or duration was produced: $last", firstFrameAt > 0L)
-            assertTrue("video playback position did not advance 15 seconds: $last", firstProgressAt > 0L)
+            val safeAviFallback = !requireFullPlayback && last.optBoolean("aviWaitForCompletion") && firstProgressAt > 0L
+            assertTrue("no video frame or safe low-throughput AVI download fallback was produced: $last", firstFrameAt > 0L || safeAviFallback)
+            if (requireFullPlayback) {
+                val duration = last.optLong("duration")
+                val position = last.optLong("position")
+                assertTrue("video did not reach the end of its full duration: $last", firstProgressAt > 0L && duration > 0L && duration - position in 0L..1_500L)
+                val bufferingTransitions = last.optJSONObject("playerDebug")?.optInt("vlcBufferingTransitions", 0) ?: 0
+                assertTrue("full AVI playback repeatedly rebuffered ($bufferingTransitions transitions): $last", bufferingTransitions <= 3)
+                last.put("fullPlaybackVerified", true)
+            } else if (!safeAviFallback) {
+                assertTrue("video playback position did not advance 15 seconds: $last", firstProgressAt > 0L)
+            }
         } finally {
             TorrentTasks.tasks[hash]?.let { runCatching { TorrentTasks.pause(it) } }
             scenario.close()

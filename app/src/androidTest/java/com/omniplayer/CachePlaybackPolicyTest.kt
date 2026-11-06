@@ -34,6 +34,14 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.retryFailedStreamFromLocalFile(false, true, true))
     }
 
+    @Test fun completedStreamingPlaybackHandsOffToVerifiedLocalCopyOnly() {
+        assertTrue(CachePlaybackPolicy.handoffCompletedStream(true, true, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(false, true, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, false, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, true, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, false, false))
+    }
+
     @Test fun completeFileInDownloadDestinationIsFoundButPartialFileIsNot() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "verified-copy-test").apply { deleteRecursively(); mkdirs() }
@@ -46,6 +54,37 @@ class CachePlaybackPolicyTest {
         assertEquals(File(downloads, file.path).canonicalFile, StoredVideos.verifiedLocalFile(task, file)?.canonicalFile)
         assertEquals(null, StoredVideos.verifiedLocalFile(task, file.copy(done = 7L)))
         root.deleteRecursively()
+    }
+
+    @Test fun aviTailProbeDoesNotPreemptSequentialStartupBeforeFirstFrame() {
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, false, 212))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, false, 213))
+        assertFalse(CachePlaybackPolicy.prioritizeReadPiece(212, false, 221))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, true, 221))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(null, false, 221))
+        assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 221))
+        assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 220))
+        assertFalse(CachePlaybackPolicy.isStartupTailRead(212, 221, 219))
+        assertEquals(213, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 212))
+        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.mkv", 212, 221, 212))
+        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 213))
+        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 221, 221, 221))
+        assertTrue(CachePlaybackPolicy.waitForAviDownloadToFinish("movie.avi", 68_474_880, 300_080, 65_000, false))
+        assertFalse(CachePlaybackPolicy.waitForAviDownloadToFinish("movie.avi", 68_474_880, 300_080, 400_000, false))
+        assertFalse(CachePlaybackPolicy.waitForAviDownloadToFinish("movie.avi", 68_474_880, 300_080, 0, true))
+        assertFalse(CachePlaybackPolicy.waitForAviDownloadToFinish("movie.mp4", 68_474_880, 300_080, 65_000, false))
+        assertTrue(CachePlaybackPolicy.deferAviIndexRange("movie.avi", true, 68_234_146, 68_474_880))
+        assertTrue(CachePlaybackPolicy.deferAviIndexRange("movie.divx", true, 99, 100))
+        assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.avi", false, 68_234_146, 68_474_880))
+        assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.mp4", true, 99, 100))
+    }
+
+    @Test fun completedNetworkPlaybackCanSwitchToLocalCopyWithoutChangingRequestedPlayState() {
+        assertTrue(CachePlaybackPolicy.handoffCompletedStream(true, true, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(false, true, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, false, false, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, true, true))
+        assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, false, false))
     }
 
     @Test fun downloadListKeepsFirstSeenOrderWhenProgressIsUpdated() {

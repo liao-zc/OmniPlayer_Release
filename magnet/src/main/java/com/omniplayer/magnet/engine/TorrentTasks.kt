@@ -563,15 +563,9 @@ object TorrentTasks {
                         }
                     }
                     if (task.streaming && task.sequentialStartupActive && !task.tailRefillPending && task.streamRangeStart >= 0) {
-                        synchronized(task.nativeLock) {
-                            if (handle.isValid && handle.havePiece(task.streamRangeStart)) {
-                                // Keep sequential delivery after the first verified piece so
-                                // playback does not fall back to sparse random picking. Seeks
-                                // reset the sequential range and place their target piece at
-                                // top priority with an immediate deadline.
-                                task.sequentialStartupActive = false
-                            }
-                        }
+                        // AVI demuxers probe the tail before decoding frame 1. Keep the
+                        // sequential startup window until a real frame is rendered.
+                        if (task.renderedFrameAt > 0L) task.sequentialStartupActive = false
                     }
                     task.done = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.done }
                     task.total = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.size }

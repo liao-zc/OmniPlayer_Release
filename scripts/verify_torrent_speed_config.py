@@ -19,5 +19,5 @@ assert 'val buffer = ByteArray(256 * 1024)' in stream
 assert 'AlertType.PIECE_FINISHED -> torrentSession.get()?.onPieceFinished' in session
 assert 'listener?.onPieceFinished(' in session
 assert 'synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }' in tasks
-assert 'pieceSignal.wait(50)' in source
+assert 'pieceSignal.wait(250)' in source
 print("PASS: removed search source and verified-piece read path")

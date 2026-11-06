@@ -5,7 +5,6 @@ import struct
 import subprocess
 import threading
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import libtorrent as lt
@@ -13,7 +12,7 @@ import libtorrent as lt
 root = Path('optimization-data')
 root.mkdir(exist_ok=True)
 source = root / 'bunny.mp4'
-urllib.request.urlretrieve('https://media.w3.org/2010/05/bunny/trailer.mp4', source)
+subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '12', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(source)], check=True)
 session = lt.session({'listen_interfaces': '0.0.0.0:6881', 'upload_rate_limit': 16 * 1024,
     'local_upload_rate_limit': 16 * 1024, 'ignore_limits_on_local_network': False,
     'alert_mask': int(lt.alert.category_t.all_categories), 'enable_dht': False, 'enable_lsd': False, 'enable_upnp': False, 'enable_natpmp': False})

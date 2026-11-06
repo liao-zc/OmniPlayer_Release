@@ -26,7 +26,8 @@ object MediaFacts {
         } else retrieved
     }.getOrDefault(0L to 0)
 
-    private fun probeAviHeader(file: File): Pair<Long, Int> = runCatching {
+    /** Probe RIFF AVI duration/dimensions from a piece-verified partial file header. */
+    fun probeAviHeader(file: File): Pair<Long, Int> = runCatching {
         // RIFF AVI stores duration and dimensions in the fixed 56-byte `avih`
         // main header. Read only the first 2 MiB; this metadata is near file start.
         val header = ByteArray(minOf(file.length(), 2L * 1024 * 1024).toInt())

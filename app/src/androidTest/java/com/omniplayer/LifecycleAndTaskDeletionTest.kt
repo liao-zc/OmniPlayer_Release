@@ -27,6 +27,7 @@ import com.omniplayer.magnet.HistoryStore
 import com.omniplayer.magnet.TaskFile
 import com.omniplayer.magnet.TorrentTask
 import com.omniplayer.magnet.TorrentTasks
+import com.omniplayer.magnet.TorrentHttpStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
@@ -63,19 +64,60 @@ class LifecycleAndTaskDeletionTest {
         } finally { fixture.delete() }
     }
 
+    @Test fun partialAviHeaderProvidesDurationBeforeTheTailIndexIsAvailable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
+        val fixture = java.io.File(context.cacheDir, "partial-header-${UUID.randomUUID()}.avi")
+        instrumentationContext.assets.open("fixture_mjpeg.avi").use { input ->
+            fixture.outputStream().use { output -> input.copyTo(output) }
+        }
+        try {
+            java.io.RandomAccessFile(fixture, "rw").use { it.setLength(4096L) }
+            val facts = MediaFacts.probeAviHeader(fixture)
+            assertTrue("RIFF AVI main header should expose duration without the trailing index", facts.first in 1_500L..2_500L)
+            assertEquals("partial AVI header should expose video dimensions", 240, facts.second)
+        } finally { fixture.delete() }
+    }
+
+    @Test fun networkAviTailIndexRangeIsDeferredOnlyUntilStartupFrame() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "avi-range-${UUID.randomUUID()}").apply { mkdirs() }
+        val task = TorrentTask("b".repeat(40), "magnet:?xt=urn:btih:${"b".repeat(40)}", "AVI range", folder, false).apply {
+            streaming = true; sequentialStartupActive = true; streamRangeStart = 10; streamRangeEnd = 30
+        }
+        val file = TaskFile(0, "movie.avi", 1_000L, 0L)
+        val stream = TorrentHttpStream(task, file)
+        fun responseStatus(): String {
+            val uri = java.net.URI(stream.uri.toString())
+            return java.net.Socket(uri.host, uri.port).use { socket ->
+                socket.soTimeout = 3_000
+                socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=950-999\r\nConnection: close\r\n\r\n".toByteArray())
+                java.io.BufferedReader(java.io.InputStreamReader(socket.getInputStream())).readLine()
+            }
+        }
+        try {
+            assertEquals("HTTP/1.1 416 Range Not Satisfiable", responseStatus())
+            task.renderedFrameAt = System.currentTimeMillis()
+            assertEquals("HTTP/1.1 206 Partial Content", responseStatus())
+        } finally {
+            stream.close(); folder.deleteRecursively()
+        }
+    }
+
     @Test fun audioTrackAloneCannotMarkVideoAsRenderable() {
         assertFalse("an AVI audio stream without a video frame must remain a playback failure", MediaFormats.hasRenderableTracks("episode.avi", 0, 1))
         assertTrue("a video becomes playable after the decoder reports its picture dimensions", MediaFormats.hasRenderableTracks("episode.avi", 240, 1))
         assertTrue("audio-only content remains playable", MediaFormats.hasRenderableTracks("episode.mp3", 0, 1))
     }
 
-    @Test fun completedAviRendersOrReportsDecodeFailureWithoutCrashingLibVlcPlayer() {
+    @Test fun completedAviRendersAndPlaysToEndWithLibVlcPlayer() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val instrumentationContext = InstrumentationRegistry.getInstrumentation().context
         val folder = java.io.File(context.cacheDir, "vlc-avi-${UUID.randomUUID()}").apply { mkdirs() }
         val mediaFile = java.io.File(folder, "fixture_mjpeg.avi")
         instrumentationContext.assets.open("fixture_mjpeg.avi").use { input -> mediaFile.outputStream().use { input.copyTo(it) } }
         val terminalState = CountDownLatch(1)
+        val playbackEnded = CountDownLatch(1)
         val frameReady = AtomicBoolean(false)
         val failureMessage = AtomicReference<String?>()
         val playerRef = AtomicReference<VlcTorrentPlayer?>()
@@ -90,6 +132,9 @@ class LifecycleAndTaskDeletionTest {
                 val player = VlcTorrentPlayer(activity, task, row, readVerifiedLocalFile = true)
                 player.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { frameReady.set(true); terminalState.countDown() }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) playbackEnded.countDown()
+                    }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failureMessage.set(error.message); terminalState.countDown() }
                 })
                 val view = androidx.media3.ui.PlayerView(activity)
@@ -98,12 +143,16 @@ class LifecycleAndTaskDeletionTest {
                 playerRef.set(player); viewRef.set(view)
                 player.prepare(); player.play()
             }
-            assertTrue("AVI must either render or report a decoder error without crashing", terminalState.await(20, TimeUnit.SECONDS))
-            if (frameReady.get()) scenario.onActivity {
+            assertTrue("AVI produced neither a video frame nor a decoder response", terminalState.await(20, TimeUnit.SECONDS))
+            assertTrue("AVI must render video instead of accepting an audio-only/decode failure: ${failureMessage.get()}", frameReady.get())
+            scenario.onActivity {
                 assertTrue("AVI dimensions must reach playback controls", (playerRef.get()?.videoSize?.height ?: 0) > 0)
                 assertTrue("AVI duration must reach playback controls", (playerRef.get()?.duration ?: 0L) > 0L)
-            } else {
-                assertTrue("unsupported AVI must report its video-output failure", failureMessage.get().orEmpty().contains("视频轨道未输出画面"))
+            }
+            assertTrue("AVI playback should reach its end instead of stalling mid-file", playbackEnded.await(25, TimeUnit.SECONDS))
+            scenario.onActivity {
+                val player = playerRef.get()!!
+                assertTrue("AVI end position should be within one second of its duration", player.duration - player.currentPosition in 0L..1_000L)
             }
         } finally {
             scenario.onActivity { viewRef.getAndSet(null)?.player = null; playerRef.getAndSet(null)?.release() }

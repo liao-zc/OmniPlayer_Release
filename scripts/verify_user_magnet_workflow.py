@@ -3,6 +3,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 workflow = (root / ".github/workflows/user-magnet-acceptance.yml").read_text(encoding="utf-8")
 cloud_runner = (root / "scripts/run_user_magnet_cloud_acceptance.sh").read_text(encoding="utf-8")
+local_runner = (root / "scripts/run_user_magnet_acceptance.ps1").read_text(encoding="utf-8")
 book = (root / "scripts/build_requirements_workbook.ps1").read_text(encoding="utf-8")
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
 player = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
@@ -15,6 +16,7 @@ local_avi_test = (root / "app/src/androidTest/java/com/omniplayer/CloudAviPlayba
 checks = {
     "specified hash": "2BBBEE8956892338B47F0284F0C16D0C513092A5" in workflow,
     "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in cloud_runner,
+    "real AVI acceptance can require complete end-to-end playback locally": "requireFullPlayback" in acceptance and "duration - position in 0L..1_500L" in acceptance and "RequireFullPlayback" in local_runner,
     "real peer and first-frame test enabled": "realMagnetAcceptance=true" in cloud_runner,
     "diagnostics retained in the job summary": "torrent-check.json" in cloud_runner and "summarize_user_magnet_state.py" in cloud_runner,
     "failed real playback includes filtered LibVLC decoder logs": "--verbose=2" in vlc and "logcat.txt" in cloud_runner and "Filtered decoder and video-output logcat" in summary,
