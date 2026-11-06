@@ -10,6 +10,7 @@ summary = (root / "scripts/summarize_user_magnet_state.py").read_text(encoding="
 vlc = (root / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
 surface = (root / "magnet/src/main/res/layout/player_surface.xml").read_text(encoding="utf-8")
 acceptance = (root / "app/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
+local_avi_test = (root / "app/src/androidTest/java/com/omniplayer/CloudAviPlaybackTest.kt").read_text(encoding="utf-8")
 checks = {
     "specified hash": "2BBBEE8956892338B47F0284F0C16D0C513092A5" in workflow,
     "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in workflow,
@@ -18,6 +19,8 @@ checks = {
     "failed real playback includes filtered LibVLC decoder logs": "--verbose=2" in vlc and "logcat.txt manual-shots/user-magnet/instrumentation.log >>" in workflow and "Filtered decoder and video-output logcat" in summary,
     "cloud job preserves acceptance failure JSON even if the emulator exits before adb dump": "tee manual-shots/user-magnet/instrumentation.log" in workflow and "instrumentation.log >>" in workflow and "for line in content.splitlines()" in summary and "path.write_text(json.dumps(state" in summary,
     "cloud diagnostics probes the selected AVI and retains a one-day artifact for local verification": "Ensure FFmpeg media probe is available" in workflow and "ffprobe -v error -select_streams v:0" in workflow and "acceptance-candidate.avi" in acceptance and "diagnosticFile" in workflow and "stateFile.writeText(last.toString())" in acceptance and "rm -f /tmp/omniplayer-acceptance.avi" in workflow and 'run-as com.OmniPlayer rm -f' in workflow and "actions/upload-artifact@v4" in workflow and "retention-days: 1" in workflow and "sha256sum" in workflow,
+    "failed playback test still exports its AVI before emulator teardown": "if bash -o pipefail -c 'gradle" in workflow and "result=$?" in workflow and "avi-export-error.txt" in workflow,
+    "local cloud AVI replay requires a rendered frame and advancing position": "diagnosticAviPath" in local_avi_test and "onRenderedFirstFrame" in local_avi_test and "videoSize.height > 0" in local_avi_test and "currentPosition >= initialPosition + 3_000L" in local_avi_test,
     "released LibVLC state retains selected video codec, dimensions, and Vout events": all(field in vlc for field in ("vlcCurrentVideoTrack", "vlcMediaTracks", "vlcVoutEventCount")) and "lastVlcDebug = it.debugInfo()" in player and "lastVlcDebug)" in player,
     "LibVLC binds TextureView lifecycle instead of a one-time wrapped surface": "decoder.vlcVout.setVideoView(videoOutput)" in vlc and "is TextureView -> {" in vlc and "Surface(texture)" not in vlc,
     "production player surface uses a LibVLC lifecycle-managed SurfaceView": 'app:surface_type="surface_view"' in surface and "is SurfaceView -> {" in vlc and "decoder.vlcVout.setVideoView(videoOutput)" in vlc,
