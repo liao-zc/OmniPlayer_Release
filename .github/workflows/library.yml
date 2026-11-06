@@ -69,8 +69,10 @@ jobs:
           echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Build APK and Android instrumentation APK
         id: build_apk
+        if: ${{ !inputs.local_ci_passed }}
         run: gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
       - name: Preserve universal CI APK before ABI packaging
+        if: ${{ !inputs.local_ci_passed }}
         run: |
           mkdir -p ci-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/OmniPlayer-debug-universal.apk
