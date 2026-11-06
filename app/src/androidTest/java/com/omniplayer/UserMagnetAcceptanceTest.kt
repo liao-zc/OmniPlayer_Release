@@ -76,6 +76,9 @@ class UserMagnetAcceptanceTest {
         } finally {
             TorrentTasks.tasks[hash]?.let { runCatching { TorrentTasks.pause(it) } }
             scenario.close()
+            // Activity teardown may write its last live snapshot while the
+            // scenario closes; persist the diagnostic path after teardown.
+            runCatching { stateFile.writeText(last.toString()) }
         }
     }
 }
