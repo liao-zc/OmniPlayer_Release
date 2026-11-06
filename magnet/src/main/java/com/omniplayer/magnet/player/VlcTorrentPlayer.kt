@@ -37,7 +37,6 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var videoSize = VideoSize.UNKNOWN
     private var rendered = false
     private var output: Any? = null
-    private var ownedOutputSurface: Surface? = null
     private var pendingSeek: Long? = null
     private var playingEventAt = 0L
     @Volatile private var lastEvent = "created"
@@ -182,7 +181,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {
         if (output === videoOutput) return Futures.immediateVoidFuture()
-        decoder.vlcVout.detachViews(); ownedOutputSurface?.release(); ownedOutputSurface = null; output = videoOutput
+        decoder.vlcVout.detachViews(); output = videoOutput
         when (videoOutput) {
             is SurfaceView -> {
                 decoder.vlcVout.setVideoSurface(videoOutput.holder.surface, videoOutput.holder)
@@ -200,10 +199,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
                 decoder.vlcVout.setVideoSurface(videoOutput, null)
                 decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
             }
-            is TextureView -> videoOutput.surfaceTexture?.let { texture ->
-                val surface = Surface(texture)
-                ownedOutputSurface = surface
-                decoder.vlcVout.setVideoSurface(surface, null)
+            is TextureView -> {
+                // LibVLC must own the TextureView lifecycle; wrapping its
+                // SurfaceTexture in a separate Surface misses size/reattach
+                // callbacks on PlayerView recreation and can leave audio
+                // playing with a black video output.
+                decoder.vlcVout.setVideoView(videoOutput)
                 decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
             }
         }
@@ -224,12 +225,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         }
     }
     override fun handleClearVideoOutput(videoOutput: Any?): ListenableFuture<*> {
-        if (videoOutput == null || output === videoOutput) { decoder.vlcVout.detachViews(); output = null; ownedOutputSurface?.release(); ownedOutputSurface = null }
+        if (videoOutput == null || output === videoOutput) { decoder.vlcVout.detachViews(); output = null }
         return Futures.immediateVoidFuture()
     }
     override fun handleRelease(): ListenableFuture<*> {
         released = true; wanted = false; main.removeCallbacks(refresh)
-        decoder.setEventListener(null); decoder.vlcVout.detachViews(); ownedOutputSurface?.release(); ownedOutputSurface = null; decoder.stop(); decoder.release()
+        decoder.setEventListener(null); decoder.vlcVout.detachViews(); decoder.stop(); decoder.release()
         stream?.close(); subtitleStreams.forEach { it.close() }; subtitleStreams.clear(); library.release()
         return Futures.immediateVoidFuture()
     }

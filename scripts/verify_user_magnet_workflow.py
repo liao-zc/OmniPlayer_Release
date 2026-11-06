@@ -14,6 +14,7 @@ checks = {
     "real peer and first-frame test enabled": "realMagnetAcceptance=true" in workflow,
     "diagnostics retained in the job summary": "torrent-check.json" in workflow and "summarize_user_magnet_state.py" in workflow,
     "released LibVLC state retains selected video codec, dimensions, and Vout events": all(field in vlc for field in ("vlcCurrentVideoTrack", "vlcMediaTracks", "vlcVoutEventCount")) and "lastVlcDebug = it.debugInfo()" in player and "lastVlcDebug)" in player,
+    "LibVLC binds TextureView lifecycle instead of a one-time wrapped surface": "decoder.vlcVout.setVideoView(videoOutput)" in vlc and "is TextureView -> {" in vlc and "Surface(texture)" not in vlc,
     "job summary includes selected torrent file and LibVLC track diagnostics": all(field in summary for field in ("Selected torrent file", "playerDebug", "selected_index")),
     "summary reports peer, payload, decoder, dimensions and playback position": all(field in summary for field in ("peers", "downloaded", "decoder", "videoHeight", "position", "playerError")),
     "CI workbook maps case to cloud workflow": "user-magnet-acceptance.yml" in book and "CI-93" in book,
