@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,6 +43,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +57,12 @@ private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.WHITE
+        window.navigationBarColor = android.graphics.Color.WHITE
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkHomeActivity).filter { it.enabled }.ifEmpty { NetworkSites.defaults }) }
@@ -84,37 +94,42 @@ class NetworkHomeActivity : ComponentActivity() {
                     if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
                 }
 
-                Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8))) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF087F79)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
-                        Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
-                        Box {
-                            var expanded by remember { mutableStateOf(false) }
-                            TextButton(onClick = { expanded = true }) { Text(site.name, color = Color.White, maxLines = 1) }
-                            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                                sites.forEach { item -> DropdownMenuItem(text = { Text(item.name) }, onClick = {
-                                    selectedId = item.id; NetworkSites.select(this@NetworkHomeActivity, item.id); expanded = false
-                                }) }
-                            }
-                        }
+                Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding()) {
+                    Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
+                        Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF263238), modifier = Modifier.weight(1f), maxLines = 1)
+                        IconButton(
+                            onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) },
+                            modifier = Modifier.semantics { contentDescription = "\u78c1\u64ad\u8bbe\u7f6e" }
+                        ) { Icon(Icons.Default.Settings, "\u78c1\u64ad\u8bbe\u7f6e", tint = Color(0xFF263238)) }
                     }
                     Row(Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
-                            placeholder = { Text("搜索${site.name}视频") },
+                            placeholder = { Text("\u641c\u7d22${site.name}\u89c6\u9891") },
                             shape = RoundedCornerShape(18.dp),
                             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } })
                         )
                         IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } }) {
-                            Icon(Icons.Default.Search, "搜索", tint = Color.White)
+                            Icon(Icons.Default.Search, "\u641c\u7d22", tint = Color.White)
                         }
-                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史", tint = Color.White) }
+                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "\u641c\u7d22\u5386\u53f2", tint = Color.White) }
                         Box {
-                            IconButton(onClick = { showSearchActions = true }) { Icon(Icons.Default.MoreVert, "更多设置", tint = Color.White) }
+                            IconButton(onClick = { showSearchActions = true }, modifier = Modifier.size(48.dp).semantics { contentDescription = "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9" }) {
+                                Icon(Icons.Default.MoreVert, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9", tint = Color.White, modifier = Modifier.size(30.dp))
+                            }
                             DropdownMenu(expanded = showSearchActions, onDismissRequest = { showSearchActions = false }) {
-                                DropdownMenuItem(text = { Text("网播设置") }, onClick = {
+                                sites.forEach { item ->
+                                    DropdownMenuItem(text = { Text(if (selectedId == item.id) "\u2713 ${item.name}" else item.name) }, onClick = {
+                                        selectedId = item.id
+                                        NetworkSites.select(this@NetworkHomeActivity, item.id)
+                                        showSearchActions = false
+                                    })
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("\u7f51\u64ad\u8bbe\u7f6e") }, onClick = {
                                     showSearchActions = false
                                     startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java))
                                 })
@@ -171,7 +186,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     NavigationBar(containerColor = Color.White) {
                         NavigationBarItem(selected = tab == NetworkTab.Browse || tab == NetworkTab.Playlist, onClick = { tab = NetworkTab.Playlist; listRefresh++ }, icon = { Icon(Icons.Default.VideoLibrary, null) }, label = { Text("播放") })
                         NavigationBarItem(selected = tab == NetworkTab.Tasks, onClick = { tab = NetworkTab.Tasks; listRefresh++ }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
-                        NavigationBarItem(selected = tab == NetworkTab.Favorites, onClick = { tab = NetworkTab.Favorites; listRefresh++ }, icon = { Icon(Icons.Default.Favorite, null) }, label = { Text("收藏") })
+                        NavigationBarItem(selected = tab == NetworkTab.Favorites, onClick = { tab = NetworkTab.Favorites; listRefresh++ }, icon = { Icon(Icons.Default.Bookmarks, null) }, label = { Text("收藏") })
                         NavigationBarItem(selected = tab == NetworkTab.History, onClick = { tab = NetworkTab.History; listRefresh++ }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
                     }
                 }
