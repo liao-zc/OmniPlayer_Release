@@ -1,14 +1,18 @@
 package com.omniplayer.network
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -19,19 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 
 class NetworkSettingsActivity : ComponentActivity() {
-    private var folderNameUpdate: ((String) -> Unit)? = null
-    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                NetworkSites.setDownloadPath(this, uri.toString())
-                folderNameUpdate?.invoke(DocumentFile.fromTreeUri(this, uri)?.name ?: "已选择文件夹")
-            }.onFailure { folderNameUpdate?.invoke("文件夹授权失败") }
-        }
-    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -42,19 +35,26 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var showDelete by remember { mutableStateOf(false) }
                 var deleteIds by remember { mutableStateOf(setOf<String>()) }
                 var message by remember { mutableStateOf("") }
-                var folderName by remember { mutableStateOf(NetworkSites.downloadDirectoryName(this@NetworkSettingsActivity)) }
-                SideEffect { folderNameUpdate = { folderName = it } }
-                BackHandler { finish() }
+                var folderPath by remember { mutableStateOf(NetworkSites.downloadPath(this@NetworkSettingsActivity)) }
+                var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var showFolderChooser by remember { mutableStateOf(false) }
+                BackHandler(enabled = showFolderChooser) {
+                    val current = java.io.File(folderPath).canonicalFile
+                    val root = java.io.File(folderRoot).canonicalFile
+                    val parent = current.parentFile
+                    if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else showFolderChooser = false
+                }
+                BackHandler(enabled = !showFolderChooser) { finish() }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("网播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(sites, key = { it.id }) { site ->
                             ElevatedCard(Modifier.fillMaxWidth()) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(site.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
                                         IconButton(onClick = { editing = site }) { Icon(Icons.Default.Edit, "编辑${site.name}") }
@@ -69,9 +69,56 @@ class NetworkSettingsActivity : ComponentActivity() {
                         Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("删除视频网站")
                     }
                     Text("下载位置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(folderName, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                    OutlinedButton(onClick = { folderPicker.launch(NetworkSites.downloadPath(this@NetworkSettingsActivity).takeIf { it.startsWith("content://") }?.let(android.net.Uri::parse)) }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
+                    Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    OutlinedButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                            android.widget.Toast.makeText(this@NetworkSettingsActivity, "请允许 OmniPlayer 管理文件后，再次选择下载文件夹。", android.widget.Toast.LENGTH_LONG).show()
+                            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+                                .onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        } else {
+                            folderRoot = Environment.getExternalStorageDirectory().canonicalPath
+                            val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }
+                            folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot
+                            showFolderChooser = true
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+                }
+                if (showFolderChooser) {
+                    val current = java.io.File(folderPath)
+                    val canonical = runCatching { current.canonicalFile }.getOrDefault(java.io.File(folderRoot))
+                    val root = java.io.File(folderRoot).canonicalFile
+                    val parent = canonical.parentFile
+                    val canGoUp = canonical != root && parent != null && parent.path.startsWith(root.path)
+                    val directories = remember(folderPath) { current.listFiles().orEmpty().filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } }
+                    Dialog(onDismissRequest = { showFolderChooser = false }) {
+                        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
+                                Text("选择下载文件夹", style = MaterialTheme.typography.titleLarge)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    TextButton(enabled = canGoUp, onClick = { folderPath = parent!!.absolutePath }) { Text("↑ 返回上级") }
+                                    TextButton(onClick = { showFolderChooser = false }) { Text("取消") }
+                                }
+                                Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                    items(directories, key = { it.absolutePath }) { directory ->
+                                        TextButton(onClick = { folderPath = directory.absolutePath }, modifier = Modifier.fillMaxWidth()) {
+                                            Text("📁 ${directory.name}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                                        }
+                                    }
+                                }
+                                Button(onClick = {
+                                    runCatching { com.omniplayer.core.SettingsStore.validateRoot(folderPath) }
+                                        .onSuccess {
+                                            NetworkSites.setDownloadPath(this@NetworkSettingsActivity, it.absolutePath)
+                                            folderPath = it.canonicalPath
+                                            showFolderChooser = false
+                                        }
+                                        .onFailure { message = "目录不可用：${it.localizedMessage}"; showFolderChooser = false }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("选择此文件夹") }
+                            }
+                        }
+                    }
                 }
                 if (adding || editing != null) {
                     val original = editing

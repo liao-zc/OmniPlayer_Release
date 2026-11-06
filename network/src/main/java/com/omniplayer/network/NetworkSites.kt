@@ -64,7 +64,7 @@ object NetworkSites {
         val saved = downloadPath(context)
         return if (saved.startsWith("content://")) runCatching {
             DocumentFile.fromTreeUri(context, Uri.parse(saved))?.name
-        }.getOrNull() ?: "已选择文件夹" else File(saved).name
+        }.getOrNull() ?: saved else runCatching { File(saved).canonicalPath }.getOrDefault(saved)
     }
     fun setDownloadPath(context: Context, value: String?) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .edit().putString(KEY_DOWNLOAD_PATH, value).apply()

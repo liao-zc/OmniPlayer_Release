@@ -13,20 +13,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
 
-private enum class NetworkTab { Browse, Playlist, Tasks, History }
+private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +62,9 @@ class NetworkHomeActivity : ComponentActivity() {
                 var loading by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(NetworkTab.Browse) }
+                var favorites by remember { mutableStateOf(NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()) }
                 var showHistoryPicker by remember { mutableStateOf(false) }
+                var showSearchActions by remember { mutableStateOf(false) }
                 var listRefresh by remember { mutableIntStateOf(0) }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
@@ -81,7 +85,7 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8))) {
-                    Row(Modifier.fillMaxWidth().height(if (landscape) 54.dp else 58.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
                         Box {
@@ -93,8 +97,6 @@ class NetworkHomeActivity : ComponentActivity() {
                                 }) }
                             }
                         }
-                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史") }
-                        IconButton(onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "网播设置") }
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -106,6 +108,16 @@ class NetworkHomeActivity : ComponentActivity() {
                         IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } }) {
                             Icon(Icons.Default.Search, "搜索")
                         }
+                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "搜索历史") }
+                        Box {
+                            IconButton(onClick = { showSearchActions = true }) { Icon(Icons.Default.MoreVert, "更多设置") }
+                            DropdownMenu(expanded = showSearchActions, onDismissRequest = { showSearchActions = false }) {
+                                DropdownMenuItem(text = { Text("网播设置") }, onClick = {
+                                    showSearchActions = false
+                                    startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java))
+                                })
+                            }
+                        }
                     }
                     if (tab == NetworkTab.Browse) {
                         when {
@@ -113,7 +125,18 @@ class NetworkHomeActivity : ComponentActivity() {
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 items(videos, key = { it.id }) { video ->
-                                    VideoCard(video, landscape, onPlay = { resolveAndOpen(video, site, false) }, onDownload = { resolveAndOpen(video, site, true) })
+                                    VideoCard(
+                                        video, landscape, video.url in favorites,
+                                        onPlay = { resolveAndOpen(video, site, false) },
+                                        onDownload = { resolveAndOpen(video, site, true) },
+                                        onFavorite = {
+                                            val saved = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
+                                            if (video.url in favorites) NetworkLibrary.remove(this@NetworkHomeActivity, NetworkLibrary.FAVORITES_KEY, saved.id)
+                                            else NetworkLibrary.addFavorite(this@NetworkHomeActivity, saved)
+                                            favorites = NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()
+                                            listRefresh++
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -122,6 +145,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f),
                             tab = tab,
                             playlist = NetworkLibrary.playlist(this@NetworkHomeActivity),
+                            favorites = NetworkLibrary.favorites(this@NetworkHomeActivity),
                             history = NetworkLibrary.history(this@NetworkHomeActivity),
                             tasks = NetworkDownloads.list(this@NetworkHomeActivity),
                             onRefresh = { listRefresh++ },
@@ -143,8 +167,9 @@ class NetworkHomeActivity : ComponentActivity() {
                     }
                     listRefresh.hashCode()
                     NavigationBar(containerColor = Color.White) {
-                        NavigationBarItem(selected = tab == NetworkTab.Browse || tab == NetworkTab.Playlist, onClick = { tab = NetworkTab.Playlist; listRefresh++ }, icon = { Icon(Icons.Default.VideoLibrary, null) }, label = { Text("播放列表") })
+                        NavigationBarItem(selected = tab == NetworkTab.Browse || tab == NetworkTab.Playlist, onClick = { tab = NetworkTab.Playlist; listRefresh++ }, icon = { Icon(Icons.Default.VideoLibrary, null) }, label = { Text("播放") })
                         NavigationBarItem(selected = tab == NetworkTab.Tasks, onClick = { tab = NetworkTab.Tasks; listRefresh++ }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
+                        NavigationBarItem(selected = tab == NetworkTab.Favorites, onClick = { tab = NetworkTab.Favorites; listRefresh++ }, icon = { Icon(Icons.Default.Favorite, null) }, label = { Text("收藏") })
                         NavigationBarItem(selected = tab == NetworkTab.History, onClick = { tab = NetworkTab.History; listRefresh++ }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
                     }
                 }
@@ -197,6 +222,24 @@ class NetworkHomeActivity : ComponentActivity() {
     }
 
     private fun openRecord(record: NetworkRecord) {
+        val extension = record.url.substringBefore('?').substringAfterLast('.', "").lowercase()
+        val direct = record.url.startsWith("content://") || extension in setOf("mp4", "m4v", "m3u8", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts")
+        if (!direct) {
+            val site = NetworkSites.load(this).firstOrNull { it.name == record.siteName } ?: NetworkSites.defaults.first()
+            lifecycleScope.launch {
+                val resolved = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.resolvePublicMedia(NetworkVideo(record.id, record.title, record.url, record.poster), site) } }.getOrNull()
+                if (resolved?.mediaUrl.isNullOrBlank()) {
+                    android.widget.Toast.makeText(this@NetworkHomeActivity, "未找到公开可播放的视频直链。", android.widget.Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                openResolvedRecord(record.copy(url = resolved!!.mediaUrl))
+            }
+            return
+        }
+        openResolvedRecord(record)
+    }
+
+    private fun openResolvedRecord(record: NetworkRecord) {
         NetworkLibrary.recordHistory(this, record)
         startActivity(Intent(this, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, record.url)
@@ -208,10 +251,15 @@ class NetworkHomeActivity : ComponentActivity() {
 }
 
 @Composable
-private fun VideoCard(video: NetworkVideo, landscape: Boolean, onPlay: () -> Unit, onDownload: () -> Unit) {
+private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boolean, onPlay: () -> Unit, onDownload: () -> Unit, onFavorite: () -> Unit) {
     ElevatedCard(Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
         Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            NetworkPoster(video.poster, Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp))
+            Box(Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp)) {
+                NetworkPoster(video.poster, Modifier.fillMaxSize())
+                IconButton(onClick = onFavorite, modifier = Modifier.align(Alignment.TopEnd).size(36.dp).background(Color.White.copy(alpha = .88f), CircleShape)) {
+                    Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "${if (isFavorite) "取消收藏" else "收藏"}${video.title}")
+                }
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (video.description.isNotBlank()) Text(video.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -240,6 +288,7 @@ private fun NetworkManagementTab(
     modifier: Modifier = Modifier,
     tab: NetworkTab,
     playlist: List<NetworkRecord>,
+    favorites: List<NetworkRecord>,
     history: List<NetworkRecord>,
     tasks: List<NetworkDownloadTask>,
     onRefresh: () -> Unit,
@@ -257,15 +306,16 @@ private fun NetworkManagementTab(
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(tab) { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
-    val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.History -> history; else -> emptyList() }
+    val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.Favorites -> favorites; NetworkTab.History -> history; else -> emptyList() }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(when (tab) { NetworkTab.Playlist -> "播放列表"; NetworkTab.Tasks -> "下载任务"; NetworkTab.History -> "播放历史"; else -> "网播" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { selected = when (tab) { NetworkTab.Playlist, NetworkTab.History -> rows.map { it.id }.toSet(); NetworkTab.Tasks -> tasks.map { it.id }.toSet(); else -> emptySet() } }) { Text("全选") }
+            Text(when (tab) { NetworkTab.Playlist -> "播放列表"; NetworkTab.Tasks -> "下载任务"; NetworkTab.Favorites -> "我的收藏"; NetworkTab.History -> "播放历史"; else -> "网播" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { selected = when (tab) { NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> rows.map { it.id }.toSet(); NetworkTab.Tasks -> tasks.map { it.id }.toSet(); else -> emptySet() } }) { Text("全选") }
             TextButton(onClick = { selected = emptySet() }) { Text("取消选择") }
             TextButton(enabled = selected.isNotEmpty(), onClick = {
                 when (tab) {
                     NetworkTab.Playlist -> selected.forEach { onDeleteRecord(NetworkLibrary.PLAYLIST_KEY, it) }
+                    NetworkTab.Favorites -> selected.forEach { onDeleteRecord(NetworkLibrary.FAVORITES_KEY, it) }
                     NetworkTab.History -> selected.forEach { onDeleteRecord(NetworkLibrary.HISTORY_KEY, it) }
                     NetworkTab.Tasks -> selected.forEach(onDeleteTask)
                     else -> Unit
@@ -275,7 +325,7 @@ private fun NetworkManagementTab(
             TextButton(onClick = { confirmClear = true }) { Text("清空") }
         }
         when (tab) {
-            NetworkTab.Playlist, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(rows, key = { it.id }) { row ->
                     ListItem(
                         headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -288,7 +338,7 @@ private fun NetworkManagementTab(
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("网络播放记录", row.url))
                                 android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show()
                             }) { Icon(Icons.Default.ContentCopy, "复制") }
-                            IconButton(onClick = { onDeleteRecord(if (tab == NetworkTab.Playlist) NetworkLibrary.PLAYLIST_KEY else NetworkLibrary.HISTORY_KEY, row.id) }) { Icon(Icons.Default.Delete, "删除") }
+                            IconButton(onClick = { onDeleteRecord(when (tab) { NetworkTab.Playlist -> NetworkLibrary.PLAYLIST_KEY; NetworkTab.Favorites -> NetworkLibrary.FAVORITES_KEY; else -> NetworkLibrary.HISTORY_KEY }, row.id) }) { Icon(Icons.Default.Delete, "删除") }
                         } },
                         modifier = Modifier.clickable { onOpenRecord(row) }
                     )
@@ -321,6 +371,7 @@ private fun NetworkManagementTab(
         confirmButton = { TextButton(onClick = {
             when (tab) {
                 NetworkTab.Playlist -> onClearRecords(NetworkLibrary.PLAYLIST_KEY)
+                NetworkTab.Favorites -> onClearRecords(NetworkLibrary.FAVORITES_KEY)
                 NetworkTab.Tasks -> onClearTasks()
                 NetworkTab.History -> onClearHistory()
                 else -> Unit

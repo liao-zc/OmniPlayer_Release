@@ -18,11 +18,14 @@ data class NetworkRecord(
 object NetworkLibrary {
     private const val PREFS = "network-player-library"
     const val PLAYLIST_KEY = "playlist"
+    const val FAVORITES_KEY = "favorites"
     const val HISTORY_KEY = "history"
 
     fun playlist(context: Context): List<NetworkRecord> = read(context, PLAYLIST_KEY)
+    fun favorites(context: Context): List<NetworkRecord> = read(context, FAVORITES_KEY)
     fun history(context: Context): List<NetworkRecord> = read(context, HISTORY_KEY)
     fun addToPlaylist(context: Context, row: NetworkRecord) = write(context, PLAYLIST_KEY, listOf(row) + playlist(context).filterNot { it.url == row.url })
+    fun addFavorite(context: Context, row: NetworkRecord) = write(context, FAVORITES_KEY, listOf(row) + favorites(context).filterNot { it.url == row.url })
     fun recordHistory(context: Context, row: NetworkRecord) = write(context, HISTORY_KEY, listOf(row) + history(context).filterNot { it.url == row.url }.take(99))
     fun updateProgress(context: Context, url: String, position: Long, duration: Long) {
         val old = history(context).firstOrNull { it.url == url } ?: return
