@@ -14,6 +14,7 @@ checks = {
     "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in workflow,
     "real peer and first-frame test enabled": "realMagnetAcceptance=true" in workflow,
     "diagnostics retained in the job summary": "torrent-check.json" in workflow and "summarize_user_magnet_state.py" in workflow,
+    "failed real playback includes filtered LibVLC decoder logs": "--verbose=2" in vlc and "logcat.txt >>" in workflow and "Filtered decoder and video-output logcat" in summary,
     "released LibVLC state retains selected video codec, dimensions, and Vout events": all(field in vlc for field in ("vlcCurrentVideoTrack", "vlcMediaTracks", "vlcVoutEventCount")) and "lastVlcDebug = it.debugInfo()" in player and "lastVlcDebug)" in player,
     "LibVLC binds TextureView lifecycle instead of a one-time wrapped surface": "decoder.vlcVout.setVideoView(videoOutput)" in vlc and "is TextureView -> {" in vlc and "Surface(texture)" not in vlc,
     "production player surface uses a LibVLC lifecycle-managed SurfaceView": 'app:surface_type="surface_view"' in surface and "is SurfaceView -> {" in vlc and "decoder.vlcVout.setVideoView(videoOutput)" in vlc,

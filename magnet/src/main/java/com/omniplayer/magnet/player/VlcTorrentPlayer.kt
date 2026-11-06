@@ -24,7 +24,9 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
     private val mediaUri = stream?.uri ?: Uri.fromFile(StoredVideos.verifiedLocalFile(task, file) ?: java.io.File(task.folder, file.path))
     private val subtitleStreams = mutableListOf<TorrentHttpStream>()
-    private val library = LibVLC(context.applicationContext, arrayListOf("--network-caching=300", "--file-caching=300", "--no-video-title-show"))
+    private val library = LibVLC(context.applicationContext, arrayListOf("--network-caching=300", "--file-caching=300", "--no-video-title-show").apply {
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) add("--verbose=2")
+    })
     private val decoder = MediaPlayer(library)
     private val main = Handler(Looper.getMainLooper())
     private val item = MediaItem.fromUri(mediaUri)

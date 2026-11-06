@@ -42,3 +42,13 @@ for label, key in (
     ("Player debug", "playerDebug"),
 ):
     print(f"- **{label}:** `{json.dumps(state.get(key, ''), ensure_ascii=False)}`")
+
+if len(sys.argv) > 2:
+    log_path = Path(sys.argv[2])
+    if log_path.is_file():
+        needles = ("libvlc", "avcodec", "xvid", "mpeg-4", "decoder", "vout", "surface", "texture")
+        rows = [line.strip() for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                if any(needle in line.lower() for needle in needles)]
+        print("\n### Filtered decoder and video-output logcat\n")
+        for line in rows[-60:]:
+            print(f"- `{line[:700]}`")
