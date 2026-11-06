@@ -22,6 +22,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Ensure FFmpeg media probe is available
+        run: |
+          if ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -37,4 +43,26 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            set +e; mkdir -p manual-shots/user-magnet; gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH"; result=$?; adb shell run-as com.OmniPlayer cat files/torrent-check.json > manual-shots/user-magnet/torrent-check.json 2>/dev/null || true; adb logcat -d -t 5000 > manual-shots/user-magnet/logcat.txt 2>&1 || true; python3 scripts/summarize_user_magnet_state.py manual-shots/user-magnet/torrent-check.json manual-shots/user-magnet/logcat.txt >> "$GITHUB_STEP_SUMMARY" || true; cat "$GITHUB_STEP_SUMMARY"; exit "$result"
+            set +e
+            mkdir -p manual-shots/user-magnet
+            gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH" 2>&1 | tee manual-shots/user-magnet/instrumentation.log
+            result=${PIPESTATUS[0]}
+            for attempt in $(seq 1 20); do
+              adb reconnect device >/dev/null 2>&1 || true
+              if adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; then break; fi
+              sleep 2
+            done
+            adb shell run-as com.OmniPlayer cat files/torrent-check.json > manual-shots/user-magnet/torrent-check.json 2>/dev/null || true
+            adb logcat -d -t 5000 > manual-shots/user-magnet/logcat.txt 2>&1 || true
+            python3 scripts/summarize_user_magnet_state.py manual-shots/user-magnet/torrent-check.json manual-shots/user-magnet/logcat.txt manual-shots/user-magnet/instrumentation.log >> "$GITHUB_STEP_SUMMARY" || true
+            if [ -s manual-shots/user-magnet/torrent-check.json ]; then
+              media_path=$(python3 -c 'import json; print(json.load(open("manual-shots/user-magnet/torrent-check.json"))["localPlaybackPath"])')
+              adb shell run-as com.OmniPlayer cat "$media_path" > /tmp/omniplayer-acceptance.avi 2>/dev/null || true
+              if [ -s /tmp/omniplayer-acceptance.avi ]; then
+                echo '### Selected file FFmpeg probe' >> "$GITHUB_STEP_SUMMARY"
+                ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,codec_tag_string,width,height,nb_read_frames,r_frame_rate -of json /tmp/omniplayer-acceptance.avi >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
+                ffmpeg -v error -i /tmp/omniplayer-acceptance.avi -frames:v 1 -f null - 2>> "$GITHUB_STEP_SUMMARY" || true
+              fi
+            fi
+            cat "$GITHUB_STEP_SUMMARY"
+            exit "$result"

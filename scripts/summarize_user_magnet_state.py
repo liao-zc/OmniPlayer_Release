@@ -6,8 +6,30 @@ path = Path(sys.argv[1])
 try:
     state = json.loads(path.read_text(encoding="utf-8"))
 except Exception as exc:
-    print("### BTIH playback diagnostics\n\nState file unavailable: " + str(exc))
-    raise SystemExit(0)
+    state = None
+    marker = "no video frame or duration was produced: "
+    for candidate in sys.argv[2:]:
+        candidate_path = Path(candidate)
+        if not candidate_path.is_file():
+            continue
+        raw = candidate_path.read_bytes()
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = raw.decode("utf-16", errors="replace")
+        for line in content.splitlines():
+            if marker in line:
+                try:
+                    state = json.loads(line.split(marker, 1)[1])
+                    break
+                except Exception:
+                    pass
+        if state is not None:
+            break
+    if state is None:
+        print("### BTIH playback diagnostics\n\nState file and instrumentation failure snapshot unavailable: " + str(exc))
+        raise SystemExit(0)
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 fields = (
     ("Metadata", "metadata"),
@@ -47,7 +69,12 @@ if len(sys.argv) > 2:
     log_path = Path(sys.argv[2])
     if log_path.is_file():
         needles = ("libvlc", "avcodec", "xvid", "mpeg-4", "decoder", "vout", "surface", "texture")
-        rows = [line.strip() for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        raw = log_path.read_bytes()
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = raw.decode("utf-16", errors="replace")
+        rows = [line.strip() for line in content.splitlines()
                 if any(needle in line.lower() for needle in needles)]
         print("\n### Filtered decoder and video-output logcat\n")
         for line in rows[-60:]:
