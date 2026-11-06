@@ -2,6 +2,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 workflow = (root / ".github/workflows/user-magnet-acceptance.yml").read_text(encoding="utf-8")
+cloud_runner = (root / "scripts/run_user_magnet_cloud_acceptance.sh").read_text(encoding="utf-8")
 book = (root / "scripts/build_requirements_workbook.ps1").read_text(encoding="utf-8")
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
 player = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
@@ -13,13 +14,13 @@ acceptance = (root / "app/src/androidTest/java/com/omniplayer/UserMagnetAcceptan
 local_avi_test = (root / "app/src/androidTest/java/com/omniplayer/CloudAviPlaybackTest.kt").read_text(encoding="utf-8")
 checks = {
     "specified hash": "2BBBEE8956892338B47F0284F0C16D0C513092A5" in workflow,
-    "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in workflow,
-    "real peer and first-frame test enabled": "realMagnetAcceptance=true" in workflow,
-    "diagnostics retained in the job summary": "torrent-check.json" in workflow and "summarize_user_magnet_state.py" in workflow,
-    "failed real playback includes filtered LibVLC decoder logs": "--verbose=2" in vlc and "logcat.txt manual-shots/user-magnet/instrumentation.log >>" in workflow and "Filtered decoder and video-output logcat" in summary,
-    "cloud job preserves acceptance failure JSON even if the emulator exits before adb dump": "tee manual-shots/user-magnet/instrumentation.log" in workflow and "instrumentation.log >>" in workflow and "for line in content.splitlines()" in summary and "path.write_text(json.dumps(state" in summary,
-    "cloud diagnostics probes the selected AVI and retains a one-day artifact for local verification": "Ensure FFmpeg media probe is available" in workflow and "ffprobe -v error -select_streams v:0" in workflow and "acceptance-candidate.avi" in acceptance and "diagnosticFile" in workflow and "stateFile.writeText(last.toString())" in acceptance and "rm -f /tmp/omniplayer-acceptance.avi" in workflow and 'run-as com.OmniPlayer rm -f' in workflow and "actions/upload-artifact@v4" in workflow and "retention-days: 1" in workflow and "sha256sum" in workflow,
-    "failed playback test still exports its AVI before emulator teardown": "if bash -o pipefail -c 'gradle" in workflow and "result=$?" in workflow and "avi-export-error.txt" in workflow,
+    "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in cloud_runner,
+    "real peer and first-frame test enabled": "realMagnetAcceptance=true" in cloud_runner,
+    "diagnostics retained in the job summary": "torrent-check.json" in cloud_runner and "summarize_user_magnet_state.py" in cloud_runner,
+    "failed real playback includes filtered LibVLC decoder logs": "--verbose=2" in vlc and "logcat.txt" in cloud_runner and "Filtered decoder and video-output logcat" in summary,
+    "cloud job preserves acceptance failure JSON even if the emulator exits before adb dump": "tee manual-shots/user-magnet/instrumentation.log" in cloud_runner and "instrumentation.log" in cloud_runner and "for line in content.splitlines()" in summary and "path.write_text(json.dumps(state" in summary,
+    "cloud diagnostics probes the selected AVI and retains a one-day artifact for local verification": "Ensure FFmpeg media probe is available" in workflow and "ffprobe -v error -select_streams v:0" in cloud_runner and "acceptance-candidate.avi" in acceptance and "diagnosticFile" in cloud_runner and "stateFile.writeText(last.toString())" in acceptance and "rm -f /tmp/omniplayer-acceptance.avi" in cloud_runner and 'run-as com.OmniPlayer rm -f' in cloud_runner and "actions/upload-artifact@v4" in workflow and "retention-days: 1" in workflow and "sha256sum" in cloud_runner,
+    "failed playback test still exports its AVI before emulator teardown": "script: bash scripts/run_user_magnet_cloud_acceptance.sh" in workflow and 'result=${PIPESTATUS[0]}' in cloud_runner and "avi-export-error.txt" in cloud_runner,
     "local cloud AVI replay requires a rendered frame and advancing position": "diagnosticAviPath" in local_avi_test and "onRenderedFirstFrame" in local_avi_test and "videoSize.height > 0" in local_avi_test and "currentPosition >= initialPosition + 3_000L" in local_avi_test,
     "released LibVLC state retains selected video codec, dimensions, and Vout events": all(field in vlc for field in ("vlcCurrentVideoTrack", "vlcMediaTracks", "vlcVoutEventCount")) and "lastVlcDebug = it.debugInfo()" in player and "lastVlcDebug)" in player,
     "LibVLC binds TextureView lifecycle instead of a one-time wrapped surface": "decoder.vlcVout.setVideoView(videoOutput)" in vlc and "is TextureView -> {" in vlc and "Surface(texture)" not in vlc,
