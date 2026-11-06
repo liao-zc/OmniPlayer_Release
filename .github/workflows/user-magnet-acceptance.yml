@@ -45,8 +45,8 @@ jobs:
           script: |
             set +e
             mkdir -p manual-shots/user-magnet
-            gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH" 2>&1 | tee manual-shots/user-magnet/instrumentation.log
-            result=${PIPESTATUS[0]}
+            bash -o pipefail -c 'gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH" 2>&1 | tee manual-shots/user-magnet/instrumentation.log'
+            result=$?
             for attempt in $(seq 1 20); do
               adb reconnect device >/dev/null 2>&1 || true
               if adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; then break; fi
