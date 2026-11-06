@@ -184,7 +184,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         decoder.vlcVout.detachViews(); output = videoOutput
         when (videoOutput) {
             is SurfaceView -> {
-                decoder.vlcVout.setVideoSurface(videoOutput.holder.surface, videoOutput.holder)
+                decoder.vlcVout.setVideoView(videoOutput)
                 videoOutput.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                     if (!released && output === videoOutput) decoder.vlcVout.setWindowSize((right-left).coerceAtLeast(1), (bottom-top).coerceAtLeast(1))
                 }
