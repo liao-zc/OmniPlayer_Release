@@ -30,3 +30,15 @@ state["fileCount"] = len(state.get("files", []))
 print("### BTIH playback diagnostics\n")
 for label, key in fields:
     print(f"- **{label}:** {state.get(key, '')}")
+print("\n### Selected media diagnostics\n")
+selected_index = state.get("currentFile")
+selected_file = next((row for row in state.get("files", []) if row.get("index") == selected_index), {})
+print(f"- **Selected torrent file:** `{json.dumps(selected_file, ensure_ascii=False)}`")
+for label, key in (
+    ("Selected file index", "currentFile"),
+    ("Selected file path", "localPlaybackPath"),
+    ("Selected file candidates", "localPlaybackCandidates"),
+    ("Player class", "playerClass"),
+    ("Player debug", "playerDebug"),
+):
+    print(f"- **{label}:** `{json.dumps(state.get(key, ''), ensure_ascii=False)}`")
