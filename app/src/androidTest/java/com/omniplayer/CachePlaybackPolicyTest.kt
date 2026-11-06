@@ -27,6 +27,13 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.useVerifiedLocalFile(0, 0, true, Long.MAX_VALUE))
     }
 
+    @Test fun failedStreamRetriesOnceFromACompleteVerifiedLocalCopy() {
+        assertTrue(CachePlaybackPolicy.retryFailedStreamFromLocalFile(false, true, false))
+        assertFalse(CachePlaybackPolicy.retryFailedStreamFromLocalFile(true, true, false))
+        assertFalse(CachePlaybackPolicy.retryFailedStreamFromLocalFile(false, false, false))
+        assertFalse(CachePlaybackPolicy.retryFailedStreamFromLocalFile(false, true, true))
+    }
+
     @Test fun completeFileInDownloadDestinationIsFoundButPartialFileIsNot() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "verified-copy-test").apply { deleteRecursively(); mkdirs() }

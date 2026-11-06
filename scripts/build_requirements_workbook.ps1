@@ -274,7 +274,7 @@ foreach ($requirement in $requirements) {
     for ($subIndex = 0; $subIndex -lt $subpoints.Count; $subIndex++) {
         $caseId = if ($subpoints.Count -gt 1) { '{0}.{1}' -f $casePrefix, ($subIndex + 1) } else { $casePrefix }
         $caseResult = if ($requirement.ID -eq 'M30') { U '\u672a\u901a\u8fc7' } else { U '\u5f85\u9a8c\u6536' }
-        $caseFailure = if ($requirement.ID -eq 'M30') { U '\u672c\u5730\u6a21\u62df\u5668\u5b9e\u6d4b metadata=true\uff0c\u5df2\u89e3\u51fa 207 \u4e2a AVI \u6587\u4ef6\uff1bpeers/seeds/DHT \u5747\u4e3a 0\uff0c\u4e0b\u8f7d 0 \u5b57\u8282\uff0c\u65e0\u9996\u5e27\u548c\u64ad\u653e\u8fdb\u5ea6\u3002\u7b49\u5f85\u6307\u5b9a\u8fdc\u7a0b CI \u9a8c\u6536\u3002' } else { '' }
+        $caseFailure = if ($requirement.ID -eq 'M30') { U '\u8fdc\u7a0b run 42165440039 \u83b7\u53d6 metadata \u5e76\u8fde\u63a5 DHT peers\uff0c\u4e0b\u8f7d\u5b8c\u6574 68,474,880 \u5b57\u8282 AVI\uff1bLibVLC \u672a\u4ea7\u751f\u89c6\u9891\u753b\u9762\uff0c\u5c3a\u5bf8 0\u00d70\uff0c\u9996\u5e27\u548c\u65f6\u957f\u5747\u7f3a\u5931\uff0c\u4f4d\u7f6e 0\u3002\u5df2\u8c03\u6574\u4e3a\u5b8c\u6574\u672c\u5730\u6587\u4ef6\u56de\u9000\uff0c\u5f85\u91cd\u8dd1\u9a8c\u6536\u3002' } else { '' }
         $testCases += [pscustomobject]@{
             '测试ID' = $caseId
             '需求ID' = $requirement.ID

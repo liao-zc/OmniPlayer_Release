@@ -37,13 +37,4 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            set +e; mkdir -p manual-shots/user-magnet; gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH"; result=$?; adb shell run-as com.OmniPlayer cat files/torrent-check.json > manual-shots/user-magnet/torrent-check.json 2>/dev/null || true; adb logcat -d -t 5000 > manual-shots/user-magnet/logcat.txt 2>&1 || true; exit "$result"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: user-magnet-acceptance-2BBBEE8956892338B47F0284F0C16D0C513092A5
-          path: |
-            manual-shots/user-magnet/
-            app/build/reports/androidTests/connected/debug/
-            app/build/outputs/androidTest-results/connected/debug/
-          if-no-files-found: warn
+            set +e; mkdir -p manual-shots/user-magnet; gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true -Pandroid.testInstrumentationRunnerArguments.hash="$BTIH"; result=$?; adb shell run-as com.OmniPlayer cat files/torrent-check.json > manual-shots/user-magnet/torrent-check.json 2>/dev/null || true; adb logcat -d -t 5000 > manual-shots/user-magnet/logcat.txt 2>&1 || true; python3 scripts/summarize_user_magnet_state.py manual-shots/user-magnet/torrent-check.json >> "$GITHUB_STEP_SUMMARY" || true; exit "$result"

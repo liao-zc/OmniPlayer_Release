@@ -94,6 +94,7 @@ class PlayerActivity : ComponentActivity() {
     private var durationCacheKey = ""
     private var cachedMediaFacts = 0L to 0
     private var cachedHistoryDuration = 0L
+    private val verifiedLocalRetryAttempts = mutableSetOf<String>()
     companion object { private var activePlayer = java.lang.ref.WeakReference<PlayerActivity>(null) }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -523,6 +524,21 @@ class PlayerActivity : ComponentActivity() {
                 window.decorView.post {
                     if (player === media && !isDestroyed) {
                         savedPosition = media.currentPosition
+                        val localRetryKey = "${task.id}:${file.index}"
+                        val completeLocalCopy = StoredVideos.verifiedLocalFile(task, file) != null
+                        if (CachePlaybackPolicy.retryFailedStreamFromLocalFile(
+                                isAlreadyLocal = task.playbackFromLocalFile,
+                                completeLocalCopyExists = completeLocalCopy,
+                                alreadyRetried = localRetryKey in verifiedLocalRetryAttempts
+                            )) {
+                            verifiedLocalRetryAttempts += localRetryKey
+                            releasePlayer()
+                            requested = true
+                            autoPlay = true
+                            playerMessage = "已下载完整文件，正在改用本地文件播放"
+                            startPlayback(task, file, forceSoftware = MediaFormats.useSoftware(file.path))
+                            return@post
+                        }
                         if (media !is VlcTorrentPlayer && error.errorCode in 3000..4999 && MediaFormats.shouldRetryWithSoftware(file.path)) {
                             releasePlayer()
                             playerMessage = "正在尝试兼容解码：${file.path}"
