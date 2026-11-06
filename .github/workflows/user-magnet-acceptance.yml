@@ -66,9 +66,19 @@ jobs:
                 wc -c /tmp/omniplayer-acceptance.avi >> "$GITHUB_STEP_SUMMARY"
                 ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,codec_tag_string,width,height,r_frame_rate -of json /tmp/omniplayer-acceptance.avi 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
                 ffmpeg -v error -i /tmp/omniplayer-acceptance.avi -frames:v 1 -f null - 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+                cp /tmp/omniplayer-acceptance.avi manual-shots/user-magnet/acceptance-candidate.avi
+                sha256sum manual-shots/user-magnet/acceptance-candidate.avi | tee -a "$GITHUB_STEP_SUMMARY"
                 rm -f /tmp/omniplayer-acceptance.avi
                 adb shell run-as com.OmniPlayer rm -f "$diagnostic_path" 2>/dev/null || true
               fi
             fi
             cat "$GITHUB_STEP_SUMMARY"
             exit "$result"
+      - name: Temporarily retain AVI for local decoder verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: user-magnet-avi-${{ github.run_id }}
+          path: manual-shots/user-magnet/acceptance-candidate.avi
+          if-no-files-found: warn
+          retention-days: 1
