@@ -43,7 +43,7 @@ object AppUpdater {
                         if (code in 400..499 || attempt == 2) break
                         throw endpointError!!
                     }
-                    fetchedJson = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    fetchedJson = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
                     break
                 } catch (error: IOException) {
                     endpointError = error

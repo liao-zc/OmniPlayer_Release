@@ -21,7 +21,15 @@ if ($LASTEXITCODE -ne 0 -or -not $apiRelease) { throw "Could not read $tag from 
 $primary = & gh release view $tag --repo $SourceRepository --json name,isDraft,isPrerelease | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "Could not read $tag from $SourceRepository." }
 if ($primary.isDraft -or $primary.isPrerelease) { throw "Only a published stable release can be mirrored: $tag" }
-$releaseNotes = [string]$apiRelease.body
+# PowerShell can decode native gh stdout using the active Windows code page.
+# Fetch notes as Base64 so Unicode survives the gh -> PowerShell -> file path.
+$releaseNotesBase64 = (& gh api "repos/$SourceRepository/releases/tags/$tag" --jq '.body | @base64' | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not read UTF-8 release notes for $tag from $SourceRepository." }
+try {
+    $releaseNotes = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($releaseNotesBase64))
+} catch {
+    throw "Release notes for $tag were not valid Base64 UTF-8: $_"
+}
 $mirrorRoot = Join-Path $env:TEMP ("OmniPlayer-release-mirror-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $mirrorRoot | Out-Null
 try {
