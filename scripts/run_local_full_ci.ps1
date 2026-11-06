@@ -1,4 +1,4 @@
-﻿param([switch]$PublishRelease)
+param([switch]$PublishRelease)
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -9,7 +9,7 @@ $bash = 'C:\Program Files\Git\bin\bash.exe'
 if (-not (Test-Path -LiteralPath $bash)) { throw 'Git Bash is required for the shared Android regression runner.' }
 $checks = @(
   'scripts/architecture-smoke-check.py','scripts/check_repository.py','scripts/check_docs.py',
-  'scripts/verify_v0432.py','scripts/verify_v0437.py','scripts/verify_v0438.py','scripts/verify_v0434.py','scripts/verify_v0435.py',
+  'scripts/verify_v0432.py','scripts/verify_v0437.py','scripts/verify_v0438.py','scripts/verify_v0434.py','scripts/verify_v0435.py','scripts/verify_v0430.py',
   'scripts/verify_requirements_workbook.py','scripts/verify_v0429.py','scripts/verify_search_adapters.py','scripts/verify_current_turn.py',
   'scripts/verify_torrent_speed_config.py','scripts/verify_avi_stream_playback.py','scripts/verify_torrent_tuning.py','scripts/verify_network_feature.py',
   'scripts/verify_current_iptv_settings.py','scripts/verify_current_revision.py','scripts/verify_cache_replay_rotation.py',
