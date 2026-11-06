@@ -50,6 +50,23 @@ class UserMagnetAcceptanceTest {
                 }
                 Thread.sleep(1_000L)
             }
+            // Preserve a private, temporary copy so the cloud runner can probe
+            // the selected bytes with FFmpeg. run-as cannot reliably read the
+            // app-owned external-storage tree directly. The workflow deletes
+            // this file after the probe and never uploads media bytes.
+            val candidates = last.optJSONArray("localPlaybackCandidates")
+            val candidatePath = (0 until (candidates?.length() ?: 0))
+                .asSequence()
+                .mapNotNull { candidates?.optJSONObject(it)?.optString("path")?.takeIf(String::isNotBlank) }
+                .firstOrNull { File(it).isFile }
+            if (candidatePath != null) {
+                runCatching {
+                    val diagnostic = File(context.filesDir, "acceptance-candidate.avi")
+                    File(candidatePath).inputStream().use { input -> diagnostic.outputStream().use { input.copyTo(it) } }
+                    last.put("diagnosticFile", "files/${diagnostic.name}")
+                }.onFailure { last.put("diagnosticCopyError", it.javaClass.simpleName + ": " + it.message.orEmpty()) }
+            }
+            runCatching { stateFile.writeText(last.toString()) }
             Log.i("UserMagnetAcceptance", "state=" + last.toString())
             assertTrue("torrent metadata/file list was not resolved: $last", metadataSeen)
             val videoFiles = last.optJSONArray("files")

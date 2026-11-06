@@ -56,13 +56,17 @@ jobs:
             adb logcat -d -t 5000 > manual-shots/user-magnet/logcat.txt 2>&1 || true
             python3 scripts/summarize_user_magnet_state.py manual-shots/user-magnet/torrent-check.json manual-shots/user-magnet/logcat.txt manual-shots/user-magnet/instrumentation.log >> "$GITHUB_STEP_SUMMARY" || true
             if [ -s manual-shots/user-magnet/torrent-check.json ]; then
-              media_path=$(python3 -c 'import json; s=json.load(open("manual-shots/user-magnet/torrent-check.json")); p=s.get("localPlaybackPath") or next((x.get("path", "") for x in s.get("localPlaybackCandidates", []) if x.get("exists")), ""); print(p)')
-              adb shell run-as com.OmniPlayer cat "$media_path" > /tmp/omniplayer-acceptance.avi 2>/dev/null || true
+              diagnostic_path=$(python3 -c 'import json; print(json.load(open("manual-shots/user-magnet/torrent-check.json")).get("diagnosticFile", ""))')
+              if [ -n "$diagnostic_path" ]; then
+                adb shell run-as com.OmniPlayer cat "$diagnostic_path" > /tmp/omniplayer-acceptance.avi 2>/dev/null || true
+              fi
               if [ -s /tmp/omniplayer-acceptance.avi ]; then
                 echo '### Selected file FFmpeg probe' >> "$GITHUB_STEP_SUMMARY"
+                wc -c /tmp/omniplayer-acceptance.avi >> "$GITHUB_STEP_SUMMARY"
                 ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,codec_tag_string,width,height,nb_read_frames,r_frame_rate -of json /tmp/omniplayer-acceptance.avi >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
                 ffmpeg -v error -i /tmp/omniplayer-acceptance.avi -frames:v 1 -f null - 2>> "$GITHUB_STEP_SUMMARY" || true
                 rm -f /tmp/omniplayer-acceptance.avi
+                adb shell run-as com.OmniPlayer rm -f "$diagnostic_path" 2>/dev/null || true
               fi
             fi
             cat "$GITHUB_STEP_SUMMARY"
