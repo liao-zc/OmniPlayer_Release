@@ -42,6 +42,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var playingEventAt = 0L
     @Volatile private var lastEvent = "created"
     @Volatile private var lastAction = ""
+    @Volatile private var lastVoutCount = 0
     private val recentEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val refresh = object : Runnable {
         override fun run() { if (!released) {
@@ -63,6 +64,24 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         .put("vlcIsPlaying", decoder.isPlaying).put("vlcVideoTracks", decoder.videoTracksCount)
         .put("vlcAudioTracks", decoder.audioTracksCount).put("vlcLengthMs", decoder.length).put("vlcTimeMs", decoder.time)
         .put("vlcSelectedVideoTrack", decoder.videoTrack).put("vlcVideoTrackChoices", org.json.JSONArray(decoder.videoTracks.orEmpty().map { "${it.id}:${it.name}" }))
+        .put("vlcCurrentVideoTrack", decoder.currentVideoTrack?.let { track ->
+            JSONObject().put("id", track.id).put("codec", track.codec).put("originalCodec", track.originalCodec)
+                .put("width", track.width).put("height", track.height).put("bitrate", track.bitrate)
+                .put("frameRate", "${track.frameRateNum}/${track.frameRateDen}")
+        } ?: JSONObject())
+        .put("vlcMediaTracks", org.json.JSONArray().also { rows ->
+            decoder.media?.let { media ->
+                for (index in 0 until media.trackCount.coerceAtMost(12)) {
+                    media.getTrack(index)?.let { track ->
+                        rows.put(JSONObject().put("id", track.id).put("type", track.type).put("codec", track.codec)
+                            .put("originalCodec", track.originalCodec).put("description", track.description).put("bitrate", track.bitrate)
+                            .put("videoSize", (track as? IMedia.VideoTrack)?.let { "${it.width}x${it.height}" }.orEmpty())
+                            .put("audio", (track as? IMedia.AudioTrack)?.let { "${it.channels}ch@${it.rate}" }.orEmpty()))
+                    }
+                }
+            }
+        })
+        .put("vlcVoutEventCount", lastVoutCount)
         .put("vlcPlaybackError", error?.message.orEmpty()).put("vlcRecentEvents", org.json.JSONArray(recentEvents))
         .put("videoSize", "${videoSize.width}x${videoSize.height}")
         .put("videoOutputClass", output?.javaClass?.name.orEmpty()).put("vlcViewsAttached", decoder.vlcVout.areViewsAttached())
@@ -103,8 +122,13 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         }
         decoder.setEventListener { event ->
             lastEvent = event.type.toString()
+            if (event.type == MediaPlayer.Event.Vout) lastVoutCount = event.voutCount
             if (recentEvents.size >= 24) recentEvents.removeAt(0)
-            recentEvents.add(event.type.toString())
+            recentEvents.add(when (event.type) {
+                MediaPlayer.Event.Vout -> "Vout:${event.voutCount}"
+                MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted, MediaPlayer.Event.ESSelected -> "${event.type}:es=${event.esChangedType}:${event.esChangedID}"
+                else -> event.type.toString()
+            })
             main.post {
             if (!released) {
                 when (event.type) {

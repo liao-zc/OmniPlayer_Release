@@ -7,11 +7,14 @@ policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybac
 player = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
 tests = (root / "app/src/androidTest/java/com/omniplayer/CachePlaybackPolicyTest.kt").read_text(encoding="utf-8")
 summary = (root / "scripts/summarize_user_magnet_state.py").read_text(encoding="utf-8")
+vlc = (root / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
 checks = {
     "specified hash": "2BBBEE8956892338B47F0284F0C16D0C513092A5" in workflow,
     "instrumented playback test": "UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo" in workflow,
     "real peer and first-frame test enabled": "realMagnetAcceptance=true" in workflow,
     "diagnostics retained in the job summary": "torrent-check.json" in workflow and "summarize_user_magnet_state.py" in workflow,
+    "released LibVLC state retains selected video codec, dimensions, and Vout events": all(field in vlc for field in ("vlcCurrentVideoTrack", "vlcMediaTracks", "vlcVoutEventCount")) and "lastVlcDebug = it.debugInfo()" in player and "lastVlcDebug)" in player,
+    "job summary includes selected torrent file and LibVLC track diagnostics": all(field in summary for field in ("Selected torrent file", "playerDebug", "selected_index")),
     "summary reports peer, payload, decoder, dimensions and playback position": all(field in summary for field in ("peers", "downloaded", "decoder", "videoHeight", "position", "playerError")),
     "CI workbook maps case to cloud workflow": "user-magnet-acceptance.yml" in book and "CI-93" in book,
     "failed streaming playback retries from a verified complete local file once": "retryFailedStreamFromLocalFile" in policy and "completeLocalCopyExists = completeLocalCopy" in player and "failedStreamRetriesOnceFromACompleteVerifiedLocalCopy" in tests,
