@@ -40,9 +40,12 @@ jobs:
       - name: Verify local source matches the requested release commit
         if: ${{ inputs.local_build }}
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $actual = (git rev-parse HEAD).Trim()
-          if ($actual -ne $env:GITHUB_SHA) { throw "Local source $actual does not match requested commit $env:GITHUB_SHA." }
+          $actual = (git rev-parse 'HEAD^{tree}').Trim()
+          $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree $actual does not match requested release tree $expected." }
       - name: Check component boundaries and repository text
         if: ${{ !inputs.local_ci_passed }}
         run: |
