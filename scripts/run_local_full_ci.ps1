@@ -16,7 +16,8 @@ $checks = @(
   'scripts/verify_requested_updates.py',
   'scripts/verify_user_magnet_workflow.py',
   'scripts/verify_local_player_ui.py','scripts/verify_task_replay_controls.py','scripts/verify_update_flow.py',
-  'scripts/verify_update_fallback.py','scripts/verify_user_data_retention.py'
+  'scripts/verify_update_fallback.py','scripts/verify_user_data_retention.py',
+  'scripts/verify_release_pipeline.py'
 )
 foreach ($check in $checks) {
     Write-Host "LOCAL CHECK $check"

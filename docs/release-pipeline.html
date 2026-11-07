@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OmniPlayer 发布流程</title>
+</head>
+<body>
+  <h1>OmniPlayer 发布流程</h1>
+  <p>Release APK 使用 GitHub Actions 中保存的稳定签名密钥构建，确保用户可直接覆盖升级。本机没有该签名密钥时，不应使用本地默认签名 APK 发布。</p>
+  <ol>
+    <li>本地全量 CI 通过后，将代码推送到主仓。</li>
+    <li>主仓 Release 工作流一次构建四种 ABI APK，并生成 SHA-256 与 APK 大小清单。</li>
+    <li>配置主仓 Actions 密钥 <code>OMNIPLAYER_RELEASE_TOKEN</code> 后，同一工作流会将同一批签名 APK 发布到主仓和 <code>OmniPlayer_Release</code>，不经本机下载或重传。</li>
+    <li>该令牌应为仅有 <code>OmniPlayer_Release</code> 仓库 Contents 写入权限的细粒度令牌。主仓中未配置时，工作流保留原有本机镜像回退。</li>
+    <li>镜像脚本会比较两个 Release 的六个资产名称、大小和 SHA-256 摘要；如果两仓已含相同资产，就直接结束。</li>
+  </ol>
+  <p>本机直接编译并发布只有在本机具备同一稳定签名密钥时才安全。更快的默认方案是让构建工作流一次编译，再复用完全相同的产物发布到两个仓库。</p>
+</body>
+</html>

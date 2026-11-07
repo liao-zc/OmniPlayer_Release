@@ -55,6 +55,7 @@ jobs:
           python3 scripts/verify_task_replay_controls.py
           python3 scripts/verify_update_flow.py
           python3 scripts/verify_update_fallback.py
+          python3 scripts/verify_release_pipeline.py
           python3 scripts/verify_user_data_retention.py
           python3 scripts/verify_v0432.py
           python3 scripts/verify_v0437.py
@@ -204,9 +205,22 @@ jobs:
             0.4.43) NOTES='删除内置 clg.im 搜索源并迁移已保存配置，保留 clg63.top；缩短播放器校验分片的读取检查间隔并增大回环流传输块；更新需求、CI 与点检报告。公网实际速度提升尚未取得同条件对照数据。' ;;
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
+          printf '%s' "$NOTES" > release-assets/release-notes.txt
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"
           for APK in release-assets/OmniPlayer-*.apk; do echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$APK")" >> "$GITHUB_STEP_SUMMARY"; done
           echo "Published split APKs to ${TAG}; native payload was limited to each target ABI." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the same signed APKs to the public release repository
+        if: ${{ inputs.publish_release && success() }}
+        env:
+          OMNIPLAYER_RELEASE_TOKEN: ${{ secrets.OMNIPLAYER_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$OMNIPLAYER_RELEASE_TOKEN" ]; then
+            echo 'OMNIPLAYER_RELEASE_TOKEN is not configured; the local release runner will mirror the primary assets as a fallback.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          TAG="v$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          GH_TOKEN="$OMNIPLAYER_RELEASE_TOKEN" gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release --title "OmniPlayer $TAG" --notes-file release-assets/release-notes.txt
+          echo "Published the same signed APK assets to https://github.com/liao-zc/OmniPlayer_Release/releases/tag/${TAG}." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !inputs.local_ci_passed && inputs.upload_ci_artifacts }}
         with:

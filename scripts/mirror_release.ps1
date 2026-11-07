@@ -10,17 +10,32 @@ if ($normalized -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid semantic version: 
 $tag = "v$normalized"
 $existing = $null
 try {
-    $existing = & gh release view $tag --repo $ReleaseRepository --json tagName 2>&1
+    $existingOutput = & gh release view $tag --repo $ReleaseRepository --json tagName,isDraft,assets 2>&1
+    if ($LASTEXITCODE -eq 0) { $existing = ($existingOutput -join "`n") | ConvertFrom-Json }
 } catch {
-    # On Windows PowerShell, gh's stderr can become a terminating error even
-    # when a missing release is the expected first-publication result.
+    # A missing release is expected on first publication.
 }
-if ($LASTEXITCODE -eq 0) { throw "$ReleaseRepository already has $tag; refusing to overwrite a published release." }
 $apiRelease = & gh api "repos/$SourceRepository/releases/tags/$tag" | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or -not $apiRelease) { throw "Could not read $tag from $SourceRepository." }
 $primary = & gh release view $tag --repo $SourceRepository --json name,isDraft,isPrerelease | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "Could not read $tag from $SourceRepository." }
 if ($primary.isDraft -or $primary.isPrerelease) { throw "Only a published stable release can be mirrored: $tag" }
+$expectedNames = @("OmniPlayer-$normalized-arm64-v8a.apk", "OmniPlayer-$normalized-armeabi-v7a.apk", "OmniPlayer-$normalized-x86.apk", "OmniPlayer-$normalized-x86_64.apk", 'SHA256SUMS', 'APK-SIZES.txt')
+if ($existing) {
+    if ($existing.isDraft -or $existing.isPrerelease) { throw "$ReleaseRepository has a non-stable $tag release; refusing to overwrite it." }
+    foreach ($assetName in $expectedNames) {
+        $sourceAsset = $apiRelease.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+        $mirrorAsset = $existing.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+        if (-not $sourceAsset -or -not $mirrorAsset -or [long]$sourceAsset.size -ne [long]$mirrorAsset.size) {
+            throw "$ReleaseRepository already has $tag with a missing or mismatched asset: $assetName"
+        }
+        if ($sourceAsset.digest -and $mirrorAsset.digest -and $sourceAsset.digest -ne $mirrorAsset.digest) {
+            throw "$ReleaseRepository already has $tag with different asset contents: $assetName"
+        }
+    }
+    Write-Host "$ReleaseRepository already contains the same validated assets for $tag; no download or upload is needed."
+    return
+}
 # PowerShell can decode native gh stdout using the active Windows code page.
 # Fetch notes as Base64 so Unicode survives the gh -> PowerShell -> file path.
 $releaseNotesBase64 = (& gh api "repos/$SourceRepository/releases/tags/$tag" --jq '.body | @base64' | Out-String).Trim()
@@ -35,8 +50,8 @@ New-Item -ItemType Directory -Path $mirrorRoot | Out-Null
 try {
     $repositoryRoot = Split-Path $PSScriptRoot -Parent
     $localReleaseRoot = Join-Path $repositoryRoot "dist/v$normalized"
-    $expectedNames = @("OmniPlayer-$normalized-arm64-v8a.apk", "OmniPlayer-$normalized-armeabi-v7a.apk", "OmniPlayer-$normalized-x86.apk", "OmniPlayer-$normalized-x86_64.apk")
-    $localApks = @($expectedNames | ForEach-Object { Join-Path $localReleaseRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
+    $apkNames = @($expectedNames | Where-Object { $_ -like '*.apk' })
+    $localApks = @($apkNames | ForEach-Object { Join-Path $localReleaseRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
     if ($localApks.Count -eq 4 -and (Test-Path (Join-Path $localReleaseRoot 'SHA256SUMS')) -and (Test-Path (Join-Path $localReleaseRoot 'APK-SIZES.txt'))) {
         # Local full-CI release jobs already built and checked each ABI. Reuse
         # those files to avoid downloading hundreds of MB from a private repo.
@@ -50,7 +65,7 @@ try {
         $previousProgressPreference = $ProgressPreference
         $ProgressPreference = 'SilentlyContinue'
         try {
-            $requiredNames = $expectedNames + @('SHA256SUMS', 'APK-SIZES.txt')
+            $requiredNames = $expectedNames
             foreach ($assetName in $requiredNames) {
                 $asset = $apiRelease.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
                 if (-not $asset) { throw "Release asset is missing from $SourceRepository`: $assetName" }

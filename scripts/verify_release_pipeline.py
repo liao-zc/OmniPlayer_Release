@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Guard the build-once, publish-twice release path."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+workflow = (ROOT / ".github/workflows/library.yml").read_text(encoding="utf-8")
+mirror = (ROOT / "scripts/mirror_release.ps1").read_text(encoding="utf-8")
+runner = (ROOT / "scripts/run_local_full_ci.ps1").read_text(encoding="utf-8")
+
+checks = {
+    "primary release uploads the built ABI APK set": 'gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}"' in workflow,
+    "mirror release reuses the same built ABI APK set": 'release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release' in workflow,
+    "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in workflow,
+    "missing mirror secret preserves the authenticated local fallback": "the local release runner will mirror the primary assets as a fallback" in workflow and "scripts/mirror_release.ps1 -Version $version" in runner,
+    "already matching mirror assets bypass transfer": "already contains the same validated assets" in mirror and "sourceAsset.digest -ne $mirrorAsset.digest" in mirror,
+    "mirror validates all six assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror,
+    "release-pipeline regression check runs locally and in GitHub audit": "scripts/verify_release_pipeline.py" in runner and "python3 scripts/verify_release_pipeline.py" in workflow,
+}
+
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + name)
+failed = [name for name, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Release pipeline checks failed: " + "; ".join(failed))
+print(f"Release pipeline checks passed: {len(checks)}/{len(checks)}")
