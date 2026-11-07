@@ -66,14 +66,25 @@ foreach ($target in @('main','omni-sync-main')) {
     & git -c http.version=HTTP/1.1 push origin "HEAD:$target"
     if ($LASTEXITCODE -ne 0) { throw "Could not synchronize origin/$target." }
 }
-Write-Host 'Remote workflow will only build stable-signed ABI APKs and publish; remote tests are skipped.'
-$dispatch = & gh workflow run library.yml --repo liao-zc/OmniPlayer --ref main -f publish_release=true -f local_ci_passed=true 2>&1
+Write-Host 'Starting the local stable-signing release runner; it will compile and publish APKs from this PC.'
+$runnerScript = Join-Path $PSScriptRoot 'ensure_local_release_runner.ps1'
+$localBuild = 'true'
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runnerScript -RepositoryRoot $root
+    if ($LASTEXITCODE -ne 0) { throw 'Local release runner setup did not complete.' }
+} catch {
+    $localBuild = 'false'
+    Write-Warning 'The local runner is unavailable on this network. Keeping release compatibility by using the existing remote package build. APKs will still publish directly from that build to both repositories; no APK will be downloaded to this PC.'
+}
+$dispatch = & gh workflow run library.yml --repo liao-zc/OmniPlayer --ref main -f publish_release=true -f local_ci_passed=true -f local_build=$localBuild 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Release package workflow dispatch failed: $dispatch" }
 $runMatch = [regex]::Match(($dispatch -join "`n"),'/actions/runs/(\d+)')
 if (-not $runMatch.Success) { throw "Could not get release workflow run id: $dispatch" }
 $runId = $runMatch.Groups[1].Value
 & gh run watch $runId --repo liao-zc/OmniPlayer --exit-status
-if ($LASTEXITCODE -ne 0) { throw "Stable-signed APK release build failed. See GitHub Actions run $runId." }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/mirror_release.ps1 -Version $version
-if ($LASTEXITCODE -ne 0) { throw "Primary v$version release passed, but mirroring to OmniPlayer_Release failed." }
-Write-Host "Published v$version to both OmniPlayer repositories after local full CI passed."
+if ($LASTEXITCODE -ne 0) { throw "Local stable-signed APK build or release failed. See GitHub Actions run $runId." }
+if ($localBuild -eq 'true') {
+    Write-Host "Built APKs on this PC and published v$version to both OmniPlayer repositories. Local copies are in dist/v$version."
+} else {
+    Write-Host "Published v$version to both OmniPlayer repositories from the compatible remote build. No APK download was retained locally."
+}

@@ -1,0 +1,80 @@
+param(
+    [Parameter(Mandatory=$true)][string]$RepositoryRoot,
+    [switch]$StartOnly
+)
+$ErrorActionPreference = 'Stop'
+try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
+$repository = 'liao-zc/OmniPlayer'
+$runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
+$runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
+$repositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+$env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT = Join-Path $repositoryRoot 'dist'
+
+function Get-RegisteredRunner {
+    $items = & gh api "repos/$repository/actions/runners" --jq ".runners[] | select(.name == `"$runnerName`") | [.status,.busy] | @tsv" 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot query this repository’s self-hosted runners. Check the local GitHub CLI login.' }
+    if ($items) { return (($items | Select-Object -First 1) -split "`t") }
+    return $null
+}
+
+& gh auth status *> $null
+if ($LASTEXITCODE -ne 0) { throw 'Sign in with GitHub CLI before starting the local release runner.' }
+
+if (-not (Test-Path -LiteralPath (Join-Path $runnerRoot '.runner'))) {
+    if ($StartOnly) { throw 'The local OmniPlayer release runner has not been configured.' }
+    New-Item -ItemType Directory -Path $runnerRoot -Force | Out-Null
+    $release = Invoke-RestMethod -Headers @{ 'User-Agent'='OmniPlayer-release-runner' } -Uri 'https://api.github.com/repos/actions/runner/releases/latest'
+    $runnerAsset = $release.assets | Where-Object { $_.name -eq "actions-runner-win-x64-$($release.tag_name.TrimStart('v')).zip" } | Select-Object -First 1
+    if (-not $runnerAsset) { throw 'Could not find the official Windows x64 GitHub Actions runner package.' }
+    $archivePath = Join-Path $env:TEMP ("omniplayer-runner-" + [guid]::NewGuid().ToString('N') + '.zip')
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $runnerAsset.browser_download_url -OutFile $archivePath
+        Expand-Archive -LiteralPath $archivePath -DestinationPath $runnerRoot -Force
+    } finally {
+        if (Test-Path -LiteralPath $archivePath) { Remove-Item -LiteralPath $archivePath -Force }
+    }
+    $registrationToken = (& gh api "repos/$repository/actions/runners/registration-token" --method POST --jq .token | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($registrationToken)) { throw 'Could not obtain a short-lived runner registration token.' }
+    Push-Location $runnerRoot
+    try {
+        & .\config.cmd --unattended --url "https://github.com/$repository" --token $registrationToken --name $runnerName --labels omniplayer-release --work _work --replace *> $null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not register the local release runner.' }
+    } finally {
+        Pop-Location
+        $registrationToken = $null
+    }
+}
+
+$runner = Get-RegisteredRunner
+if ($runner -and $runner[0] -eq 'online') {
+    Write-Host 'The local release runner is online.'
+    return
+}
+
+$runnerCmd = Join-Path $runnerRoot 'run.cmd'
+if (-not (Test-Path -LiteralPath $runnerCmd)) { throw 'The local release runner installation is incomplete.' }
+Start-Process -FilePath $env:ComSpec -ArgumentList @('/c', 'run.cmd') -WorkingDirectory $runnerRoot -WindowStyle Hidden
+
+# Keep the runner available for later release requests after sign-in or reboot.
+$startupScript = Join-Path $PSScriptRoot 'ensure_local_release_runner.ps1'
+$powershellPath = (Get-Command powershell.exe).Source
+$taskArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$startupScript`" -RepositoryRoot `"$repositoryRoot`" -StartOnly"
+$action = New-ScheduledTaskAction -Execute $powershellPath -Argument $taskArgs
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)
+try {
+    Register-ScheduledTask -TaskName 'OmniPlayer Local Release Runner' -Action $action -Trigger $trigger -Settings $settings -Description 'Runs OmniPlayer release builds on this PC using encrypted GitHub Actions signing secrets.' -Force | Out-Null
+} catch {
+    Write-Warning 'Could not add the optional logon startup task; this release run will still work. The local runner will start again automatically when the release script runs.'
+}
+
+$deadline = [DateTime]::UtcNow.AddMinutes(2)
+do {
+    Start-Sleep -Seconds 3
+    $runner = Get-RegisteredRunner
+    if ($runner -and $runner[0] -eq 'online') {
+        Write-Host 'The local release runner is online and will compile APKs on this PC.'
+        return
+    }
+} while ([DateTime]::UtcNow -lt $deadline)
+throw 'The local release runner did not come online. Check GitHub Actions runner connectivity.'

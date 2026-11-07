@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      local_build:
+        description: Compile release APKs on the registered local Windows runner
+        required: false
+        type: boolean
+        default: false
       upload_ci_artifacts:
         description: Upload CI screenshots and reports as a GitHub artifact
         required: false
@@ -21,7 +26,10 @@ permissions:
   contents: write
 jobs:
   full-audit:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.local_build && fromJSON('["self-hosted","Windows","X64","omniplayer-release"]') || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,10 +71,21 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@v3
         with: {packages: platform-tools}
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK packages on hosted Linux
+        if: ${{ !inputs.local_build }}
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK packages on local Windows
+        if: ${{ inputs.local_build }}
+        shell: pwsh
+        run: |
+          $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+          if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
+          & $sdkManager 'platforms;android-35' 'build-tools;35.0.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Android 35 SDK packages on the local runner.' }
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.9'}
       - name: Load stable app signing key
+        if: ${{ !inputs.local_build }}
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
@@ -75,6 +94,18 @@ jobs:
           printf '%s' "$FMP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fmp.p12"
           echo "FMP_KEYSTORE=$RUNNER_TEMP/fmp.p12" >> "$GITHUB_ENV"
           echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
+      - name: Load stable app signing key on local Windows runner
+        if: ${{ inputs.local_build }}
+        shell: pwsh
+        env:
+          FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
+          FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:FMP_KEYSTORE_B64) -or [string]::IsNullOrWhiteSpace($env:FMP_STORE_PASSWORD)) { throw 'Stable app signing secrets are not configured.' }
+          $keystore = Join-Path $env:RUNNER_TEMP 'fmp.p12'
+          [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
+          "FMP_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build APK and Android instrumentation APK
         id: build_apk
         if: ${{ !inputs.local_ci_passed }}
@@ -206,6 +237,12 @@ jobs:
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           printf '%s' "$NOTES" > release-assets/release-notes.txt
+          if [ "${{ inputs.local_build }}" = "true" ] && [ -n "$OMNIPLAYER_LOCAL_RELEASE_OUTPUT" ]; then
+            LOCAL_RELEASE_DIR="$OMNIPLAYER_LOCAL_RELEASE_OUTPUT/v$VERSION"
+            mkdir -p "$LOCAL_RELEASE_DIR"
+            cp release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt "$LOCAL_RELEASE_DIR/"
+            echo "Locally built APKs retained in $LOCAL_RELEASE_DIR." >> "$GITHUB_STEP_SUMMARY"
+          fi
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"
           for APK in release-assets/OmniPlayer-*.apk; do echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$APK")" >> "$GITHUB_STEP_SUMMARY"; done
           echo "Published split APKs to ${TAG}; native payload was limited to each target ABI." >> "$GITHUB_STEP_SUMMARY"
