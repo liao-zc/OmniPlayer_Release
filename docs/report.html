@@ -1,19 +1,20 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.10 点检报告</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.11 点检报告</title></head>
 <body>
-<h1>OmniPlayer 0.5.10 功能点检报告</h1>
-<p>版本：0.5.10（versionCode 95）。本地全量 CI：通过。</p>
+<h1>OmniPlayer 0.5.11 功能点检报告</h1>
+<p>本地全量 CI：通过。验证时间：2026-11-08（Asia/Shanghai）。</p>
 <table border="1">
 <thead><tr><th>检查项</th><th>结果</th><th>记录</th></tr></thead>
 <tbody>
-<tr><td>七站独立搜索、详情、选集与媒体地址规则</td><td>通过</td><td>七站离线 HTML 夹具和逐站单元测试均通过；新增详情页、剧集选择及内置播放器交接静态检查通过。</td></tr>
-<tr><td>构建与单元测试</td><td>通过</td><td>Debug APK、AndroidTest APK、ui-inspector 和全模块 testDebugUnitTest 构建/测试通过。</td></tr>
-<tr><td>Android 15 仪器测试</td><td>通过（88/88）</td><td>另有 2 项真实磁力/云端 AVI 用例按既有条件跳过；其余仪器测试通过。</td></tr>
-<tr><td>UI、分页、播放器、设置及升级回归</td><td>通过</td><td>本地全量脚本中所有执行的回归检查通过；mg.dobt.cc 在线连通项因模拟器网络不可达而跳过，离线适配器和分页 fixture 检查通过。</td></tr>
-<tr><td>需求工作簿与 HTML 文档检查</td><td>通过</td><td>需求表生成、工作簿校验及文档检查通过。</td></tr>
-<tr><td>主仓和 OmniPlayer_Release 双仓发布</td><td>通过</td><td>v0.5.10 已发布到两个仓库；四种 ABI APK、APK-SIZES.txt 和 SHA256SUMS 均已核实。工作流 42367670243 成功。</td></tr>
+<tr><td>预设视频网站</td><td>通过</td><td>仅保留优酷、爱奇艺、腾讯视频、芒果 TV、bilibili 五站；启动时过滤旧配置中的 1905 和西瓜视频。</td></tr>
+<tr><td>五站 × 三关键词在线验收</td><td>通过</td><td>《少年包青天》《我是歌手》《中国好声音》逐站执行。45 项断言覆盖站点来源、关键词相关结果，以及详情页和可选集链接；每一组都获得站点官方搜索数据并通过。</td></tr>
+<tr><td>构建与单元测试</td><td>通过</td><td>Debug APK、AndroidTest APK、ui-inspector、所有 Gradle 模块的单元测试均通过。</td></tr>
+<tr><td>Android 15 仪器测试</td><td>通过</td><td>app 仪器测试 89 项，87 项通过、2 项按用例条件跳过；core、live、magnet、network 模块仪器任务成功。全套仪器任务无失败。</td></tr>
+<tr><td>UI 与历史功能回归</td><td>通过</td><td>主页旋转、搜索翻页、播放器、直播设置和全部历史回归脚本通过；CI 截图已在本轮重新生成。</td></tr>
+<tr><td>需求工作簿与 HTML 文档</td><td>通过</td><td>需求与 CI 工作簿重新生成；静态需求检查和 8 份 HTML 文档链接检查通过。</td></tr>
+<tr><td>GitHub 同步与 Release</td><td>待发布</td><td>发布步骤将在本地全量 CI 通过后执行，并在两个仓库核验 Release 和 APK。</td></tr>
 </tbody></table>
-<p>APK 使用发布工作流打包；本机 runner 下载归档异常，本次未由本机编译 APK。七站测试覆盖站点规则解析和公开媒体地址筛选，不代表对各站真实内容、账户状态或 DRM 内容的在线播放保证。登录、付费权限及 DRM 不绕过。</p>
-<p><a href="requirements-checklist.html">需求</a> | <a href="code-test-traceability.html">代码测试追踪</a> | <a href="architecture.html">架构</a></p>
+<p>站点验收对比应用从各站公开搜索接口取得的结果、标题相关性及详情/选集路由；站点可能依地区、登录状态、推荐排序或页面实验返回不同顺序，因此该报告不宣称浏览器排序逐项固定一致。登录、会员权限和 DRM 内容继续由各站官方流程处理。</p>
+<p><a href="requirements-checklist.html">需求清单</a> | <a href="code-test-traceability.html">代码与测试追踪</a> | <a href="architecture.html">架构图</a></p>
 </body></html>

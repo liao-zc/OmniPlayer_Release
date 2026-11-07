@@ -1,0 +1,54 @@
+"""Static wiring checks for the 45 live website search acceptance cases."""
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+read = lambda path: (ROOT / path).read_text(encoding="utf-8-sig")
+sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
+catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
+adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
+search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+renderer = read("network/src/main/java/com/omniplayer/network/NetworkMangoSearchRenderer.kt")
+home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
+test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+workbook = read("scripts/build_requirements_workbook.ps1")
+workflow = read(".github/workflows/library.yml")
+local_ci = read("scripts/run_local_full_ci.ps1")
+
+ids = re.findall(r'NetworkSite\("([a-z0-9]+)"', sites.split("fun load(context", 1)[0])
+expected = ["youku", "iqiyi", "tencent", "mango", "bilibili"]
+assert ids == expected, f"Preset site order/count mismatch: {ids}"
+assert 'it.id == "1905" || it.id == "ixigua"' in sites, "Old saved site entries are not migrated out"
+for endpoint in (
+    "search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage",
+    "pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch",
+    "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2",
+):
+    assert endpoint in search, f"Missing official search source: {endpoint}"
+assert "titleDTO" in search and "displayName" in search and "episodeTotal" in search
+assert "videoinfos" in search and "episodeInfoList" in search and "componentMap" in search
+assert "fun fetch(site: NetworkSite, pageUrl: String)" in catalog
+assert "NetworkSiteSearchAdapters.fetch(site, query)" in catalog
+assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, site, url)" in home
+assert ".m-search-video" in renderer and "return {title:" in renderer
+assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
+assert "shouldOverrideUrlLoading" in renderer and "request: android.webkit.WebResourceRequest?): Boolean = true" in renderer
+assert "WebView" not in home, "Search cards must remain app-native"
+assert 'listOf("少年包青天", "我是歌手", "中国好声音")' in test
+assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
+assert "result.all { it.siteId == site.id }" in test
+assert "detail.episodes.isNotEmpty()" in test
+assert "it.pageUrl.startsWith(\"https://\")" in test
+assert "completed == 45" in test
+assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
+assert "verify_network_search_parity.py" in local_ci and "verify_network_search_parity.py" in workflow
+
+site_block = workbook.split("$paritySites = @(", 1)[1].split("\n)", 1)[0]
+query_block = workbook.split("$parityQueries = @(", 1)[1].split("\n$parityChecks", 1)[0]
+check_block = workbook.split("$parityChecks = @(", 1)[1].split("\n)", 1)[0]
+site_count = len(re.findall(r"Id='[a-z0-9]+'", site_block))
+query_count = len(re.findall(r"\(U ", query_block))
+check_count = len(re.findall(r"^    \(U ", check_block, re.M))
+assert (site_count, query_count, check_count) == (5, 3, 3), (site_count, query_count, check_count)
+assert site_count * query_count * check_count == 45
+print("PASS: five live site adapters; five sites x three phrases x three comparisons = 45 instrumented checks")

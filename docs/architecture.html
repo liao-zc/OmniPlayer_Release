@@ -1,6 +1,9 @@
-<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 架构</title><body><h1>OmniPlayer 功能架构 v0.5.10</h1><pre>:app：入口与模块组合
-├─ :magnet：磁力搜索、解析、播放与管理
-├─ :live：直播源解析、播放与管理
-├─ :network：站点搜索、详情/选集、媒体地址、播放与管理
-└─ :core：设置、文件选择、共用 UI 与媒体控制
-依赖：feature -> :core；:app -> feature；feature 之间独立。</pre><p>NetworkSiteAdapters 为七站配置独立页面规则；NetworkCatalog 提取详情、选集和公开媒体地址；NetworkDetailActivity 展示选集，NetworkPlayerActivity 负责内置播放。登录、付费、DRM 不绕过。</p><a href="requirements-checklist.html">需求</a> | <a href="report.html">报告</a></body></html>
+<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 0.5.11 架构</title><body><h1>OmniPlayer 0.5.11 功能架构</h1><pre>:app — 应用入口与 feature 组合
+:core — 共用设置、媒体、更新和界面组件
+:magnet — 磁力搜索、解析、播放、任务与管理
+:live — IPTV 源解析、直播、历史与设置
+:network — 五站搜索适配、详情选集、公开播放地址与内置播放器
+
+Network search flow:
+site picker → site-specific search adapter → native result cards → site-specific detail/episode rules → public HTTPS media resolver → Media3 player
+</pre><p>每个视频网站拥有独立搜索、详情、选集和媒体地址规则。三个播放 feature 通过 core 共享应用基础服务，不共享互相依赖的业务状态。</p><a href="requirements-checklist.html">需求与CI</a></body></html>

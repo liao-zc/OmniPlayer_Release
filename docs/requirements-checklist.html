@@ -1,1 +1,12 @@
-<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 0.5.10 需求与CI</title><body><h1>OmniPlayer 0.5.10 需求与CI清单</h1><p>Excel 按模块列出逐条需求、单行测试点及验收标准。新增 N29–N37、CI-107–CI-112。</p><table border="1"><tr><th>需求</th><th>CI</th><th>验收</th></tr><tr><td>N29–N35：七站独立规则</td><td>CI-107–CI-110</td><td>逐站 fixture 验证详情、选集、媒体 URL 与格式。</td></tr><tr><td>N36：详情与选集操作</td><td>CI-111</td><td>详情、选集、内置播放、逐级返回可用。</td></tr><tr><td>N37：访问边界</td><td>CI-112</td><td>仅公开 HTTPS；授权和 DRM 遵循官网流程。</td></tr></table><a href="需求清单与CI测试集.xlsx">完整 Excel</a> | <a href="report.html">报告</a></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.11 需求与 CI</title></head>
+<body>
+<h1>OmniPlayer 0.5.11 需求与 CI 清单</h1>
+<p>需求工作簿按功能模块分 Sheet；每行是一项需求或一个原子 CI 检查点，并列出验收标准。</p>
+<table border="1"><thead><tr><th>需求</th><th>CI 测试</th><th>验收标准</th></tr></thead><tbody>
+<tr><td>N38：五个预设视频网站及三组指定关键词的搜索、详情和选集</td><td>CI-113：5 站 × 3 关键词 × 3 项检查，共 45 项</td><td>逐站使用官方公开搜索数据；结果非空且至少有相关标题；展示结果属于所选站点并有有效 HTTPS 详情页；相关结果能返回有效 HTTPS 选集路由。任何站点请求失败或无相关结果都判失败。</td></tr>
+</tbody></table>
+<p>实站数据会受地区、登录状态、推荐排序和站点页面实验影响。验收覆盖公开搜索接口返回的应用结果、相关标题与详情/选集路由，不承诺浏览器结果排序逐项固定一致。</p>
+<p><a href="需求清单与CI测试集.xlsx">完整 Excel 需求与 CI 清单</a> | <a href="report.html">最新点检报告</a></p>
+</body></html>

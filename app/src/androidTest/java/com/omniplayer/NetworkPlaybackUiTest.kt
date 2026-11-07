@@ -23,7 +23,8 @@ class NetworkPlaybackUiTest {
         try {
             val ui = instrumentation.uiAutomation
             assertNotNull("Network Playback heading is visible", awaitNode(ui, "网络播放"))
-            assertNotNull("Search control is available", awaitNode(ui, "搜索爱奇艺视频"))
+            val activeSiteName = NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name
+            assertNotNull("Search control is available for the selected website", awaitNode(ui, "搜索${activeSiteName}视频"))
             assertNotNull("Search history action is available", awaitNode(ui, "搜索历史"))
             assertNotNull("Magnet settings gear is available", awaitNode(ui, "\u78c1\u64ad\u8bbe\u7f6e"))
             assertNotNull("Three-dot website selector is available", awaitNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9"))

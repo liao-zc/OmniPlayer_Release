@@ -53,9 +53,7 @@ class NetworkCatalogTest {
             "tencent" to "<div class='episode_list'><a href='/play/tencent'>Tencent Episode</a></div><div class='txp_video_container'><video src='https://cdn.example/tencent.m3u8'></video></div>",
             "youku" to "<div class='anthology-content'><a href='/play/youku'>Youku Episode</a></div><div class='yk-player'><video src='https://cdn.example/youku.mp4'></video></div>",
             "mango" to "<div class='episode-box'><a href='/play/mango'>Mango Episode</a></div><div class='mgtv-player'><video src='https://cdn.example/mango.mpd'></video></div>",
-            "bilibili" to "<div id='multi_page'><a href='/play/bilibili'>Bilibili Episode</a></div><div class='bpx-player-video-wrap'><video src='https://cdn.example/bilibili.mp4'></video></div>",
-            "1905" to "<div class='video-list'><a href='/play/1905'>1905 Episode</a></div><div class='player'><video src='https://cdn.example/1905.mp4'></video></div>",
-            "ixigua" to "<div class='video-list'><a href='/play/ixigua'>Xigua Episode</a></div><div class='xgplayer'><video src='https://cdn.example/ixigua.mp4'></video></div>"
+            "bilibili" to "<div id='multi_page'><a href='/play/bilibili'>Bilibili Episode</a></div><div class='bpx-player-video-wrap'><video src='https://cdn.example/bilibili.mp4'></video></div>"
         )
         val siteIds = fixtures.keys
         assertEquals(siteIds, NetworkSiteAdapters.builtInSiteIds())
@@ -78,9 +76,38 @@ class NetworkCatalogTest {
         "tencent" -> "Tencent"
         "youku" -> "Youku"
         "mango" -> "Mango"
-        "bilibili" -> "Bilibili"
-        "1905" -> "1905"
-        else -> "Xigua"
+        else -> "Bilibili"
+    }
+
+    @Test fun officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts() {
+        val youku = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"show-1","episodeTotal":40,"feature":"40集全","titleDTO":{"displayName":"少年包青天"},"posterDTO":{"vThumbUrl":"https://img.example/poster.jpg"}}}]}""")
+        val youkuResult = NetworkSiteSearchAdapters.parseYouku(youku).single()
+        assertEquals("少年包青天", youkuResult.title)
+        assertEquals("https://v.youku.com/v_show/id_show-1.html", youkuResult.url)
+        assertEquals(40, youkuResult.episodeCount)
+
+        val iqiyi = org.json.JSONObject("""{"data":{"docinfos":[{"albumDocInfo":{"albumTitle":"少年包青天Ⅲ","albumId":"1173","albumLink":"http://www.iqiyi.com/a_1.html","albumImg":"http://img.example/i.jpg","itemTotalNumber":45}}]}}""")
+        val iqiyiResult = NetworkSiteSearchAdapters.parseIqiyi(iqiyi).single()
+        assertEquals("少年包青天Ⅲ", iqiyiResult.title)
+        assertEquals("https://www.iqiyi.com/a_1.html", iqiyiResult.url)
+        assertEquals(45, iqiyiResult.episodeCount)
+
+        val tencent = org.json.JSONObject("""{"data":{"normalList":{"itemList":[{"videoInfo":{"id":"vid-1","title":"少年包青天","subjectDoc":{"id":"cover-1","videoNum":40}}}]}}}""")
+        val tencentResult = NetworkSiteSearchAdapters.parseTencent(tencent).single()
+        assertEquals("少年包青天", tencentResult.title)
+        assertTrue(tencentResult.url.startsWith("https://v.qq.com/"))
+        assertEquals(40, tencentResult.episodeCount)
+
+        val mango = org.json.JSONObject("""{"data":{"contents":[{"type":"video","data":[{"id":"m1","title":"少年包青天","url":"https://www.mgtv.com/b/1.html","videoCount":40}]}]}}""")
+        val mangoResult = NetworkSiteSearchAdapters.parseMango(mango).single()
+        assertEquals("少年包青天", mangoResult.title)
+        assertEquals(40, mangoResult.episodeCount)
+
+        val bili = org.json.JSONObject("""{"data":{"result":[{"result_type":"video","data":[{"bvid":"BV1abc","title":"《<em class=keyword>少年包青天</em>》共40集","arcurl":"http://www.bilibili.com/video/BV1abc","pic":"//i.example/a.jpg"}]}]}}""")
+        val biliResult = NetworkSiteSearchAdapters.parseBilibili(bili).single()
+        assertEquals("《少年包青天》共40集", biliResult.title)
+        assertEquals("https://www.bilibili.com/video/BV1abc", biliResult.url)
+        assertEquals(0, biliResult.episodeCount)
     }
 
     @Test fun customSiteUsesGenericEpisodeRules() {

@@ -1,12 +1,1 @@
-<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.10 代码测试追踪</title></head>
-<body><h1>OmniPlayer 0.5.10 代码与测试追踪</h1>
-<table border="1"><thead><tr><th>需求/CI</th><th>代码</th><th>验收点</th><th>状态</th></tr></thead><tbody>
-<tr><td>N29–N35 / CI-107</td><td>NetworkSiteAdapters.kt</td><td>七站分别配置搜索、详情、选集和媒体选择规则。</td><td>通过：本地静态 CI</td></tr>
-<tr><td>N29–N35 / CI-108/109</td><td>NetworkCatalog.kt、NetworkCatalogTest.kt</td><td>逐站夹具验证详情字段、剧集链接和公开媒体格式。</td><td>通过：七站独立 fixture 单测</td></tr>
-<tr><td>N36 / CI-111</td><td>NetworkDetailActivity.kt</td><td>显示详情和剧集；选择后交给网播内置播放器；逐级返回。</td><td>通过：构建、单测和静态 CI</td></tr>
-<tr><td>N37 / CI-112</td><td>NetworkCatalog.kt</td><td>只接受公开 HTTPS 媒体地址，不绕过登录或 DRM。</td><td>通过：静态策略检查与单测</td></tr>
-<tr><td>全量本地验收</td><td>scripts/run_local_full_ci.ps1</td><td>需求、静态检查、Gradle、模拟器及 UI 回归。</td><td>通过；88 项仪器测试通过，2 项外部资源用例按既有条件跳过</td></tr>
-</tbody></table>
-<p><a href="需求清单与CI测试集.xlsx">需求与 CI 工作簿</a> | <a href="report.html">点检报告</a></p></body></html>
+<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 0.5.11 代码与测试追踪</title><body><h1>OmniPlayer 0.5.11 代码与测试追踪</h1><table border="1"><tr><th>功能点</th><th>实现代码</th><th>自动化检查</th></tr><tr><td>五站默认列表及旧设置过滤</td><td>NetworkSites.defaults / load</td><td>verify_network_feature.py</td></tr><tr><td>五站独立搜索结果字段与HTTPS链接</td><td>NetworkSiteSearchAdapters.fetch / parse</td><td>NetworkCatalogTest + NetworkSearchParityAcceptanceTest</td></tr><tr><td>芒果TV结果页面提取</td><td>NetworkMangoSearchRenderer.search</td><td>NetworkSearchParityAcceptanceTest</td></tr><tr><td>详情、选集、播放器地址规则</td><td>NetworkCatalog.fetchDetail / resolveEpisodeMedia</td><td>NetworkCatalogTest + CI-113</td></tr></table><a href="requirements-checklist.html">需求和CI清单</a></body></html>

@@ -11,7 +11,10 @@ data class NetworkVideo(
     val url: String,
     val poster: String = "",
     val description: String = "",
-    val mediaUrl: String = ""
+    val mediaUrl: String = "",
+    val episodeCount: Int = 0,
+    val siteId: String = "",
+    val episodes: List<NetworkEpisode> = emptyList()
 )
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
@@ -19,6 +22,17 @@ object NetworkCatalog {
     private val browserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
     fun fetch(site: NetworkSite, pageUrl: String): List<NetworkVideo> {
+        val query = runCatching {
+            val uri = URI(pageUrl)
+            val fromQuery = uri.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("q=") || it.startsWith("key=") || it.startsWith("keyword=") || it.startsWith("k=") }
+                ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.orEmpty()
+            if (fromQuery.isNotBlank()) fromQuery else Regex("(?:q_|/)([^/?&]+)$").find(uri.rawPath.orEmpty())?.groupValues?.getOrNull(1)
+                ?.replace('_', ' ')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.orEmpty()
+        }.getOrNull().orEmpty()
+        if (site.id in NetworkSiteAdapters.builtInSiteIds() && query.isNotBlank()) {
+            val native = NetworkSiteSearchAdapters.fetch(site, query)
+            return native.map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
+        }
         val document = fetchDocument(pageUrl)
         return parse(site, pageUrl, document)
     }
@@ -75,8 +89,11 @@ object NetworkCatalog {
         if (found.size < 120) found.putIfAbsent(key, NetworkVideo(key, title.take(160), href, poster, description))
     }
 
-    fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail =
-        parseDetail(site, video, fetchDocument(video.url))
+    fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
+        if (video.episodes.isNotEmpty()) return NetworkDetail(video, video.description,
+            listOf(NetworkEpisodeGroup("播放列表", video.episodes)))
+        return parseDetail(site, video, fetchDocument(video.url))
+    }
 
     internal fun parseDetail(site: NetworkSite, video: NetworkVideo, document: org.jsoup.nodes.Document): NetworkDetail {
         val rules = NetworkSiteAdapters.forSite(site.id)

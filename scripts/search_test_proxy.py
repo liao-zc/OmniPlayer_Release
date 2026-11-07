@@ -1,0 +1,54 @@
+"""Minimal CONNECT proxy for live search tests on Android emulators without NAT egress.
+
+Bind to localhost and expose it to the emulator with `adb reverse tcp:18888 tcp:18888`.
+Only use for testing: requests are tunneled directly to the requested public host.
+"""
+from __future__ import annotations
+
+import select
+import socket
+import socketserver
+import urllib.parse
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        request = self.request.recv(65536)
+        if not request:
+            return
+        try:
+            first = request.split(b"\r\n", 1)[0].decode("latin-1")
+            method, target, _ = first.split(" ", 2)
+            if method.upper() == "CONNECT":
+                host, port = target.rsplit(":", 1)
+                upstream = socket.create_connection((host, int(port)), timeout=20)
+                self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            else:
+                parsed = urllib.parse.urlsplit(target)
+                upstream = socket.create_connection((parsed.hostname, parsed.port or 80), timeout=20)
+                upstream.sendall(request)
+            self.request.setblocking(False)
+            upstream.setblocking(False)
+            while True:
+                readable, _, _ = select.select([self.request, upstream], [], [], 30)
+                if not readable:
+                    return
+                for source in readable:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    (upstream if source is self.request else self.request).sendall(data)
+        except Exception as error:
+            try:
+                self.request.sendall(f"HTTP/1.1 502 Bad Gateway\r\n\r\n{error!r}".encode())
+            except OSError:
+                pass
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    Server(("127.0.0.1", 18888), Handler).serve_forever()

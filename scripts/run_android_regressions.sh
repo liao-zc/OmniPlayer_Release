@@ -4,10 +4,17 @@
 # split incorrectly by the action's wrapper.
 set +e
 mkdir -p manual-shots
+# The local AVD is reused between CI runs. Reset app-private state so stale
+# torrent metadata from prior manual testing cannot make lifecycle tests hang.
+adb uninstall com.OmniPlayer >/dev/null 2>&1
+adb uninstall com.fmp.inspector >/dev/null 2>&1
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 app_install_code=$?
 if [ "$app_install_code" -eq 0 ]; then
   adb shell appops set com.OmniPlayer MANAGE_EXTERNAL_STORAGE allow
+  # PlayerActivity requests this permission on API 33+. Grant it up front so
+  # ActivityScenario tests cannot block behind the first-run system dialog.
+  adb shell pm grant com.OmniPlayer android.permission.POST_NOTIFICATIONS
   adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk
   inspector_install_code=$?
 else
@@ -17,7 +24,11 @@ install_code=$((app_install_code == 0 && inspector_install_code == 0 ? 0 : 1))
 instrumentation_code=125
 ui_code=125
 if [ "$install_code" -eq 0 ]; then
-  gradle --no-daemon --max-workers=2 '-Pkotlin.compiler.execution.strategy=in-process' connectedDebugAndroidTest
+  network_proxy_args=()
+  if [ -n "${OMNI_NETWORK_TEST_PROXY_PORT:-}" ]; then
+    network_proxy_args+=("-Pandroid.testInstrumentationRunnerArguments.networkProxyPort=${OMNI_NETWORK_TEST_PROXY_PORT}")
+  fi
+  gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" connectedDebugAndroidTest
   instrumentation_code=$?
   if [ "$instrumentation_code" -ne 0 ]; then
     # The local emulator can briefly reject streamed package writes while it
@@ -25,7 +36,7 @@ if [ "$install_code" -eq 0 ]; then
     # app packages; a real test failure still fails the second run.
     adb install -r app/build/outputs/apk/debug/app-debug.apk && \
       adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk && \
-      gradle --no-daemon --max-workers=2 '-Pkotlin.compiler.execution.strategy=in-process' connectedDebugAndroidTest
+      gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" connectedDebugAndroidTest
     instrumentation_code=$?
   fi
   bash scripts/run_ui_regressions.sh

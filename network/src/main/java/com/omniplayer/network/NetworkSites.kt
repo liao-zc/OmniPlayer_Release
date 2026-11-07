@@ -22,13 +22,11 @@ data class NetworkSite(
 
 object NetworkSites {
     val defaults = listOf(
+        NetworkSite("youku", "优酷", "https://youku.com/", "https://so.youku.com/search_video/q_{query}"),
         NetworkSite("iqiyi", "爱奇艺", "https://www.iqiyi.com/", "https://so.iqiyi.com/so/q_{query}"),
         NetworkSite("tencent", "腾讯视频", "https://v.qq.com/", "https://v.qq.com/x/search/?q={query}"),
-        NetworkSite("youku", "优酷", "https://youku.com/", "https://so.youku.com/search_video/q_{query}"),
         NetworkSite("mango", "芒果TV", "https://www.mgtv.com/", "https://so.mgtv.com/so?k={query}"),
-        NetworkSite("bilibili", "bilibili", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}"),
-        NetworkSite("1905", "1905", "https://vip.1905.com/", "https://vip.1905.com/search/?q={query}"),
-        NetworkSite("ixigua", "西瓜视频", "https://www.ixigua.com/", "https://www.ixigua.com/search/{query}/")
+        NetworkSite("bilibili", "哔哩哔哩", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}")
     )
 
     fun load(context: Context): List<NetworkSite> {
@@ -37,6 +35,7 @@ object NetworkSites {
         return runCatching {
             val json = JSONArray(raw)
             (0 until json.length()).map { i -> json.getJSONObject(i).toSite() }
+                .filterNot { it.id == "1905" || it.id == "ixigua" }
                 .filter { it.id.isNotBlank() && it.isHttp(it.homepage) && it.isHttp(it.searchTemplate.replace("{query}", "test")) }
         }.getOrDefault(defaults)
     }

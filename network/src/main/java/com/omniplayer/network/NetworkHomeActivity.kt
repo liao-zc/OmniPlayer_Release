@@ -87,7 +87,9 @@ class NetworkHomeActivity : ComponentActivity() {
                 fun loadPage(url: String) {
                     loading = true; error = ""; tab = NetworkTab.Browse
                     scope.launch {
-                        val result = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.fetch(site, url) } }
+                        val result = runCatching {
+                            NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, site, url)
+                        }
                         result.onSuccess { videos = it; if (it.isEmpty()) error = "此页面没有提取到可显示的视频内容。" }
                             .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
                         loading = false
@@ -141,12 +143,13 @@ class NetworkHomeActivity : ComponentActivity() {
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 items(videos, key = { it.id }) { video ->
+                                    val resultSite = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
                                     VideoCard(
                                         video, landscape, video.url in favorites,
-                                        onPlay = { openDetail(video, site, false) },
-                                        onDownload = { openDetail(video, site, true) },
+                                        onPlay = { openDetail(video, resultSite, false) },
+                                        onDownload = { openDetail(video, resultSite, true) },
                                         onFavorite = {
-                                            val saved = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
+                                            val saved = NetworkRecord(video.id, video.title, video.url, resultSite.name, video.poster)
                                             if (video.url in favorites) NetworkLibrary.remove(this@NetworkHomeActivity, NetworkLibrary.FAVORITES_KEY, saved.id)
                                             else NetworkLibrary.addFavorite(this@NetworkHomeActivity, saved)
                                             favorites = NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()
@@ -215,6 +218,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_PAGE_URL, video.url)
             .putExtra(NetworkDetailActivity.EXTRA_DESCRIPTION, video.description)
             .putExtra(NetworkDetailActivity.EXTRA_POSTER, video.poster)
+            .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
             .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
             .putExtra(NetworkDetailActivity.EXTRA_AUTO_DOWNLOAD, autoDownload))
     }
@@ -254,6 +258,7 @@ private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boole
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (video.episodeCount > 0) Text("${video.episodeCount} 集", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 if (video.description.isNotBlank()) Text(video.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onPlay) { Icon(Icons.Default.PlayArrow, "播放${video.title}") }

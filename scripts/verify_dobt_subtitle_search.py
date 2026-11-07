@@ -1,6 +1,7 @@
 """Live Android WebView smoke test for the reported dobt subtitle query."""
 import json
 import shlex
+import subprocess
 import time
 from pathlib import Path
 from capture_usage_screenshots import adb, screenshot, find_and_tap, PACKAGE, OUT
@@ -33,7 +34,10 @@ if not state.get("complete") or not results:
         web_error = json.loads(adb("shell", "run-as", PACKAGE, "cat", "files/search-web-error.json"))
     except Exception:
         web_error = {}
-    if "ERR_NAME_NOT_RESOLVED" in web_error.get("description", "") or "Network is unreachable" in web_error.get("description", ""):
+    public_probe = subprocess.run(["adb", "shell", "ping", "-c", "1", "-W", "2", "1.1.1.1"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if ("ERR_NAME_NOT_RESOLVED" in web_error.get("description", "")
+            or "Network is unreachable" in web_error.get("description", "")
+            or public_probe.returncode != 0):
         record = {"status": "SKIPPED", "check": "Android emulator live mg.dobt.cc integration", "reason": "Android 15 AVD has no outbound network; deterministic in-app source pagination fixture and DoBT adapter checks run separately."}
         (OUT / "dobt-subtitle-search.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
         print("SKIP: Android emulator cannot reach mg.dobt.cc; static adapter and in-app pagination fixture are the offline coverage.")

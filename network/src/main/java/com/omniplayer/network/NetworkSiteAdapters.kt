@@ -1,5 +1,8 @@
 package com.omniplayer.network
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** One episode entry from a site's public detail page. [pageUrl] can be an episode page or a public media URL. */
 data class NetworkEpisode(
     val id: String,
@@ -15,6 +18,23 @@ data class NetworkDetail(
     val groups: List<NetworkEpisodeGroup>
 ) {
     val episodes: List<NetworkEpisode> get() = groups.flatMap { it.episodes }
+}
+
+internal object NetworkEpisodeJson {
+    fun encode(episodes: List<NetworkEpisode>): String = JSONArray().apply {
+        episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl)) }
+    }.toString()
+
+    fun decode(value: String?): List<NetworkEpisode> = runCatching {
+        val array = JSONArray(value.orEmpty())
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            val title = item.optString("title")
+            val url = item.optString("url")
+            if (id.isBlank() || title.isBlank() || !url.startsWith("https://")) null else NetworkEpisode(id, title, url)
+        }
+    }.getOrDefault(emptyList())
 }
 
 /** Site-specific DOM rules. Each built-in website can evolve independently; custom sites use the generic rules. */
@@ -83,22 +103,6 @@ internal object NetworkSiteAdapters {
             detailTitleSelectors = ".video-info-title, .media-title, h1, [class*=title]",
             episodeSelectors = "#multi_page a[href], .video-pod__list a[href], .list-box a[href], $commonEpisodes",
             mediaSelectors = "video[src], video source[src], .bpx-player-video-wrap video[src], $commonMedia"
-        ),
-        "1905" to generic.copy(
-            searchCards = ".search-result-item, .search-list li, .video-item, [class*=result] article, article",
-            titleSelectors = ".video-name, .title, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".poster img, .cover img, img[data-src], img[src]",
-            detailTitleSelectors = ".movie-title, .video-title, h1, [class*=title]",
-            episodeSelectors = ".episode-list a[href], .video-list a[href], .play-list a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .player video[src], $commonMedia"
-        ),
-        "ixigua" to generic.copy(
-            searchCards = ".search-result-card, .video-card, .search-list-item, [class*=video-card], article",
-            titleSelectors = ".search-result-card__title, .title, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".video-card img, img[data-src], img[data-original], img[src]",
-            detailTitleSelectors = ".video-title, h1, [class*=title]",
-            episodeSelectors = ".episode-list a[href], .video-list a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .xgplayer video[src], $commonMedia"
         )
     )
 

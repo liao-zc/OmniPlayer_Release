@@ -55,7 +55,8 @@ class NetworkDetailActivity : ComponentActivity() {
             title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
             url = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty(),
             poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
-            description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty()
+            description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(),
+            episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES))
         )
         val site = NetworkSites.load(this).firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
             ?: NetworkSites.defaults.firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
@@ -180,6 +181,7 @@ class NetworkDetailActivity : ComponentActivity() {
         const val EXTRA_PAGE_URL = "network-detail-page-url"
         const val EXTRA_DESCRIPTION = "network-detail-description"
         const val EXTRA_POSTER = "network-detail-poster"
+        const val EXTRA_EPISODES = "network-detail-episodes"
         const val EXTRA_SITE_ID = "network-detail-site-id"
         const val EXTRA_AUTO_DOWNLOAD = "network-detail-auto-download"
     }
