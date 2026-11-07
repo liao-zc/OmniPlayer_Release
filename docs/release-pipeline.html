@@ -7,12 +7,12 @@
 </head>
 <body>
   <h1>OmniPlayer 发布流程</h1>
-  <p>Release APK 使用 GitHub Actions 中保存的稳定签名密钥构建，确保用户可直接覆盖升级。本机没有该签名密钥时，不应使用本地默认签名 APK 发布。</p>
+  <p>Release APK 使用 GitHub Actions 中保存的稳定签名密钥构建，确保用户可直接覆盖升级。本机没有该签名密钥时，不应使用本地默认签名 APK 发布。本机通过 Git Credential Manager 中的 gh 登录凭据发布主仓和执行镜像回退。</p>
   <ol>
     <li>本地全量 CI 通过后，将代码推送到主仓。</li>
     <li>主仓 Release 工作流一次构建四种 ABI APK，并生成 SHA-256 与 APK 大小清单。</li>
-    <li>配置主仓 Actions 密钥 <code>OMNIPLAYER_RELEASE_TOKEN</code> 后，同一工作流会将同一批签名 APK 发布到主仓和 <code>OmniPlayer_Release</code>，不经本机下载或重传。</li>
-    <li>该令牌应为仅有 <code>OmniPlayer_Release</code> 仓库 Contents 写入权限的细粒度令牌。主仓中未配置时，工作流保留原有本机镜像回退。</li>
+    <li>在 GitHub 创建仅授权 <code>OmniPlayer_Release</code> 仓库、具有 Contents 读写权限的细粒度令牌，然后运行 <code>powershell -ExecutionPolicy Bypass -File scripts/configure_release_mirror_secret.ps1</code>。脚本通过安全提示读取令牌，并用本机 gh 登录把它写入主仓 Actions 密钥 <code>OMNIPLAYER_RELEASE_TOKEN</code>；不会把令牌写入本地文件或命令行参数。</li>
+    <li>配置该 Actions 密钥后，同一工作流会将同一批签名 APK 发布到主仓和 <code>OmniPlayer_Release</code>，不经本机下载或重传。未配置时，原来的主仓单仓发布及本机镜像回退仍可使用。</li>
     <li>镜像脚本会比较两个 Release 的六个资产名称、大小和 SHA-256 摘要；如果两仓已含相同资产，就直接结束。</li>
   </ol>
   <p>本机直接编译并发布只有在本机具备同一稳定签名密钥时才安全。更快的默认方案是让构建工作流一次编译，再复用完全相同的产物发布到两个仓库。</p>

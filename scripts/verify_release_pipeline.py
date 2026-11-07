@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 workflow = (ROOT / ".github/workflows/library.yml").read_text(encoding="utf-8")
 mirror = (ROOT / "scripts/mirror_release.ps1").read_text(encoding="utf-8")
 runner = (ROOT / "scripts/run_local_full_ci.ps1").read_text(encoding="utf-8")
+configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(encoding="utf-8")
 
 checks = {
     "primary release uploads the built ABI APK set": 'gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}"' in workflow,
@@ -15,6 +16,7 @@ checks = {
     "already matching mirror assets bypass transfer": "already contains the same validated assets" in mirror and "sourceAsset.digest -ne $mirrorAsset.digest" in mirror,
     "mirror validates all six assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror,
     "release-pipeline regression check runs locally and in GitHub audit": "scripts/verify_release_pipeline.py" in runner and "python3 scripts/verify_release_pipeline.py" in workflow,
+    "mirror secret setup reads a secure prompt and never saves the token locally": "Read-Host" in configurer and "-AsSecureString" in configurer and "gh secret set OMNIPLAYER_RELEASE_TOKEN" in configurer and "--body" not in configurer,
 }
 
 for name, passed in checks.items():
