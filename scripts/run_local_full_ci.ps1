@@ -1,4 +1,4 @@
-﻿param([switch]$PublishRelease,[switch]$RemoteBuild)
+param([switch]$PublishRelease,[switch]$RemoteBuild)
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -10,7 +10,7 @@ if (-not (Test-Path -LiteralPath $bash)) { throw 'Git Bash is required for the s
 $checks = @(
   'scripts/architecture-smoke-check.py','scripts/verify_shared_action_ui.py','scripts/check_repository.py','scripts/check_docs.py',
   'scripts/verify_v0432.py','scripts/verify_v0437.py','scripts/verify_v0438.py','scripts/verify_v0434.py','scripts/verify_v0435.py','scripts/verify_v0430.py',
-  'scripts/verify_requirements_workbook.py','scripts/verify_v0429.py','scripts/verify_search_adapters.py','scripts/verify_current_turn.py',
+  'scripts/verify_requirements_workbook.py','scripts/verify_v0429.py','scripts/verify_search_adapters.py','scripts/verify_current_turn.py','scripts/verify_network_site_pipeline.py',
   'scripts/verify_torrent_speed_config.py','scripts/verify_avi_stream_playback.py','scripts/verify_torrent_tuning.py','scripts/verify_network_feature.py',
   'scripts/verify_current_iptv_settings.py','scripts/verify_current_revision.py','scripts/verify_cache_replay_rotation.py',
   'scripts/verify_requested_updates.py',
@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Requirement workbook generation failed.' }
 $deviceText = (& adb devices) -join "`n"
 if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator before local full CI.' }
 Write-Host 'Building app, Android instrumentation tests, and UI inspector locally.'
-& $gradle --no-daemon --max-workers=2 '-Pkotlin.compiler.execution.strategy=in-process' assembleDebug assembleDebugAndroidTest testDebugUnitTest :ui-inspector:assembleDebug
+& $gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' assembleDebug assembleDebugAndroidTest testDebugUnitTest :ui-inspector:assembleDebug
 if ($LASTEXITCODE -ne 0) { throw 'Local Gradle build failed.' }
 $hadTorrentFixture = Test-Path 'optimization-fixture.json'
 $hadSearchFixture = Test-Path 'search-pages-expected.json'

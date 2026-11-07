@@ -47,4 +47,67 @@ class NetworkCatalogTest {
         assertEquals(1, result.size)
         assertFalse(result.any { it.title.contains("登录") || it.title.contains("会员") || it.title.contains("客户端") })
     }
+    @Test fun everyBuiltInSiteHasIndependentDetailEpisodeRules() {
+        val fixtures = mapOf(
+            "iqiyi" to "<div class='qy-episode'><a href='/play/iqiyi'>iQIYI Episode</a></div><div class='iqp-playbox'><video src='https://cdn.example/iqiyi.mp4'></video></div>",
+            "tencent" to "<div class='episode_list'><a href='/play/tencent'>Tencent Episode</a></div><div class='txp_video_container'><video src='https://cdn.example/tencent.m3u8'></video></div>",
+            "youku" to "<div class='anthology-content'><a href='/play/youku'>Youku Episode</a></div><div class='yk-player'><video src='https://cdn.example/youku.mp4'></video></div>",
+            "mango" to "<div class='episode-box'><a href='/play/mango'>Mango Episode</a></div><div class='mgtv-player'><video src='https://cdn.example/mango.mpd'></video></div>",
+            "bilibili" to "<div id='multi_page'><a href='/play/bilibili'>Bilibili Episode</a></div><div class='bpx-player-video-wrap'><video src='https://cdn.example/bilibili.mp4'></video></div>",
+            "1905" to "<div class='video-list'><a href='/play/1905'>1905 Episode</a></div><div class='player'><video src='https://cdn.example/1905.mp4'></video></div>",
+            "ixigua" to "<div class='video-list'><a href='/play/ixigua'>Xigua Episode</a></div><div class='xgplayer'><video src='https://cdn.example/ixigua.mp4'></video></div>"
+        )
+        val siteIds = fixtures.keys
+        assertEquals(siteIds, NetworkSiteAdapters.builtInSiteIds())
+        siteIds.forEach { id ->
+            val site = NetworkSite(id, id, "https://video.example/", "https://video.example/search?q={query}")
+            val fixture = Jsoup.parse("<html><head><meta property='og:description' content='Public series description'></head><body><h1>Series Detail</h1>${fixtures.getValue(id)}</body></html>", "https://video.example/detail/1")
+            val source = NetworkVideo("series", "Series", fixture.baseUri())
+            val detail = NetworkCatalog.parseDetail(site, source, fixture)
+            assertEquals("$id detail title", "Series Detail", detail.video.title)
+            assertEquals("$id description", "Public series description", detail.description)
+            assertEquals("$id episode rule", listOf("${idToDisplayName(id)} Episode"), detail.episodes.map { it.title })
+            assertEquals("$id episode URL", "https://video.example/play/$id", detail.episodes.single().pageUrl)
+            val extension = when (id) { "tencent" -> "m3u8"; "mango" -> "mpd"; else -> "mp4" }
+            assertEquals("$id media rule", "https://cdn.example/$id.$extension", NetworkCatalog.extractPublicMedia(site, fixture))
+        }
+    }
+
+    private fun idToDisplayName(id: String) = when (id) {
+        "iqiyi" -> "iQIYI"
+        "tencent" -> "Tencent"
+        "youku" -> "Youku"
+        "mango" -> "Mango"
+        "bilibili" -> "Bilibili"
+        "1905" -> "1905"
+        else -> "Xigua"
+    }
+
+    @Test fun customSiteUsesGenericEpisodeRules() {
+        val site = NetworkSite("custom-site", "Custom", "https://custom.example/", "https://custom.example/search?q={query}")
+        val page = Jsoup.parse(
+            "<h1>Public Film</h1><div class=episode-list><a href=\"https://cdn.example/film.m3u8\">Episode</a></div>",
+            "https://custom.example/watch/1"
+        )
+        val detail = NetworkCatalog.parseDetail(site, NetworkVideo("film", "Film", page.baseUri()), page)
+        assertEquals("Episode", detail.episodes.single().title)
+        assertEquals("https://cdn.example/film.m3u8", detail.episodes.single().pageUrl)
+    }
+    @Test fun resolverPassesThroughPublicHlsAndDashButRejectsInsecureAndLoginPages() {
+        val site = NetworkSite("iqiyi", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
+        assertEquals("https://cdn.example/episode.m3u8", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("hls", "Episode", "https://cdn.example/episode.m3u8")))
+        assertEquals("https://cdn.example/episode.mpd", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("dash", "Episode", "https://cdn.example/episode.mpd")))
+        assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("http", "Episode", "http://cdn.example/episode.mp4")))
+        assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("login", "\u8bf7\u767b\u5f55\u540e\u89c2\u770b", "https://video.example/login/watch")))
+    }
+    @Test fun detailEpisodesCanComeFromEmbeddedHydrationJson() {
+        val site = NetworkSite("mango", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
+        val page = Jsoup.parse(
+            "<h1>Series</h1><script type=\"application/json\">{\"episodes\":[{\"episode_id\":1,\"title\":\"Episode A\",\"url\":\"/play/a\"},{\"episode_id\":2,\"title\":\"Episode B\",\"url\":\"/play/b\"}]}</script>",
+            "https://video.example/detail/series"
+        )
+        val detail = NetworkCatalog.parseDetail(site, NetworkVideo("series", "Series", page.baseUri()), page)
+        assertEquals(listOf("Episode A", "Episode B"), detail.episodes.map { it.title })
+        assertEquals(listOf("https://video.example/play/a", "https://video.example/play/b"), detail.episodes.map { it.pageUrl })
+    }
 }

@@ -46,7 +46,7 @@ jobs:
           python3 scripts/verify_v0438.py
           python3 scripts/verify_v0434.py
           python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/verify_shared_action_ui.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/verify_shared_action_ui.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/verify_network_site_pipeline.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
@@ -55,6 +55,7 @@ jobs:
           python3 scripts/verify_avi_stream_playback.py
           python3 scripts/verify_torrent_tuning.py
           python3 scripts/verify_network_feature.py
+          python3 scripts/verify_network_site_pipeline.py
           python3 scripts/verify_current_iptv_settings.py
           python3 scripts/verify_requested_updates.py
           python3 scripts/verify_current_revision.py
@@ -184,6 +185,7 @@ jobs:
           done
           (cd release-assets && sha256sum OmniPlayer-*.apk > SHA256SUMS)
           case "$VERSION" in
+            0.5.10) NOTES="$(python3 -c 'print("\u672c\u7248\u4e3a\u7231\u5947\u827a\u3001\u817e\u8baf\u89c6\u9891\u3001\u4f18\u9177\u3001\u8292\u679cTV\u3001bilibili\u30011905\u548c\u897f\u74dc\u89c6\u9891\u589e\u52a0\u72ec\u7acb\u7684\u8be6\u60c5\u3001\u9009\u96c6\u4e0e\u516c\u5f00\u64ad\u653e\u5730\u5740\u89c4\u5219\uff1b\u8be6\u60c5\u548c\u5267\u96c6\u53ef\u5728\u5e94\u7528\u5185\u67e5\u770b\uff0c\u5e76\u4ea4\u7531\u5185\u7f6e\u64ad\u653e\u5668\u64ad\u653e\u516c\u5f00\u5a92\u4f53\u3002\u8865\u5145\u9010\u7ad9\u79bb\u7ebf\u5939\u5177\u4e0eCI\u68c0\u67e5\u3002\u767b\u5f55\u3001\u4f1a\u5458\u6388\u6743\u548cDRM\u5185\u5bb9\u4ecd\u9075\u5faa\u7f51\u7ad9\u5b98\u65b9\u6d41\u7a0b\u3002")')" ;;
             0.5.9) NOTES='统一主页、磁播、网播和设置页面的操作按钮尺寸、字体、形状与底部导航样式；直播源、下载目录、搜索引擎和视频网站管理共用统一按钮组件；需求清单细化至159条原子需求和508条测试点，并补充共享界面组件检查。' ;;
             0.5.4) NOTES='修正网播下载目录显示，默认路径显示为 Android/data/com.OmniPlayer/files/Downloads，并改用与磁播一致的应用内文件夹选择器；压缩网播设置中的视频网站卡片；统一网播主页标题与磁播高度；将搜索、历史和三点设置入口合并到搜索工具栏；底部导航统一为播放、任务、收藏、历史，并加入网播收藏管理。' ;;
             0.5.6) NOTES='修正网播页顶部返回和标题为黑色；增加磁播设置齿轮入口；标题栏避开状态栏并下移；将搜索栏三点按钮用于选择当前网站；三点和收藏图标与磁播保持一致；更新需求清单和六项点检。' ;;

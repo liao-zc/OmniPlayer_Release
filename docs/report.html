@@ -1,15 +1,19 @@
-﻿<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.9 功能点检报告</title><style>body{font-family:system-ui,sans-serif;max-width:1000px;margin:32px auto;padding:0 18px;color:#202124}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:8px;text-align:left}th{background:#eef3f8}.pass{color:#146c2e}.skip{color:#805b00}</style></head>
-<body><h1>OmniPlayer 0.5.9 功能点检报告</h1>
-<p>日期：2026-11-07。版本：0.5.9（versionCode 94）。需求清单包含159条原子需求、508条测试点、20个模块页签和106个CI分组。</p>
-<table><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
-<tr><td>统一操作按钮</td><td class="pass">通过</td><td>设置入口、直播源、保存、文件夹、搜索引擎和视频网站管理操作共用 OmniActionButton；按钮统一48dp高度、圆角和主题配色。</td></tr>
-<tr><td>底部导航</td><td class="pass">通过</td><td>主页、磁播和网播共用 OmniBottomNavigation；图标大小、标签字形和间距集中维护。</td></tr>
-<tr><td>需求与CI映射</td><td class="pass">通过</td><td>新增G24/G25和CI-105/CI-106；Excel按20个功能模块分表，159条需求对应508条原子测试点。</td></tr>
-<tr><td>Gradle与静态检查</td><td class="pass">通过</td><td>架构、文档、需求工作簿、共享控件、搜索适配、分页和播放器等本地检查通过；Android各模块构建及单元测试通过。</td></tr>
-<tr><td>Android 15仪器测试</td><td class="pass">通过</td><td>主App 90项中88项通过、2项外部媒体验收按既有条件跳过；磁播模块3项通过，其他功能模块仪器任务通过。</td></tr>
-<tr><td>分页UI与方向回归</td><td class="pass">通过</td><td>受控搜索源第1至第8页前进、回退、去重和总页数恢复通过；主页横竖屏、磁播设置及播放器UI回归通过。</td></tr>
-<tr><td>真实DoBT在线UI</td><td class="skip">环境跳过</td><td>Android模拟器无法访问外网域名 mg.dobt.cc；静态适配器检查及受控分页fixture通过，不据此声称真实网站在线验收通过。</td></tr>
-<tr><td>GitHub双仓Release</td><td class="pass">通过</td><td><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.5.9">主仓 v0.5.9</a> 与 <a href="https://github.com/liao-zc/OmniPlayer_Release/releases/tag/v0.5.9">APK发布仓 v0.5.9</a> 均含4种ABI APK、APK-SIZES和SHA256SUMS；对应APK校验值一致。</td></tr>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.10 点检报告</title></head>
+<body>
+<h1>OmniPlayer 0.5.10 功能点检报告</h1>
+<p>版本：0.5.10（versionCode 95）。本地全量 CI：通过。</p>
+<table border="1">
+<thead><tr><th>检查项</th><th>结果</th><th>记录</th></tr></thead>
+<tbody>
+<tr><td>七站独立搜索、详情、选集与媒体地址规则</td><td>通过</td><td>七站离线 HTML 夹具和逐站单元测试均通过；新增详情页、剧集选择及内置播放器交接静态检查通过。</td></tr>
+<tr><td>构建与单元测试</td><td>通过</td><td>Debug APK、AndroidTest APK、ui-inspector 和全模块 testDebugUnitTest 构建/测试通过。</td></tr>
+<tr><td>Android 15 仪器测试</td><td>通过（88/88）</td><td>另有 2 项真实磁力/云端 AVI 用例按既有条件跳过；其余仪器测试通过。</td></tr>
+<tr><td>UI、分页、播放器、设置及升级回归</td><td>通过</td><td>本地全量脚本中所有执行的回归检查通过；mg.dobt.cc 在线连通项因模拟器网络不可达而跳过，离线适配器和分页 fixture 检查通过。</td></tr>
+<tr><td>需求工作簿与 HTML 文档检查</td><td>通过</td><td>需求表生成、工作簿校验及文档检查通过。</td></tr>
+<tr><td>主仓和 OmniPlayer_Release 双仓发布</td><td>进行中</td><td>本地 CI 已通过，正在同步代码并发布 v0.5.10 APK。</td></tr>
 </tbody></table>
-<p><a href="requirements-checklist.html">需求与CI清单</a> | <a href="architecture.html">软件架构</a> | <a href="usage-zh.html">使用说明</a> | <a href="需求清单与CI测试集.xlsx">Excel测试集</a></p></body></html>
+<p>七站测试覆盖站点规则解析和公开媒体地址筛选，不代表对各站真实内容、账户状态或 DRM 内容的在线播放保证。登录、付费权限及 DRM 不绕过。</p>
+<p><a href="requirements-checklist.html">需求</a> | <a href="code-test-traceability.html">代码测试追踪</a> | <a href="architecture.html">架构</a></p>
+</body></html>

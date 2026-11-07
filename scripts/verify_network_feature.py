@@ -9,6 +9,10 @@ home = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
+adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
+detail = read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
+catalog_tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
+network_gradle = read("network/build.gradle.kts")
 network_home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
 network_settings = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
 downloads = read("network/src/main/java/com/omniplayer/network/NetworkDownloads.kt")
@@ -48,16 +52,20 @@ checks = {
     "network MoreVert selector matches Magnet vertical-dots icon size": 'Icons.Default.MoreVert' in network_home and 'modifier = Modifier.size(30.dp)' in network_home and r'contentDescription = "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9"' in network_home,
     "network Favorites navigation shares the Bookmarks icon with Magnet": 'tab == NetworkTab.Favorites' in network_home and 'OmniNavigationIcons.Favorites' in network_home and 'val Favorites = Icons.Default.Bookmarks' in read("core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"),
     "selected local folders support download, pause, resume, deletion, and completed-file playback": all(token in downloads for token in ("DocumentFile.fromTreeUri", "openOutputStream", '"Range"', '"wa"', "fun pause", "fun resume", "fun delete")) and "content://" in network_player,
-    "catalog extracts native site cards and public video metadata without embedding site pages": all(token in catalog for token in ("Jsoup.connect", "application/ld+json", "video-card", "video-item", "resolvePublicMedia")) and "WebView" not in network_home,
-    "login, member-only and protected-content listings are filtered": "isRestricted" in catalog and all(token in catalog for token in ("登录后", "会员专享", "仅会员", "请登录")),
     "ad frames and download-app prompts are not displayed": "AndroidView" not in network_home and "WebView" not in network_home and "DownloadListener" not in network_home,
     "playlist, favorites, download tasks, and playback history have independent persisted stores": all(token in library for token in ("PLAYLIST_KEY", "FAVORITES_KEY", "HISTORY_KEY", "fun addFavorite")) and "network-player-downloads" in downloads,
     "network home shares the four-item bottom navigation and supports favorite toggle": all(token in network_home for token in ("height(56.dp)", "OmniBottomNavigation", "OmniNavigationIcons.Play", "OmniNavigationIcons.Tasks", "OmniNavigationIcons.Favorites", "OmniNavigationIcons.History", "Icons.Default.FavoriteBorder", "Icons.Default.MoreVert", "onFavorite")),
     "website settings cards use compact two-line layout": 'padding(horizontal = 10.dp, vertical = 1.dp)' in network_settings and 'Modifier.size(40.dp)' in network_settings and 'verticalArrangement = Arrangement.spacedBy(0.dp)' in network_settings and 'maxLines = 1' in network_settings,
     "network management lists support separate task and content delete/clear actions": all(token in network_home for token in ("onDeleteRecord", "onClearRecords", "onDeleteTask", "onClearTasks", "onPauseTask", "onResumeTask")),
     "network video uses the in-app Media3 player and shared transport controls": all(token in network_player for token in ("ExoPlayer", "PlayerView", "Slider(", "TrackPickerDialog", "PlaybackCommands", "PlaybackControlsPolicy", "setFullScreen", "playAdjacent")),
-    "network activities remain declared in the feature library": all(activity in manifest for activity in ("NetworkHomeActivity", "NetworkSettingsActivity", "NetworkPlayerActivity")),
+    "network activities remain declared in the feature library": all(activity in manifest for activity in ("NetworkHomeActivity", "NetworkDetailActivity", "NetworkSettingsActivity", "NetworkPlayerActivity")),
     "network management content stays above the persistent bottom navigation": "modifier = Modifier.weight(1f)," in network_home and "private fun NetworkManagementTab(\n    modifier: Modifier = Modifier," in network_home and "Column(modifier.fillMaxWidth().padding" in network_home,
+    "each configured platform has independent search/detail/episode/media rules": all(f'"{site}" to generic.copy(' in adapters for site in ("iqiyi", "tencent", "youku", "mango", "bilibili", "1905", "ixigua")) and all(token in catalog for token in ("rules.searchCards", "fetchDetail", "parseDetail", "resolveEpisodeMedia", "rules.mediaSelectors")),
+    "detail pages expose selectable episodes and resolve only public media": all(token in adapters for token in ("data class NetworkEpisode", "data class NetworkEpisodeGroup", "data class NetworkDetail")) and all(token in catalog for token in ("NetworkEpisodeGroup", "NetworkEpisode(", "extractPublicMedia", "isDirectMedia")),
+    "search result opens native details and selected episode launches the in-app player": all(token in network_home for token in ("openDetail(video, site, false)", "NetworkDetailActivity.EXTRA_PAGE_URL")) and all(token in detail for token in ("fetchDetail(site, video)", "detail!!.groups", "resolveEpisodeMedia", "NetworkPlayerActivity.EXTRA_URL")),
+    "public HLS/DASH formats are handled by Media3 playback modules": all(token in catalog for token in (".m3u8", ".mpd")) and "media3-exoplayer-hls" in network_gradle and "media3-exoplayer-dash" in network_gradle,
+    "offline fixtures cover each built-in platform and custom-site fallback": "everyBuiltInSiteHasIndependentDetailEpisodeRules" in catalog_tests and "customSiteUsesGenericEpisodeRules" in catalog_tests and "builtInSiteIds" in adapters,
+    "login-gated and DRM media are excluded without embedding website pages": "isRestricted" in catalog and "does not run site scripts or load ad frames" in catalog and "WebView" not in network_home and "DRM" in catalog,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)

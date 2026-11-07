@@ -1,48 +1,6 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OmniPlayer shared architecture</title>
-<style>
-:root{font:16px/1.55 system-ui,sans-serif;color:#17232b;background:#f3f6f7}body{max-width:1050px;margin:32px auto;padding:0 18px}h1,h2{line-height:1.2}.panel{background:#fff;border:1px solid #cbd5da;border-radius:14px;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.box{border:1px solid #87a0ac;border-radius:10px;padding:14px;background:#f9fbfc}.core{background:#e9f4f3;border-color:#347c77}code,pre{font-family:ui-monospace,monospace}pre{white-space:pre-wrap;background:#17232b;color:#e9f5f5;padding:18px;border-radius:10px}li{margin:.35em 0}
-</style></head><body>
-<h1>OmniPlayer shared architecture</h1>
-<p>This document describes the current reusable boundaries. Feature modules own their providers, media sources, persistence rules and feature-specific screens. Shared interaction rules and UI building blocks live in <code>:core</code>.</p>
-<section class="panel"><h2>Dependency shape</h2>
-<pre>                         +----------------+
-                         |      :app      |
-                         | composition/UI|
-                         +-------+--------+
-                                 |
-             +-------------------+-------------------+
-             |                   |                   |
-        +----v----+         +----v----+         +----v----+
-        | :magnet |         |  :live  |         |:network |
-        | search  |         | sources |         | catalogs|
-        | torrent |         | channels|         | web media|
-        | library |         | playback|         | library |
-        +----+----+         +----+----+         +----+----+
-             |                   |                   |
-             +-------------------+-------------------+
-                                 |
-                         +-------v--------+
-                         |     :core      |
-                         | shared UI/rules|
-                         +----------------+
-
-   Dependency rule: :core does not depend on a feature.
-   Features may depend on :core; features do not depend on each other.</pre></section>
-<section class="panel"><h2>Reusable capabilities</h2><div class="grid">
-<div class="box core"><b>Phone file and folder selection</b><br><code>DeviceFileBrowserDialog</code> and <code>DeviceDirectoryBrowserDialog</code> provide common browsing, parent navigation and cancellation. IPTV, general settings and network settings keep their own validation and import behavior.</div>
-<div class="box core"><b>Content management actions</b><br><code>ManagementSelectionActions</code> shares select-all, clear-selection, delete-selected and clear-list controls. Magnet and network retain independent record stores and delete semantics.</div>
-<div class="box core"><b>Sorting</b><br><code>SharedSortMenu</code> owns one sort menu interaction and direction toggle. <code>SharedSortPolicy</code> applies the direction; each feature supplies its comparator for name, size, date, popularity or speed.</div>
-<div class="box core"><b>Playback commands and gestures</b><br><code>PlaybackCommands</code> centralizes play/pause, clamped seek and speed changes. <code>FullscreenPlaybackPolicy</code> centralizes swipe thresholds, tap behavior and seek increments. Each feature keeps its own source, decoder fallback, tracks and screen composition.</div>
-<div class="box core"><b>Shared buttons and navigation</b><br><code>OmniActionButton</code> standardizes full-width operation button height, shape, typography and colors while each feature supplies its label and callback. <code>OmniBottomNavigation</code> standardizes the magnet and network play, tasks, favorites and history tabs.</div>
-<div class="box core"><b>Visual surfaces</b><br><code>OmniCard</code> is the standard reusable content card. Color, border and shape can be supplied for selected, error or feature-specific states. Shared display preferences remain in core.</div>
-</div></section>
-<section class="panel"><h2>Feature ownership</h2><div class="grid">
-<div class="box"><b>:magnet</b><ul><li>search adapters and pagination</li><li>torrent metadata, peers and task scheduling</li><li>magnet-specific playback source and LibVLC fallback</li><li>magnet favorites, tasks and playback history</li></ul></div>
-<div class="box"><b>:live</b><ul><li>M3U parsing and source refresh policy</li><li>channel groups, favorites and viewing history</li><li>live-stream player behavior and channel switching</li></ul></div>
-<div class="box"><b>:network</b><ul><li>site catalogs and metadata extraction</li><li>network downloads, favorites and history</li><li>network media source, headers and player tracks</li></ul></div>
-<div class="box"><b>:core</b><ul><li>settings and display preferences</li><li>file/folder browsing and common UI</li><li>media command/gesture policies and app updates</li></ul></div>
-</div></section>
-<section class="panel"><h2>Extension rule</h2><p>A future website-video or music feature should add a feature module that owns its catalog/search/source and persistence. It can reuse core selection dialogs, sort controls, management actions, cards, display settings and playback policies. Only promote a new abstraction to core when at least two consumers share the same behavior and it does not require feature-specific data.</p></section>
-</body></html>
+<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 架构</title><body><h1>OmniPlayer 功能架构 v0.5.10</h1><pre>:app：入口与模块组合
+├─ :magnet：磁力搜索、解析、播放与管理
+├─ :live：直播源解析、播放与管理
+├─ :network：站点搜索、详情/选集、媒体地址、播放与管理
+└─ :core：设置、文件选择、共用 UI 与媒体控制
+依赖：feature -> :core；:app -> feature；feature 之间独立。</pre><p>NetworkSiteAdapters 为七站配置独立页面规则；NetworkCatalog 提取详情、选集和公开媒体地址；NetworkDetailActivity 展示选集，NetworkPlayerActivity 负责内置播放。登录、付费、DRM 不绕过。</p><a href="requirements-checklist.html">需求</a> | <a href="report.html">报告</a></body></html>

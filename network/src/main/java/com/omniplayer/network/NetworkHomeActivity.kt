@@ -143,8 +143,8 @@ class NetworkHomeActivity : ComponentActivity() {
                                 items(videos, key = { it.id }) { video ->
                                     VideoCard(
                                         video, landscape, video.url in favorites,
-                                        onPlay = { resolveAndOpen(video, site, false) },
-                                        onDownload = { resolveAndOpen(video, site, true) },
+                                        onPlay = { openDetail(video, site, false) },
+                                        onDownload = { openDetail(video, site, true) },
                                         onFavorite = {
                                             val saved = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
                                             if (video.url in favorites) NetworkLibrary.remove(this@NetworkHomeActivity, NetworkLibrary.FAVORITES_KEY, saved.id)
@@ -208,53 +208,29 @@ class NetworkHomeActivity : ComponentActivity() {
         if (value.isNotEmpty()) submit(value)
     }
 
-    private fun resolveAndOpen(video: NetworkVideo, site: NetworkSite, download: Boolean) {
-        lifecycleScope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.resolvePublicMedia(video, site) } }
-            val resolved = result.getOrNull()
-            if (resolved?.mediaUrl.isNullOrBlank()) {
-                android.widget.Toast.makeText(this@NetworkHomeActivity, "未找到公开可播放的视频直链；需要登录、会员或 DRM 授权的内容由网站官方播放器提供。", android.widget.Toast.LENGTH_LONG).show()
-                return@launch
-            }
-            val record = NetworkRecord(video.id, video.title, resolved!!.mediaUrl, site.name, video.poster)
-            NetworkLibrary.addToPlaylist(this@NetworkHomeActivity, record)
-            if (download) {
-                if (resolved.mediaUrl.substringBefore('?').endsWith(".m3u8", true)) {
-                    android.widget.Toast.makeText(this@NetworkHomeActivity, "HLS 播放列表暂不作为单个下载文件处理。", android.widget.Toast.LENGTH_LONG).show()
-                } else {
-                    NetworkDownloads.enqueue(this@NetworkHomeActivity, resolved, site.name)
-                    android.widget.Toast.makeText(this@NetworkHomeActivity, "已加入网播下载任务", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                NetworkLibrary.recordHistory(this@NetworkHomeActivity, record)
-                startActivity(Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
-                    .putExtra(NetworkPlayerActivity.EXTRA_URL, resolved.mediaUrl)
-                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, video.title)
-                    .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
-                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, video.url)
-                    .putExtra(NetworkPlayerActivity.EXTRA_POSTER, video.poster))
-            }
-        }
+    private fun openDetail(video: NetworkVideo, site: NetworkSite, autoDownload: Boolean) {
+        startActivity(Intent(this, NetworkDetailActivity::class.java)
+            .putExtra(NetworkDetailActivity.EXTRA_VIDEO_ID, video.id)
+            .putExtra(NetworkDetailActivity.EXTRA_TITLE, video.title)
+            .putExtra(NetworkDetailActivity.EXTRA_PAGE_URL, video.url)
+            .putExtra(NetworkDetailActivity.EXTRA_DESCRIPTION, video.description)
+            .putExtra(NetworkDetailActivity.EXTRA_POSTER, video.poster)
+            .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
+            .putExtra(NetworkDetailActivity.EXTRA_AUTO_DOWNLOAD, autoDownload))
     }
 
     private fun openRecord(record: NetworkRecord) {
         val extension = record.url.substringBefore('?').substringAfterLast('.', "").lowercase()
-        val direct = record.url.startsWith("content://") || extension in setOf("mp4", "m4v", "m3u8", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts")
+        val direct = record.url.startsWith("content://") || extension in setOf("mp4", "m4v", "m3u8", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts", "mpd")
         if (!direct) {
-            val site = NetworkSites.load(this).firstOrNull { it.name == record.siteName } ?: NetworkSites.defaults.first()
-            lifecycleScope.launch {
-                val resolved = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.resolvePublicMedia(NetworkVideo(record.id, record.title, record.url, record.poster), site) } }.getOrNull()
-                if (resolved?.mediaUrl.isNullOrBlank()) {
-                    android.widget.Toast.makeText(this@NetworkHomeActivity, "未找到公开可播放的视频直链。", android.widget.Toast.LENGTH_LONG).show()
-                    return@launch
-                }
-                openResolvedRecord(record.copy(url = resolved!!.mediaUrl))
-            }
+            val site = NetworkSites.load(this).firstOrNull { it.name == record.siteName || it.id == record.siteName }
+                ?: NetworkSites.defaults.firstOrNull { record.url.contains(it.homepage.substringAfter("https://").substringBefore('/')) }
+                ?: NetworkSites.defaults.first()
+            openDetail(NetworkVideo(record.id, record.title, record.url, record.poster), site, false)
             return
         }
         openResolvedRecord(record)
     }
-
     private fun openResolvedRecord(record: NetworkRecord) {
         NetworkLibrary.recordHistory(this, record)
         startActivity(Intent(this, NetworkPlayerActivity::class.java)

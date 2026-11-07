@@ -66,4 +66,4 @@ checks={
 }
 for name,passed in checks.items(): print(("PASS" if passed else "FAIL")+"\t"+name)
 failed=[name for name,passed in checks.items() if not passed]
-if failed: raise SystemExit("Failed checks: "+"; ".join(failed))\n
+if failed: raise SystemExit("Failed checks: "+"; ".join(failed))
