@@ -25,7 +25,7 @@ checks = {
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "player_duration)?.text = formatTime(duration)" in magnet,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,
-    "home navigation provides home and global settings": "else NavigationBar" in main and "SettingsActivity::class.java" in main,
+    "home navigation provides home and global settings": "else OmniBottomNavigation" in main and "OmniNavigationIcons.Home" in main and "OmniNavigationIcons.Settings" in main and "SettingsActivity::class.java" in main,
     "magnet category has no duplicate update/home action": 'putExtra("section", "magnet")' in magnet and 'TextButton(onClick = { section = "about" })' not in settings and 'TextButton(onClick = { finish() }) { Text("首页") }' not in settings and 'updateStatus' in settings,
     "search scanner dismisses marked ads and JS dialogs do not block": "dismissAds()" in search and "onJsAlert" in main and "onJsConfirm" in main,
     "live layout adapts to orientation": "configuration.orientation" in live and "videoHeight" in live and "channelListTop" in live,

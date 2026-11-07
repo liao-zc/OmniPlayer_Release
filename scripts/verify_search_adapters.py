@@ -39,7 +39,7 @@ checks = {
     "live metadata probe covers the four user-reported engines and queries": all(x in (ROOT / "scripts/verify_live_search_metadata.py").read_text(encoding="utf-8") for x in ("BT搜索（dobt）", "中文字幕", "BD电影首发站", "Pomo", "高清族", "蜘蛛侠")),
     "partial detail failures do not hide collected search results": 'searchState=if(results.isNotEmpty()) "results" else if(failures>0) "timeout"' in main,
     "search timeout retains already collected results": 'searchState = if (results.isEmpty()) "timeout" else "results"' in main,
-    "all four sort modes reverse when tapped again": 'sortDescending = !sortDescending' in ui and 'results.sortedWith(comparator.reversed())' in ui,
+    "all four sort modes reverse when tapped again": 'SharedSortPolicy.sort(results, comparator, sortDescending)' in ui and 'if (selected == option) !descending else true' in (ROOT / "core/src/main/java/com/omniplayer/core/ui/SharedSortMenu.kt").read_text(encoding="utf-8") and 'items.sortedWith(comparator.reversed())' in (ROOT / "core/src/main/java/com/omniplayer/core/ui/SharedSortPolicy.kt").read_text(encoding="utf-8"),
 }
 for key, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + key)

@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
+import com.omniplayer.core.ui.OmniActionButton
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -96,7 +97,7 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                         Text("搜索引擎管理", style = MaterialTheme.typography.titleLarge)
                     }
                     Text("可编辑或删除当前引擎，最多 10 个。搜索地址模板可用 %s 表示关键词；留空时会尝试填写网页搜索框。", style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
+                    OmniActionButton(onClick = {
                         if (engines.size >= 10) message = "最多只能配置 10 个搜索引擎"
                         else {
                             val number = engines.size + 1
@@ -122,10 +123,10 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Button(onClick = {
+                    OmniActionButton(onClick = {
                         runCatching { SearchEngineStore.save(this@SearchEngineSettingsActivity, engines.toList(), defaultName); message = "已保存 ${engines.size} 个搜索引擎，默认：$defaultName" }
                             .onFailure { message = "保存失败：${it.localizedMessage}" }
-                    }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("保存搜索引擎") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("保存搜索引擎") }
                     Text(message, color = MaterialTheme.colorScheme.error)
                 }
             }

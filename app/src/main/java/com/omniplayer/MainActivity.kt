@@ -1,5 +1,8 @@
 package com.omniplayer
 import com.omniplayer.core.*
+import com.omniplayer.core.ui.OmniBottomNavigation
+import com.omniplayer.core.ui.OmniNavigationItem
+import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.network.NetworkHomeActivity
@@ -137,7 +140,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val requestedEngine = if (debug) intent.getStringExtra("test-engine") else null
-        val requestedQuery = if (debug) intent.getStringExtra("test-query") else null
+        val requestedQuery = if (debug) intent.getStringExtra("test-query") ?: intent.getStringExtra("test-query-base64")?.let { encoded -> runCatching { String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull() } else null
         setContent {
             val initialCanvas = DisplaySettings.background(this@MainActivity)
             AppTheme(colorScheme = lightColorScheme(
@@ -177,7 +180,7 @@ class MainActivity : ComponentActivity() {
                 var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
                 var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
                 val storedSearchName = requestedEngine ?: prefs.getString("search-name", null)
-                val storedProvider = searchProviders.firstOrNull { it.name == storedSearchName }
+                val storedProvider = searchProviders.firstOrNull { it.name == storedSearchName || (requestedEngine != null && runCatching { Uri.parse(it.homepage).host.equals(requestedEngine, ignoreCase = true) }.getOrDefault(false)) }
                 val storedCustomIsValid = storedSearchName == customName && customUrl.startsWith("https://") ||
                     storedSearchName == customName && customUrl.startsWith("http://")
                 var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else SearchEngineStore.defaultName()) }
@@ -402,15 +405,15 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     bottomBar = {
-                        if (magnetSection) NavigationBar(containerColor = Color.White) {
-                                NavigationBarItem(selected = selectedTab == "播放", onClick = { selectedTab = "播放"; reloadLibrary() }, icon = { Icon(Icons.Default.PlayArrow, null) }, label = { Text("播放") })
-                                NavigationBarItem(selected = selectedTab in setOf("任务", "下载"), onClick = { selectedTab = "任务"; reloadLibrary() }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
-                                NavigationBarItem(selected = selectedTab == "收藏", onClick = { selectedTab = "收藏"; reloadLibrary() }, icon = { Icon(Icons.Default.Bookmarks, null) }, label = { Text("收藏") })
-                                NavigationBarItem(selected = selectedTab == "历史", onClick = { selectedTab = "历史" }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
-                        } else NavigationBar(containerColor = Color.White) {
-                            NavigationBarItem(selected = selectedTab == "门户", onClick = { selectedTab = "门户" }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("首页") })
-                            NavigationBarItem(selected = false, onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "menu")) }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("设置") })
-                        }
+                        if (magnetSection) OmniBottomNavigation(listOf(
+                            OmniNavigationItem("\u64ad\u653e", OmniNavigationIcons.Play, selectedTab == "\u64ad\u653e") { selectedTab = "\u64ad\u653e"; reloadLibrary() },
+                            OmniNavigationItem("\u4efb\u52a1", OmniNavigationIcons.Tasks, selectedTab in setOf("\u4efb\u52a1", "\u4e0b\u8f7d")) { selectedTab = "\u4efb\u52a1"; reloadLibrary() },
+                            OmniNavigationItem("\u6536\u85cf", OmniNavigationIcons.Favorites, selectedTab == "\u6536\u85cf") { selectedTab = "\u6536\u85cf"; reloadLibrary() },
+                            OmniNavigationItem("\u5386\u53f2", OmniNavigationIcons.History, selectedTab == "\u5386\u53f2") { selectedTab = "\u5386\u53f2" }
+                        )) else OmniBottomNavigation(listOf(
+                            OmniNavigationItem("\u9996\u9875", OmniNavigationIcons.Home, selectedTab == "\u95e8\u6237") { selectedTab = "\u95e8\u6237" },
+                            OmniNavigationItem("\u8bbe\u7f6e", OmniNavigationIcons.Settings, false) { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "menu")) }
+                        ))
                     }
                 ) { insets ->
                     Box(Modifier.fillMaxSize().background(canvas).padding(insets)) {

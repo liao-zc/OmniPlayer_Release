@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +27,6 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var error by remember { mutableStateOf("") }
     var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
     var descending by remember(kind) { mutableStateOf(true) }
-    var sortMenu by remember(kind) { mutableStateOf(false) }
     // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
     // contents so deletes cannot keep rendering a stale list snapshot.
     val entrySnapshot = entries.toList()
@@ -43,21 +41,24 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
             if (kind == "下载") {
-                androidx.compose.foundation.layout.Box {
-                    androidx.compose.material3.IconButton(onClick = { sortMenu = true }, modifier = Modifier.semantics { contentDescription = "任务排序：${sortField.label} ${if (descending) "从高到低" else "从低到高"}" }) { androidx.compose.material3.Icon(Icons.Default.Sort, "排序") }
-                    androidx.compose.material3.DropdownMenu(sortMenu, { sortMenu = false }) {
-                        TaskSortField.entries.forEach { option ->
-                            androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("${option.label}${if (sortField == option) if (descending) " ↓" else " ↑" else ""}") }, onClick = { if (sortField == option) descending = !descending else { sortField = option; descending = true }; sortMenu = false })
-                        }
+                com.omniplayer.core.ui.SharedSortMenu(
+                    options = TaskSortField.entries.map { it.label },
+                    selected = sortField.label,
+                    descending = descending,
+                    descriptionPrefix = "\u4efb\u52a1\u6392\u5e8f\uff1a",
+                    onSelect = { field, isDescending ->
+                        sortField = TaskSortField.entries.first { it.label == field }
+                        descending = isDescending
                     }
-                }
+                )
             }
         }
-        Row {
-            TextButton(onClick = { selected = entries.map { it.source }.toSet() }) { Text("全选") }
-            TextButton(onClick = { selected = emptySet() }) { Text("取消选择") }
-            TextButton(onClick = { deleteData = kind == "下载"; confirm = true }, enabled = selected.isNotEmpty()) { Text("删除所选 (${selected.size})") }
-        }
+        com.omniplayer.core.ui.ManagementSelectionActions(
+            selectedCount = selected.size,
+            onSelectAll = { selected = entries.map { it.source }.toSet() },
+            onClearSelection = { selected = emptySet() },
+            onDeleteSelected = { deleteData = kind == "\u4e0b\u8f7d"; confirm = true }
+        )
         if(kind=="收藏") TextButton(onClick={
             var added=0
             entries.filter { it.source in selected }.forEach { entry -> runCatching {

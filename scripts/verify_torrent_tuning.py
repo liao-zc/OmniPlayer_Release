@@ -13,7 +13,8 @@ assert 'File(context.filesDir, "torrent-session-state-${task.id}.bin.tmp")' in t
 assert "runCatching { it.delete() }" in tasks
 schedule = tasks.split("fun schedule()", 1)[1].split("private fun connectExplicitPeers", 1)[0]
 assert "var stateChanged = false" in schedule and "if (stateChanged) persist()" in schedule
-assert "FilledTonalButton(onClick = { entries = (entries + IptvSource" in live
-assert live.count(".height(44.dp)") >= 2
-assert live.count("containerColor = Color(0xFFDCEFEB), contentColor = iptvTeal") >= 2
-print("PASS: independent task limits, faster low-supply discovery, isolated session state, and compact light live-source buttons")
+actions = (root / "core/src/main/java/com/omniplayer/core/ui/OmniActions.kt").read_text(encoding="utf-8")
+assert "OmniActionButton(onClick = { entries = (entries + IptvSource" in live
+assert live.count("OmniActionButton(") >= 3
+assert "modifier = modifier.height(48.dp)" in actions and "RoundedCornerShape(12.dp)" in actions
+print("PASS: independent task limits, faster low-supply discovery, isolated session state, and shared live-source action buttons")

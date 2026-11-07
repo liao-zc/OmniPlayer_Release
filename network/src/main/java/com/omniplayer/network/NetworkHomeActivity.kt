@@ -1,5 +1,9 @@
 package com.omniplayer.network
 
+import com.omniplayer.core.ui.OmniBottomNavigation
+import com.omniplayer.core.ui.OmniNavigationItem
+import com.omniplayer.core.ui.OmniNavigationIcons
+
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -178,12 +182,12 @@ class NetworkHomeActivity : ComponentActivity() {
                         )
                     }
                     listRefresh.hashCode()
-                    NavigationBar(containerColor = Color.White) {
-                        NavigationBarItem(selected = tab == NetworkTab.Browse || tab == NetworkTab.Playlist, onClick = { tab = NetworkTab.Playlist; listRefresh++ }, icon = { Icon(Icons.Default.VideoLibrary, null) }, label = { Text("播放") })
-                        NavigationBarItem(selected = tab == NetworkTab.Tasks, onClick = { tab = NetworkTab.Tasks; listRefresh++ }, icon = { Icon(Icons.Default.Download, null) }, label = { Text("任务") })
-                        NavigationBarItem(selected = tab == NetworkTab.Favorites, onClick = { tab = NetworkTab.Favorites; listRefresh++ }, icon = { Icon(Icons.Default.Bookmarks, null) }, label = { Text("收藏") })
-                        NavigationBarItem(selected = tab == NetworkTab.History, onClick = { tab = NetworkTab.History; listRefresh++ }, icon = { Icon(Icons.Default.History, null) }, label = { Text("历史") })
-                    }
+                    OmniBottomNavigation(listOf(
+                        OmniNavigationItem("\u64ad\u653e", OmniNavigationIcons.Play, tab == NetworkTab.Browse || tab == NetworkTab.Playlist) { tab = NetworkTab.Playlist; listRefresh++ },
+                        OmniNavigationItem("\u4efb\u52a1", OmniNavigationIcons.Tasks, tab == NetworkTab.Tasks) { tab = NetworkTab.Tasks; listRefresh++ },
+                        OmniNavigationItem("\u6536\u85cf", OmniNavigationIcons.Favorites, tab == NetworkTab.Favorites) { tab = NetworkTab.Favorites; listRefresh++ },
+                        OmniNavigationItem("\u5386\u53f2", OmniNavigationIcons.History, tab == NetworkTab.History) { tab = NetworkTab.History; listRefresh++ }
+                    ))
                 }
                 if (showHistoryPicker) AlertDialog(
                     onDismissRequest = { showHistoryPicker = false }, title = { Text("搜索历史") },
@@ -264,7 +268,7 @@ class NetworkHomeActivity : ComponentActivity() {
 
 @Composable
 private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boolean, onPlay: () -> Unit, onDownload: () -> Unit, onFavorite: () -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
+    com.omniplayer.core.ui.OmniCard(Modifier.fillMaxWidth().clickable(onClick = onPlay), containerColor = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp)) {
                 NetworkPoster(video.poster, Modifier.fillMaxSize())
@@ -321,10 +325,17 @@ private fun NetworkManagementTab(
     val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.Favorites -> favorites; NetworkTab.History -> history; else -> emptyList() }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(when (tab) { NetworkTab.Playlist -> "播放列表"; NetworkTab.Tasks -> "下载任务"; NetworkTab.Favorites -> "我的收藏"; NetworkTab.History -> "播放历史"; else -> "网播" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { selected = when (tab) { NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> rows.map { it.id }.toSet(); NetworkTab.Tasks -> tasks.map { it.id }.toSet(); else -> emptySet() } }) { Text("全选") }
-            TextButton(onClick = { selected = emptySet() }) { Text("取消选择") }
-            TextButton(enabled = selected.isNotEmpty(), onClick = {
+            Text(when (tab) { NetworkTab.Playlist -> "\u64ad\u653e\u5217\u8868"; NetworkTab.Tasks -> "\u4e0b\u8f7d\u4efb\u52a1"; NetworkTab.Favorites -> "\u6211\u7684\u6536\u85cf"; NetworkTab.History -> "\u64ad\u653e\u5386\u53f2"; else -> "\u7f51\u64ad" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        }
+        com.omniplayer.core.ui.ManagementSelectionActions(
+            selectedCount = selected.size,
+            onSelectAll = { selected = when (tab) {
+                NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> rows.map { it.id }.toSet()
+                NetworkTab.Tasks -> tasks.map { it.id }.toSet()
+                else -> emptySet()
+            } },
+            onClearSelection = { selected = emptySet() },
+            onDeleteSelected = {
                 when (tab) {
                     NetworkTab.Playlist -> selected.forEach { onDeleteRecord(NetworkLibrary.PLAYLIST_KEY, it) }
                     NetworkTab.Favorites -> selected.forEach { onDeleteRecord(NetworkLibrary.FAVORITES_KEY, it) }
@@ -333,9 +344,9 @@ private fun NetworkManagementTab(
                     else -> Unit
                 }
                 selected = emptySet()
-            }) { Text("删除所选(${selected.size})") }
-            TextButton(onClick = { confirmClear = true }) { Text("清空") }
-        }
+            },
+            onClearAll = { confirmClear = true }
+        )
         when (tab) {
             NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(rows, key = { it.id }) { row ->

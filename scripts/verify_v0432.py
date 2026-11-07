@@ -32,9 +32,9 @@ check("V01 source-keyed last-successful playlist", "cachedPlaylist(context" in l
       "打开直播页不发刷新请求；显示最后一次成功解析的列表；只在用户刷新或切源时请求；请求失败后原列表不变。")
 check("V01 refresh failure preserves current channels", "channels = emptyList()" not in live[live.find("fun loadPlaylist"):live.find("DisposableEffect")],
       "手动刷新失败后，频道列表仍为刷新前最近一次成功的配置。")
-check("V02 in-app file browser navigation", "返回上级" in browser and "取消" in browser and "DeviceFileBrowserDialog" in settings,
+check("V02 in-app file browser navigation", "Text(\"\\u8fd4\\u56de\\u4e0a\\u7ea7\")" in browser and "Text(\"\\u53d6\\u6d88\")" in browser and "DeviceFileBrowserDialog" in settings,
       "目录浏览显示返回上级与取消；逐级返回只退一层；取消不改直播源配置。")
-check("V03 fullscreen controls auto-hide", "postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)" in player and "AUTO_HIDE_DELAY_MS = 5_000L" in source("magnet/src/main/java/com/omniplayer/magnet/player/FullscreenControlsPolicy.kt") and "overlay.visibility = View.GONE" in player and "overlay.visibility = View.VISIBLE" in player,
+check("V03 fullscreen controls auto-hide", "postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)" in player and "AUTO_HIDE_DELAY_MS = PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS" in source("magnet/src/main/java/com/omniplayer/magnet/player/FullscreenControlsPolicy.kt") and "FULLSCREEN_AUTO_HIDE_DELAY_MS = 5_000L" in source("core/src/main/java/com/omniplayer/core/media/PlaybackControlsPolicy.kt") and "overlay.visibility = View.GONE" in player and "overlay.visibility = View.VISIBLE" in player,
       "全屏控制条在停止操作5秒后隐藏；再次操作显示控制条并重新计时。")
 check("V04 operation icons distinct", "Icons.Default.PlayArrow" in tasks and "Icons.Default.Download" in tasks and "Icons.Default.Pause" not in tasks and "Color(0xFFE53935)" in tasks and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in tasks, "Play uses PlayArrow; both download states use the Download arrow; active is red, inactive is black; the button toggles pause/resume.")
 check("V05 four sortable task fields", all(label in sort_policy for label in ("NAME", "SIZE", "TIME", "SPEED")) and "descending" in sort_policy,

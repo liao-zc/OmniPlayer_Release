@@ -746,7 +746,7 @@ class PlayerActivity : ComponentActivity() {
     private fun cycleSpeed() {
         val values = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         speed = values[(values.indexOf(speed) + 1) % values.size]
-        player?.setPlaybackSpeed(speed)
+        player?.let { com.omniplayer.core.media.PlaybackCommands.setSpeed(it, speed) }
     }
     /** TC-043.1/TC-043.2: toggle immersive bounds without replacing the active player. */
     private fun changeFullscreen(enabled: Boolean) {

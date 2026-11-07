@@ -37,12 +37,13 @@ def check_page(page, count, first_title=""):
     return current
 
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+adb("reverse", "tcp:8899", "tcp:8899")
 adb("shell", "am", "force-stop", PACKAGE)
-prefs = '''<map><string name="search-name">分页测试</string><string name="search-url">http://10.0.2.2:8899/search?q=%s</string><string name="custom-name">分页测试</string><string name="custom-url">http://10.0.2.2:8899/search?q=%s</string></map>'''
+prefs = '''<map><string name="search-name">PageTest</string><string name="search-url">http://127.0.0.1:8899/search?q=%s</string><string name="custom-name">PageTest</string><string name="custom-url">http://127.0.0.1:8899/search?q=%s</string></map>'''
 Path("search-test-prefs.xml").write_text(prefs, encoding="utf-8")
 adb("push", "search-test-prefs.xml", "/data/local/tmp/search-test-prefs.xml")
 adb("shell", "run-as", PACKAGE, "sh", "-c", shlex.quote("mkdir -p shared_prefs; cat /data/local/tmp/search-test-prefs.xml > shared_prefs/player-settings.xml"))
-adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", shlex.quote("哪吒"), "--es", "test-engine", shlex.quote("分页测试"))
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", "nezha", "--es", "test-engine", "PageTest")
 checks=[]
 one=check_page(1,37,"nezha-p1-0.mkv")
 assert one.get("totalPages")==5, "Fixture should begin with stale source total five"

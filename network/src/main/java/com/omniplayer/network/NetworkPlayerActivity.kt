@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,7 +73,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         exoPlayer = player
         player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
-        player.seekTo(initialPosition)
+        com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
         player.playWhenReady = true
         NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         originalOrientation = requestedOrientation
@@ -90,6 +91,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var duration by remember { mutableLongStateOf(0L) }
                 var position by remember { mutableLongStateOf(initialPosition) }
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val density = LocalDensity.current.density
                 LaunchedEffect(Unit) {
                     while (true) {
                         delay(500)
@@ -101,7 +103,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(controlsVisible, player.isPlaying, fullScreen) {
-                    if (controlsVisible && player.isPlaying) { delay(4500); controlsVisible = false }
+                    if (controlsVisible && com.omniplayer.core.media.PlaybackControlsPolicy.shouldAutoHideVideo(player.isPlaying, floating = false)) {
+                        delay(com.omniplayer.core.media.PlaybackControlsPolicy.VIDEO_AUTO_HIDE_DELAY_MS)
+                        controlsVisible = false
+                    }
                 }
                 BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
                 val shownPosition = if (dragging) (position + (gestureDelta * duration / 450f).toLong()).coerceIn(0, duration.coerceAtLeast(0)) else position
@@ -114,15 +119,21 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         change.consume(); dragging = true; gestureDelta += amount
                                     }, onDragEnd = {
                                         if (dragging) {
-                                            val seek = (position + (gestureDelta * duration / size.width.coerceAtLeast(1)).toLong()).coerceIn(0, duration.coerceAtLeast(0))
-                                            player.seekTo(seek); position = seek
+                                            val seek = com.omniplayer.core.media.FullscreenPlaybackPolicy.seekForSwipe(
+                                                gestureDelta,
+                                                0f,
+                                                80f * density,
+                                                position,
+                                                duration
+                                            )
+                                            if (seek != null) position = com.omniplayer.core.media.PlaybackCommands.seekTo(player, seek.targetMs)
                                         }
                                         gestureDelta = 0f; dragging = false; controlsVisible = true
                                     }, onDragCancel = { gestureDelta = 0f; dragging = false })
                                 }
                                 .clickable {
                                     controlsVisible = true
-                                    if (player.isPlaying) player.pause() else player.play()
+                                    com.omniplayer.core.media.PlaybackCommands.toggle(player)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -140,18 +151,18 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 56.dp, end = 56.dp))
                                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "上一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
-                                    IconButton(onClick = { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }) { Icon(Icons.Default.FastRewind, "快退10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
-                                    IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(64.dp)) {
+                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.seekBy(player, -10_000) }) { Icon(Icons.Default.FastRewind, "快退10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.toggle(player) }, modifier = Modifier.size(64.dp)) {
                                         Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "播放暂停", tint = Color.White, modifier = Modifier.size(52.dp))
                                     }
-                                    IconButton(onClick = { player.seekTo((player.currentPosition + 10_000).coerceAtMost(duration)) }) { Icon(Icons.Default.FastForward, "快进10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.seekBy(player, 10_000) }) { Icon(Icons.Default.FastForward, "快进10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
                                     IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "下一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
                                 }
                                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xBB000000)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatTime(shownPosition), color = Color.White, style = MaterialTheme.typography.labelSmall)
                                     Slider(value = if (duration > 0) shownPosition.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
                                         onValueChange = { position = it.toLong(); dragging = true },
-                                        onValueChangeFinished = { player.seekTo(position); dragging = false; controlsVisible = true },
+                                        onValueChangeFinished = { com.omniplayer.core.media.PlaybackCommands.seekTo(player, position); dragging = false; controlsVisible = true },
                                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f).height(34.dp))
                                     Text(formatTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
                                 }
@@ -163,7 +174,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 Box {
                                     TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×") }
                                     DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                                        listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; player.setPlaybackSpeed(rate); speedMenu = false }) }
+                                        listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; com.omniplayer.core.media.PlaybackCommands.setSpeed(player, rate); speedMenu = false }) }
                                     }
                                 }
                                 IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }
@@ -178,7 +189,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                             Box {
                                 TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×", color = Color.White) }
                                 DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; player.setPlaybackSpeed(rate); speedMenu = false }) }
+                                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; com.omniplayer.core.media.PlaybackCommands.setSpeed(player, rate); speedMenu = false }) }
                                 }
                             }
                             IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }

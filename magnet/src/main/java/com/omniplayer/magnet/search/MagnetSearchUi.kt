@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -174,7 +173,6 @@ fun SearchResultsScreen(
     onParse: (MagnetResult) -> Unit, onDownload: (MagnetResult) -> Unit
 ) {
     val context = LocalContext.current
-    var sortMenu by remember { mutableStateOf(false) }
     var sortMode by remember(keyword, engine) { mutableStateOf("匹配度") }
     var sortDescending by remember(keyword, engine) { mutableStateOf(true) }
     var jumpDialog by remember { mutableStateOf(false) }
@@ -188,7 +186,7 @@ fun SearchResultsScreen(
             "大小" -> compareBy<MagnetResult> { it.bytes }.thenBy { it.title }
             else -> compareBy<MagnetResult> { item -> keyword.lowercase().split(' ').count { word -> word.isNotBlank() && item.title.lowercase().contains(word) } }.thenBy { it.title }
         }
-        (if (sortDescending) results.sortedWith(comparator.reversed()) else results.sortedWith(comparator))
+        com.omniplayer.core.ui.SharedSortPolicy.sort(results, comparator, sortDescending)
     }
     val visibleResults = sortedResults.distinctBy { magnetIdentity(it.magnet) }
     val canGoPrevious = page > 1
@@ -199,14 +197,13 @@ fun SearchResultsScreen(
             IconButton(onClick = onPrevious, enabled = canGoPrevious, modifier = Modifier.size(48.dp).semantics { contentDescription = "上一页" }) { Icon(Icons.Default.KeyboardArrowLeft, "上一页") }
             Text(if (totalPages > 0) "第 $page / $totalPages 页" else "第 $page 页", style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { jumpPage = ""; jumpError = ""; jumpDialog = true }.semantics { contentDescription = "跳转结果页；当前第 $page 页，共 $totalPages 页" })
-            Box {
-                IconButton(onClick = { sortMenu = true }, modifier = Modifier.semantics { contentDescription = "排序：$sortMode ${if (sortDescending) "降序" else "升序"}" }) { Icon(Icons.Default.Sort, "排序") }
-                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                    listOf("匹配度", "时间", "热度", "大小").forEach { option -> DropdownMenuItem(
-                        text = { Text(if (sortMode == option) "✓ $option ${if (sortDescending) "↓" else "↑"}" else option) },
-                        onClick = { if (sortMode == option) sortDescending = !sortDescending else { sortMode = option; sortDescending = true }; sortMenu = false }) }
-                }
-            }
+            com.omniplayer.core.ui.SharedSortMenu(
+                options = listOf("\u5339\u914d\u5ea6", "\u65f6\u95f4", "\u70ed\u5ea6", "\u5927\u5c0f"),
+                selected = sortMode,
+                descending = sortDescending,
+                descriptionPrefix = "\u6392\u5e8f\uff1a",
+                onSelect = { field, isDescending -> sortMode = field; sortDescending = isDescending }
+            )
             IconButton(onClick = onNext, enabled = canGoNext, modifier = Modifier.size(48.dp).semantics { contentDescription = "下一页" }) { Icon(Icons.Default.ArrowForward, "下一页") }
         }
         if (state == "loading" || message == "搜索中") LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -253,7 +250,7 @@ private fun parsePublishedDate(value: String): Long = runCatching {
 private fun MagnetResultCard(item: MagnetResult, onParse: (MagnetResult) -> Unit, onDownload: (MagnetResult) -> Unit) {
     val c=androidx.compose.ui.platform.LocalContext.current
     val textStyle=MaterialTheme.typography.bodyMedium.copy(fontSize=(14*DisplaySettings.scale(c)).sp,lineHeight=(16.8f*DisplaySettings.scale(c)).sp,color=Color(0xFF333333))
-    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White)) {
+    com.omniplayer.core.ui.OmniCard(Modifier.fillMaxWidth(), containerColor = Color.White) {
         Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             Text("${item.title.ifBlank { "待获取文件名" }} · ${item.format.ifBlank { detectResourceFormat(item.title, item.magnet).ifBlank { "格式待解析" } }}",style=textStyle)
             Text("${item.sizeText.ifBlank { if(item.bytes>0) formatLibraryBytes(item.bytes) else "大小 —" }} · ${item.format.ifBlank { detectResourceFormat(item.title, item.magnet).ifBlank { "格式 —" } }} · ${item.publishedAt.ifBlank { "时间 —" }} · ${if (item.fileCount > 0) "${item.fileCount} 个文件" else "文件数 —"} · ${item.heat.takeIf { it.isNotBlank() }?.let { "热度 $it" } ?: "热度 —"}",style=textStyle)

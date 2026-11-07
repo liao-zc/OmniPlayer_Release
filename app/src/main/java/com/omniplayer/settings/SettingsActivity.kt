@@ -1,4 +1,9 @@
 package com.omniplayer.settings
+
+import com.omniplayer.core.ui.OmniActionButton
+
+import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
+import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.*
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
@@ -102,18 +107,6 @@ class SettingsActivity : ComponentActivity() {
                 var fontRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var fontPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var importedFontFace by remember { mutableStateOf<String?>(null) }
-                BackHandler(enabled = showFolderChooser) {
-                    val current = java.io.File(folderPath).canonicalFile
-                    val root = java.io.File(folderRoot).canonicalFile
-                    val parent = current.parentFile
-                    if (current != root && parent != null && parent.path.startsWith(root.path)) folderPath = parent.absolutePath else showFolderChooser = false
-                }
-                BackHandler(enabled = showFontChooser) {
-                    val current = java.io.File(fontPath).canonicalFile
-                    val root = java.io.File(fontRoot).canonicalFile
-                    val parent = current.parentFile
-                    if (current != root && parent != null && parent.path.startsWith(root.path)) fontPath = parent.absolutePath else showFontChooser = false
-                }
                 var updateDownloadPercent by remember { mutableStateOf<Int?>(null) }
                 var updateDownloadDetail by remember { mutableStateOf("") }
                 var deferInstallPrompt by remember { mutableStateOf(false) }
@@ -244,7 +237,7 @@ class SettingsActivity : ComponentActivity() {
                         "magnet" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("存储位置", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(download, { download = it }, label = { Text("下载目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下载目录输入框" })
-                            OutlinedButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
+                            OmniActionButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
                             if (showDirectoryPickerPrompt) AlertDialog(
                                 onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
@@ -253,49 +246,29 @@ class SettingsActivity : ComponentActivity() {
                                 confirmButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; folderRoot = Environment.getExternalStorageDirectory().canonicalPath; val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }; folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot; showFolderChooser = true }) { Text("开始浏览") } },
                                 dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directorySelected = null }) { Text("取消并返回") } }
                             )
-                            if (showFolderChooser) {
-                                val currentDir = java.io.File(folderPath)
-                                val rootDir = java.io.File(folderRoot).canonicalFile
-                                val canonicalDir = runCatching { currentDir.canonicalFile }.getOrDefault(rootDir)
-                                val parentDir = canonicalDir.parentFile
-                                val canGoUp = canonicalDir != rootDir && parentDir != null && parentDir.path.startsWith(rootDir.path)
-                                val directories = remember(folderPath, showFolderChooser) { currentDir.listFiles().orEmpty().filter { it.isDirectory && it.canRead() && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } }
-                                Dialog(onDismissRequest = { showFolderChooser = false; directorySelected = null }) {
-                                    Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
-                                            Text("选择${folderTarget}文件夹", style = MaterialTheme.typography.titleLarge)
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                TextButton(enabled = canGoUp, onClick = { folderPath = parentDir!!.absolutePath }) { Text("‹ 返回上级") }
-                                                TextButton(onClick = { showFolderChooser = false; directorySelected = null }) { Text("取消") }
-                                            }
-                                            Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                                                items(directories, key = { it.absolutePath }) { directory ->
-                                                    TextButton(onClick = { folderPath = directory.absolutePath }, modifier = Modifier.fillMaxWidth()) {
-                                                        Text("📁 ${directory.name}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
-                                                    }
-                                                }
-                                            }
-                                            Button(onClick = {
-                                                runCatching { SettingsStore.validateRoot(folderPath) }
-                                                    .onSuccess { directorySelected?.invoke(it.absolutePath); directorySelected = null; showFolderChooser = false }
-                                                    .onFailure { directoryMessage = "目录不可用：${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
-                                            }, modifier = Modifier.fillMaxWidth()) { Text("选择此文件夹") }
-                                        }
-                                    }
+                            if (showFolderChooser) DeviceDirectoryBrowserDialog(
+                                title = "选择${folderTarget}文件夹",
+                                initialDirectory = java.io.File(folderPath),
+                                navigationRoot = java.io.File(folderRoot),
+                                onDismiss = { showFolderChooser = false; directorySelected = null },
+                                onSelected = { selected ->
+                                    runCatching { SettingsStore.validateRoot(selected.absolutePath) }
+                                        .onSuccess { directorySelected?.invoke(it.absolutePath); directorySelected = null; showFolderChooser = false }
+                                        .onFailure { directoryMessage = "目录不可用：${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
                                 }
-                            }
+                            )
+
                             Text("最大任务数", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–8）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Text("默认搜索引擎", style = MaterialTheme.typography.titleMedium)
                             Box {
-                                OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("默认搜索引擎：$engine") }
+                                OmniActionButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("默认搜索引擎：$engine") }
                                 DropdownMenu(menu, { menu = false }) {
                                     providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = { engine = provider.name; menu = false }) }
                                 }
                             }
-                            OutlinedButton(onClick = { startActivity(Intent(this@SettingsActivity, SearchEngineSettingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("编辑 / 删除搜索引擎（${providers.size}/10）") }
-                            Button(onClick = {
+                            OmniActionButton(onClick = { startActivity(Intent(this@SettingsActivity, SearchEngineSettingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("编辑 / 删除搜索引擎（${providers.size}/10）") }
+                            OmniActionButton(onClick = {
                                 runCatching {
                                     val d = SettingsStore.validateRoot(download)
                                     val md = downloads.toInt()
@@ -312,39 +285,19 @@ class SettingsActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (showFontChooser) {
-                    val root = java.io.File(fontRoot).canonicalFile
-                    val current = runCatching { java.io.File(fontPath).canonicalFile }.getOrDefault(root)
-                    val parent = current.parentFile
-                    val canGoUp = current != root && parent != null && parent.path.startsWith(root.path)
-                    val entries = remember(fontPath, showFontChooser) { current.listFiles().orEmpty().filter { it.canRead() && !it.name.startsWith(".") }.sortedWith(compareBy<java.io.File> { !it.isDirectory }.thenBy { it.name.lowercase() }) }
-                    Dialog(onDismissRequest = { showFontChooser = false }) {
-                        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(16.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { if (canGoUp) fontPath = parent!!.absolutePath else showFontChooser = false }) {
-                                        Icon(Icons.Default.ArrowBack, if (canGoUp) "返回上级文件夹" else "返回字体设置")
-                                    }
-                                    Text("选择字体文件", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { showFontChooser = false }) { Text("取消") }
-                                }
-                                Text(current.absolutePath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                                    items(entries, key = { it.absolutePath }) { entry ->
-                                        val fontFile = entry.isFile && entry.extension.lowercase() in setOf("ttf", "otf")
-                                        if (entry.isDirectory || fontFile) TextButton(onClick = {
-                                            if (entry.isDirectory) fontPath = entry.absolutePath
-                                            else if (importCustomFont(entry)) { importedFontFace = "自定义"; showFontChooser = false }
-                                        }, modifier = Modifier.fillMaxWidth()) {
-                                            Text(if (entry.isDirectory) "📁 ${entry.name}" else "Aa  ${entry.name}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
-                                        }
-                                    }
-                                }
-                                Text("仅显示 TTF / OTF 字体文件。", style = MaterialTheme.typography.bodySmall)
-                            }
+                if (showFontChooser) DeviceFileBrowserDialog(
+                    title = "选择字体文件",
+                    extensions = setOf("ttf", "otf"),
+                    initialDirectory = java.io.File(fontPath),
+                    navigationRoot = java.io.File(fontRoot),
+                    onDismiss = { showFontChooser = false },
+                    onSelected = { fontFile ->
+                        if (importCustomFont(fontFile)) {
+                            importedFontFace = "自定义"
+                            showFontChooser = false
                         }
                     }
-                }
+                )
             }
         }
         lifecycleScope.launch {

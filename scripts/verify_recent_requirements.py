@@ -14,8 +14,8 @@ live_player = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActi
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
 
 checks = {
-    "magnet bottom tabs are exactly playback, tasks, favorites, history": all(token in main for token in ('label = { Text("播放") }', 'label = { Text("任务") }', 'label = { Text("收藏") }', 'label = { Text("历史") }')) and main.index('label = { Text("播放") }') < main.index('label = { Text("任务") }') < main.index('label = { Text("收藏") }') < main.index('label = { Text("历史") }'),
-    "history is reachable from the bottom tab and not embedded in playback screen": 'NavigationBarItem(selected = selectedTab == "历史"' in main and 'TextButton(onClick={selectedTab="历史"})' not in main,
+    "magnet bottom tabs are playback, tasks, favorites, history via the shared navigation": all(token in main for token in ("OmniBottomNavigation", r'OmniNavigationItem("\u64ad\u653e"', r'OmniNavigationItem("\u4efb\u52a1"', r'OmniNavigationItem("\u6536\u85cf"', r'OmniNavigationItem("\u5386\u53f2"')) and main.index(r'OmniNavigationItem("\u64ad\u653e"') < main.index(r'OmniNavigationItem("\u4efb\u52a1"') < main.index(r'OmniNavigationItem("\u6536\u85cf"') < main.index(r'OmniNavigationItem("\u5386\u53f2"'),
+    "history is reachable from the shared bottom tab and not embedded in playback": r'OmniNavigationItem("\u5386\u53f2"' in main and r'selectedTab = "\u5386\u53f2"' in main and 'TextButton(onClick={selectedTab="???"})' not in main,
     "search actions are ordered search, history, settings menu": search.index('IconButton(onClick = onSearch') < search.index('IconButton(onClick = { historyMenu = true') < search.index('IconButton(onClick = { onEngineMenu(true)'),
     "magnet settings opens the shared settings category menu": '.putExtra("section", "menu")' in main,
     "magnet settings uses the current gear action and black player icon": 'Icon(Icons.Default.Settings, contentDescription = "磁播设置")' in main and 'Icon(Icons.Default.Settings, "设置", tint = Color.Black)' in player,
