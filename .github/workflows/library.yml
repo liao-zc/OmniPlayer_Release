@@ -73,6 +73,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@v3
+        if: ${{ !inputs.local_build }}
         with: {packages: platform-tools}
       - name: Install Android SDK packages on hosted Linux
         if: ${{ !inputs.local_build }}

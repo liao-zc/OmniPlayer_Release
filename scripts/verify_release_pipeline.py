@@ -14,6 +14,7 @@ checks = {
     "mirror release reuses the same built ABI APK set": 'release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release' in workflow,
     "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in workflow,
     "locally validated releases run the package workflow on the local Windows runner": 'fromJSON(\'["self-hosted","Windows","X64","omniplayer-release"]\')' in workflow and "ensure_local_release_runner.ps1" in runner,
+    "local Windows builds reuse their installed Android SDK instead of downloading setup-android tools": "uses: android-actions/setup-android@v3\n        if: ${{ !inputs.local_build }}" in workflow and "Install Android SDK packages on local Windows" in workflow,
     "local runner uses encrypted Actions signing secrets without exporting the key": "FMP_KEYSTORE_B64" in workflow and "WriteAllBytes($keystore" in workflow and "registration-token" in local_runner,
     "locally built packages are retained in the project dist directory": "OMNIPLAYER_LOCAL_RELEASE_OUTPUT" in workflow and "Join-Path $repositoryRoot 'dist'" in local_runner,
     "normal local release flow does not download APKs after publishing": "scripts/mirror_release.ps1 -Version $version" not in runner and "remote download" not in runner,
