@@ -7,7 +7,7 @@
 </head>
 <body>
   <h1>OmniPlayer 发布配置</h1>
-  <p>本地全量 CI 通过后，发布脚本会自动安装并启动这台电脑的专用 Windows runner。runner 可用时，会使用主仓加密保存的签名密钥在本机编译 APK，再把同一批产物直接发布到主仓和 <code>liao-zc/OmniPlayer_Release</code>，并将 APK 保存在本地项目的 <code>dist/v版本号</code>。runner 因网络或设备状态不可用时，保留远程构建回退；APK 从构建端直接发布到两个仓，不会下载回本机。</p>
+  <p>本地全量 CI 通过后，发布脚本会自动安装并启动这台电脑的专用 Windows runner。runner 可用时，会使用主仓加密保存的签名密钥在本机编译 APK，再把同一批产物直接发布到主仓和 <code>liao-zc/OmniPlayer_Release</code>，并将 APK 保存在本地项目的 <code>dist/v版本号</code>。runner 因网络或设备状态不可用时，发布会停止，不会悄悄改成远程构建；旧的远程构建模式仍可显式选择。</p>
   <h2>当前密钥配置</h2>
   <ul>
     <li>主仓 Actions 已配置 <code>FMP_KEYSTORE_B64</code> 与 <code>FMP_STORE_PASSWORD</code>，供稳定签名构建使用。</li>
@@ -19,7 +19,7 @@
     <li>本地全量 CI 通过后，将源码同步到主仓的 <code>main</code> 与 <code>omni-sync-main</code>。</li>
     <li>本机 runner 在项目 checkout 中构建并签名四种 ABI APK，校验架构与 SHA-256，并复制到本地 <code>dist/v版本号</code>。</li>
     <li>主仓 Release 工作流上传本地构建资产；配置了 <code>OMNIPLAYER_RELEASE_TOKEN</code> 时，紧接着把完全相同的 APK、SHA-256 清单和大小清单发布到 <code>OmniPlayer_Release</code>。</li>
-    <li>旧的主仓单仓发布模式仍可用：未配置镜像密钥时，只发布到主仓；本机 runner 不可用时，远程构建结果直接发布，不会从 Release 下载 APK 回本机。</li>
+    <li>旧的主仓单仓发布模式仍可用：未配置镜像密钥时，只发布到主仓。需要兼容旧远程构建时可显式使用 <code>-RemoteBuild</code>；正常本地发布不会从 Release 下载 APK 回本机。</li>
   </ol>
   <p>不要把签名密钥或访问令牌写入源码、提交记录或报告。旧的主仓单仓发布方式继续可用；双仓发布复用同一构建产物。</p>
 </body>

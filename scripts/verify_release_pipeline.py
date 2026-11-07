@@ -17,6 +17,7 @@ checks = {
     "local runner uses encrypted Actions signing secrets without exporting the key": "FMP_KEYSTORE_B64" in workflow and "WriteAllBytes($keystore" in workflow and "registration-token" in local_runner,
     "locally built packages are retained in the project dist directory": "OMNIPLAYER_LOCAL_RELEASE_OUTPUT" in workflow and "Join-Path $repositoryRoot 'dist'" in local_runner,
     "normal local release flow does not download APKs after publishing": "scripts/mirror_release.ps1 -Version $version" not in runner and "remote download" not in runner,
+    "local runner failure stops release unless old remote mode is explicitly selected": "[switch]$RemoteBuild" in runner and "no remote APK was downloaded" in runner and "if ($RemoteBuild)" in runner,
     "already matching mirror assets bypass transfer": "already contains the same validated assets" in mirror and "sourceAsset.digest -ne $mirrorAsset.digest" in mirror,
     "mirror validates all six assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror,
     "release-pipeline regression check runs locally and in GitHub audit": "scripts/verify_release_pipeline.py" in runner and "python3 scripts/verify_release_pipeline.py" in workflow,
