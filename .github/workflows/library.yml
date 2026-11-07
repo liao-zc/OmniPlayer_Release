@@ -40,7 +40,6 @@ jobs:
       - name: Verify local source matches the requested release commit
         if: ${{ inputs.local_build }}
         shell: powershell
-        working-directory: ${{ env.OMNIPLAYER_LOCAL_RELEASE_SOURCE }}
         run: |
           $actual = (git rev-parse HEAD).Trim()
           if ($actual -ne $env:GITHUB_SHA) { throw "Local source $actual does not match requested commit $env:GITHUB_SHA." }
@@ -91,7 +90,6 @@ jobs:
       - name: Install Android SDK packages on local Windows
         if: ${{ inputs.local_build }}
         shell: powershell
-        working-directory: ${{ env.OMNIPLAYER_LOCAL_RELEASE_SOURCE }}
         run: |
           $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
@@ -112,7 +110,6 @@ jobs:
       - name: Load stable app signing key on local Windows runner
         if: ${{ inputs.local_build }}
         shell: powershell
-        working-directory: ${{ env.OMNIPLAYER_LOCAL_RELEASE_SOURCE }}
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
@@ -180,11 +177,9 @@ jobs:
           cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}
-        working-directory: ${{ env.OMNIPLAYER_LOCAL_RELEASE_SOURCE }}
         run: echo 'Local full CI passed; this job only builds signed ABI packages and publishes releases.' >> "$GITHUB_STEP_SUMMARY"
       - name: Publish validated APK to GitHub Releases
         if: ${{ inputs.publish_release && success() }}
-        working-directory: ${{ inputs.local_build && env.OMNIPLAYER_LOCAL_RELEASE_SOURCE || format('{0}/release-work', github.workspace) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -258,8 +253,8 @@ jobs:
             *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
           esac
           printf '%s' "$NOTES" > release-assets/release-notes.txt
-          if [ "${{ inputs.local_build }}" = "true" ] && [ -n "$OMNIPLAYER_LOCAL_RELEASE_OUTPUT" ]; then
-            LOCAL_RELEASE_DIR="$OMNIPLAYER_LOCAL_RELEASE_OUTPUT/v$VERSION"
+          if [ "${{ inputs.local_build }}" = "true" ]; then
+            LOCAL_RELEASE_DIR="$GITHUB_WORKSPACE/release-work/dist/v$VERSION"
             mkdir -p "$LOCAL_RELEASE_DIR"
             cp release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt "$LOCAL_RELEASE_DIR/"
             echo "Locally built APKs retained in $LOCAL_RELEASE_DIR." >> "$GITHUB_STEP_SUMMARY"
@@ -269,7 +264,6 @@ jobs:
           echo "Published split APKs to ${TAG}; native payload was limited to each target ABI." >> "$GITHUB_STEP_SUMMARY"
       - name: Publish the same signed APKs to the public release repository
         if: ${{ inputs.publish_release && success() }}
-        working-directory: ${{ inputs.local_build && env.OMNIPLAYER_LOCAL_RELEASE_SOURCE || format('{0}/release-work', github.workspace) }}
         env:
           OMNIPLAYER_RELEASE_TOKEN: ${{ secrets.OMNIPLAYER_RELEASE_TOKEN }}
         run: |

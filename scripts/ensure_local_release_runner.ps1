@@ -9,7 +9,21 @@ $runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
 $runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
 $repositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT = Join-Path $repositoryRoot 'dist'
-$env:OMNIPLAYER_LOCAL_RELEASE_SOURCE = $repositoryRoot
+$branch = (& git -C $repositoryRoot branch --show-current).Trim()
+if (-not $branch) { throw 'A named local source branch is required.' }
+$runnerWorkspace = Join-Path $runnerRoot '_work\OmniPlayer\OmniPlayer'
+$releaseCheckout = Join-Path $runnerWorkspace 'release-work'
+New-Item -ItemType Directory -Path $runnerWorkspace -Force | Out-Null
+if (Test-Path -LiteralPath $releaseCheckout) {
+    $workspaceFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $runnerWorkspace).Path).TrimEnd('\') + '\'
+    $checkoutFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $releaseCheckout).Path)
+    if (-not $checkoutFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $checkoutFull) -ne 'release-work') {
+        throw "Refusing to replace an unexpected local runner path: $checkoutFull"
+    }
+    Remove-Item -LiteralPath $checkoutFull -Recurse -Force
+}
+& git clone --shared --branch $branch $repositoryRoot $releaseCheckout
+if ($LASTEXITCODE -ne 0) { throw 'Could not seed the local release workspace from the validated source checkout.' }
 
 function Get-RegisteredRunner {
     $all = & gh api "repos/$repository/actions/runners" --jq '.runners[] | [.name,.status,.busy] | @tsv' 2>$null
