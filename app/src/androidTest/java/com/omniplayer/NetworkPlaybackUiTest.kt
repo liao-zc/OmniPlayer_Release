@@ -9,13 +9,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkSites
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NetworkPlaybackUiTest {
-    @Test fun networkTabsAndSettingsRemainAccessibleOnPortraitPhone() {
+    @Test fun networkTabsWorkAndWebsiteSelectorOmitsDuplicateSettingsEntry() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
@@ -31,6 +32,11 @@ class NetworkPlaybackUiTest {
             ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             ui.waitForIdle(500, 5000)
             clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
+            ui.waitForIdle(500, 5000)
+            ui.waitForIdle(250, 3000)
+            assertNull("Network settings are not duplicated in the website selector", findNode(ui.rootInActiveWindow, "\u7f51\u64ad\u8bbe\u7f6e"))
+            val selectedSiteLabel = "✓ ${NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name}"
+            assertNotNull("Website selector exposes configured websites", awaitNode(ui, selectedSiteLabel))
             clickNode(ui, "\u817e\u8baf\u89c6\u9891")
             assertTrue("Selected website is persisted", NetworkSites.selected(context) == "tencent")
             assertNotNull("Play navigation is visible", awaitNode(ui, "播放"))
@@ -47,15 +53,6 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "收藏")
             assertNotNull("Favorites list opens", awaitNode(ui, "我的收藏"))
 
-            clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
-            clickNode(ui, "\u7f51\u64ad\u8bbe\u7f6e")
-            clickNode(ui, "网播设置")
-            assertNotNull("Settings page title is the short requested label", awaitNode(ui, "网播设置"))
-            assertNotNull("Add website action is visible", awaitNode(ui, "添加视频网站"))
-            assertNotNull("Delete website action is visible", awaitNode(ui, "删除视频网站"))
-            assertNotNull("Download directory control is visible", awaitNode(ui, "选择下载文件夹"))
-            val expectedPath = NetworkSites.downloadPath(context)
-            assertTrue("Actual Android/data download path is displayed", expectedPath.endsWith("/Android/data/com.OmniPlayer/files/Downloads") || awaitNode(ui, expectedPath) != null)
         } finally {
             scenario.close()
         }

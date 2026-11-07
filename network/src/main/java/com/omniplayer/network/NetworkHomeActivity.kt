@@ -128,11 +128,6 @@ class NetworkHomeActivity : ComponentActivity() {
                                         showSearchActions = false
                                     })
                                 }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text("\u7f51\u64ad\u8bbe\u7f6e") }, onClick = {
-                                    showSearchActions = false
-                                    startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java))
-                                })
                             }
                         }
                     }

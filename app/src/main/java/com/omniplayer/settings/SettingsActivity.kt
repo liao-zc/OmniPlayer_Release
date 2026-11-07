@@ -244,7 +244,7 @@ class SettingsActivity : ComponentActivity() {
                         "magnet" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("存储位置", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(download, { download = it }, label = { Text("下载目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下载目录输入框" })
-                            OutlinedButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载目录…") }
+                            OutlinedButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
                             if (showDirectoryPickerPrompt) AlertDialog(
                                 onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },

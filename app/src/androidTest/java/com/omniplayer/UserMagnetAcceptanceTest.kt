@@ -1,4 +1,4 @@
-﻿package com.omniplayer
+package com.omniplayer
 
 import android.content.Intent
 import android.util.Log
@@ -34,8 +34,8 @@ class UserMagnetAcceptanceTest {
         var firstFrameAt = 0L
         var firstProgressAt = 0L
         var firstPosition = 0L
-        var fallbackObservedAt = 0L
-        var fallbackInitialBytes = 0L
+        var firstFrameDownloadedBytes = -1L
+        var firstFrameFileSize = -1L
         // Slow but live public swarms can need well beyond 12 minutes to verify
         // every 8 MiB piece before the local full-playback portion can begin.
         val deadline = System.currentTimeMillis() + if (requireFullPlayback) 45 * 60_000L else 6 * 60_000L
@@ -47,6 +47,16 @@ class UserMagnetAcceptanceTest {
                     if (firstFrameAt == 0L) {
                         firstFrameAt = System.currentTimeMillis()
                         firstPosition = last.optLong("position")
+                        val selectedIndex = last.optInt("currentFile", -1)
+                        val rows = last.optJSONArray("files")
+                        if (rows != null) for (index in 0 until rows.length()) {
+                            val row = rows.optJSONObject(index) ?: continue
+                            if (row.optInt("index", -2) == selectedIndex) {
+                                firstFrameDownloadedBytes = row.optLong("done", -1L)
+                                firstFrameFileSize = row.optLong("size", -1L)
+                                break
+                            }
+                        }
                     }
                     val position = last.optLong("position")
                     val duration = last.optLong("duration")
@@ -55,20 +65,6 @@ class UserMagnetAcceptanceTest {
                         firstProgressAt = System.currentTimeMillis()
                         break
                     }
-                }
-                if (!requireFullPlayback && last.optBoolean("aviWaitForCompletion") && last.optLong("payloadBytes") > 0L &&
-                    last.optInt("aviPayloadBytesPerSecond") > 0 &&
-                    listOf("失败", "错误", "error", "exception").none { last.optString("playerError").contains(it, ignoreCase = true) }) {
-                    if (fallbackObservedAt == 0L) {
-                        fallbackObservedAt = System.currentTimeMillis()
-                        fallbackInitialBytes = last.optLong("payloadBytes")
-                    } else if (System.currentTimeMillis() - fallbackObservedAt >= 10_000L && last.optLong("payloadBytes") > fallbackInitialBytes) {
-                        firstProgressAt = System.currentTimeMillis()
-                        break
-                    }
-                } else {
-                    fallbackObservedAt = 0L
-                    fallbackInitialBytes = 0L
                 }
                 Thread.sleep(1_000L)
             }
@@ -98,7 +94,8 @@ class UserMagnetAcceptanceTest {
                 .put("playbackMs", last.optLong("playbackMilliseconds"))
                 .put("rebufferCount", last.optInt("rebufferCount"))
                 .put("downloadedBytes", last.optLong("downloaded"))
-                .put("safeAviDownloadFallback", last.optBoolean("aviWaitForCompletion"))
+                .put("firstFrameDownloadedBytes", firstFrameDownloadedBytes)
+                .put("firstFrameFileSize", firstFrameFileSize)
                 .put("playerError", last.optString("playerError"))
                 .put("playerDebug", last.optJSONObject("playerDebug") ?: JSONObject())
                 .toString())
@@ -106,8 +103,13 @@ class UserMagnetAcceptanceTest {
             assertTrue("torrent metadata/file list was not resolved: $last", metadataSeen)
             val videoFiles = last.optJSONArray("files")
             assertTrue("resolved metadata has no video file: $last", videoFiles != null && (0 until videoFiles.length()).any { videoFiles.getJSONObject(it).optString("path").substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "rmvb", "rm", "ogv", "m2ts", "divx") })
-            val safeAviFallback = !requireFullPlayback && last.optBoolean("aviWaitForCompletion") && firstProgressAt > 0L
-            assertTrue("no video frame or safe low-throughput AVI download fallback was produced: $last", firstFrameAt > 0L || safeAviFallback)
+            assertTrue("no video frame was produced: $last", firstFrameAt > 0L)
+            val selectedPath = videoFiles!!.let { rows -> (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                .firstOrNull { it.optInt("index", -2) == last.optInt("currentFile", -1) }?.optString("path").orEmpty() }
+            if (!requireFullPlayback && selectedPath.substringAfterLast('.', "").lowercase() in setOf("avi", "divx")) {
+                assertTrue("AVI must render its first frame before the selected file fully downloads: $last",
+                    firstFrameDownloadedBytes in 0 until firstFrameFileSize)
+            }
             if (requireFullPlayback) {
                 val duration = last.optLong("duration")
                 val position = last.optLong("position")
@@ -115,7 +117,7 @@ class UserMagnetAcceptanceTest {
                 val bufferingTransitions = last.optJSONObject("playerDebug")?.optInt("vlcBufferingTransitions", 0) ?: 0
                 assertTrue("full AVI playback repeatedly rebuffered ($bufferingTransitions transitions): $last", bufferingTransitions <= 3)
                 last.put("fullPlaybackVerified", true)
-            } else if (!safeAviFallback) {
+            } else {
                 assertTrue("video playback position did not advance 15 seconds: $last", firstProgressAt > 0L)
             }
         } finally {

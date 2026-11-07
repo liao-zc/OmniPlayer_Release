@@ -108,7 +108,7 @@ object LibraryStore {
             if (id != null) runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull() == id
             else canonicalTorrentSource(entry.source) == canonical
         }
-        rows.add(0, LibraryEntry(title.ifBlank { "磁力解析结果" }, canonical, "已收藏解析结果", favoriteScope = "torrent"))
+        rows.add(0, LibraryEntry(title.trim().ifBlank { "磁力解析结果" }, canonical, "已收藏解析结果", favoriteScope = "torrent"))
         write(context, FAVORITES, rows)
     }
 

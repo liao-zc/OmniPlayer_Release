@@ -45,6 +45,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -150,6 +151,8 @@ class PlayerActivity : ComponentActivity() {
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
                 var torrentFavorite by remember(current) { mutableStateOf(current?.let { LibraryStore.isTorrentFavorite(this, it.source) } == true) }
+                var showTorrentFavoriteDialog by remember { mutableStateOf(false) }
+                var torrentFavoriteName by remember(current) { mutableStateOf(current?.title.orEmpty()) }
                 var fileDialog by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
@@ -195,21 +198,24 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                 }
                                 val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null
-                                val aviDuration = requestedVideo?.let { MediaFacts.read(this@PlayerActivity, StoredVideos.fileSource(current, it)).first } ?: 0L
-                                val waitForAviCompletion = requestedVideo?.let { candidate ->
-                                    CachePlaybackPolicy.waitForAviDownloadToFinish(
-                                        candidate.path, candidate.size, aviDuration, current.payloadRate,
-                                        completeLocalFile?.index == candidate.index
-                                    )
-                                } == true
+                                val isAvi = requestedVideo?.path?.substringAfterLast('.', "")?.lowercase() in setOf("avi", "divx")
+                                val firstStreamPieceVerified = isAvi && synchronized(current.nativeLock) {
+                                    current.handle?.takeIf { it.isValid }?.let { handle ->
+                                        current.streamRangeStart >= 0 && handle.havePiece(current.streamRangeStart)
+                                    } == true
+                                }
+                                val waitForAviFirstPiece = isAvi && !CachePlaybackPolicy.canStartAviStream(
+                                    metadataAvailable = current.files.isNotEmpty(),
+                                    firstPieceVerified = firstStreamPieceVerified,
+                                    completeLocalCopyExists = completeLocalFile?.index == requestedVideo?.index
+                                )
                                 if (attached && requested && requestedVideo != null && !current.streaming && completeLocalFile == null) {
-                                    // Keep the torrent downloading even when measured swarm throughput
-                                    // cannot sustain AVI playback; start from the verified local copy later.
+                                    // Start streaming AVI as soon as its first startup piece is verified.
                                     TorrentTasks.playFile(current, requestedVideo.index)
                                 }
-                                if (waitForAviCompletion && player == null) {
-                                    playerMessage = "AVI 供片速度不足以连续播放，正在完成下载；完成后将自动从本地播放"
-                                } else if (playerMessage.startsWith("AVI 供片速度不足以连续播放")) {
+                                if (waitForAviFirstPiece && player == null) {
+                                    playerMessage = "AVI 正在等待首个有效分片；校验完成后立即开始播放"
+                                } else if (playerMessage.startsWith("AVI 正在等待首个有效分片")) {
                                     playerMessage = ""
                                 }
                                 val activePlayer = player
@@ -232,7 +238,7 @@ class PlayerActivity : ComponentActivity() {
                                         retryAfter = System.currentTimeMillis() + 3000
                                     }
                                 }
-                                if (attached && requested && player == null && !waitForAviCompletion && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
+                                if (attached && requested && player == null && !waitForAviFirstPiece && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
                                     val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
                                         ?: current.files.filter { it.video && it.index !in current.deletedFiles }.sortedWith(compareByDescending<TaskFile> { it.index in current.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()
                                     if (file != null) {
@@ -286,7 +292,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("playbackMilliseconds", if (current.playbackAt > 0) current.playbackAt - current.startedAt else -1).put("rebufferCount", current.rebufferCount)
                                         .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("localPlaybackPath", localPath?.absolutePath.orEmpty()).put("localPlaybackCandidates", localCandidates).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
                                         .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration?.takeIf { it > 0L } ?: currentVideo?.let { MediaFacts.read(this@PlayerActivity, StoredVideos.fileSource(current, it)).first } ?: 0L).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
-                                        .put("aviWaitForCompletion", waitForAviCompletion).put("aviPayloadBytesPerSecond", current.payloadRate)
+                                        .put("aviWaitForFirstPiece", waitForAviFirstPiece).put("aviFirstPieceVerified", firstStreamPieceVerified)
                                         .put("payloadRate", current.payloadRate).put("payloadBytes", current.payloadBytes)
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
@@ -324,7 +330,7 @@ class PlayerActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回上一级") }
-                        Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         IconButton(onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) }) {
                             Icon(Icons.Default.Settings, "设置", tint = Color.Black)
                         }
@@ -382,9 +388,13 @@ class PlayerActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("真实文件列表（${current.files.size} 项）", Modifier.weight(1f))
                                 TextButton(onClick = {
-                                    if (torrentFavorite) LibraryStore.removeTorrentFavorite(this@PlayerActivity, current.source)
-                                    else LibraryStore.addTorrentFavorite(this@PlayerActivity, current.title, current.source)
-                                    torrentFavorite = !torrentFavorite
+                                    if (torrentFavorite) {
+                                        LibraryStore.removeTorrentFavorite(this@PlayerActivity, current.source)
+                                        torrentFavorite = false
+                                    } else {
+                                        torrentFavoriteName = current.title
+                                        showTorrentFavoriteDialog = true
+                                    }
                                 }) { Text(if (torrentFavorite) "已收藏解析结果" else "收藏解析结果") }
                                 TextButton(onClick = { fileDialog = true }) { Text("选择文件") }
                             }
@@ -413,6 +423,23 @@ class PlayerActivity : ComponentActivity() {
                 }
                 }
                 if (current != null) {
+                        if (showTorrentFavoriteDialog) AlertDialog(
+                            onDismissRequest = { showTorrentFavoriteDialog = false },
+                            title = { Text("收藏解析结果") },
+                            text = { OutlinedTextField(
+                                value = torrentFavoriteName,
+                                onValueChange = { torrentFavoriteName = it },
+                                label = { Text("收藏名称") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) },
+                            confirmButton = { TextButton(onClick = {
+                                LibraryStore.addTorrentFavorite(this@PlayerActivity, torrentFavoriteName, current.source)
+                                torrentFavorite = true
+                                showTorrentFavoriteDialog = false
+                            }, enabled = torrentFavoriteName.isNotBlank()) { Text("保存收藏") } },
+                            dismissButton = { TextButton(onClick = { showTorrentFavoriteDialog = false }) { Text("取消") } }
+                        )
                         if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = { Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { fileDialog = false }) { Icon(Icons.Default.ArrowBack, "返回播放器") }
                             Text("选择下载 / 切换视频")

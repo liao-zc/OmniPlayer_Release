@@ -32,7 +32,7 @@ with ZipFile(workbooks[0]) as archive:
             assert test_id.startswith("TC-"), f"Only atomic test rows belong in workbook: {test_id}"
             assert all((feature, point, test_id, case, ci_groups, acceptance, result)), f"Missing core field: {test_id}"
             assert len(feature) <= 48 and len(point) <= 120 and len(case) <= 120, f"Overlong row content: {test_id}"
-            assert re.fullmatch(r"CI-[0-9]{2}(?:,CI-[0-9]{2})*", ci_groups), f"Invalid CI group mapping: {test_id}"
+            assert re.fullmatch(r"CI-[0-9]{2,3}(?:,CI-[0-9]{2,3})*", ci_groups), f"Invalid CI group mapping: {test_id}"
             requirements.add(req_id)
             points_by_requirement.setdefault(req_id, []).append(test_id)
             all_rows.append(row)
@@ -48,19 +48,19 @@ base_tests = re.search(r"\$testsText\s*=\s*@'\s*(.*?)\s*'@", source, re.S)
 assert base_tests, "CI test group table is missing"
 for line in base_tests.group(1).splitlines():
     fields = line.split("|")
-    if len(fields) >= 3 and re.fullmatch(r"CI-[0-9]{2}", fields[0]):
+    if len(fields) >= 3 and re.fullmatch(r"CI-[0-9]{2,3}", fields[0]):
         group_entries[fields[0]] = fields[2]
 for line in source.splitlines():
-    match = re.search(r"测试ID='(CI-[0-9]{2})'.*?'入口/测试'='([^']*)'", line)
+    match = re.search(r"测试ID='(CI-[0-9]{2,3})'.*?'入口/测试'='([^']*)'", line)
     if match:
         group_entries[match.group(1)] = match.group(2)
 for line in source.splitlines():
-    match = re.search(r"Add-CiRow '(CI-[0-9]{2})'.*", line)
+    match = re.search(r"Add-CiRow '(CI-[0-9]{2,3})'.*", line)
     if match:
         group_entries[match.group(1)] = line
 known_ci = set(group_entries)
 assert known_ci, "No CI test groups declared by the workbook generator"
-runner = "scripts/run_user_magnet_acceptance.ps1\n" + "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
+runner = "scripts/run_user_magnet_acceptance.ps1\n" + "\n".join((ROOT / path).read_text(encoding="utf-8") for path in ("scripts/run_local_full_ci.ps1", ".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
 android_tests = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "app/src/androidTest").rglob("*.kt"))
 for row in all_rows:
     for group in row[7].split(","):

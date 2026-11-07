@@ -37,7 +37,7 @@ jobs:
           python3 scripts/verify_v0438.py
           python3 scripts/verify_v0434.py
           python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
@@ -47,6 +47,7 @@ jobs:
           python3 scripts/verify_torrent_tuning.py
           python3 scripts/verify_network_feature.py
           python3 scripts/verify_current_iptv_settings.py
+          python3 scripts/verify_requested_updates.py
           python3 scripts/verify_current_revision.py
           python3 scripts/verify_v0430.py
           python3 scripts/verify_cache_replay_rotation.py
@@ -153,6 +154,7 @@ jobs:
             0.5.4) NOTES='修正网播下载目录显示，默认路径显示为 Android/data/com.OmniPlayer/files/Downloads，并改用与磁播一致的应用内文件夹选择器；压缩网播设置中的视频网站卡片；统一网播主页标题与磁播高度；将搜索、历史和三点设置入口合并到搜索工具栏；底部导航统一为播放、任务、收藏、历史，并加入网播收藏管理。' ;;
             0.5.6) NOTES='修正网播页顶部返回和标题为黑色；增加磁播设置齿轮入口；标题栏避开状态栏并下移；将搜索栏三点按钮用于选择当前网站；三点和收藏图标与磁播保持一致；更新需求清单和六项点检。' ;;
             0.5.7) NOTES='修复 AVI 磁力播放起播和连续播放：保持首片优先并限制尾索引探测对顺序下载的干扰；根据供片速度选择边下边播或下载完成后切换至本地播放；补充 AVI 自动化回归和点检记录。' ;;
+            0.5.8) NOTES='统一下载文件夹按钮文字与直播源卡片样式；移除重复网播设置入口；放大磁力解析页标题；支持自定义解析结果收藏名称；AVI 在元数据和有效分片就绪后尽早起播，无需等到完整下载。' ;;
             0.5.5) NOTES='修正网播下载位置，首次使用默认指向 Android/data/com.OmniPlayer/files/Downloads 并显示完整手机路径；目录选择增加开始浏览确认，取消不改变已保存位置；统一网播标题栏、搜索工具栏颜色和控件尺寸；压缩视频网站信息卡片；下载目录按钮统一为“选择下载文件夹”；磁力流播放解码失败时，若完整文件已下载则改用校验后的本地文件重试；补充指定 BTIH 云端首帧与播放进度验收。' ;;
             0.5.3) NOTES='竖屏网播入口与网播设置改进；公开网页内容转为 App 原生卡片，不呈现需登录或会员授权的内容，并隔离广告提示；增加 Media3 内置播放器、播放列表、下载任务与历史；修复网播管理页底部导航被挤出。' ;;
             0.5.2) NOTES='新增独立网络播放模块，内置七个视频网站首页浏览与站内搜索；新增公开备用更新仓 OmniPlayer_Release，自动更新优先查询主仓，主仓不可用时回退到公开仓；发布四种 ABI APK，并附带 SHA-256 校验文件。' ;;

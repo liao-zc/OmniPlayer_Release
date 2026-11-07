@@ -26,13 +26,9 @@ object CachePlaybackPolicy {
         if (fileName.substringAfterLast('.', "").lowercase() in setOf("avi", "divx") &&
             startupStart != null && startupEnd != null && piece == startupStart && piece + 1 <= startupEnd) piece + 1 else null
 
-    /** Avoid starting legacy AVI when the swarm cannot sustain its measured media bitrate. */
-    fun waitForAviDownloadToFinish(fileName: String, sizeBytes: Long, durationMs: Long, payloadBytesPerSecond: Int, completeLocalCopyExists: Boolean): Boolean {
-        if (fileName.substringAfterLast('.', "").lowercase() !in setOf("avi", "divx") || completeLocalCopyExists) return false
-        if (sizeBytes <= 0L || durationMs <= 0L || payloadBytesPerSecond <= 0) return true
-        val requiredRate = sizeBytes.toDouble() * 1000.0 / durationMs.toDouble() * 1.2
-        return payloadBytesPerSecond.toDouble() < requiredRate
-    }
+    /** Start AVI from verified startup data; never wait for full completion based on swarm speed. */
+    fun canStartAviStream(metadataAvailable: Boolean, firstPieceVerified: Boolean, completeLocalCopyExists: Boolean): Boolean =
+        completeLocalCopyExists || (metadataAvailable && firstPieceVerified)
 
     /** Defer AVI's distant idx1 Range probe while the first sequential packets are being acquired. */
     fun deferAviIndexRange(fileName: String, startupPending: Boolean, rangeStart: Long, fileSize: Long): Boolean =

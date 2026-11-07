@@ -13,6 +13,7 @@ $checks = @(
   'scripts/verify_requirements_workbook.py','scripts/verify_v0429.py','scripts/verify_search_adapters.py','scripts/verify_current_turn.py',
   'scripts/verify_torrent_speed_config.py','scripts/verify_avi_stream_playback.py','scripts/verify_torrent_tuning.py','scripts/verify_network_feature.py',
   'scripts/verify_current_iptv_settings.py','scripts/verify_current_revision.py','scripts/verify_cache_replay_rotation.py',
+  'scripts/verify_requested_updates.py',
   'scripts/verify_user_magnet_workflow.py',
   'scripts/verify_local_player_ui.py','scripts/verify_task_replay_controls.py','scripts/verify_update_flow.py',
   'scripts/verify_update_fallback.py','scripts/verify_user_data_retention.py'

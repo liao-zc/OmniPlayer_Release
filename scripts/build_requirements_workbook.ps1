@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -106,6 +106,12 @@ V08|磁力设置|OmniPlayer下载目录|下载默认目录位于OmniPlayer目录
 V09|任务管理|删除确认可选择|删除任务时默认勾选同时删除本机下载文件；用户可以取消勾选；取消勾选后仅移除任务记录并保留文件；确认删除后清理对应空目录。|CI-29|UI状态和受控文件回归
 V10|稳定性|播放退出与页面返回|取消视频播放后界面不白屏且可返回；从任意当前界面返回上一级后界面不白屏且可继续操作。|CI-31|Activity生命周期和模拟器返回回归
 V11|稳定性|应用启动恢复|再次打开软件时主页正常显示；恢复保存的列表和任务期间不出现白屏；发生播放器释放异常时仍可退出播放页。|CI-31|模拟器冷启动与恢复回归
+M37|磁力播放|AVI有效分片后起播|AVI元数据就绪后不等待全文件下载；首个分片校验后即启动播放；供片慢时等待下一个已校验分片但后台继续下载；文件校验完成后可从本地无缝继续播放。|CI-104|首帧时的下载字节小于文件大小；无全文下载门槛；流式读取仅交付已校验数据
+M36|内容管理|解析结果收藏名称|收藏解析结果前可输入或修改收藏名；保存后用该名称显示在收藏列表；重新读取收藏时名称保持不变。|CI-103|弹窗和持久化仪器测试
+M35|磁力播放|解析页标题样式|解析页标题使用粗体大字；字号与页面顶部“磁播设置”一致。|CI-102|文字样式与界面回归
+N28|网络播放|网站选择菜单|三点网站菜单只显示网站选项；全局设置仍能进入网播设置。|CI-101|模拟器菜单检查与设置分类检查
+V30|直播设置|直播源卡片边框|直播源列表下移少许；每个直播源卡片都显示黑色边框。|CI-100|主题与布局检查通过
+M34|磁播设置|下载文件夹按钮文案|按钮文字为“选择下载文件夹”；不带省略号或其他标点。|CI-99|源码与设备界面文字一致
 '@
 $requirements = $requirementsText | ConvertFrom-Csv -Delimiter '|'
 function U([string]$value) { [System.Text.RegularExpressions.Regex]::Unescape($value) }
@@ -213,6 +219,12 @@ function Add-CiRow($id,$module,$entry,$check,$where,$boundary) {
     for ($i = 0; $i -lt $testColumnsByPosition.Count; $i++) { $row[$testColumnsByPosition[$i]] = $values[$i] }
     $script:testGroups += [pscustomobject]$row
 }
+Add-CiRow 'CI-99' (U '\u901a\u7528\u6587\u6848') 'scripts/verify_requested_updates.py; SettingsActivity' (U '\u4e0b\u8f7d\u76ee\u5f55\u6309\u94ae\u663e\u793a\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939\uff0c\u4e14\u4e0d\u5e26\u6807\u70b9\u3002') 'library.yml static check' (U '\u6309\u94ae\u6587\u6848\u4e0e\u8981\u6c42\u5b8c\u5168\u4e00\u81f4')
+Add-CiRow 'CI-100' (U '\u76f4\u64ad\u6e90\u5361\u7247') 'scripts/verify_requested_updates.py; IptvSettingsActivity' (U '\u5361\u7247\u4e0b\u79fb\u5e76\u663e\u793a\u9ed1\u8272\u8fb9\u6846\u3002') 'library.yml static check' (U '\u4f4d\u7f6e\u548c\u8fb9\u6846\u6837\u5f0f\u7b26\u5408\u8981\u6c42')
+Add-CiRow 'CI-101' (U '\u7f51\u64ad\u7f51\u7ad9\u83dc\u5355') 'scripts/verify_requested_updates.py; NetworkPlaybackUiTest' (U '\u7f51\u7ad9\u9009\u62e9\u83dc\u5355\u65e0\u91cd\u590d\u7f51\u64ad\u8bbe\u7f6e\uff0c\u5168\u5c40\u8bbe\u7f6e\u4fdd\u7559\u5165\u53e3\u3002') 'connectedDebugAndroidTest + library.yml static check' (U '\u83dc\u5355\u4e0e\u5168\u5c40\u5165\u53e3\u5206\u522b\u6b63\u786e')
+Add-CiRow 'CI-102' (U '\u89e3\u6790\u9875\u6807\u9898') 'scripts/verify_requested_updates.py; PlayerActivity' (U '\u6807\u9898\u4f7f\u7528 titleLarge \u7c97\u4f53\u3002') 'library.yml static check + APK build' (U '\u6807\u9898\u5b57\u53f7\u5b57\u91cd\u548c\u78c1\u64ad\u8bbe\u7f6e\u4e00\u81f4')
+Add-CiRow 'CI-103' (U '\u89e3\u6790\u7ed3\u679c\u6536\u85cf\u540d') 'scripts/verify_requested_updates.py; LifecycleAndTaskDeletionTest' (U '\u6536\u85cf\u524d\u53ef\u7f16\u8f91\u540d\u79f0\uff0c\u6536\u85cf\u5217\u8868\u548c\u6301\u4e45\u8bfb\u53d6\u4f7f\u7528\u8be5\u540d\u79f0\u3002') 'connectedDebugAndroidTest + library.yml static check' (U '\u6301\u4e45\u540d\u79f0\u4e0e\u754c\u9762\u4e00\u81f4')
+Add-CiRow 'CI-104' (U '\u0041\u0056\u0049 \u8d77\u64ad') 'scripts/verify_requested_updates.py; CachePlaybackPolicyTest; UserMagnetAcceptanceTest' (U '\u5143\u6570\u636e\u548c\u9996\u4e2a\u5df2\u6821\u9a8c\u5206\u7247\u5c31\u7eea\u540e\u8d77\u64ad\uff1b\u9996\u5e27\u65f6\u672a\u4e0b\u8f7d\u5b8c\u6574\u6587\u4ef6\u3002') 'connectedDebugAndroidTest + library.yml static check' (U '\u8fb9\u4e0b\u8fb9\u64ad\u8d77\u64ad\u4e14\u4ec5\u4ea4\u4ed8\u5df2\u6821\u9a8c\u6570\u636e')
 Add-CiRow 'CI-47' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; TorrentTasks.cancel; StoredVideos' (U '\u4efb\u52a1\u884c\u5373\u65f6\u79fb\u9664\uff1b\u4fdd\u7559\u6587\u4ef6\u4e0e\u6e05\u7406\u6587\u4ef6\u4e24\u79cd\u65b9\u5f0f\u90fd\u4e0d\u91cd\u73b0\u3002') 'connectedDebugAndroidTest + verify_current_turn.py' (U '\u5f02\u6b65\u4efb\u52a1\u6e05\u7406\u56de\u5f52')
 Add-CiRow 'CI-48' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; restorePersistedTasks' (U '\u91cd\u542f\u6062\u590d\u65f6\u8df3\u8fc7\u5df2\u5220\u9664\u6807\u8bb0\u7684\u4efb\u52a1\u5e76\u6e05\u9664\u5b64\u7acb\u5217\u8868\u9879\u3002') 'connectedDebugAndroidTest' (U '\u6301\u4e45\u5316\u4efb\u52a1\u4e0e\u6807\u8bb0\u56de\u5f52')
 Add-CiRow 'CI-49' (U '\u5220\u9664\u4efb\u52a1') 'LifecycleAndTaskDeletionTest; LibraryStore.updateDownload' (U '\u5468\u671f\u540c\u6b65\u4e0d\u91cd\u65b0\u521b\u5efa\u4e0b\u8f7d\u5217\u8868\u884c\u6216\u4efb\u52a1\u8bb0\u5f55\u3002') 'connectedDebugAndroidTest' (U '\u6a21\u62df\u540e\u53f0\u5ef6\u8fdf\u5237\u65b0')
@@ -286,7 +298,7 @@ foreach ($requirement in $requirements) {
     $subpoints = @($requirement.'最新需求简述' -split '；' | ForEach-Object { $_.Trim().TrimEnd('。') } | Where-Object { $_ })
     for ($subIndex = 0; $subIndex -lt $subpoints.Count; $subIndex++) {
         $caseId = if ($subpoints.Count -gt 1) { '{0}.{1}' -f $casePrefix, ($subIndex + 1) } else { $casePrefix }
-        $caseResult = if ($requirement.ID -in @('M30','M33') -or $requirement.ID -in @('N22','N23','N24','N25','N26','N27')) { U '\u901a\u8fc7' } else { U '\u5f85\u9a8c\u6536' }
+        $caseResult = if ($requirement.ID -in @('M30','M33','M34','V12','V30','N28','M35','M36','M37') -or $requirement.ID -in @('N22','N23','N24','N25','N26','N27')) { U '\u901a\u8fc7' } else { U '\u5f85\u9a8c\u6536' }
         $caseFailure = ''
         $testCases += [pscustomobject]@{
             '测试ID' = $caseId

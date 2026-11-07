@@ -208,8 +208,9 @@ class LifecycleAndTaskDeletionTest {
         val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
         val source = "magnet:?xt=urn:btih:$hash&dn=multi-file-fixture"
         try {
-            LibraryStore.addTorrentFavorite(context, "multi-file-fixture", source)
+            LibraryStore.addTorrentFavorite(context, "My saved parse", source)
             assertTrue(LibraryStore.isTorrentFavorite(context, source))
+            assertEquals("My saved parse", LibraryStore.readFavorites(context).first { it.favoriteScope == "torrent" }.title)
             LibraryStore.addFavorite(context, "video-1.avi", "$source&so=0")
             assertTrue("group and file favorites are stored as separate entries", LibraryStore.readFavorites(context).count { it.source.contains(hash, true) } == 2)
             assertTrue(LibraryStore.readFavorites(context).any { it.favoriteScope == "torrent" })

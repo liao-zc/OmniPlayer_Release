@@ -11,7 +11,9 @@ assert "64L * 1024 * 1024 / pieceLength" not in source and "handle.setPieceDeadl
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
 assert "CachePlaybackPolicy.prioritizeReadPiece" in source and "piece <= startupRangeStart + 1" in policy, "AVI tail probes must not preempt sequential startup before a frame renders"
 assert "CachePlaybackPolicy.aviStartupReadAheadPiece" in source and "setPieceDeadline(aheadPiece, 10_000)" in source, "AVI startup may pipeline exactly the next piece to avoid a boundary stall"
-assert "waitForAviDownloadToFinish" in policy and "AVI 供片速度不足以连续播放" in (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8"), "Undersupplied AVI must finish downloading then hand off to the verified local file"
+player_activity = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
+assert "canStartAviStream" in policy and "firstPieceVerified" in policy and "waitForAviDownloadToFinish" not in policy, "AVI startup must not wait for estimated swarm throughput or a complete download"
+assert "waitForAviFirstPiece" in player_activity and "waitForAviCompletion" not in player_activity, "AVI starts when its first verified piece is available"
 assert "CachePlaybackPolicy.isStartupTailRead" in source and "piece >= startupRangeEnd - 1" in policy and "setPieceDeadline(piece, 10_000)" in source, "AVI end-index pieces must be fetched with a lower deadline alongside the sequential head"
 stream = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt").read_text(encoding="utf-8")
 assert "CachePlaybackPolicy.deferAviIndexRange" in stream and "Content-Range: bytes */$size" in stream, "Only startup AVI tail-index Range probes may be deferred until a frame appears"
@@ -25,4 +27,4 @@ assert "AVI must render video instead of accepting an audio-only/decode failure"
 assert "partialAviHeaderProvidesDurationBeforeTheTailIndexIsAvailable" in android_test and "MediaFacts.probeAviHeader" in android_test, "A truncated AVI header must provide duration and dimensions before its tail index arrives"
 real_test = (root / "app/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
 assert "requireFullPlayback" in real_test and "duration - position in 0L..1_500L" in real_test and "bufferingTransitions <= 3" in real_test, "Real BTIH acceptance must reach the end with no more than three buffering transitions"
-print("PASS: AVI waits through slow verified pieces, closes without leaked waits, prioritizes only the current piece, and has a full-playback regression")
+print("PASS: AVI streams from verified startup data without waiting for complete download")
