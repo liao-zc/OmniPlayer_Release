@@ -9,11 +9,13 @@ $runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
 $runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
 $repositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT = Join-Path $repositoryRoot 'dist'
+$env:OMNIPLAYER_LOCAL_RELEASE_SOURCE = $repositoryRoot
 
 function Get-RegisteredRunner {
-    $items = & gh api "repos/$repository/actions/runners" --jq ".runners[] | select(.name == `"$runnerName`") | [.status,.busy] | @tsv" 2>$null
+    $all = & gh api "repos/$repository/actions/runners" --jq '.runners[] | [.name,.status,.busy] | @tsv' 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot query this repository’s self-hosted runners. Check the local GitHub CLI login.' }
-    if ($items) { return (($items | Select-Object -First 1) -split "`t") }
+    $items = $all | Where-Object { $_.StartsWith("$runnerName`t",[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+    if ($items) { return (($items -split "`t")[1..2]) }
     return $null
 }
 

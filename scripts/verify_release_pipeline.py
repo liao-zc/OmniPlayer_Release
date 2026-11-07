@@ -17,6 +17,8 @@ checks = {
     "local Windows builds reuse their installed Android SDK instead of downloading setup-android tools": "uses: android-actions/setup-android@v3\n        if: ${{ !inputs.local_build }}" in workflow and "Install Android SDK packages on local Windows" in workflow,
     "self-hosted Windows release steps use the installed Windows PowerShell": "shell: powershell" in workflow and "shell: pwsh" not in workflow,
     "release runner uses a dedicated clean checkout instead of a contaminated workspace": "working-directory: ${{ github.workspace }}/release-work" in workflow and "path: release-work" in workflow,
+    "local release builds verify and use the already synchronized source checkout": "Verify local source matches the requested release commit" in workflow and "working-directory: ${{ env.OMNIPLAYER_LOCAL_RELEASE_SOURCE }}" in workflow and "$env:OMNIPLAYER_LOCAL_RELEASE_SOURCE = $repositoryRoot" in local_runner,
+    "runner status lookup safely matches the full runner name": "contains(.name" not in local_runner and "StartsWith(\"$runnerName`t\"" in local_runner,
     "local runner uses encrypted Actions signing secrets without exporting the key": "FMP_KEYSTORE_B64" in workflow and "WriteAllBytes($keystore" in workflow and "registration-token" in local_runner,
     "locally built packages are retained in the project dist directory": "OMNIPLAYER_LOCAL_RELEASE_OUTPUT" in workflow and "Join-Path $repositoryRoot 'dist'" in local_runner,
     "normal local release flow does not download APKs after publishing": "scripts/mirror_release.ps1 -Version $version" not in runner and "remote download" not in runner,
