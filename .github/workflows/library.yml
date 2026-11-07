@@ -30,10 +30,12 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: ${{ github.workspace }}/release-work
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          path: release-work
       - name: Check component boundaries and repository text
         if: ${{ !inputs.local_ci_passed }}
         run: |
@@ -80,7 +82,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Install Android SDK packages on local Windows
         if: ${{ inputs.local_build }}
-        shell: pwsh
+        shell: powershell
         run: |
           $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
@@ -100,7 +102,7 @@ jobs:
           echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Load stable app signing key on local Windows runner
         if: ${{ inputs.local_build }}
-        shell: pwsh
+        shell: powershell
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
@@ -270,11 +272,11 @@ jobs:
         with:
           name: OmniPlayer-CI-report-and-debug-APK
           path: |
-            manual-shots/
-            app/build/outputs/androidTest-results/
-            ci-artifacts/OmniPlayer-debug-universal.apk
-            scripts/run_ui_regressions.sh
-            scripts/run_android_regressions.sh
-            scripts/summarize_ci_results.py
-            scripts/verify_update_flow.py
-            scripts/verify_user_data_retention.py
+            release-work/manual-shots/
+            release-work/app/build/outputs/androidTest-results/
+            release-work/ci-artifacts/OmniPlayer-debug-universal.apk
+            release-work/scripts/run_ui_regressions.sh
+            release-work/scripts/run_android_regressions.sh
+            release-work/scripts/summarize_ci_results.py
+            release-work/scripts/verify_update_flow.py
+            release-work/scripts/verify_user_data_retention.py
