@@ -18,7 +18,7 @@ import org.videolan.libvlc.interfaces.IMedia
 import org.json.JSONObject
 
 /** Media3 control-compatible software decoder for RealMedia containers. */
-class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: TaskFile, readVerifiedLocalFile: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
+class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: TaskFile, readVerifiedLocalFile: Boolean = false, forceSoftware: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
     data class TrackChoice(val id: Int, val label: String, val selected: Boolean)
     private val torrentTask = task
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
@@ -58,9 +58,16 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             // Older AVI streams occasionally expose the real video ES after
             // LibVLC has already selected its synthetic "Disable" entry.
             // Re-select the first decodable video track as soon as demux adds it.
-            if (decoder.videoTrack < 0) decoder.videoTracks.orEmpty().firstOrNull { it.id >= 0 }?.let { track ->
-                decoder.setVideoTrack(track.id)
-                lastAction = "select-video-track:${track.id}"
+            if (decoder.videoTrack < 0) {
+                val trackId = decoder.videoTracks.orEmpty().firstOrNull { it.id >= 0 }?.id
+                    ?: decoder.media?.let { media ->
+                        (0 until media.trackCount).asSequence().mapNotNull { media.getTrack(it) as? IMedia.VideoTrack }
+                            .firstOrNull { it.id >= 0 }?.id
+                    }
+                trackId?.let { id ->
+                    decoder.setVideoTrack(id)
+                    lastAction = "select-video-track:$id"
+                }
             }
             publishVideoSizeFromSelectedTrack()
             if (ready && wanted && playingEventAt > 0 && android.os.SystemClock.elapsedRealtime() - playingEventAt > 120_000 &&
@@ -111,17 +118,22 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
 
     init {
         val media = Media(library, mediaUri)
-        // AVI/DivX often contains MPEG-4 Part 2 or other legacy codecs that
-        // Android's MediaCodec cannot render. Use LibVLC software decoding and
-        // its FFmpeg demuxer for these containers; retain hardware decode for
-        // the modern containers handled by this fallback player.
+        // Media3 sends unsupported codecs here with forceSoftware=true. Also
+        // respect containers whose default path is already assigned to software
+        // decoding. This must disable MediaCodec inside LibVLC, not only swap
+        // player implementations, or the fallback can repeat the same failure.
+        val softwareDecode = forceSoftware || MediaFormats.useSoftware(file.path)
         val legacyAvi = MediaFormats.extension(file.path) in setOf("avi", "divx")
-        media.setHWDecoderEnabled(!legacyAvi, false)
+        media.setHWDecoderEnabled(!softwareDecode, false)
         if (legacyAvi) {
             // The native AVI demuxer can start from sequential verified pieces
             // without blocking on an HTTP Range read of the distant AVI index.
             // A complete local copy uses FFmpeg's richer index/seek support.
             media.addOption(if (readVerifiedLocalFile) ":demux=avformat" else ":demux=avi")
+        } else if (MediaFormats.extension(file.path) in setOf("m2ts", "mts", "m2t")) {
+            // MPEG-2 transport streams often carry multiple elementary streams;
+            // FFmpeg's demuxer preserves their IDs and handles Blu-ray packet framing.
+            media.addOption(":demux=avformat")
         }
         decoder.media = media; media.release()
         val directory = file.path.substringBeforeLast('/', "")

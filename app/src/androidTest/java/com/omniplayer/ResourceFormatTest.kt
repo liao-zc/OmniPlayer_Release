@@ -29,11 +29,13 @@ class ResourceFormatTest {
         assertEquals(".MP4", detectResourceFormat("资源", "$magnet&dn=episode%2Emp4"))
     }
 
-    @Test fun retriesMkvWithCompatibleDecoderOnlyWhenHardwarePathCannotRender() {
-        org.junit.Assert.assertTrue(MediaFormats.isVideo("Spider-Man.mkv"))
-        org.junit.Assert.assertFalse(MediaFormats.useSoftware("Spider-Man.mkv"))
-        org.junit.Assert.assertTrue(MediaFormats.shouldRetryWithSoftware("Spider-Man.mkv"))
-        org.junit.Assert.assertFalse(MediaFormats.useSoftware("clip.mp4"))
-        org.junit.Assert.assertFalse(MediaFormats.shouldRetryWithSoftware("clip.mp4"))
+    @Test fun retriesEveryRecognizedVideoContainerWithLibVlcAfterMedia3DecoderFailure() {
+        MediaFormats.extensions.forEach { extension ->
+            val path = "clip.$extension"
+            org.junit.Assert.assertTrue("$extension is recognized as video", MediaFormats.isVideo(path))
+            org.junit.Assert.assertEquals("$extension fallback follows the primary decoder policy", !MediaFormats.useSoftware(path), MediaFormats.shouldRetryWithSoftware(path))
+        }
+        org.junit.Assert.assertFalse(MediaFormats.shouldRetryWithSoftware("archive.zip"))
+        org.junit.Assert.assertFalse(MediaFormats.shouldRetryWithSoftware("captions.srt"))
     }
 }

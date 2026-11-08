@@ -552,7 +552,7 @@ class PlayerActivity : ComponentActivity() {
         // Keep task playback diagnostics aligned with the actual data source.
         task.playbackFromLocalFile = verifiedLocalFile
         task.streaming = !verifiedLocalFile
-        val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile) else ExoPlayer.Builder(this)
+        val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile, forceSoftware) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 3_000).build())

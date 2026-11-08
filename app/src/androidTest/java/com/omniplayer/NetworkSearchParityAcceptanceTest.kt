@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 /** 5 official search backends x 3 requested phrases x 3 independent acceptance checks = 45 checks. */
 @RunWith(AndroidJUnit4::class)
 class NetworkSearchParityAcceptanceTest {
-    private val queries = listOf("少年包青天", "我是歌手", "中国好声音")
+    private val queries = listOf("\u5c11\u5e74\u5305\u9752\u5929", "\u6211\u662f\u6b4c\u624b", "\u4e2d\u56fd\u597d\u58f0\u97f3")
 
     @Test fun all45SiteQueryResultDetailAndEpisodeChecksPassAgainstOfficialSearchData() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

@@ -34,7 +34,7 @@ assert ".m-search-video" in renderer and "return {title:" in renderer
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
 assert "shouldOverrideUrlLoading" in renderer and "request: android.webkit.WebResourceRequest?): Boolean = true" in renderer
 assert "WebView" not in home, "Search cards must remain app-native"
-assert 'listOf("少年包青天", "我是歌手", "中国好声音")' in test
+assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
 assert "result.all { it.siteId == site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test

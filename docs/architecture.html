@@ -1,9 +1,1 @@
-<html lang="zh-CN"><meta charset="utf-8"><title>OmniPlayer 0.5.11 架构</title><body><h1>OmniPlayer 0.5.11 功能架构</h1><pre>:app — 应用入口与 feature 组合
-:core — 共用设置、媒体、更新和界面组件
-:magnet — 磁力搜索、解析、播放、任务与管理
-:live — IPTV 源解析、直播、历史与设置
-:network — 五站搜索适配、详情选集、公开播放地址与内置播放器
-
-Network search flow:
-site picker → site-specific search adapter → native result cards → site-specific detail/episode rules → public HTTPS media resolver → Media3 player
-</pre><p>每个视频网站拥有独立搜索、详情、选集和媒体地址规则。三个播放 feature 通过 core 共享应用基础服务，不共享互相依赖的业务状态。</p><a href="requirements-checklist.html">需求与CI</a></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.12 Playback Architecture</title></head><body><h1>OmniPlayer 0.5.12 Playback Architecture</h1><p>The app shell composes four Gradle libraries: core, magnet, live, and network. Core owns shared media, storage, picker, UI, and playback interfaces.</p><h2>Video playback</h2><ol><li>Inspect the media path and recognized container.</li><li>Try Media3 and the device hardware decoder first.</li><li>On decoder or renderer failure, retry recognized video formats with LibVLC/FFmpeg.</li><li>LibVLC selects a video track and container demuxer. M2TS/MTS use avformat; streaming AVI uses sequential data and a complete local AVI uses avformat.</li></ol><p>Extension recognition does not guarantee every codec, corrupt file, or DRM stream can be decoded. Playback depends on device resources and media integrity.</p><p><a href="code-test-traceability.html">Code and CI mapping</a> | <a href="report.html">Verification report</a></p></body></html>

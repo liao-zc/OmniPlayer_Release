@@ -1,28 +1,27 @@
 """Real container/codec clips downloaded via .torrent URLs, separate from film acceptance."""
-import hashlib,json,struct,subprocess,time,urllib.request
+import hashlib,json,struct,subprocess,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import libtorrent as lt
 root=Path('format-data');root.mkdir(exist_ok=True)
-source=root/'bunny.mp4';urllib.request.urlretrieve('https://media.w3.org/2010/05/bunny/trailer.mp4',source)
-formats=[('mp4','libx264','aac',[]),('mkv','libx265','aac',['-preset','ultrafast']),('webm','libvpx-vp9','libopus',['-deadline','realtime']),('avi','mpeg4','libmp3lame',[]),('flv','flv','libmp3lame',[]),('wmv','wmv2','wmav2',[]),('mpg','mpeg2video','mp2',[]),('ts','libx264','aac',[]),('m2ts','mpeg2video','ac3',[]),('mov','libx264','aac',[]),('3gp','mpeg4','aac',[]),('rm','rv20','real_144',['-ar','8000','-ac','1']),('ogv','libtheora','libvorbis',[]),('av1.mp4','libaom-av1','aac',['-cpu-used','8','-crf','40']),('vp8.webm','libvpx','libvorbis',['-deadline','realtime']),('h263.3gp','h263','aac',['-ar','22050','-ac','1'])]
+formats=[('mp4','libx264','aac',[]),('mkv','libx265','aac',['-preset','ultrafast']),('webm','libvpx-vp9','libopus',['-deadline','realtime']),('avi','mpeg4','libmp3lame',[]),('flv','flv','libmp3lame',[]),('wmv','wmv2','wmav2',[]),('mpg','mpeg2video','mp2',[]),('ts','libx264','aac',[]),('m2ts','mpeg2video','ac3',[]),('mov','libx264','aac',[]),('3gp','mpeg4','aac',[]),('f4v','libx264','aac',[]),('ogv','libtheora','libvorbis',[]),('av1.mp4','libaom-av1','aac',['-cpu-used','8','-crf','40']),('vp8.webm','libvpx','libvorbis',['-deadline','realtime']),('h263.3gp','h263','aac',['-ar','22050','-ac','1'])]
 session=lt.session({'listen_interfaces':'0.0.0.0:6882','enable_dht':False,'enable_lsd':False,'enable_upnp':False,'enable_natpmp':False,'upload_rate_limit':0})
 handles=[];torrents={};rows=[]
 for ext,video,audio,extra in formats:
     path=root/('Video.'+ext)
-    command=['ffmpeg','-y','-ss','5','-i',str(source),'-t','8','-vf','scale=352:288' if video=='h263' else 'scale=320:240','-r','25','-c:v',video,'-c:a',audio,'-ac','2']+extra
+    size='352x288' if video=='h263' else '320x240'
+    command=['ffmpeg','-y','-f','lavfi','-i',f'testsrc2=size={size}:rate=25','-f','lavfi','-i','sine=frequency=997:sample_rate=44100','-t','8','-c:v',video,'-c:a',audio,'-ac','2']+extra
     if ext.endswith(('mp4','mov')):command+=['-movflags','+faststart']
+    if ext=='m2ts':command+=['-mpegts_m2ts_mode','1']
     if ext=='3gp':command+=['-ar','22050','-ac','1']
-    if ext=='rm':
-        command=['ffmpeg','-y','-stream_loop','-1','-i',str(source),'-t','90','-vf','scale=320:240','-r','12','-c:v','rv20','-b:v','300k','-c:a','real_144','-ar','8000','-ac','1']
     subprocess.run(command+[str(path)],check=True)
     fs=lt.file_storage();lt.add_files(fs,str(path));creator=lt.create_torrent(fs,32768,lt.create_torrent.v1_only);creator.add_tracker('http://10.0.2.2:8898/announce');lt.set_piece_hashes(creator,str(root));data=creator.generate();ti=lt.torrent_info(data)
     handle=session.add_torrent({'ti':ti,'save_path':str(root.resolve())});handle.resume();handles.append(handle);torrents[ext]=lt.bencode(data)
-    rows.append({'extension':ext,'video_codec':video,'audio_codec':audio,'source':'http://10.0.2.2:8898/'+ext+'.torrent','sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'size':path.stat().st_size})
+    rows.append({'extension':ext,'path':path.name,'video_codec':video,'audio_codec':audio,'source':'http://10.0.2.2:8898/'+ext+'.torrent','sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'size':path.stat().st_size})
 bad=root/'Broken.mp4';bad.write_bytes(b'Intentionally invalid media for error recovery test')
 fs=lt.file_storage();lt.add_files(fs,str(bad));creator=lt.create_torrent(fs,32768,lt.create_torrent.v1_only);creator.add_tracker('http://10.0.2.2:8898/announce');lt.set_piece_hashes(creator,str(root));data=creator.generate()
 handle=session.add_torrent({'ti':lt.torrent_info(data),'save_path':str(root.resolve())});handle.resume();handles.append(handle);torrents['broken']=lt.bencode(data)
-rows.append({'invalid':True,'extension':'broken','source':'http://10.0.2.2:8898/broken.torrent','size':bad.stat().st_size})
+rows.append({'invalid':True,'extension':'broken','path':bad.name,'source':'http://10.0.2.2:8898/broken.torrent','size':bad.stat().st_size,'sha256':hashlib.sha256(bad.read_bytes()).hexdigest()})
 end=time.time()+60
 while not all(h.status().is_seeding for h in handles):
     if time.time()>end:raise RuntimeError('format seed verification timed out')

@@ -1,12 +1,1 @@
-<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.11 需求与 CI</title></head>
-<body>
-<h1>OmniPlayer 0.5.11 需求与 CI 清单</h1>
-<p>需求工作簿按功能模块分 Sheet；每行是一项需求或一个原子 CI 检查点，并列出验收标准。</p>
-<table border="1"><thead><tr><th>需求</th><th>CI 测试</th><th>验收标准</th></tr></thead><tbody>
-<tr><td>N38：五个预设视频网站及三组指定关键词的搜索、详情和选集</td><td>CI-113：5 站 × 3 关键词 × 3 项检查，共 45 项</td><td>逐站使用官方公开搜索数据；结果非空且至少有相关标题；展示结果属于所选站点并有有效 HTTPS 详情页；相关结果能返回有效 HTTPS 选集路由。任何站点请求失败或无相关结果都判失败。</td></tr>
-</tbody></table>
-<p>实站数据会受地区、登录状态、推荐排序和站点页面实验影响。验收覆盖公开搜索接口返回的应用结果、相关标题与详情/选集路由，不承诺浏览器结果排序逐项固定一致。</p>
-<p><a href="需求清单与CI测试集.xlsx">完整 Excel 需求与 CI 清单</a> | <a href="report.html">最新点检报告</a></p>
-</body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.12 Requirements and CI</title></head><body><h1>OmniPlayer 0.5.12 Requirements and CI</h1><p>The workbook separates requirements and atomic CI checks by feature module.</p><table border="1"><thead><tr><th>Requirement</th><th>CI cases</th><th>Acceptance</th></tr></thead><tbody><tr><td>N38: search three phrases on Youku, iQIYI, Tencent, Mango TV, and bilibili</td><td>CI-113: 5 sites x 3 queries x 3 checks = 45</td><td>Official public search returns results; site attribution, relevant titles, and deduplication are checked; a relevant result opens a detail page with selectable episode links. Browser order can vary by region, sign-in, or site recommendation experiments; CI does not claim a fixed item-by-item browser order.</td></tr><tr><td>N39: decoder fallback across common video containers/codecs</td><td>CI-114 through CI-130: fallback policy and 16 media samples</td><td>Each sample passes SHA-256 verification, renders a video frame, and advances playback; a corrupt sample is rejected.</td></tr></tbody></table><p>Version 0.5.12. Open the <a href="需求清单与CI测试集.xlsx">Excel workbook</a>. See the <a href="report.html">latest verification report</a>, <a href="code-test-traceability.html">code mapping</a>, and <a href="architecture.html">architecture</a>.</p></body></html>
