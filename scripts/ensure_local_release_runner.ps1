@@ -22,7 +22,13 @@ if (Test-Path -LiteralPath $releaseCheckout) {
     if (-not $checkoutFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $checkoutFull) -ne 'release-work') {
         throw "Refusing to replace an unexpected local runner path: $checkoutFull"
     }
-    Remove-Item -LiteralPath $checkoutFull -Recurse -Force
+    # Gradle may remove individual files while the previous Actions job is
+    # finishing. Treat those vanished children as an expected cleanup race,
+    # then verify the directory itself is gone before seeding the next job.
+    Remove-Item -LiteralPath $checkoutFull -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $checkoutFull) {
+        throw "Could not clean the previous local release checkout: $checkoutFull"
+    }
 }
 & git clone --shared --branch $branch $repositoryRoot $releaseCheckout
 if ($LASTEXITCODE -ne 0) { throw 'Could not seed the local release workspace from the validated source checkout.' }
