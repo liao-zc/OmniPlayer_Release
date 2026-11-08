@@ -166,6 +166,33 @@ internal object NetworkSiteSearchAdapters {
     private fun isPublicPlaybackUrl(value: String): Boolean = value.startsWith("https://", true) &&
         listOf(".mp4", ".m3u8", ".mpd", ".m4v", ".webm").any(value.substringBefore('?').lowercase()::endsWith)
 
+    /** Request the provider's anonymous, charge=0 play metadata for a non-VIP clip only. */
+    internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String {
+        if (episode.vipRequired || isVipEpisode(JSONObject().put("title", episode.title))) return ""
+        val videoId = Regex("/([A-Za-z0-9]{8,})\\.html(?:[?#]|$)").find(episode.pageUrl)?.groupValues?.getOrNull(1)
+            ?: return ""
+        if (!episode.pageUrl.startsWith("https://v.qq.com/")) return ""
+        val response = runCatching {
+            Jsoup.connect("https://vv.video.qq.com/getinfo?vids=${enc(videoId)}&platform=101001&charge=0&otype=json&defn=shd")
+                .userAgent(agent).header("Referer", episode.pageUrl).timeout(12_000)
+                .ignoreContentType(true).execute().body()
+        }.getOrNull() ?: return ""
+        return runCatching { parseTencentPublicMedia(response) }.getOrDefault("")
+    }
+
+    internal fun parseTencentPublicMedia(response: String): String {
+        val jsonText = response.trim().removePrefix("QZOutputJson=").trim().removeSuffix(";").trim()
+        val payload = runCatching { JSONObject(jsonText) }.getOrNull() ?: return ""
+        if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
+        val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
+        val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") } ?: return ""
+        val key = video.optString("fvkey").takeIf { it.isNotBlank() } ?: return ""
+        val base = video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url")
+            ?.takeIf { it.startsWith("https://", true) } ?: return ""
+        val resolved = base.trimEnd('/') + "/" + filename + (if ('?' in base) "&" else "?") + "vkey=" + enc(key)
+        return resolved.takeIf(::isPublicPlaybackUrl).orEmpty()
+    }
+
     internal fun parseYoukuEpisodeScript(text: String, showTitle: String, showId: String = ""): List<NetworkEpisode> {
         val marker = text.indexOf("__INITIAL_DATA__")
         val start = if (marker < 0) text.indexOfFirst { it == '{' || it == '[' }

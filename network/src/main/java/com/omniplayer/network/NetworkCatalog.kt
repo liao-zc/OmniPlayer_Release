@@ -295,6 +295,8 @@ object NetworkCatalog {
             NetworkSiteSearchAdapters.resolveYoukuPublicMedia(episode.pageUrl, document)
         } else if (embedded.isBlank() && site.id == "bilibili") {
             NetworkSiteSearchAdapters.resolveBilibiliPublicMedia(episode)
+        } else if (embedded.isBlank() && site.id == "tencent") {
+            NetworkSiteSearchAdapters.resolveTencentPublicMedia(episode)
         } else embedded
         return providerMedia.takeIf { it.startsWith("https://", true) && !isRestricted("", it) }.orEmpty()
     }
@@ -308,6 +310,31 @@ object NetworkCatalog {
             }.takeIf(::isDirectMedia)
         }.firstOrNull().orEmpty()
         return fromElements.ifBlank { findStructuredMedia(document) }
+            .ifBlank { findInlineMedia(document) }
+    }
+
+    /**
+     * Some official episode pages place a public HLS/DASH/MP4 URL in a JS
+     * assignment instead of hydration JSON. Read only explicit HTTPS media
+     * URLs from the already-fetched official page; this does not call private
+     * playback APIs or synthesize authorization/signature parameters.
+     */
+    internal fun findInlineMedia(document: org.jsoup.nodes.Document): String {
+        val source = buildString {
+            document.select("script").forEach { append(it.data()).append('\n').append(it.html()).append('\n') }
+            append(document.html())
+        }.replace("\\/", "/")
+            .replace("\\u0026", "&", ignoreCase = true)
+            .replace("\\u003a", ":", ignoreCase = true)
+            .replace("\\u002f", "/", ignoreCase = true)
+            .replace("&amp;", "&", ignoreCase = true)
+        val urlPattern = Regex("https://[^\\s\\\"'<>\\\\]+", RegexOption.IGNORE_CASE)
+        return urlPattern.findAll(source).asSequence()
+            .map { it.value.trimEnd(',', ';', ')', ']', '}', '.') }
+            .firstOrNull { candidate ->
+                isDirectMedia(candidate) && !isRestricted("", candidate) &&
+                    runCatching { URI(candidate).host?.isNotBlank() == true }.getOrDefault(false)
+            }.orEmpty()
     }
 
     internal fun findStructuredMedia(document: org.jsoup.nodes.Document): String =

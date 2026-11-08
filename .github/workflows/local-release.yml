@@ -56,7 +56,7 @@ jobs:
           [IO.File]::WriteAllLines((Join-Path $assetDir 'APK-SIZES.txt'), $sizeLines, [Text.UTF8Encoding]::new($false))
           $hashLines = Get-ChildItem -LiteralPath $assetDir -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object { "$( (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower() )  $($_.Name)" }
           [IO.File]::WriteAllLines((Join-Path $assetDir 'SHA256SUMS'), $hashLines, [Text.UTF8Encoding]::new($false))
-          $notes = [regex]::Unescape('\u6539\u8fdb\u5b98\u65b9\u516c\u5f00\u5267\u96c6\u5a92\u4f53\u5730\u5740\u89e3\u6790\u548c\u64ad\u653e\u5668\u63d0\u793a\u3002\u5b9e\u7ad9\u9010\u96c6\u9a8c\u6536\u672a\u901a\u8fc7\uff1a115\u96c6\u672a\u83b7\u53d6\u516c\u5f00\u5a92\u4f53\u5730\u5740\uff1b\u5176\u4f59\u5df2\u89e3\u6790\u5730\u5740\u901a\u8fc7\u9996\u5e27\u548c\u64ad\u653e\u8fdb\u5ea6\u68c0\u67e5\u3002\u672a\u7ed5\u8fc7\u4f1a\u5458\u3001\u6743\u9650\u6216 DRM \u9650\u5236\u3002')
+          $notes = [regex]::Unescape('\u6269\u5c55\u5b98\u65b9\u7f51\u7ad9\u5267\u96c6\u5a92\u4f53\u5730\u5740\u89e3\u6790\uff0c\u5e76\u589e\u52a0\u817e\u8baf charge=0 \u516c\u5f00\u64ad\u653e\u5143\u6570\u636e\u89e3\u6790\u3002Android 15 \u5b9e\u7ad9\u9010\u96c6\u9a8c\u6536\u672a\u901a\u8fc7\uff1a112 \u96c6\u672a\u53d6\u5f97\u516c\u5f00\u5a92\u4f53\u5730\u5740\uff0c\u53e6\u6709 1 \u96c6\u89e3\u6790\u5230\u5730\u5740\u4f46\u672a\u663e\u793a\u9996\u5e27\uff1b\u672c\u7248\u4e0d\u5ba3\u79f0\u9010\u96c6\u64ad\u653e\u5168\u90e8\u901a\u8fc7\uff0c\u4e0d\u7ed5\u8fc7\u4f1a\u5458\u3001\u6388\u6743\u6216 DRM \u9650\u5236\u3002')
           [IO.File]::WriteAllText((Join-Path $assetDir 'release-notes.txt'), $notes, [Text.UTF8Encoding]::new($false))
           $outDir = [IO.Path]::GetFullPath($env:LOCAL_OUTPUT_DIRECTORY)
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
@@ -64,7 +64,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $assetDir 'APK-SIZES.txt'),(Join-Path $assetDir 'SHA256SUMS') -Destination $outDir -Force
           "## Release verification" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Locally built and ABI-verified APKs for version $version." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          '- Known live-site acceptance failure: 115 episode URLs did not resolve to public media URLs; this release does not mark full episode playback as passed.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          '- Known live-site acceptance failure: 112 non-VIP episodes have no public media URL and 1 resolved URL failed first-frame playback; the release does not mark full episode playback as passed.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Publish signed APKs to the main repository
         env:
           GH_TOKEN: ${{ github.token }}

@@ -66,7 +66,7 @@ class NetworkSearchParityAcceptanceTest {
 
                     val candidates = relevant.sortedWith(compareByDescending<com.omniplayer.network.NetworkVideo> { it.episodes.size }.thenByDescending { it.episodeCount })
                     var verified: Pair<com.omniplayer.network.NetworkVideo, NetworkDetail>? = null
-                    var bestExtracted: Pair<com.omniplayer.network.NetworkVideo, NetworkDetail>? = null
+                    val incompleteSeries = mutableListOf<String>()
                     for (candidate in candidates) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
@@ -75,21 +75,27 @@ class NetworkSearchParityAcceptanceTest {
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://")
                         }
-                        if (validEpisodes && bestExtracted == null) bestExtracted = candidate to detail
+                        if (candidate.episodeCount > 0 && (!countMatches || !validEpisodes)) {
+                            incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${candidate.episodeCount}"
+                        }
                         if (detail.video.siteId == candidate.siteId.ifBlank { site.id } && detail.video.title.isNotBlank() &&
-                            detail.video.url == candidate.url && countMatches && validEpisodes) {
+                            detail.video.url == candidate.url && countMatches && validEpisodes &&
+                            (candidate.episodeCount > 0 || detail.episodes.isNotEmpty())) {
                             verified = candidate to detail
                             break
                         }
                     }
-                    val match = verified ?: bestExtracted
+                    // A one-off result with no declared episode count must not hide
+                    // an incomplete series returned for this same search phrase.
+                    val match = verified?.takeUnless { pair ->
+                        pair.first.episodeCount == 0 && incompleteSeries.isNotEmpty()
+                    }
                     if (match == null) {
-                        pairFailures += "${site.name} / $query: no matching result has a complete detail list; every declared episode must be extracted; titles=${relevant.map { it.title }}"
+                        pairFailures += "${site.name} / $query: no matching complete episode list; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
                         completed++
                         return@forEach
                     }
                     val (show, detail) = match
-                    if (verified == null) pairFailures += "${site.name} / $query: extracted ${detail.episodes.size} playable episode links but did not reach the declared episode count ${show.episodeCount}; title=${show.title}"
                     android.util.Log.i("NetworkParity", "${site.id}|$query|${show.title}|episodes=${detail.episodes.size}|declared=${show.episodeCount}")
                     detail.episodes.forEach { episode ->
                         assertTrue("${site.name} / ${episode.title}: every episode must return a usable HTTPS episode link", episode.pageUrl.startsWith("https://"))
@@ -109,8 +115,11 @@ class NetworkSearchParityAcceptanceTest {
                         .onFailure { playbackFailures += "${site.name} / ${episode.title}: ${it.message.orEmpty()}" }
                 }
             } }
-            assertTrue("All 15 provider/query pairs must return a complete episode list: ${pairFailures.joinToString(" | ")}", pairFailures.isEmpty())
-            assertTrue("Every non-VIP episode must resolve and play in the built-in player: ${playbackFailures.joinToString(" | ")}", playbackFailures.isEmpty())
+            assertTrue(
+                "All 15 provider/query pairs must expose complete lists and every non-VIP episode must play. " +
+                    "Incomplete lists: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
+                pairFailures.isEmpty() && playbackFailures.isEmpty()
+            )
         } finally {
             scenario.close()
         }

@@ -40,7 +40,7 @@ assert "siteIdForSearchUrl" in search
 assert "sites.any { it.id == item.siteId }" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
-assert "every declared episode must be extracted" in test
+assert "incompleteSeries" in test and "no matching complete episode list" in test
 assert "detail.episodes.size >= candidate.episodeCount" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "assertVipMemberHandling" in test and "episode.vipRequired" in test

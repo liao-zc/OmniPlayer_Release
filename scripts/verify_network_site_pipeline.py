@@ -78,7 +78,7 @@ assert "MAX_EPISODE_PAGES" in catalog and "MAX_EXPANSION_LINKS" in catalog
 assert "followsMoreExpandAndAllLinksThenExtractsEpisodesFromEveryPage" in tests
 assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
-assert "every declared episode must be extracted" in acceptance
+assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
 assert "no public media URL for the in-app player" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

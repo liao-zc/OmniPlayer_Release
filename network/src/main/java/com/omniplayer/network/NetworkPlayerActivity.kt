@@ -74,10 +74,16 @@ class NetworkPlayerActivity : ComponentActivity() {
         val uri = if (local && !rawUrl.startsWith("content://")) Uri.fromFile(File(rawUrl)) else Uri.parse(rawUrl)
         val headers = buildMap {
             put("User-Agent", intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36" })
+            put("Accept", "*/*")
+            put("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             intent.getStringExtra(EXTRA_COOKIE)?.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
             val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
-            if (siteId == "bilibili") put("Referer", "https://www.bilibili.com/")
-            else referer.takeIf(String::isNotBlank)?.let { put("Referer", it) }
+            val playbackReferer = if (siteId == "bilibili") "https://www.bilibili.com/" else referer
+            playbackReferer.takeIf(String::isNotBlank)?.let {
+                put("Referer", it)
+                runCatching { URL(it).let { url -> "${url.protocol}://${url.host}" } }
+                    .getOrNull()?.let { origin -> put("Origin", origin) }
+            }
         }
         val dataSource = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(DefaultDataSource.Factory(this, dataSource))).build()

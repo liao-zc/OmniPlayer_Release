@@ -96,6 +96,19 @@ class NetworkCatalogTest {
             .put(org.json.JSONObject().put("stream_type", "hd2").put("m3u8_url", "https://vku.youku.com/hls/episode.m3u8?token=public"))))
         assertEquals("https://vku.youku.com/hls/episode.m3u8?token=public", NetworkSiteSearchAdapters.parseYoukuUpsMedia(response))
     }
+    @Test fun tencentPublicPlayerMetadataBuildsOnlyAnOfficialHttpsMediaUrl() {
+        val response = """QZOutputJson={"code":0,"em":0,"vl":{"vi":[{"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"https://cdn.example/video/"}]}}]}};"""
+        assertEquals(
+            "https://cdn.example/video/episode.mp4?vkey=public-key",
+            NetworkSiteSearchAdapters.parseTencentPublicMedia(response)
+        )
+        assertEquals(
+            "",
+            NetworkSiteSearchAdapters.parseTencentPublicMedia(
+                """QZOutputJson={"code":"62.6","em":62,"msg":"not available"};"""
+            )
+        )
+    }
 
     @Test fun youkuPlaybackResolverRejectsProviderDenialsAndMultiPartGuesses() {
         val denied = org.json.JSONObject().put("data", org.json.JSONObject().put("error", org.json.JSONObject().put("code", -6004)))
@@ -397,6 +410,23 @@ class NetworkCatalogTest {
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("http", "Episode", "http://cdn.example/episode.mp4")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("login", "\u8bf7\u767b\u5f55\u540e\u89c2\u770b", "https://video.example/login/watch")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("vip", "VIP Episode", "https://video.example/watch/paid", vipRequired = true)))
+    }
+    @Test fun publicMediaEmbeddedInEscapedScriptUrlIsResolvedFromOfficialPage() {
+        val page = Jsoup.parse(
+            "<script>player.src='https:\\/\\/cdn.example\\/episode.m3u8?token=public&amp;quality=1';</script>",
+            "https://video.example/watch/episode"
+        )
+        assertEquals(
+            "https://cdn.example/episode.m3u8?token=public&quality=1",
+            NetworkCatalog.findInlineMedia(page)
+        )
+    }
+    @Test fun inlineMediaResolverDoesNotSelectPageImagesOrInsecureSources() {
+        val page = Jsoup.parse(
+            "<script>poster='https://cdn.example/cover.jpg'; source='http://cdn.example/episode.mp4';</script>",
+            "https://video.example/watch/episode"
+        )
+        assertEquals("", NetworkCatalog.findInlineMedia(page))
     }
     @Test fun detailEpisodesCanComeFromEmbeddedHydrationJson() {
         val site = NetworkSite("mango", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
