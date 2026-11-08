@@ -10,6 +10,7 @@ local_runner = (ROOT / "scripts/ensure_local_release_runner.ps1").read_text(enco
 configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(encoding="utf-8")
 
 checks = {
+    "release notes are emitted as UTF-8 bytes across Windows shells": '0.5.12) NOTES="$(python3 -c \'import sys;sys.stdout.buffer.write(' in workflow and '.encode("utf-8"))\')" ;;' in workflow,
     "primary release uploads the built ABI APK set": 'gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}"' in workflow,
     "mirror release reuses the same built ABI APK set": 'release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release' in workflow,
     "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in workflow,
