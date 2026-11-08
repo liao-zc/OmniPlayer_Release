@@ -17,6 +17,7 @@ checks = {
     "local Windows builds reuse their installed Android SDK instead of downloading setup-android tools": "uses: android-actions/setup-android@v3\n        if: ${{ !inputs.local_build }}" in workflow and "Install Android SDK packages on local Windows" in workflow,
     "self-hosted Windows release steps use the installed Windows PowerShell": "shell: powershell" in workflow and "shell: pwsh" not in workflow,
     "local package workflow uses the installed Gradle instead of provisioning Gradle on Windows": "uses: gradle/actions/setup-gradle@v4" in workflow and "if: ${{ !inputs.local_build }}" in workflow.split("uses: gradle/actions/setup-gradle@v4", 1)[1].split("      - name:", 1)[0],
+    "local runner exposes Git Bash for workflow run steps": "$env:PATH = \"$gitBashDirectory;$env:PATH\"" in local_runner and "Git\\bin" in local_runner,
     "release runner uses a dedicated clean checkout instead of a contaminated workspace": "working-directory: ${{ github.workspace }}/release-work" in workflow and "path: release-work" in workflow,
     "local release builds verify a locally seeded source checkout": "Verify local source matches the requested release commit" in workflow and "git clone --shared --branch $branch $repositoryRoot $releaseCheckout" in local_runner and "HEAD^{tree}" in workflow and "GITHUB_SHA" in workflow,
     "runner status lookup safely matches the full runner name": "contains(.name" not in local_runner and "StartsWith(\"$runnerName`t\"" in local_runner,

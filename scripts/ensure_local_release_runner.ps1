@@ -4,6 +4,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
+$gitBashDirectory = Join-Path $env:ProgramFiles 'Git\bin'
+if (Test-Path -LiteralPath (Join-Path $gitBashDirectory 'bash.exe')) { $env:PATH = "$gitBashDirectory;$env:PATH" }
 $repository = 'liao-zc/OmniPlayer'
 $runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
 $runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
