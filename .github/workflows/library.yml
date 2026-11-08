@@ -99,6 +99,7 @@ jobs:
           & $sdkManager 'platforms;android-35' 'build-tools;35.0.0'
           if ($LASTEXITCODE -ne 0) { throw 'Could not install the Android 35 SDK packages on the local runner.' }
       - uses: gradle/actions/setup-gradle@v4
+        if: ${{ !inputs.local_build }}
         with: {gradle-version: '8.9'}
       - name: Load stable app signing key
         if: ${{ !inputs.local_build }}
