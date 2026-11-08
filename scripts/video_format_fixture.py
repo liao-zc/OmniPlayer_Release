@@ -5,12 +5,14 @@ from pathlib import Path
 import libtorrent as lt
 root=Path('format-data');root.mkdir(exist_ok=True)
 formats=[('mp4','libx264','aac',[]),('mkv','libx265','aac',['-preset','ultrafast']),('webm','libvpx-vp9','libopus',['-deadline','realtime']),('avi','mpeg4','libmp3lame',[]),('flv','flv','libmp3lame',[]),('wmv','wmv2','wmav2',[]),('mpg','mpeg2video','mp2',[]),('ts','libx264','aac',[]),('m2ts','mpeg2video','ac3',[]),('mov','libx264','aac',[]),('3gp','mpeg4','aac',[]),('f4v','libx264','aac',[]),('ogv','libtheora','libvorbis',[]),('av1.mp4','libaom-av1','aac',['-cpu-used','8','-crf','40']),('vp8.webm','libvpx','libvorbis',['-deadline','realtime']),('h263.3gp','h263','aac',['-ar','22050','-ac','1'])]
-session=lt.session({'listen_interfaces':'0.0.0.0:6882','enable_dht':False,'enable_lsd':False,'enable_upnp':False,'enable_natpmp':False,'upload_rate_limit':0})
+# Cap the local seed so the MKV streaming test can observe playback before EOF.
+session=lt.session({'listen_interfaces':'0.0.0.0:6882','enable_dht':False,'enable_lsd':False,'enable_upnp':False,'enable_natpmp':False,'upload_rate_limit':512*1024,'ignore_limits_on_local_network':False})
 handles=[];torrents={};rows=[]
 for ext,video,audio,extra in formats:
     path=root/('Video.'+ext)
     size='352x288' if video=='h263' else '320x240'
-    command=['ffmpeg','-y','-f','lavfi','-i',f'testsrc2=size={size}:rate=25','-f','lavfi','-i','sine=frequency=997:sample_rate=44100','-t','8','-c:v',video,'-c:a',audio,'-ac','2']+extra
+    command=['ffmpeg','-y','-f','lavfi','-i',f'testsrc2=size={size}:rate=25','-f','lavfi','-i','sine=frequency=997:sample_rate=44100','-t',str(180 if ext=='mkv' else 8),'-c:v',video,'-c:a',audio,'-ac','2']+extra
+    if ext=='mkv': command += ['-metadata','comment=ci-run-'+str(time.time_ns())]
     if ext.endswith(('mp4','mov')):command+=['-movflags','+faststart']
     if ext=='m2ts':command+=['-mpegts_m2ts_mode','1']
     if ext=='3gp':command+=['-ar','22050','-ac','1']

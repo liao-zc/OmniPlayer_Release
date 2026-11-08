@@ -1,1 +1,10 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.17</title></head><body><h1>OmniPlayer 0.5.17</h1><p>OmniPlayer 是支持磁力播放、电视直播和网络播放的 Android 播放器。</p><h2>本版更新</h2><ul><li>扩展官方网站剧集页中公开 HLS、DASH 和 MP4 地址的解析。</li><li>为腾讯视频增加仅请求 charge=0 的公开播放信息解析，并补充播放器 Referer 与 Origin 请求头。</li><li>实站逐集验收严格检查剧集数、媒体地址、首帧和播放进度，不再用单条搜索结果掩盖缺集。</li></ul><p>本版实站验收仍有失败项，详情见最新点检报告。会员、账号权限、地区限制和 DRM 按视频网站官方流程处理，不伪造播放地址。</p><p>版本说明及 APK 请查看 <a href="https://github.com/liao-zc/OmniPlayer/releases">主仓 Releases</a> 或 <a href="https://github.com/liao-zc/OmniPlayer_Release/releases">OmniPlayer_Release</a>。功能点检与 CI 报告见 <a href="docs/report.html">最新点检报告</a>。</p></body></html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.18</title></head>
+<body><h1>OmniPlayer 0.5.18</h1>
+<p>OmniPlayer 是一款 Android 多媒体播放器，包含磁力播放、电视直播和网络播放功能。</p>
+<h2>本次播放器更新</h2><ul>
+<li>修复 MKV 等视频起播前等待文件尾部索引的问题；受控测试确认 MKV 文件未下载完成时即可播放。</li>
+<li>记录每个视频文件最后选择的音轨和字幕，重新打开时按轨道信息恢复。</li>
+<li>本地验证覆盖 16 组视频容器与编码组合。</li>
+</ul><p>详细结果见 <a href="docs/report.html">播放器点检报告</a> 与 <a href="docs/requirements-checklist.html">需求点检表</a>。</p>
+</body></html>

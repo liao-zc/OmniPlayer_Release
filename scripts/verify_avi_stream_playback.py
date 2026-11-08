@@ -16,7 +16,7 @@ assert "canStartAviStream" in policy and "firstPieceVerified" in policy and "wai
 assert "waitForAviFirstPiece" in player_activity and "waitForAviCompletion" not in player_activity, "AVI starts when its first verified piece is available"
 assert "CachePlaybackPolicy.isStartupTailRead" in source and "piece >= startupRangeEnd - 1" in policy and "setPieceDeadline(piece, 10_000)" in source, "AVI end-index pieces must be fetched with a lower deadline alongside the sequential head"
 stream = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt").read_text(encoding="utf-8")
-assert "CachePlaybackPolicy.deferAviIndexRange" in stream and "Content-Range: bytes */$size" in stream, "Only startup AVI tail-index Range probes may be deferred until a frame appears"
+assert "CachePlaybackPolicy.deferStartupTailRange" in stream and "Content-Range: bytes */$size" in stream, "Only startup AVI tail-index Range probes may be deferred until a frame appears"
 assert "networkAviTailIndexRangeIsDeferredOnlyUntilStartupFrame" in android_test, "HTTP integration must reject only the pre-frame AVI tail probe and restore ranges after startup"
 tasks = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt").read_text(encoding="utf-8")
 assert "task.renderedFrameAt > 0L) task.sequentialStartupActive = false" in tasks, "Startup priority window must remain active until a video frame renders"

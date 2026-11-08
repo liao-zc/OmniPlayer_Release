@@ -20,6 +20,7 @@ import org.json.JSONObject
 /** Media3 control-compatible software decoder for RealMedia containers. */
 class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: TaskFile, readVerifiedLocalFile: Boolean = false, forceSoftware: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
     data class TrackChoice(val id: Int, val label: String, val selected: Boolean)
+    private val libraryContext = context.applicationContext
     private val torrentTask = task
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
     private val mediaUri = stream?.uri ?: Uri.fromFile(StoredVideos.verifiedLocalFile(task, file) ?: java.io.File(task.folder, file.path))
@@ -49,12 +50,15 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var pendingSeek: Long? = null
     private var playingEventAt = 0L
     private var bufferingTransitions = 0
+    private var audioPreferenceApplied = false
+    private var subtitlePreferenceApplied = false
     @Volatile private var lastEvent = "created"
     @Volatile private var lastAction = ""
     @Volatile private var lastVoutCount = 0
     private val recentEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val refresh = object : Runnable {
         override fun run() { if (!released) {
+            restoreSavedTracks()
             // Older AVI streams occasionally expose the real video ES after
             // LibVLC has already selected its synthetic "Disable" entry.
             // Re-select the first decodable video track as soon as demux adds it.
@@ -76,6 +80,33 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             }
             invalidateState(); main.postDelayed(this, 250)
         } }
+    }
+    private fun restoreSavedTracks() {
+        if (!audioPreferenceApplied) {
+            val saved = TrackPreferenceStore.read(libraryContext, torrentTask.id, file.index, C.TRACK_TYPE_AUDIO)
+            if (saved == null || saved.mode == "auto") {
+                if (saved != null) decoder.setAudioTrack(-1)
+                audioPreferenceApplied = true
+            } else if (decoder.audioTracksCount > 0) {
+                val choices = decoder.audioTracks.orEmpty()
+                val choice = choices.getOrNull(TrackPreferenceStore.resolveIndex(
+                    saved, choices.map { TrackPreferenceStore.signature(it.name.orEmpty()) }
+                ))
+                if (choice != null) { decoder.setAudioTrack(choice.id); audioPreferenceApplied = true }
+            }
+        }
+        if (!subtitlePreferenceApplied) {
+            val saved = TrackPreferenceStore.read(libraryContext, torrentTask.id, file.index, C.TRACK_TYPE_TEXT)
+            if (saved == null) subtitlePreferenceApplied = true
+            else if (saved.mode == "off") { decoder.setSpuTrack(-1); subtitlePreferenceApplied = true }
+            else if (decoder.spuTracksCount > 0) {
+                val choices = decoder.spuTracks.orEmpty()
+                val choice = choices.getOrNull(TrackPreferenceStore.resolveIndex(
+                    saved, choices.map { TrackPreferenceStore.signature(it.name.orEmpty()) }
+                ))
+                if (choice != null) { decoder.setSpuTrack(choice.id); subtitlePreferenceApplied = true }
+            }
+        }
     }
     fun debugInfo() = (stream?.debugInfo() ?: JSONObject().put("source", "verified-local-file")).put("vlcLastEvent", lastEvent).put("vlcLastAction", lastAction)
         .put("vlcIsPlaying", decoder.isPlaying).put("vlcVideoTracks", decoder.videoTracksCount)

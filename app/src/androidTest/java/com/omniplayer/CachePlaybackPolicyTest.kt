@@ -7,6 +7,8 @@ import com.omniplayer.magnet.TaskFile
 import com.omniplayer.magnet.TorrentTask
 import com.omniplayer.magnet.LibraryEntry
 import com.omniplayer.magnet.LibraryStore
+import com.omniplayer.magnet.TrackPreferenceStore
+import androidx.media3.common.C
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,6 +79,41 @@ class CachePlaybackPolicyTest {
         assertTrue(CachePlaybackPolicy.deferAviIndexRange("movie.divx", true, 99, 100))
         assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.avi", false, 68_234_146, 68_474_880))
         assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.mp4", true, 99, 100))
+    }
+
+    @Test fun everyContainerDefersOnlyDistantTailProbesUntilFirstFrame() {
+        // Policy is deliberately container agnostic: demuxers may all request
+        // end indexes before decoding the first sequential packet.
+        assertTrue(CachePlaybackPolicy.deferStartupTailRange(true, 95, 100))
+        assertFalse(CachePlaybackPolicy.deferStartupTailRange(true, 50, 100))
+        assertFalse(CachePlaybackPolicy.deferStartupTailRange(false, 95, 100))
+        assertFalse(CachePlaybackPolicy.deferStartupTailRange(true, 95, 0))
+    }
+
+    @Test fun audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val taskId = "track-pref-${System.currentTimeMillis()}"
+        val audioSignature = TrackPreferenceStore.signature("English AAC", "eng", "mp4a.40.2", 2, 48000)
+        val subtitleSignature = TrackPreferenceStore.signature("简体中文", "zh-Hans", "srt")
+        TrackPreferenceStore.save(context, taskId, 4, C.TRACK_TYPE_AUDIO, audioSignature, 1)
+        TrackPreferenceStore.save(context, taskId, 4, C.TRACK_TYPE_TEXT, subtitleSignature, 2)
+        TrackPreferenceStore.save(context, taskId, 5, C.TRACK_TYPE_TEXT, "", -1, "off")
+        assertEquals("audio track is restored for the same torrent file", audioSignature,
+            TrackPreferenceStore.read(context, taskId, 4, C.TRACK_TYPE_AUDIO)?.signature)
+        assertEquals("subtitle track is restored independently", subtitleSignature,
+            TrackPreferenceStore.read(context, taskId, 4, C.TRACK_TYPE_TEXT)?.signature)
+        assertEquals("subtitle-off choice persists per file", "off",
+            TrackPreferenceStore.read(context, taskId, 5, C.TRACK_TYPE_TEXT)?.mode)
+        assertEquals(null, TrackPreferenceStore.read(context, taskId, 5, C.TRACK_TYPE_AUDIO))
+        val savedAudio = TrackPreferenceStore.read(context, taskId, 4, C.TRACK_TYPE_AUDIO)!!
+        val audioSignatures = listOf(
+            TrackPreferenceStore.signature("English AAC", "eng", "mp4a.40.2", 2, 48000),
+            TrackPreferenceStore.signature("French AAC", "fra", "mp4a.40.2", 2, 48000),
+            TrackPreferenceStore.signature("Japanese AAC", "jpn", "mp4a.40.2", 2, 48000)
+        )
+        assertEquals(0, TrackPreferenceStore.resolveIndex(savedAudio, audioSignatures))
+        assertEquals(2, TrackPreferenceStore.resolveIndex(savedAudio, listOf(audioSignatures[2], audioSignatures[1], audioSignatures[0])))
+        assertEquals(-1, TrackPreferenceStore.resolveIndex(savedAudio, emptyList()))
     }
 
     @Test fun completedNetworkPlaybackCanSwitchToLocalCopyWithoutChangingRequestedPlayState() {

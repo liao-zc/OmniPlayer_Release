@@ -104,6 +104,29 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
+    @Test fun startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = java.io.File(context.cacheDir, "container-range-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            listOf("movie.mkv", "movie.mp4", "movie.avi", "movie.mov", "movie.ts", "movie.webm").forEach { name ->
+                val task = TorrentTask(name, "magnet:?xt=urn:btih:${"c".repeat(40)}", name, folder, false).apply {
+                    streaming = true; sequentialStartupActive = true; streamRangeStart = 10; streamRangeEnd = 30
+                }
+                val stream = TorrentHttpStream(task, TaskFile(0, name, 1_000L, 0L))
+                try {
+                    val uri = java.net.URI(stream.uri.toString())
+                    val status = java.net.Socket(uri.host, uri.port).use { socket ->
+                        socket.soTimeout = 3_000
+                        socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=950-999\r\nConnection: close\r\n\r\n".toByteArray())
+                        java.io.BufferedReader(java.io.InputStreamReader(socket.getInputStream())).readLine()
+                    }
+                    assertEquals("tail metadata probe should not block startup for $name", "HTTP/1.1 416 Range Not Satisfiable", status)
+                    task.renderedFrameAt = System.currentTimeMillis()
+                } finally { stream.close() }
+            }
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun audioTrackAloneCannotMarkVideoAsRenderable() {
         assertFalse("an AVI audio stream without a video frame must remain a playback failure", MediaFormats.hasRenderableTracks("episode.avi", 0, 1))
         assertTrue("a video becomes playable after the decoder reports its picture dimensions", MediaFormats.hasRenderableTracks("episode.avi", 240, 1))

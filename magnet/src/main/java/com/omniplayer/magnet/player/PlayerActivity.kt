@@ -535,11 +535,17 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun startPlayback(task: TorrentTask, file: TaskFile, forceSoftware: Boolean = false) {
         task.playbackFailed = false
-        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path)
         val verifiedPath = StoredVideos.verifiedLocalFile(task, file)
         val localFile = verifiedPath ?: File(task.folder, file.path)
         val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
         val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
+        // Media3's Matroska extractor may synchronously seek to end-of-file cues
+        // before emitting the first frame. The verified-piece Media3 source is
+        // sequential, so that tail read can hold startup until the whole MKV
+        // arrives. Use LibVLC's range-aware stream for partial MKV playback;
+        // complete local MKVs retain the regular Media3 hardware path.
+        val streamingMkv = !verifiedLocalFile && MediaFormats.extension(file.path) == "mkv"
+        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path) || streamingMkv
         if (verifiedLocalFile) lifecycleScope.launch(Dispatchers.IO) {
             val facts = MediaFacts.probeLocalFile(localFile)
             if (facts.first > 0L || facts.second > 0) {
@@ -565,8 +571,16 @@ class PlayerActivity : ComponentActivity() {
                 ) }
             )).build()
         var playedOnce = false
+        val restoredTrackTypes = mutableSetOf<Int>()
         task.renderedFrameAt = 0L
         media.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (media is ExoPlayer) {
+                    listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT).forEach { type ->
+                        if (type !in restoredTrackTypes && restoreTrackPreference(media, task, file, type)) restoredTrackTypes += type
+                    }
+                }
+            }
             override fun onRenderedFirstFrame() {
                 if (player === media && task.renderedFrameAt == 0L) task.renderedFrameAt = System.currentTimeMillis()
             }
@@ -1032,10 +1046,24 @@ class PlayerActivity : ComponentActivity() {
             .setTitle(if (subtitle) "字幕轨道" else "音轨")
             .setItems(labels.toTypedArray()) { _, index ->
                 if (subtitle) {
-                    if (index == 0) vlc.selectSubtitleTrack(-1)
-                    else vlc.selectSubtitleTrack(tracks[index - 1].id)
-                } else if (index == 0) vlc.selectAudioTrack(-1)
-                else vlc.selectAudioTrack(tracks[index - 1].id)
+                    if (index == 0) {
+                        vlc.selectSubtitleTrack(-1)
+                        TrackPreferenceStore.save(this, task?.id.orEmpty(), task?.playingIndex ?: -1, C.TRACK_TYPE_TEXT, "", -1, "off")
+                    } else {
+                        val choice = tracks[index - 1]
+                        vlc.selectSubtitleTrack(choice.id)
+                        TrackPreferenceStore.save(this, task?.id.orEmpty(), task?.playingIndex ?: -1, C.TRACK_TYPE_TEXT,
+                            TrackPreferenceStore.signature(choice.label), index - 1)
+                    }
+                } else if (index == 0) {
+                    vlc.selectAudioTrack(-1)
+                    TrackPreferenceStore.save(this, task?.id.orEmpty(), task?.playingIndex ?: -1, C.TRACK_TYPE_AUDIO, "", -1, "auto")
+                } else {
+                    val choice = tracks[index - 1]
+                    vlc.selectAudioTrack(choice.id)
+                    TrackPreferenceStore.save(this, task?.id.orEmpty(), task?.playingIndex ?: -1, C.TRACK_TYPE_AUDIO,
+                        TrackPreferenceStore.signature(choice.label), index - 1)
+                }
             }.show()
     }
     private fun showTrackPicker(exo: ExoPlayer, type: Int) {
@@ -1052,14 +1080,44 @@ class PlayerActivity : ComponentActivity() {
         android.app.AlertDialog.Builder(this).setTitle(if (type == C.TRACK_TYPE_TEXT) "字幕轨道" else "音轨")
             .setItems(labels.toTypedArray()) { _, index ->
                 val builder = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
-                if (index == 0) builder.setTrackTypeDisabled(type, type == C.TRACK_TYPE_TEXT)
+                val currentTask = task
+                val fileIndex = currentTask?.playingIndex ?: -1
+                if (index == 0) {
+                    val isSubtitle = type == C.TRACK_TYPE_TEXT
+                    builder.setTrackTypeDisabled(type, isSubtitle)
+                    TrackPreferenceStore.save(this, currentTask?.id.orEmpty(), fileIndex, type, "", -1, if (isSubtitle) "off" else "auto")
+                }
                 else {
                     builder.setTrackTypeDisabled(type, false)
                     val (group, track) = choices[index - 1]
                     builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(track)))
+                    TrackPreferenceStore.save(this, currentTask?.id.orEmpty(), fileIndex, type,
+                        TrackPreferenceStore.signature(group.getTrackFormat(track)), index - 1)
                 }
                 exo.trackSelectionParameters = builder.build()
             }.show()
+    }
+    /** Restore a saved track only after this media item exposes its selectable tracks. */
+    private fun restoreTrackPreference(exo: ExoPlayer, task: TorrentTask, file: TaskFile, type: Int): Boolean {
+        val preference = TrackPreferenceStore.read(this, task.id, file.index, type) ?: return true
+        val isSubtitle = type == C.TRACK_TYPE_TEXT
+        val builder = exo.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+        if (preference.mode == "off" || preference.mode == "auto") {
+            builder.setTrackTypeDisabled(type, isSubtitle && preference.mode == "off")
+            exo.trackSelectionParameters = builder.build()
+            return true
+        }
+        val tracks = exo.currentTracks.groups.filter { it.type == type }
+            .flatMap { group -> (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
+                Triple(group, index, TrackPreferenceStore.signature(group.getTrackFormat(index)))
+            } }
+        if (tracks.isEmpty()) return false
+        val selectedIndex = TrackPreferenceStore.resolveIndex(preference, tracks.map { it.third })
+        val chosen = tracks.getOrNull(selectedIndex) ?: return false
+        builder.setTrackTypeDisabled(type, false)
+            .addOverride(TrackSelectionOverride(chosen.first.mediaTrackGroup, listOf(chosen.second)))
+        exo.trackSelectionParameters = builder.build()
+        return true
     }
     /** TC-043.3: publish current position, duration, buffered position and cache ranges. */
     private fun refreshProgress(positionOverrideMs: Long? = null) {

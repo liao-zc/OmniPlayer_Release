@@ -67,8 +67,8 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 else (values?.getOrNull(1)?.toLongOrNull() ?: size - 1).coerceAtMost(size - 1)
             val output = socket.getOutputStream()
             val startupPending = task.streaming && task.sequentialStartupActive && task.renderedFrameAt == 0L
-            if (CachePlaybackPolicy.deferAviIndexRange(target.path, startupPending, start, size)) {
-                response = "416 Deferred AVI startup index"
+            if (CachePlaybackPolicy.deferStartupTailRange(startupPending, start, size)) {
+                response = "416 Deferred startup tail index"
                 output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nConnection: close\r\n\r\n".toByteArray())
                 output.flush()
                 return

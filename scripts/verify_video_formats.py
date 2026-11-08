@@ -28,6 +28,28 @@ rows=[]
 for fixture in fixtures:
     st={}
     download_ok=False
+    stream_acceptance=None
+    if fixture.get('extension') == 'mkv':
+        launch(fixture,'play')
+        deadline=time.monotonic()+90
+        while time.monotonic()<deadline:
+            st=read_state()
+            if st.get('source')==fixture['source']:
+                selected=st.get('currentFile',-1)
+                selected_row=next((item for item in st.get('files',[]) if int(item.get('index',-2))==int(selected)),None)
+                if selected_row and int(selected_row.get('done',0))>0:
+                    stream_acceptance={'rendered':bool(st.get('renderedFrameAt',0)>0 or (st.get('playing') and st.get('videoHeight',0)>0)),
+                        'position_ms':int(st.get('position',0)),'verified_file_bytes':int(selected_row.get('done',0)),
+                        'file_size':int(selected_row.get('size',fixture['size']))}
+                    if (stream_acceptance['rendered'] and stream_acceptance['position_ms']>=500 and
+                        stream_acceptance['verified_file_bytes']<stream_acceptance['file_size']):
+                        stream_acceptance['playback_advanced_before_completion']=True
+                        break
+            time.sleep(.25)
+        assert (stream_acceptance and stream_acceptance['rendered'] and stream_acceptance.get('playback_advanced_before_completion') and
+            stream_acceptance['verified_file_bytes']<stream_acceptance['file_size']), \
+            f"MKV must render and advance playback while the selected torrent file is incomplete: {st}"
+        print('PASS MKV rendered and advanced before full download',stream_acceptance,flush=True)
     # Controlled HTTP metadata can be interrupted by emulator startup or a stale task restore.
     # Retry once, and recognize restored complete files by their per-file verified byte counts.
     for attempt in range(2):
@@ -44,7 +66,7 @@ for fixture in fixtures:
             time.sleep(.4)
         if download_ok: break
         if attempt == 0: time.sleep(1)
-    row={'check':'format-'+fixture['extension'],'fixture':fixture,'downloaded':bool(download_ok),'passed':False,'state':st}
+    row={'check':'format-'+fixture['extension'],'fixture':fixture,'downloaded':bool(download_ok),'passed':False,'state':st,'partial_stream':stream_acceptance}
     if download_ok:
         path=st['folder']+'/'+fixture.get('path','Video.'+fixture['extension'])
         row['device_sha256']=adb('shell','sha256sum',path).split()[0]
