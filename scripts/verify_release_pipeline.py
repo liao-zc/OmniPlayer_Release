@@ -20,7 +20,7 @@ checks = {
     "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in workflow,
     "locally validated releases run the package workflow on the local Windows runner": 'fromJSON(\'["self-hosted","Windows","X64","omniplayer-release"]\')' in workflow and "ensure_local_release_runner.ps1" in runner,
     "local Windows builds reuse their installed Android SDK instead of downloading setup-android tools": "uses: android-actions/setup-android@v3\n        if: ${{ !inputs.local_build }}" in workflow and "Install Android SDK packages on local Windows" in workflow,
-    "self-hosted Windows release steps use the installed Windows PowerShell": "shell: powershell" in workflow and "shell: pwsh" not in workflow,
+    "self-hosted Windows release steps bypass restrictive host PowerShell execution policy": "shell: powershell -ExecutionPolicy Bypass -File {0}" in workflow and "shell: pwsh" not in workflow,
     "release workflow uses the repository Gradle wrapper without fetching an unnecessary setup action": "uses: gradle/actions/setup-gradle@v4" not in workflow and "./gradlew --no-daemon" in workflow,
     "local runner exposes Git Bash for workflow run steps": "$env:PATH = \"$gitBashDirectory;$env:PATH\"" in local_runner and "Git\\bin" in local_runner,
     "release runner uses a dedicated clean checkout instead of a contaminated workspace": "working-directory: ${{ github.workspace }}/release-work" in workflow and "path: release-work" in workflow,

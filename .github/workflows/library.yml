@@ -44,7 +44,7 @@ jobs:
           path: release-work
       - name: Verify local source matches the requested release commit
         if: ${{ inputs.local_build }}
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -99,7 +99,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Install Android SDK packages on local Windows
         if: ${{ inputs.local_build }}
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
@@ -117,7 +117,7 @@ jobs:
           echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
       - name: Load stable app signing key on local Windows runner
         if: ${{ inputs.local_build }}
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
