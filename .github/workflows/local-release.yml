@@ -1,0 +1,88 @@
+name: Publish signed OmniPlayer APKs on the local Windows runner
+on:
+  workflow_dispatch:
+    inputs:
+      local_output_directory:
+        description: Directory on this PC for the locally built APKs
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    defaults:
+      run:
+        shell: powershell
+        working-directory: ${{ github.workspace }}/release-work
+    steps:
+      - name: Verify local source matches this release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $actual = (git rev-parse 'HEAD^{tree}').Trim()
+          $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree does not match release tree: $actual / $expected" }
+      - name: Load stable signing key
+        env:
+          FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
+          FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:FMP_KEYSTORE_B64) -or [string]::IsNullOrWhiteSpace($env:FMP_STORE_PASSWORD)) { throw 'Stable app signing secrets are not configured.' }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'fmp.p12'
+          [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
+          "FMP_KEYSTORE=$keyPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build, verify and retain the signed APKs
+        env:
+          LOCAL_OUTPUT_DIRECTORY: ${{ inputs.local_output_directory }}
+        run: |
+          $versionLine = Select-String -Path app/build.gradle.kts -Pattern 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
+          if (-not $versionLine) { throw 'App version was not found.' }
+          $version = [regex]::Match($versionLine.Line, 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          $assetDir = Join-Path $PWD 'release-assets'
+          New-Item -ItemType Directory -Path $assetDir -Force | Out-Null
+          $sizeLines = @()
+          foreach ($abi in @('arm64-v8a','armeabi-v7a','x86','x86_64')) {
+            & gradle --no-daemon "-PtargetAbi=$abi" assembleDebug
+            if ($LASTEXITCODE -ne 0) { throw "APK build failed for $abi." }
+            $apkName = "OmniPlayer-$version-$abi.apk"
+            $apkPath = Join-Path $assetDir $apkName
+            Copy-Item -LiteralPath 'app/build/outputs/apk/debug/app-debug.apk' -Destination $apkPath -Force
+            & python scripts/verify_apk_abi.py $apkPath $abi
+            if ($LASTEXITCODE -ne 0) { throw "APK ABI verification failed for $abi." }
+            $sizeLines += "$apkName $((Get-Item -LiteralPath $apkPath).Length) bytes"
+          }
+          [IO.File]::WriteAllLines((Join-Path $assetDir 'APK-SIZES.txt'), $sizeLines, [Text.UTF8Encoding]::new($false))
+          $hashLines = Get-ChildItem -LiteralPath $assetDir -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object { "$( (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower() )  $($_.Name)" }
+          [IO.File]::WriteAllLines((Join-Path $assetDir 'SHA256SUMS'), $hashLines, [Text.UTF8Encoding]::new($false))
+          $notes = [regex]::Unescape('\u6539\u8fdb\u5b98\u65b9\u516c\u5f00\u5267\u96c6\u5a92\u4f53\u5730\u5740\u89e3\u6790\u548c\u64ad\u653e\u5668\u63d0\u793a\u3002\u5b9e\u7ad9\u9010\u96c6\u9a8c\u6536\u672a\u901a\u8fc7\uff1a115\u96c6\u672a\u83b7\u53d6\u516c\u5f00\u5a92\u4f53\u5730\u5740\uff1b\u5176\u4f59\u5df2\u89e3\u6790\u5730\u5740\u901a\u8fc7\u9996\u5e27\u548c\u64ad\u653e\u8fdb\u5ea6\u68c0\u67e5\u3002\u672a\u7ed5\u8fc7\u4f1a\u5458\u3001\u6743\u9650\u6216 DRM \u9650\u5236\u3002')
+          [IO.File]::WriteAllText((Join-Path $assetDir 'release-notes.txt'), $notes, [Text.UTF8Encoding]::new($false))
+          $outDir = [IO.Path]::GetFullPath($env:LOCAL_OUTPUT_DIRECTORY)
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+          Copy-Item -Path (Join-Path $assetDir 'OmniPlayer-*.apk') -Destination $outDir -Force
+          Copy-Item -LiteralPath (Join-Path $assetDir 'APK-SIZES.txt'),(Join-Path $assetDir 'SHA256SUMS') -Destination $outDir -Force
+          "## Release verification" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Locally built and ABI-verified APKs for version $version." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          '- Known live-site acceptance failure: 115 episode URLs did not resolve to public media URLs; this release does not mark full episode playback as passed.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+      - name: Publish signed APKs to the main repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = [regex]::Match((Get-Content app/build.gradle.kts -Raw), 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
+          $files += (Join-Path $PWD 'release-assets\SHA256SUMS')
+          $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
+          & gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'Main repository release upload failed.' }
+      - name: Publish identical APKs to OmniPlayer_Release
+        env:
+          GH_TOKEN: ${{ secrets.OMNIPLAYER_RELEASE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { throw 'OMNIPLAYER_RELEASE_TOKEN is not configured.' }
+          $version = [regex]::Match((Get-Content app/build.gradle.kts -Raw), 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+          $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
+          $files += (Join-Path $PWD 'release-assets\SHA256SUMS')
+          $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
+          & gh release create "v$version" @files --repo liao-zc/OmniPlayer_Release --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'OmniPlayer_Release upload failed.' }
