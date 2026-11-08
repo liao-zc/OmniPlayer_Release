@@ -105,9 +105,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
           & $sdkManager 'platforms;android-35' 'build-tools;35.0.0'
           if ($LASTEXITCODE -ne 0) { throw 'Could not install the Android 35 SDK packages on the local runner.' }
-      - uses: gradle/actions/setup-gradle@v4
-        if: ${{ !inputs.local_build }}
-        with: {gradle-version: '8.9'}
       - name: Load stable app signing key
         if: ${{ !inputs.local_build }}
         env:
@@ -133,7 +130,7 @@ jobs:
       - name: Build APK and Android instrumentation APK
         id: build_apk
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
-        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
@@ -208,7 +205,7 @@ jobs:
           TAG="v$VERSION"
           mkdir -p release-assets
           for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
-            gradle --no-daemon -PtargetAbi="$ABI" assembleDebug
+            ./gradlew --no-daemon -PtargetAbi="$ABI" assembleDebug
             APK="OmniPlayer-$VERSION-$ABI.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "release-assets/$APK"
             python3 scripts/verify_apk_abi.py "release-assets/$APK" "$ABI"
