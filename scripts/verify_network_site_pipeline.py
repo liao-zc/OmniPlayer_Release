@@ -36,4 +36,50 @@ assert "WebView" not in home and "eval(" not in catalog and "DRM" in catalog
 search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2"))
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
-print(f"PASS: {len(site_ids)} preset sites, official search adapters, detail/episode/public-media routes, native player handoff and offline fixtures")
+assert "fetchIqiyiEpisodes" in catalog and "episodeCollectionId" in catalog
+assert '"mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }' in catalog
+assert '"tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }' in catalog
+assert '"bilibili" -> runCatching { NetworkSiteSearchAdapters.fetchBilibiliEpisodes(video) }' in catalog
+assert "fetchYoukuEpisodes" in catalog and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
+assert "parseYoukuEpisodeScript" in search_adapters and "parseYoukuEpisodeHydration" in search_adapters
+assert "resolveYoukuPublicMedia" in search_adapters and "parseYoukuUpsMedia" in search_adapters
+assert "resolveBilibiliPublicMedia" in search_adapters and "parseBilibiliPublicMedia" in search_adapters
+assert "bilibiliPublicPlaybackAcceptsOnlyCompleteSingleFileResponses" in tests
+assert "ups.youku.com/ups/get.json" in search_adapters and "if (data.has(\"error\")) return \"\"" in search_adapters
+assert "youkuPublicUpsResponseProvidesDirectPlaybackOnlyWhenItIsPublicAndComplete" in tests
+assert "youkuPlaybackResolverRejectsProviderDenialsAndMultiPartGuesses" in tests
+assert "youkuExpandedSeriesHydrationFiltersNavigationAndOtherShows" in tests
+assert "youkuInitialDataAssignmentIsParsedBeforeFollowingPageScripts" in tests
+assert "parseIqiyiEpisodes" in search_adapters and "pcw-api.iqiyi.com/albums/album/avlistinfo" in search_adapters
+assert "siteIdForSearchUrl" in search_adapters and "val provider = NetworkSites.defaults.firstOrNull" in catalog
+assert "mergeEpisodes" in catalog and "isNavigationText(title)" in catalog
+assert "iqiyiEpisodeEndpointExpandsAllEpisodesAndDropsMoreControlRows" in tests
+assert "iqiyiPaidEpisodesRemainInTheEpisodeListAndAreMarkedVip" in tests
+assert "mangoInitialStateReturnsEveryEpisodePageAndMemberMarker" in tests
+assert "mangoSearchResultKeepsSeriesIdAndPublicEpisodeLinksKeepVipRows" in tests
+assert "bilibiliMultipartViewMetadataReturnsEveryPartLink" in tests
+assert "standaloneMemberOnlySearchResultKeepsOfficialLinkForAppPrompt" in tests and "ensureSelectableEpisodes" in catalog
+assert "vipMark" in search_adapters and "parseMangoEpisodeList" in search_adapters and "parseBilibiliEpisodes" in search_adapters
+assert "__INITIAL_STATE__" in catalog and "partId" in catalog
+assert "memberOnlyEpisodeRowsAreRetainedButLoginPagesAreFiltered" in tests
+assert "youkuEpisodeTitlesWithChineseEpisodeSuffixesAreKept" in tests
+assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
+assert "episode.vipRequired" in detail and "\\u4f1a\\u5458" in detail
+assert ' VIP' in detail and "EXTRA_EPISODES" in detail and "EXTRA_CURRENT_EPISODE_ID" in detail
+assert "intent.getStringExtra(EXTRA_EPISODES).orEmpty()" in detail
+assert "LazyRow(" in player and "items(episodes" in player and "episode.vipRequired" in player
+assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
+assert "player.setMediaItem(MediaItem.fromUri(media))" in player and "\u9700\u8981\u4f1a\u5458" in player
+assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
+assert "isOfficialSitePage" in catalog and "openOfficialPage" in detail
+assert "officialPlaybackFallbackStaysOnSelectedProviderHost" in tests
+assert "collectEpisodePages" in catalog and "episodeExpansionUrls" in catalog
+assert "MAX_EPISODE_PAGES" in catalog and "MAX_EXPANSION_LINKS" in catalog
+assert "followsMoreExpandAndAllLinksThenExtractsEpisodesFromEveryPage" in tests
+assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
+acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+assert "every declared episode must be extracted" in acceptance
+assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
+assert "no public media URL for the in-app player" in acceptance
+assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance
+print(f"PASS: {len(site_ids)} preset sites, recursive episode expansion, VIP link retention/member prompts, non-VIP native playback acceptance and offline fixtures")

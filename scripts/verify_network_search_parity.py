@@ -36,11 +36,19 @@ assert "shouldOverrideUrlLoading" in renderer and "request: android.webkit.WebRe
 assert "WebView" not in home, "Search cards must remain app-native"
 assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
-assert "result.all { it.siteId == site.id }" in test
+assert "siteIdForSearchUrl" in search
+assert "sites.any { it.id == item.siteId }" in test
+assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
+assert "every declared episode must be extracted" in test
+assert "detail.episodes.size >= candidate.episodeCount" in test
+assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
+assert "assertVipMemberHandling" in test and "episode.vipRequired" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == 45" in test
+assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
+assert "CI-135" in workbook and "assertVipMemberHandling" in workbook and "vipRequired" in test
 assert "verify_network_search_parity.py" in local_ci and "verify_network_search_parity.py" in workflow
 
 site_block = workbook.split("$paritySites = @(", 1)[1].split("\n)", 1)[0]

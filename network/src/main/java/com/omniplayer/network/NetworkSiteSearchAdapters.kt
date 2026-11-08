@@ -8,10 +8,12 @@ import java.net.URLEncoder
 
 /** Official public search endpoints used by the native catalog. No member or playback signatures are requested. */
 internal object NetworkSiteSearchAdapters {
+    private val bilibiliViewCache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private const val agent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
+    private const val youkuPageAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 
     fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = try {
-        when (site.id) {
+        val results = when (site.id) {
             "youku" -> youku(query)
             "iqiyi" -> iqiyi(query)
             "bilibili" -> bilibili(query)
@@ -19,6 +21,7 @@ internal object NetworkSiteSearchAdapters {
             "mango" -> mango(query)
             else -> emptyList()
         }
+        results
     } catch (error: Exception) {
         android.util.Log.w("NetworkSearch", "${site.id} search failed", error)
         emptyList()
@@ -39,7 +42,7 @@ internal object NetworkSiteSearchAdapters {
                 val episodes = youkuEpisodes(component)
                 val detailUrl = https(common.optJSONObject("leftButtonDTO")?.optJSONObject("action")?.optString("value").orEmpty())
                     .ifBlank { episodes.firstOrNull()?.pageUrl ?: "https://v.youku.com/v_show/id_${showId}.html" }
-                add(NetworkVideo("youku:$showId", clean(title), detailUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = episodes))
+                add(NetworkVideo("${siteIdForSearchUrl(detailUrl)}:$showId", clean(title), detailUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = siteIdForSearchUrl(detailUrl), episodes = episodes, episodeCollectionId = common.optString("showId").ifBlank { showId }))
             }
         }.distinctBy { it.url }
     }
@@ -60,13 +63,204 @@ internal object NetworkSiteSearchAdapters {
                         val episodeUrl = https(item.optString("itemLink"))
                         if (episodeUrl.startsWith("https://")) {
                             val label = item.optString("itemTitle").ifBlank { item.optString("itemNumber") }
-                            add(NetworkEpisode("iqiyi:$id:${item.optString("itemNumber").ifBlank { episodeIndex.toString() }}", label, episodeUrl))
+                            add(NetworkEpisode("iqiyi:$id:${item.optString("itemNumber").ifBlank { episodeIndex.toString() }}", label, episodeUrl, isVipEpisode(item)))
                         }
                     }
                 }
-                add(NetworkVideo("iqiyi:$id", clean(title), target, https(album.optString("albumImg")), album.optString("description"), episodeCount = album.optInt("itemTotalNumber"), siteId = "iqiyi", episodes = episodes))
+                add(NetworkVideo("iqiyi:$id", clean(title), target, https(album.optString("albumImg")), album.optString("description"), episodeCount = album.optInt("itemTotalNumber"), siteId = "iqiyi", episodes = episodes, episodeCollectionId = album.optString("qipu_id").ifBlank { id }))
             }
         }.distinctBy { it.url }
+    }
+
+    internal fun fetchIqiyiEpisodes(collectionId: String): List<NetworkEpisode> {
+        if (collectionId.isBlank()) return emptyList()
+        val episodes = linkedMapOf<String, NetworkEpisode>()
+        var page = 1
+        var total = Int.MAX_VALUE
+        while (page <= 10 && episodes.size < total) {
+            val payload = getJson(
+                "https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid=${enc(collectionId)}&page=$page&size=100",
+                "https://www.iqiyi.com/"
+            )
+            if (payload.optString("code") != "A00000") break
+            val data = payload.optJSONObject("data") ?: break
+            total = data.optInt("total", data.optInt("videoCount", total))
+            val rows = data.optJSONArray("epsodelist") ?: data.optJSONArray("episodeList") ?: break
+            if (rows.length() == 0) break
+            parseIqiyiEpisodes(payload, collectionId).forEach { episodes.putIfAbsent(it.pageUrl, it) }
+            if (!data.optBoolean("hasMore", page * rows.length() < total) || rows.length() < 100) break
+            page++
+        }
+        return episodes.values.toList()
+    }
+
+    /** The search API previews only a few episodes. This public series result page hydrates
+     * the complete list that is otherwise hidden behind the native “more” navigation row. */
+    internal fun fetchYoukuEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        // The public episode page contains the complete series list in its hydration JSON.
+        // Search HTML is challenge-protected, so use the official detail URL already returned
+        // by the public JSON search API instead of scraping the search page.
+        if (!video.url.startsWith("https://v.youku.com/v_show/")) return emptyList()
+        val document = Jsoup.connect(video.url).userAgent(youkuPageAgent)
+            .header("Referer", "https://www.youku.com/").timeout(20_000).followRedirects(true).get()
+        val script = document.select("script").firstOrNull {
+            it.data().contains("__INITIAL_DATA__") || it.html().contains("__INITIAL_DATA__")
+        }
+        if (script == null) {
+            android.util.Log.w("NetworkEpisodeYoukuPage", "no hydration url=${document.location()} title=${document.title()} bytes=${document.html().length}")
+            return emptyList()
+        }
+        val parsed = parseYoukuEpisodeScript(script.data().ifBlank { script.html() }, video.title, video.episodeCollectionId)
+        android.util.Log.i("NetworkEpisodeYoukuPage", "url=${document.location()} bytes=${document.html().length} episodes=${parsed.size}")
+        return parsed
+    }
+
+    /** Resolve only URLs explicitly returned by Youku's public UPS endpoint. If Youku
+     * denies playback or returns encrypted/segmented metadata, leave it unresolved. */
+    internal fun resolveYoukuPublicMedia(pageUrl: String, document: org.jsoup.nodes.Document): String {
+        if (!pageUrl.startsWith("https://v.youku.com/v_show/")) return ""
+        val html = document.html()
+        val ckey = Regex("\\\"defaultCkey\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(html)?.groupValues?.getOrNull(1).orEmpty()
+        val videoId = Regex("\\\"videoId\\\"\\s*:\\s*\\\"(X[A-Za-z0-9+/=]+)\\\"").find(html)?.groupValues?.getOrNull(1)
+            ?: Regex("[?&]vid=(X[A-Za-z0-9+/=]+)").find(pageUrl)?.groupValues?.getOrNull(1)
+            ?: Regex("/v_show/id_(X[A-Za-z0-9+/=]+)\\.html").find(pageUrl)?.groupValues?.getOrNull(1)
+            ?: return ""
+        if (ckey.isBlank()) return ""
+        val utid = Regex("\\\"utdid\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(html)?.groupValues?.getOrNull(1).orEmpty()
+        val parameters = listOf(
+            "vid" to videoId,
+            "ccode" to "0507",
+            "client_ip" to "0.0.0.0",
+            "utid" to utid,
+            "client_ts" to (System.currentTimeMillis() / 1000).toString(),
+            "ckey" to ckey
+        ).joinToString("&") { (key, value) ->
+            "${java.net.URLEncoder.encode(key, Charsets.UTF_8.name())}=${java.net.URLEncoder.encode(value, Charsets.UTF_8.name())}"
+        }
+        val response = runCatching {
+            Jsoup.connect("https://ups.youku.com/ups/get.json?$parameters")
+                .userAgent(youkuPageAgent).header("Referer", pageUrl).timeout(12_000)
+                .ignoreContentType(true).execute().body()
+        }.getOrNull() ?: return ""
+        return runCatching { parseYoukuUpsMedia(JSONObject(response)) }.getOrDefault("")
+    }
+
+    internal fun parseYoukuUpsMedia(payload: JSONObject): String {
+        val data = payload.optJSONObject("data") ?: return ""
+        if (data.has("error")) return ""
+        val streams = data.optJSONArray("stream") ?: return ""
+        val urls = buildList {
+            for (index in 0 until streams.length()) {
+                val stream = streams.optJSONObject(index) ?: continue
+                listOf("m3u8_url", "hls_url", "url").forEach { key ->
+                    stream.optString(key).takeIf(::isPublicPlaybackUrl)?.let(::add)
+                }
+                val segments = stream.optJSONArray("segs") ?: continue
+                if (segments.length() == 1) segments.optJSONObject(0)?.optString("cdn_url")
+                    ?.takeIf(::isPublicPlaybackUrl)?.let(::add)
+            }
+        }
+        return urls.firstOrNull().orEmpty()
+    }
+
+    private fun isPublicPlaybackUrl(value: String): Boolean = value.startsWith("https://", true) &&
+        listOf(".mp4", ".m3u8", ".mpd", ".m4v", ".webm").any(value.substringBefore('?').lowercase()::endsWith)
+
+    internal fun parseYoukuEpisodeScript(text: String, showTitle: String, showId: String = ""): List<NetworkEpisode> {
+        val marker = text.indexOf("__INITIAL_DATA__")
+        val start = if (marker < 0) text.indexOfFirst { it == '{' || it == '[' }
+            else (marker until text.length).firstOrNull { text[it] == '{' || text[it] == '[' } ?: -1
+        if (start < 0) return emptyList()
+        val payload = balancedJson(text, start) ?: return emptyList()
+        return parseYoukuEpisodeHydration(JSONObject(payload), showTitle, showId)
+    }
+
+    internal fun parseYoukuEpisodeHydration(root: JSONObject, showTitle: String, showId: String = ""): List<NetworkEpisode> {
+        val expected = clean(showTitle).filterNot(Char::isWhitespace)
+        val showBase = expected.substringBefore('(').substringBefore(0xff08.toChar()).substringBefore(0x7b2c.toChar()).ifBlank { expected }
+        if (expected.isBlank()) return emptyList()
+        val detailShowId = root.optJSONObject("pageMap")?.optJSONObject("extra")?.optString("showId").orEmpty()
+        if (showId.isNotBlank() && detailShowId.isNotBlank() && detailShowId != showId) return emptyList()
+        val exactDetailShow = showId.isNotBlank() && detailShowId == showId
+        val results = linkedMapOf<String, NetworkEpisode>()
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+                is JSONObject -> {
+                    val videoId = sequenceOf(value.optString("videoId"), value.optString("action_value"), value.optJSONObject("action")?.optString("value").orEmpty())
+                        .firstOrNull { it.startsWith("X") }.orEmpty()
+                    val title = clean(value.optString("title").ifBlank { value.optString("displayName") })
+                    val normalized = title.filterNot(Char::isWhitespace)
+                    val numberedEpisode = (normalized.startsWith(expected) || normalized.startsWith(showBase) ||
+                        (exactDetailShow && value.optInt("stage", 0) > 0)) && Regex(".*\\d+.*").matches(normalized)
+                    if (videoId.isNotBlank() && numberedEpisode) {
+                        val url = "https://v.youku.com/v_show/id_$videoId.html"
+                        results.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url, isVipEpisode(value)))
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) visit(value.opt(keys.next()))
+                }
+            }
+        }
+        fun belongsToShow(value: Any?): Boolean = when (value) {
+            is JSONArray -> (0 until value.length()).any { belongsToShow(value.opt(it)) }
+            is JSONObject -> {
+                if (value.optString("realShowId") == showId || value.optString("showId") == showId) true
+                else value.keys().asSequence().any { belongsToShow(value.opt(it)) }
+            }
+            else -> false
+        }
+        val searchNodes = root.optJSONObject("data")?.optJSONArray("nodes")
+        val matchingShowNodes = if (showId.isBlank() || searchNodes == null) emptyList() else
+            (0 until searchNodes.length()).mapNotNull { searchNodes.opt(it) }.filter(::belongsToShow)
+        if (matchingShowNodes.isNotEmpty()) matchingShowNodes.forEach(::visit) else visit(root)
+        return results.values.toList()
+    }
+
+
+    private fun isVipEpisode(value: JSONObject): Boolean {
+        val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "payType", "pay_type", "chargeType")
+        return keys.any { key -> when (val marker = value.opt(key)) {
+            is Number -> marker.toInt() > 0
+            is Boolean -> marker
+            else -> marker?.toString()?.lowercase() in setOf("1", "true", "vip", "paid", "pay")
+        } } || (value.optJSONObject("episodeInfo")?.optInt("benefitType", 0) ?: 0) > 0 ||
+            (value.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0 ||
+            listOf("badge", "payText", "rights", "feature").any { NetworkCatalog.isVipRequired(value.optString(it)) }
+    }
+
+    private fun balancedJson(text: String, start: Int): String? {
+        val open = text[start]
+        val close = if (open == '{') '}' else if (open == '[') ']' else return null
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (index in start until text.length) {
+            val ch = text[index]
+            if (quoted) {
+                if (escaped) escaped = false else if (ch == '\\') escaped = true else if (ch == '"') quoted = false
+            } else when (ch) {
+                '"' -> quoted = true
+                open -> depth++
+                close -> if (--depth == 0) return text.substring(start, index + 1)
+            }
+        }
+        return null
+    }
+
+    internal fun parseIqiyiEpisodes(payload: JSONObject, collectionId: String): List<NetworkEpisode> {
+        val data = payload.optJSONObject("data") ?: return emptyList()
+        val rows = data.optJSONArray("epsodelist") ?: data.optJSONArray("episodeList") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val title = clean(row.optString("name").ifBlank { row.optString("shortTitle") })
+                val url = https(row.optString("playUrl")).substringBefore('#')
+                if (title.isBlank() || title.contains("更多") || !url.startsWith("https://")) continue
+                val id = row.optString("tvId").ifBlank { url.substringBefore('?') }
+                add(NetworkEpisode("iqiyi:$collectionId:$id", title, url, isVipEpisode(row)))
+            }
+        }.distinctBy { it.pageUrl }
     }
 
     internal fun parseBilibili(json: JSONObject): List<NetworkVideo> {
@@ -103,14 +297,19 @@ internal object NetworkSiteSearchAdapters {
                     .ifBlank { "https://v.qq.com/x/cover/$id.html" }
                 val count = subject?.optInt("videoNum") ?: info.optInt("videoNum")
                 val poster = https(firstText(info, "cover", "image", "pic").ifBlank { firstText(info.optJSONObject("coverDoc"), "imgUrl", "cover") })
-                val episodeGroups = info.optJSONArray("episodeSites")
+                val episodeGroups = listOfNotNull(
+                    info.optJSONArray("episodeSites"),
+                    subject?.optJSONArray("episodeSites"),
+                    info.optJSONObject("episodeInfo")?.optJSONArray("episodeSites")
+                )
                 val episodes = buildList {
-                    if (episodeGroups != null) for (groupIndex in 0 until episodeGroups.length()) {
-                        val list = episodeGroups.optJSONObject(groupIndex)?.optJSONArray("episodeInfoList") ?: continue
+                    for (groups in episodeGroups) for (groupIndex in 0 until groups.length()) {
+                        val group = groups.optJSONObject(groupIndex) ?: continue
+                        val list = group.optJSONArray("episodeInfoList") ?: group.optJSONArray("episodes") ?: continue
                         for (episodeIndex in 0 until list.length()) {
                             val episode = list.optJSONObject(episodeIndex) ?: continue
-                            val episodeUrl = https(episode.optString("url"))
-                            if (episodeUrl.startsWith("https://")) add(NetworkEpisode("tencent:${episode.optString("id")}", episode.optString("title"), episodeUrl))
+                            val episodeUrl = https(episode.optString("url").ifBlank { episode.optString("link") })
+                            if (episodeUrl.startsWith("https://")) add(NetworkEpisode("tencent:${episode.optString("id")}", episode.optString("title").ifBlank { episode.optString("name") }, episodeUrl, isVipEpisode(episode)))
                         }
                     }
                 }.distinctBy { it.pageUrl }
@@ -118,6 +317,31 @@ internal object NetworkSiteSearchAdapters {
             }
         }.distinctBy { it.url }
     }
+
+    /** Fill search API episode previews by asking Tencent's public search endpoint for missing numbered entries. */
+    internal fun fetchTencentEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        val expectedCount = video.episodeCount.coerceIn(0, 300)
+        if (expectedCount == 0) return video.episodes
+        val found = linkedMapOf<String, NetworkEpisode>()
+        video.episodes.forEach { found.putIfAbsent(it.pageUrl, it) }
+        val numbers = video.episodes.mapNotNull { episodeNumber(it.title) }.toMutableSet()
+        for (number in 1..expectedCount) {
+            if (number in numbers) continue
+            val candidates = runCatching { tencent("${video.title} \u7b2c${number}\u96c6") }.getOrDefault(emptyList())
+            val exact = candidates.asSequence().flatMap { candidate ->
+                candidate.episodes.asSequence().plus(sequenceOf(NetworkEpisode(candidate.id, candidate.title, candidate.url)))
+            }.firstOrNull { episode ->
+                episode.pageUrl.startsWith("https://v.qq.com/") && episodeNumber(episode.title) == number &&
+                    episode.title.contains(video.title.filterNot(Char::isWhitespace).take(5), ignoreCase = true)
+            } ?: continue
+            val row = exact.copy(id = "tencent:${video.id}:$number", vipRequired = exact.vipRequired || isVipEpisode(JSONObject().put("title", exact.title)))
+            found.putIfAbsent(row.pageUrl, row)
+            numbers += number
+        }
+        return found.values.toList()
+    }
+
+    internal fun episodeNumber(title: String): Int? = Regex("""(?:(?:\x{7B2C}\s*)?(\d{1,3})\s*(?:\x{96C6}|\x{671F}|\x{8BDD}|\x{8A71})|episode\s*(\d{1,3}))""", RegexOption.IGNORE_CASE).find(title)?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
 
     internal fun parseMango(json: JSONObject): List<NetworkVideo> {
         val contents = json.optJSONObject("data")?.optJSONArray("contents") ?: return emptyList()
@@ -131,7 +355,8 @@ internal object NetworkSiteSearchAdapters {
                 val target = https(firstText(item, "url", "href", "link", "pc", "playUrl"))
                 if (title.isBlank() || !target.startsWith("https://")) continue
                 val id = firstText(item, "vid", "id", "videoId", "cid").ifBlank { target.substringAfterLast('/') }
-                output.putIfAbsent(target, NetworkVideo("${siteIdFor(target)}:$id", title, target, https(firstText(item, "img", "image", "cover", "pic")), firstText(item, "desc", "description"), episodeCount = item.optInt("videoCount", item.optInt("episodeCount")), siteId = siteIdFor(target)))
+                val collectionId = Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
+                output.putIfAbsent(target, NetworkVideo("${siteIdFor(target)}:$id", title, target, https(firstText(item, "img", "image", "cover", "pic")), firstText(item, "desc", "description"), episodeCount = item.optInt("videoCount", item.optInt("episodeCount")), siteId = siteIdFor(target), episodeCollectionId = collectionId))
             }
         }
         return output.values.toList()
@@ -161,6 +386,104 @@ internal object NetworkSiteSearchAdapters {
         return parseMango(getJson(url, "https://so.mgtv.com/so?k=${enc(query)}"))
     }
 
+    /** Reads the public episode list used by the official Mango detail page. */
+    internal fun fetchMangoEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        val match = Regex("mgtv\\.com/b/(\\d+)/(\\d+)").find(video.url) ?: return emptyList()
+        val collectionId = video.episodeCollectionId.ifBlank { match.groupValues[1] }
+        val currentVideoId = match.groupValues[2]
+        val found = linkedMapOf<String, NetworkEpisode>()
+        for (page in 1..10) {
+            val url = "https://mobile.api.mgtv.com/vod/video/positives?clipId=${enc(collectionId)}&mainClipId=${enc(collectionId)}&videoId=${enc(currentVideoId)}&page=$page&pageNum=$page&pageSize=60&t_mainClipId=${enc(collectionId)}&t_mainDisplayType=2&t_positiveVodRework=1&t_relClipIds=&t_seriesClipIds=${enc(collectionId)}&t_userIsVip=unknown&t_videoId=${enc(currentVideoId)}&vodAbStrategy=1"
+            val payload = runCatching { getJson(url, video.url) }.getOrNull() ?: break
+            if (payload.optInt("code", -1) != 0) break
+            val parsed = parseMangoEpisodeList(payload, collectionId)
+            parsed.forEach { found.putIfAbsent(it.pageUrl, it) }
+            val data = payload.optJSONObject("data") ?: break
+            val rows = data.optJSONArray("list") ?: break
+            val paging = data.optJSONObject("page")
+            if (rows.length() == 0 || page >= (paging?.optInt("pageTotal", 1) ?: 1) || rows.length() < 60) break
+        }
+        return found.values.toList()
+    }
+
+    internal fun parseMangoEpisodeList(payload: JSONObject, collectionId: String): List<NetworkEpisode> {
+        val rows = payload.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                if (row.optString("clipId").ifBlank { collectionId } != collectionId) continue
+                val episodeId = row.optString("videoId").ifBlank { row.optString("id") }
+                val title = clean(row.optJSONObject("detailTitle")?.optString("title").orEmpty())
+                    .ifBlank { clean(row.optString("title")) }
+                if (episodeId.isBlank() || title.isBlank()) continue
+                val target = "https://www.mgtv.com/b/$collectionId/$episodeId.html"
+                add(NetworkEpisode("mango:$collectionId:$episodeId", title, target, isVipEpisode(row)))
+            }
+        }.distinctBy { it.pageUrl }
+    }
+
+    /** Public Bilibili view metadata exposes every part of a multipart video. */
+    internal fun fetchBilibiliEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
+        val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(video.url)?.groupValues?.getOrNull(1)
+        if (bvid == null && aid == null) return emptyList()
+        val query = if (bvid != null) "bvid=${enc(bvid)}" else "aid=${enc(aid!!)}"
+        val payload = runCatching { getJson("https://api.bilibili.com/x/web-interface/view?$query", "https://www.bilibili.com/") }.getOrNull() ?: return emptyList()
+        val resolvedBvid = payload.optJSONObject("data")?.optString("bvid").orEmpty().ifBlank { bvid.orEmpty() }
+        if (resolvedBvid.isNotBlank() && payload.optInt("code", -1) == 0) bilibiliViewCache[resolvedBvid] = payload
+        return parseBilibiliEpisodes(payload, bvid)
+    }
+
+    internal fun parseBilibiliEpisodes(payload: JSONObject, bvidHint: String? = null): List<NetworkEpisode> {
+        if (payload.optInt("code", -1) != 0) return emptyList()
+        val data = payload.optJSONObject("data") ?: return emptyList()
+        val bvid = data.optString("bvid").ifBlank { bvidHint.orEmpty() }
+        val pages = data.optJSONArray("pages") ?: return emptyList()
+        val videoVip = isVipEpisode(data) || (data.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
+        if (bvid.isBlank()) return emptyList()
+        return buildList {
+            for (index in 0 until pages.length()) {
+                val page = pages.optJSONObject(index) ?: continue
+                val number = page.optInt("page", index + 1)
+                val title = page.optString("part").ifBlank { "P$number" }
+                add(NetworkEpisode("bilibili:$bvid:$number", title, "https://www.bilibili.com/video/$bvid/?p=$number", videoVip || isVipEpisode(page)))
+            }
+        }.distinctBy { it.pageUrl }
+    }
+
+    /** Use Bilibili's public view and playurl APIs for an explicitly public, single-file part. */
+    internal fun resolveBilibiliPublicMedia(episode: NetworkEpisode): String {
+        val bvid = Regex("BV[0-9A-Za-z]+").find(episode.pageUrl)?.value ?: return ""
+        val pageNumber = Regex("[?&]p=(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
+        val view = bilibiliViewCache[bvid] ?: runCatching {
+            getJson("https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}", episode.pageUrl)
+        }.getOrNull()?.also { if (it.optInt("code", -1) == 0) bilibiliViewCache[bvid] = it } ?: return ""
+        if (view.optInt("code", -1) != 0) return ""
+        val pages = view.optJSONObject("data")?.optJSONArray("pages") ?: return ""
+        val cid = (0 until pages.length()).asSequence().mapNotNull { pages.optJSONObject(it) }
+            .firstOrNull { it.optInt("page") == pageNumber }?.optLong("cid")?.takeIf { it > 0 } ?: return ""
+        val play = runCatching {
+            // Bilibili returns CDN URLs that are rejected with HTTP 403 unless
+            // the public HTML5 playback platform is requested explicitly.
+            getJson(bilibiliPublicPlayUrl(bvid, cid), episode.pageUrl)
+        }.getOrNull() ?: return ""
+        return parseBilibiliPublicMedia(play)
+    }
+
+    internal fun bilibiliPublicPlayUrl(bvid: String, cid: Long): String =
+        "https://api.bilibili.com/x/player/playurl?bvid=${enc(bvid)}&cid=$cid&qn=16&fnval=0&fnver=0&fourk=0&platform=html5"
+
+    internal fun parseBilibiliPublicMedia(payload: JSONObject): String {
+        if (payload.optInt("code", -1) != 0) return ""
+        val data = payload.optJSONObject("data") ?: return ""
+        val rows = data.optJSONArray("durl") ?: return ""
+        // durl entries are byte ranges/segments. Do not hand only the first segment
+        // to Media3 and present it as though it were the complete episode.
+        if (rows.length() != 1) return ""
+        val url = rows.optJSONObject(0)?.optString("url").orEmpty()
+        return url.takeIf { it.startsWith("https://") && listOf(".mp4", ".flv", ".m4s").any(it.substringBefore('?').lowercase()::endsWith) }.orEmpty()
+    }
+
     private fun getJson(url: String, referer: String = ""): JSONObject {
         val connection = Jsoup.connect(url).userAgent(agent).header("Accept-Language", "zh-CN,zh;q=0.9")
             .ignoreContentType(true).timeout(20_000)
@@ -179,7 +502,7 @@ internal object NetworkSiteSearchAdapters {
                 val item = items.optJSONObject(index) ?: continue
                 val url = https(item.optString(urlKey))
                 val title = item.optString(titleKey).ifBlank { item.optString("itemNumber") }
-                if (url.startsWith("https://") && title.isNotBlank()) add(NetworkEpisode("episode:${url.substringBefore('?')}", title, url))
+                if (url.startsWith("https://") && title.isNotBlank()) add(NetworkEpisode("episode:${url.substringBefore('?')}", title, url, isVipEpisode(item)))
             }
         }.distinctBy { it.pageUrl }
     }
@@ -196,7 +519,7 @@ internal object NetworkSiteSearchAdapters {
                 val title = row.optString("title").ifBlank { row.optString("displayName") }
                 if (videoId.isBlank() || title.isBlank()) continue
                 val url = "https://v.youku.com/v_show/id_${videoId}.html"
-                found.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url))
+                found.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url, isVipEpisode(row)))
             }
         }
         return found.values.toList()
@@ -216,6 +539,14 @@ internal object NetworkSiteSearchAdapters {
         url.contains("youku.com", true) -> "youku"
         url.contains("bilibili.com", true) || url.contains("b23.tv", true) -> "bilibili"
         else -> "mango"
+    }
+    private fun siteIdForSearchUrl(url: String): String = when {
+        url.contains("iqiyi.com", true) -> "iqiyi"
+        url.contains("v.qq.com", true) -> "tencent"
+        url.contains("youku.com", true) -> "youku"
+        url.contains("mgtv.com", true) -> "mango"
+        url.contains("bilibili.com", true) || url.contains("b23.tv", true) -> "bilibili"
+        else -> "youku"
     }
     private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 }

@@ -14,7 +14,8 @@ data class NetworkVideo(
     val mediaUrl: String = "",
     val episodeCount: Int = 0,
     val siteId: String = "",
-    val episodes: List<NetworkEpisode> = emptyList()
+    val episodes: List<NetworkEpisode> = emptyList(),
+    val episodeCollectionId: String = ""
 )
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
@@ -39,7 +40,9 @@ object NetworkCatalog {
 
     private fun fetchDocument(pageUrl: String): org.jsoup.nodes.Document = Jsoup.connect(pageUrl)
         .userAgent(browserAgent).timeout(20_000).followRedirects(true)
-        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5").get()
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5")
+        .header("Referer", runCatching { URI(pageUrl).let { "${it.scheme}://${it.host}/" } }.getOrDefault(pageUrl))
+        .get()
 
     internal fun parse(site: NetworkSite, pageUrl: String, document: org.jsoup.nodes.Document): List<NetworkVideo> {
         val rootHost = registrableHost(site.homepage)
@@ -52,7 +55,7 @@ object NetworkCatalog {
             val id = script.id().lowercase()
             val data = script.data().ifBlank { script.html() }.trim()
             val isStructured = type.contains("json") || id.contains("initial") || id.contains("state") ||
-                id.contains("data") || id.contains("next") || id.contains("nuxt")
+                id.contains("data") || id.contains("next") || id.contains("nuxt") || data.contains("__INITIAL_DATA__")
             if (isStructured) jsonPayloads(data).forEach { payload ->
                 runCatching { collectJson(JSONObject(payload), rootHost, pageUrl, found) }
                 runCatching { collectJson(JSONArray(payload), rootHost, pageUrl, found) }
@@ -90,10 +93,110 @@ object NetworkCatalog {
     }
 
     fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
-        if (video.episodes.isNotEmpty()) return NetworkDetail(video, video.description,
-            listOf(NetworkEpisodeGroup("播放列表", video.episodes)))
-        return parseDetail(site, video, fetchDocument(video.url))
+        // Search endpoints may return only an episode preview. Always inspect the
+        // detail page, public "more/all episodes" pages, and provider episode APIs.
+        val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
+        val pages = fetchEpisodePages(provider, video)
+        val pageDetail = pages.firstOrNull()
+        val providerEpisodes = when (provider.id) {
+            "iqiyi" -> runCatching { NetworkSiteSearchAdapters.fetchIqiyiEpisodes(video.episodeCollectionId) }.getOrDefault(emptyList())
+            "youku" -> runCatching { NetworkSiteSearchAdapters.fetchYoukuEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeYouku", video.url, it) }.getOrDefault(emptyList())
+            "tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeTencent", video.url, it) }.getOrDefault(video.episodes)
+            "mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeMango", video.url, it) }.getOrDefault(emptyList())
+            "bilibili" -> runCatching { NetworkSiteSearchAdapters.fetchBilibiliEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeBilibili", video.url, it) }.getOrDefault(emptyList())
+            else -> emptyList()
+        }
+        if (provider.id == "youku") android.util.Log.i("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
+        val allEpisodes = providerEpisodes + pages.flatMap { it.episodes } + video.episodes
+        // Mango detail HTML contains season tabs and recommendations. Its episode API
+        // identifies the selected series through clipId; do not merge neighboring seasons.
+        val scopedEpisodes = if (provider.id == "mango" && video.episodeCollectionId.isNotBlank()) {
+            allEpisodes.filter { episode ->
+                val episodeCollection = Regex("mgtv\\.com/b/(\\d+)/").find(episode.pageUrl)?.groupValues?.getOrNull(1)
+                episodeCollection == null || episodeCollection == video.episodeCollectionId
+            }
+        } else allEpisodes
+        val episodes = mergeEpisodes(scopedEpisodes)
+        val enrichedVideo = (pageDetail?.video ?: video).copy(
+            episodeCount = maxOf(video.episodeCount, episodes.size),
+            episodes = episodes
+        )
+        // Standalone search hits (including member-only clips) still need a usable
+        // official page link in the app when the provider exposes no episode API.
+        val selectableEpisodes = ensureSelectableEpisodes(provider, video, episodes)
+        val groups = if (selectableEpisodes.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("剧集", selectableEpisodes))
+        return NetworkDetail(enrichedVideo, pageDetail?.description.orEmpty().ifBlank { video.description }, groups)
     }
+
+    internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
+        if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
+        return listOf(NetworkEpisode(video.id, video.title, video.url, isVipRequired(video.title + " " + video.description)))
+    }
+
+    private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {
+        return collectEpisodePages(site, video) { url -> runCatching { fetchDocument(url) }.onFailure { android.util.Log.w("NetworkEpisodePage", "${site.id} $url", it) }.getOrNull() }
+    }
+
+    internal fun collectEpisodePages(
+        site: NetworkSite,
+        video: NetworkVideo,
+        loadPage: (String) -> org.jsoup.nodes.Document?
+    ): List<NetworkDetail> {
+        val rootHost = registrableHost(site.homepage)
+        val pending = ArrayDeque<String>().apply { add(video.url) }
+        val visited = linkedSetOf<String>()
+        val details = mutableListOf<NetworkDetail>()
+        // Providers commonly put the rest of a season behind "more", "expand" or
+        // "all episodes" pages. Follow only same-provider HTTPS links, with a hard
+        // page limit so broken pagination cannot create an unbounded crawl.
+        while (pending.isNotEmpty() && visited.size < MAX_EPISODE_PAGES) {
+            val pageUrl = pending.removeFirst().substringBefore('#')
+            if (!isSitePage(pageUrl, rootHost) || !visited.add(pageUrl)) continue
+            val document = loadPage(pageUrl) ?: continue
+            details += parseDetail(site, video, document)
+            episodeExpansionUrls(site, pageUrl, document).forEach { target ->
+                if (target !in visited && target !in pending) pending.add(target)
+            }
+        }
+        return details
+    }
+
+    internal fun episodeExpansionUrls(site: NetworkSite, pageUrl: String, document: org.jsoup.nodes.Document): List<String> {
+        val rootHost = registrableHost(site.homepage)
+        val navigationPattern = Regex("more|expand|show[-_ ]?all|all[-_ ]?episodes|pagination|load[-_ ]?more|next[-_ ]?page|\\u66f4\\u591a|\\u5c55\\u5f00|\\u67e5\\u770b\\u5168\\u90e8|\\u5168\\u90e8|\\u5168\\u96c6|\\u5168\\u90e8\\u5267\\u96c6|\\u4e0b\\u4e00\\u9875|\\u4e0b\\u9875", RegexOption.IGNORE_CASE)
+        return document.select("a[href], [data-href], [data-url], [data-link]").asSequence()
+            .filter { element ->
+                val label = listOf(element.text(), element.attr("title"), element.attr("aria-label"), element.attr("class"), element.attr("id"))
+                    .joinToString(" ")
+                navigationPattern.containsMatchIn(label)
+            }
+            .mapNotNull { element ->
+                val raw = sequenceOf("href", "data-href", "data-url", "data-link")
+                    .map { element.attr(it).trim() }
+                    .firstOrNull { it.isNotBlank() && !it.startsWith("javascript:", true) && it != "#" }
+                    ?: Regex("https?://[^\\s'\\\"<>]+|/[^\\s'\\\"<>]+").find(element.attr("onclick"))?.value
+                    ?: return@mapNotNull null
+                runCatching { URI(pageUrl).resolve(raw).toString().substringBefore('#') }.getOrNull()
+            }
+            .filter { target -> target != pageUrl && isSitePage(target, rootHost) && !isRestricted("", target) }
+            .distinct()
+            .take(MAX_EXPANSION_LINKS)
+            .toList()
+    }
+
+    internal fun mergeEpisodes(candidates: List<NetworkEpisode>): List<NetworkEpisode> {
+        val found = linkedMapOf<String, NetworkEpisode>()
+        candidates.forEach { episode ->
+            val title = episode.title.trim()
+            val url = episode.pageUrl.trim()
+            if (title.isBlank() || isNavigationText(title) || isLoginOrDownload(title, url)) return@forEach
+            if (!isDirectMedia(url) && !url.startsWith("https://", true)) return@forEach
+            found.putIfAbsent(url.substringBefore('#'), episode.copy(title = title, pageUrl = url.substringBefore('#')))
+        }
+        return found.values.toList()
+    }
+
+    fun isOfficialSitePage(site: NetworkSite, url: String): Boolean = isSitePage(url, registrableHost(site.homepage))
 
     internal fun parseDetail(site: NetworkSite, video: NetworkVideo, document: org.jsoup.nodes.Document): NetworkDetail {
         val rules = NetworkSiteAdapters.forSite(site.id)
@@ -106,59 +209,68 @@ object NetworkCatalog {
         document.select(rules.episodeSelectors).forEachIndexed { index, anchor ->
             val href = anchor.absUrl("href").substringBefore('#')
             val label = sequenceOf(anchor.attr("title"), anchor.attr("aria-label"), anchor.selectFirst(rules.episodeTitleSelectors)?.text().orEmpty(), anchor.text())
-                .map(String::trim).firstOrNull { it.isNotBlank() && !isNavigationText(it) && !isRestricted(it, href) }.orEmpty()
+                .map(String::trim).firstOrNull { it.isNotBlank() && !isNavigationText(it) && !isLoginOrDownload(it, href) }.orEmpty()
             if (label.isNotBlank() && (isDirectMedia(href) || isSitePage(href, rootHost)) && !href.endsWith("#")) {
                 val key = href.substringBefore('?')
-                episodes.putIfAbsent(key, NetworkEpisode(key, label.take(120), href))
+                val markers = anchor.parents().take(3).joinToString(" ") { it.className() + " " + it.attr("data-pay") + " " + it.attr("data-vip") }
+                episodes.putIfAbsent(key, NetworkEpisode(key, label.take(120), href, isVipRequired("$label $markers")))
             }
             if (episodes.size >= 300) return@forEachIndexed
         }
         document.select("script").forEach { script ->
             val type = script.attr("type").lowercase()
             val id = script.id().lowercase()
-            if (type.contains("json") || id.contains("initial") || id.contains("state") || id.contains("data") || id.contains("next") || id.contains("nuxt")) {
-                val payloads = jsonPayloads(script.data().ifBlank { script.html() })
+            val data = script.data().ifBlank { script.html() }
+            if (type.contains("json") || id.contains("initial") || id.contains("state") || id.contains("data") || id.contains("next") || id.contains("nuxt") || data.contains("__INITIAL_DATA__") || data.contains("__INITIAL_STATE__")) {
+                val payloads = jsonPayloads(data)
                 payloads.forEach { payload ->
-                    runCatching { collectEpisodeJson(JSONObject(payload), site, document.location(), rootHost, episodes) }
-                    runCatching { collectEpisodeJson(JSONArray(payload), site, document.location(), rootHost, episodes) }
+                    runCatching { collectEpisodeJson(JSONObject(payload), site, document.location(), rootHost, episodes, video.episodeCollectionId) }
+                    runCatching { collectEpisodeJson(JSONArray(payload), site, document.location(), rootHost, episodes, video.episodeCollectionId) }
                 }
             }
         }
         if (episodes.isEmpty()) {
             val media = extractPublicMedia(site, document)
-            val target = media.ifBlank { video.url }
-            episodes[target] = NetworkEpisode(target, detailTitle.ifBlank { "\u6b63\u7247" }, target)
+            if (media.isNotBlank()) episodes[media] = NetworkEpisode(media, detailTitle.ifBlank { "\u6b63\u7247" }, media)
         }
         val list = episodes.values.toList()
         val groups = if (list.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("\u64ad\u653e\u5217\u8868", list))
         return NetworkDetail(video.copy(title = detailTitle, description = description), description, groups)
     }
 
-    private fun collectEpisodeJson(value: Any, site: NetworkSite, pageUrl: String, rootHost: String, out: LinkedHashMap<String, NetworkEpisode>) {
+    private fun collectEpisodeJson(value: Any, site: NetworkSite, pageUrl: String, rootHost: String, out: LinkedHashMap<String, NetworkEpisode>, expectedCollectionId: String = "") {
         when (value) {
-            is JSONArray -> for (index in 0 until value.length()) runCatching { collectEpisodeJson(value.get(index), site, pageUrl, rootHost, out) }
+            is JSONArray -> for (index in 0 until value.length()) runCatching { collectEpisodeJson(value.get(index), site, pageUrl, rootHost, out, expectedCollectionId) }
             is JSONObject -> {
                 val title = sequenceOf("part", "episode_name", "episodeName", "title", "name")
                     .map { value.optString(it).trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
                 val type = value.optString("@type")
-                val isEpisode = type.contains("Episode", true) || listOf("episode", "episode_id", "episodeId", "ep_id", "cid", "page")
+                val youkuEpisodeId = value.optString("action_value").takeIf {
+                    site.id == "youku" && value.optInt("stage", 0) > 0 &&
+                        value.optString("action_type") == "JUMP_TO_VIDEO" && it.startsWith("X")
+                }.orEmpty()
+                val isMangoEpisode = site.id == "mango" && value.optString("partId").isNotBlank() && value.optString("clipId").isNotBlank() &&
+                    (expectedCollectionId.isBlank() || value.optString("clipId") == expectedCollectionId)
+                val isEpisode = youkuEpisodeId.isNotBlank() || isMangoEpisode || type.contains("Episode", true) || listOf("episode", "episode_id", "episodeId", "ep_id", "cid", "page", "partId", "videoIndex")
                     .any { value.has(it) }
-                val rawUrl = sequenceOf("url", "link", "href", "web_url", "page_url", "play_url", "playUrl")
+                val rawUrl = sequenceOf("url", "link", "href", "web_url", "page_url", "play_url", "playUrl", "action_value")
                     .map { value.optString(it) }.firstOrNull(String::isNotBlank).orEmpty()
                 var target = if (rawUrl.isNotBlank()) resolveUrl(pageUrl, rawUrl) else ""
+                if (youkuEpisodeId.isNotBlank()) target = "https://v.youku.com/v_show/id_$youkuEpisodeId.html"
+                if (isMangoEpisode) target = "https://www.mgtv.com/b/${value.optString("clipId")}/${value.optString("partId")}.html"
                 if (site.id == "bilibili" && target.isBlank() && isEpisode && value.has("page")) {
                     val pageNumber = value.optInt("page", 0)
                     val bvid = Regex("BV[0-9A-Za-z]+").find(pageUrl)?.value
                     if (pageNumber > 0 && bvid != null) target = "https://www.bilibili.com/video/$bvid/?p=$pageNumber"
                 }
-                if (isEpisode && title.isNotBlank() && target.isNotBlank() && !isRestricted(title, target) &&
+                if (isEpisode && title.isNotBlank() && target.isNotBlank() && !isLoginOrDownload(title, target) &&
                     (isDirectMedia(target) || isSitePage(target, rootHost))) {
                     val key = target.substringBefore('?')
-                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target))
+                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, isVipJson(value) || isVipRequired(title)))
                 }
                 value.keys().forEach { key ->
                     val child = value.opt(key)
-                    if (child is JSONObject || child is JSONArray) runCatching { collectEpisodeJson(child!!, site, pageUrl, rootHost, out) }
+                    if (child is JSONObject || child is JSONArray) runCatching { collectEpisodeJson(child!!, site, pageUrl, rootHost, out, expectedCollectionId) }
                 }
             }
         }
@@ -173,12 +285,18 @@ object NetworkCatalog {
     }
 
     fun resolveEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): String {
-        if (isRestricted(episode.title, episode.pageUrl)) return ""
+        if (episode.vipRequired || isRestricted(episode.title, episode.pageUrl)) return ""
         if (isDirectMedia(episode.pageUrl)) return episode.pageUrl
         if (!episode.pageUrl.startsWith("https://", true)) return ""
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return ""
         if (isRestricted("", document.location())) return ""
-        return extractPublicMedia(site, document).takeIf { it.startsWith("https://", true) && !isRestricted("", it) }.orEmpty()
+        val embedded = extractPublicMedia(site, document)
+        val providerMedia = if (embedded.isBlank() && site.id == "youku") {
+            NetworkSiteSearchAdapters.resolveYoukuPublicMedia(episode.pageUrl, document)
+        } else if (embedded.isBlank() && site.id == "bilibili") {
+            NetworkSiteSearchAdapters.resolveBilibiliPublicMedia(episode)
+        } else embedded
+        return providerMedia.takeIf { it.startsWith("https://", true) && !isRestricted("", it) }.orEmpty()
     }
 
     internal fun extractPublicMedia(site: NetworkSite, document: org.jsoup.nodes.Document): String {
@@ -197,7 +315,7 @@ object NetworkCatalog {
             val type = script.attr("type").lowercase()
             val id = script.id().lowercase()
             val data = script.data().ifBlank { script.html() }.trim()
-            if (type.contains("json") || id.contains("initial") || id.contains("state") || id.contains("data") || id.contains("next") || id.contains("nuxt")) {
+            if (type.contains("json") || id.contains("initial") || id.contains("state") || id.contains("data") || id.contains("next") || id.contains("nuxt") || data.contains("__INITIAL_DATA__")) {
                 jsonPayloads(data).asSequence()
             } else emptySequence()
         }.mapNotNull { payload ->
@@ -309,14 +427,39 @@ object NetworkCatalog {
             .any(clean::endsWith)
     }
     private fun isRestricted(titleOrText: String, url: String): Boolean {
+        return isLoginOrDownload(titleOrText, url) || isVipRequired("$titleOrText $url")
+    }
+    private fun isLoginOrDownload(titleOrText: String, url: String): Boolean {
         val combined = "$titleOrText $url".lowercase()
         return listOf(
-            "login", "signin", "sign-in", "passport", "member-only", "vip-only", "download app", "app download",
-            "\u767b\u5f55", "\u767b\u5f55\u89c2\u770b", "\u4f1a\u5458\u4e13\u4eab", "vip\u4e13\u4eab",
-            "\u4ec5\u4f1a\u5458", "\u8bf7\u767b\u5f55", "\u4f1a\u5458\u767b\u5f55", "\u4ed8\u8d39\u89c2\u770b",
+            "login", "signin", "sign-in", "passport", "download app", "app download",
+            "\u767b\u5f55", "\u767b\u5f55\u89c2\u770b", "\u8bf7\u767b\u5f55", "\u4f1a\u5458\u767b\u5f55",
             "\u4e0b\u8f7dapp", "\u4e0b\u8f7d\u5ba2\u6237\u7aef"
         ).any(combined::contains)
     }
-    private fun isNavigationText(value: String): Boolean = value.length > 90 ||
-        value in setOf("\u9996\u9875", "\u767b\u5f55", "\u6ce8\u518c", "\u4e0b\u8f7d", "\u5ba2\u6237\u7aef", "\u4f1a\u5458", "VIP", "\u9996\u9875\u63a8\u8350")
+    fun isVipRequired(value: String): Boolean {
+        val lower = value.lowercase()
+        return listOf("vip", "\u4f1a\u5458", "\u4ed8\u8d39", "\u4ec5\u4f1a\u5458").any(lower::contains)
+    }
+    private fun isVipJson(value: JSONObject): Boolean {
+        val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "isPay", "payType", "pay_type", "paid", "prePaid", "chargeType")
+        return keys.any { key ->
+            if (!value.has(key)) false else when (val marker = value.opt(key)) {
+                is Number -> marker.toInt() > 0
+                is Boolean -> marker
+                else -> marker?.toString()?.lowercase() in setOf("1", "true", "vip", "paid", "pay")
+            }
+        } || (value.optJSONObject("episodeInfo")?.optInt("benefitType", 0) ?: 0) > 0 ||
+            isVipRequired(value.optString("payText") + value.optString("badge") + value.optString("label"))
+    }
+    private fun isNavigationText(value: String): Boolean {
+        val text = value.trim().lowercase()
+        if (text.length > 90) return true
+        if (text in setOf("\u9996\u9875", "\u767b\u5f55", "\u6ce8\u518c", "\u4e0b\u8f7d", "\u5ba2\u6237\u7aef", "\u4f1a\u5458", "vip", "\u9996\u9875\u63a8\u8350", "\u66f4\u591a", "\u66f4\u591a\u5267\u96c6", "\u5c55\u5f00", "\u5c55\u5f00\u5168\u90e8", "\u5168\u90e8", "\u5168\u90e8\u5267\u96c6", "\u5168\u96c6", "\u4e0b\u4e00\u9875", "\u4e0b\u9875")) return true
+        return text.startsWith("\u67e5\u770b\u5168\u90e8") || text.startsWith("\u66f4\u591a") ||
+            text.startsWith("\u5c55\u5f00") || text.matches(Regex("(?:all|more|expand|next|previous|prev)(?:\\s+(?:episodes?|pages?|seasons?))?", RegexOption.IGNORE_CASE))
+    }
+
+    private const val MAX_EPISODE_PAGES = 30
+    private const val MAX_EXPANSION_LINKS = 40
 }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
@@ -45,28 +47,37 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URL
 
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
+    private var trackedMediaUrl: String = ""
     private var fullScreen = false
     private var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        trackedMediaUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         if (!local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
         val initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra(EXTRA_POSITION, 0L)
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
+        val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
+        val episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES))
+        val initialEpisodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty()
         val uri = if (local && !rawUrl.startsWith("content://")) Uri.fromFile(File(rawUrl)) else Uri.parse(rawUrl)
         val headers = buildMap {
             put("User-Agent", intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36" })
             intent.getStringExtra(EXTRA_COOKIE)?.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
-            intent.getStringExtra(EXTRA_REFERER)?.takeIf(String::isNotBlank)?.let { put("Referer", it) }
+            val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
+            if (siteId == "bilibili") put("Referer", "https://www.bilibili.com/")
+            else referer.takeIf(String::isNotBlank)?.let { put("Referer", it) }
         }
         val dataSource = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(DefaultDataSource.Factory(this, dataSource))).build()
@@ -74,7 +85,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
         com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
-        player.playWhenReady = true
+        player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
         NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         originalOrientation = requestedOrientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -90,6 +101,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var speed by remember { mutableFloatStateOf(1f) }
                 var duration by remember { mutableLongStateOf(0L) }
                 var position by remember { mutableLongStateOf(initialPosition) }
+                var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
+                var currentTitle by remember { mutableStateOf(title) }
+                var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                var vipPrompt by remember { mutableStateOf(false) }
+                var vipEpisodePage by remember { mutableStateOf("") }
+                var vipPromptIsVip by remember { mutableStateOf(false) }
+                var episodeSwitching by remember { mutableStateOf(false) }
+                val playerScope = rememberCoroutineScope()
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val density = LocalDensity.current.density
                 LaunchedEffect(Unit) {
@@ -99,7 +118,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         val active = exoPlayer ?: break
                         duration = active.duration.takeIf { it > 0 } ?: duration
                         position = active.currentPosition.coerceAtLeast(0)
-                        NetworkLibrary.updateProgress(this@NetworkPlayerActivity, rawUrl, position, duration)
+                        NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
                     }
                 }
                 LaunchedEffect(controlsVisible, player.isPlaying, fullScreen) {
@@ -148,7 +167,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                             }
                             if (controlsVisible) {
                                 if (!fullScreen) IconButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
-                                Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 56.dp, end = 56.dp))
+                                Text(currentTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 56.dp, end = 56.dp))
                                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "上一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
                                     IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.seekBy(player, -10_000) }) { Icon(Icons.Default.FastRewind, "快退10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
@@ -181,7 +200,64 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) { Icon(Icons.Default.Subtitles, "字幕", tint = Color.White) }
                                 IconButton(onClick = { setFullScreen(true) }) { Icon(Icons.Default.Fullscreen, "全屏", tint = Color.White) }
                             }
-                            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                            Text(currentTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                            if (episodes.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    items(episodes, key = { it.id }) { episode ->
+                                        val selected = episode.id == currentEpisodeId
+                                        Surface(
+                                            color = when {
+                                                selected -> Color(0xFF087F79)
+                                                episode.vipRequired -> Color(0xFF4A3A28)
+                                                else -> Color(0xFF282C30)
+                                            },
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier.clickable(enabled = !episodeSwitching) {
+                                                if (!selected) playerScope.launch {
+                                                    episodeSwitching = true
+                                                    val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
+                                                        ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+                                                    val media = selectedSite?.let {
+                                                        runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { NetworkCatalog.resolveEpisodeMedia(it, episode) } }.getOrDefault("")
+                                                    }.orEmpty()
+                                                    if (media.isBlank()) {
+                                                        vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
+                                                        vipEpisodePage = episode.pageUrl
+                                                        vipPrompt = true
+                                                    } else {
+                                                        val episodeTitle = "$title - ${episode.title}"
+                                                        player.setMediaItem(MediaItem.fromUri(media))
+                                                        player.prepare()
+                                                        player.playWhenReady = true
+                                                        currentEpisodeId = episode.id
+                                                        currentTitle = episodeTitle
+                                                        activeMediaUrl = media
+                                                        trackedMediaUrl = media
+                                                        intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
+                                                        position = 0L
+                                                        duration = 0L
+                                                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                    }
+                                                    episodeSwitching = false
+                                                }
+                                            }
+                                        ) {
+                                            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(episode.title, color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                                if (episode.vipRequired) {
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text("VIP", color = Color(0xFFFFC857), style = MaterialTheme.typography.labelSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (fullScreen && controlsVisible) {
@@ -204,6 +280,27 @@ class NetworkPlayerActivity : ComponentActivity() {
                         .setOverrideForType(TrackSelectionOverride(group!!, index)).build()
                     trackDialog = false
                 })
+                if (vipPrompt) AlertDialog(
+                    onDismissRequest = { vipPrompt = false },
+                    title = { Text(if (vipPromptIsVip) "需要会员" else "暂时无法内置播放") },
+                    text = {
+                        Text(if (vipPromptIsVip) "该剧集需要视频网站会员权限，请前往官方平台观看。"
+                        else "站点未提供公开媒体地址，暂时无法使用内置播放器播放。可前往该站官方播放页面查看。")
+                    },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = { vipPrompt = false }) { Text("知道了") }
+                            TextButton(onClick = {
+                                val official = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
+                                    ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+                                if (official != null && NetworkCatalog.isOfficialSitePage(official, vipEpisodePage)) {
+                                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(vipEpisodePage))) }
+                                }
+                                vipPrompt = false
+                            }) { Text("打开官方页面") }
+                        }
+                    }
+                )
                 tick.hashCode()
             }
         }
@@ -236,7 +333,7 @@ class NetworkPlayerActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
     override fun onPause() { exoPlayer?.pause(); super.onPause() }
-    override fun onDestroy() { exoPlayer?.let { NetworkLibrary.updateProgress(this, intent.getStringExtra(EXTRA_URL).orEmpty(), it.currentPosition, it.duration.coerceAtLeast(0)); it.release() }; exoPlayer = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
+    override fun onDestroy() { exoPlayer?.let { NetworkLibrary.updateProgress(this, trackedMediaUrl, it.currentPosition, it.duration.coerceAtLeast(0)); it.release() }; exoPlayer = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
 
     companion object {
         const val EXTRA_URL = "network-media-url"
@@ -248,6 +345,10 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_POSTER = "network-media-poster"
         const val EXTRA_POSITION = "network-media-position"
         const val EXTRA_LOCAL = "network-media-local"
+        const val EXTRA_TEST_HOLD = "network-media-test-hold"
+        const val EXTRA_SITE_ID = "network-media-site-id"
+        const val EXTRA_EPISODES = "network-media-episodes"
+        const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"
     }
 }
 

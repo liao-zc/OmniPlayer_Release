@@ -219,6 +219,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_DESCRIPTION, video.description)
             .putExtra(NetworkDetailActivity.EXTRA_POSTER, video.poster)
             .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
+            .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COLLECTION_ID, video.episodeCollectionId)
             .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
             .putExtra(NetworkDetailActivity.EXTRA_AUTO_DOWNLOAD, autoDownload))
     }

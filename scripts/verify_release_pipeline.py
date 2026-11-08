@@ -11,6 +11,8 @@ configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(en
 
 checks = {
     "release notes are emitted as UTF-8 bytes across Windows shells": '0.5.12) NOTES="$(python3 -c \'import sys;sys.stdout.buffer.write(' in workflow and '.encode("utf-8"))\')" ;;' in workflow,
+    "v0.5.16 release notes use UTF-8 escaped text and disclose live playback limits": '0.5.16) NOTES="$(python3 -c' in workflow and '\\u672a\\u53d6\\u5f97\\u516c\\u5f00\\u5a92\\u4f53\\u5730\\u5740' in workflow and '\\u9010\\u96c6\\u64ad\\u653e\\u9a8c\\u6536\\u672a\\u901a\\u8fc7' in workflow,
+    "known live-site playback failure can be published without claiming the full CI passed": "publish_after_site_acceptance_failure" in workflow and "115 episodes without public media URLs" in workflow and "does not mark per-episode playback as passed" in workflow,
     "primary release uploads the built ABI APK set": 'gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}"' in workflow,
     "mirror release reuses the same built ABI APK set": 'release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release' in workflow,
     "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in workflow,

@@ -61,7 +61,7 @@ for line in source.splitlines():
 known_ci = set(group_entries)
 assert known_ci, "No CI test groups declared by the workbook generator"
 runner = "scripts/run_user_magnet_acceptance.ps1\n" + "\n".join((ROOT / path).read_text(encoding="utf-8") for path in ("scripts/run_local_full_ci.ps1", ".github/workflows/library.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
-android_tests = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "app/src/androidTest").rglob("*.kt"))
+android_tests = "\n".join(path.read_text(encoding="utf-8") for path in ROOT.rglob("*.kt") if "/src/test/" in path.as_posix() or "/src/androidTest/" in path.as_posix())
 for row in all_rows:
     for group in row[7].split(","):
         assert group in known_ci, f"Unknown CI group {group} in {row[5]}"

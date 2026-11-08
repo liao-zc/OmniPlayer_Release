@@ -7,7 +7,9 @@ import org.json.JSONObject
 data class NetworkEpisode(
     val id: String,
     val title: String,
-    val pageUrl: String
+    val pageUrl: String,
+    /** The provider marks this episode as paid/member-only; the official page URL remains usable. */
+    val vipRequired: Boolean = false
 )
 
 data class NetworkEpisodeGroup(val title: String, val episodes: List<NetworkEpisode>)
@@ -22,7 +24,7 @@ data class NetworkDetail(
 
 internal object NetworkEpisodeJson {
     fun encode(episodes: List<NetworkEpisode>): String = JSONArray().apply {
-        episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl)) }
+        episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl).put("vipRequired", it.vipRequired)) }
     }.toString()
 
     fun decode(value: String?): List<NetworkEpisode> = runCatching {
@@ -32,7 +34,7 @@ internal object NetworkEpisodeJson {
             val id = item.optString("id")
             val title = item.optString("title")
             val url = item.optString("url")
-            if (id.isBlank() || title.isBlank() || !url.startsWith("https://")) null else NetworkEpisode(id, title, url)
+            if (id.isBlank() || title.isBlank() || !url.startsWith("https://")) null else NetworkEpisode(id, title, url, item.optBoolean("vipRequired", false))
         }
     }.getOrDefault(emptyList())
 }
