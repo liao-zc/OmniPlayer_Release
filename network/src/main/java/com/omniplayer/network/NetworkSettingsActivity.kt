@@ -3,6 +3,7 @@ package com.omniplayer.network
 import com.omniplayer.core.ui.OmniActionButton
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
+import com.omniplayer.core.ui.OmniManagedEntryCard
 
 import android.content.Intent
 import android.net.Uri
@@ -54,15 +55,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                     Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(sites, key = { it.id }) { site ->
-                            ElevatedCard(Modifier.fillMaxWidth()) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(site.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
-                                        IconButton(onClick = { editing = site }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Edit, "编辑${site.name}") }
-                                    }
-                                    Text(site.homepage, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                                }
-                            }
+                            OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
                         }
                     }
                     OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }

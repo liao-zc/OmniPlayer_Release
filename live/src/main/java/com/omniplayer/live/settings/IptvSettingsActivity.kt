@@ -1,14 +1,9 @@
 package com.omniplayer.live
 
-import com.omniplayer.core.ui.OmniActionButton
-
-import com.omniplayer.core.AppTheme
-import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,10 +12,13 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.DeviceFileBrowserDialog
+import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.OmniManagedEntryCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,38 +28,68 @@ class IptvSettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = iptvTeal)) {
-                var entries by remember { mutableStateOf(IptvStore.sources(this).toMutableList()) }
+                var entries by remember { mutableStateOf(mutableListOf<IptvSource>()) }
+                var entriesLoaded by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
                 var showFileBrowser by remember { mutableStateOf(false) }
                 var selectedSourceIndex by remember { mutableIntStateOf(-1) }
+                var editingSourceIndex by remember { mutableIntStateOf(-1) }
                 var parsingFile by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+                LaunchedEffect(Unit) {
+                    entries = withContext(Dispatchers.IO) { IptvStore.sources(this@IptvSettingsActivity).toMutableList() }
+                    entriesLoaded = true
+                }
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
-                    Text("配置多个 M3U / M3U8 播放列表。默认源可直接编辑；保存后在直播页切换来源。", style = MaterialTheme.typography.bodySmall)
-                    Column(Modifier.weight(1f).padding(top = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("配置多个 M3U / M3U8 播放列表。可编辑、删除或添加直播源。", style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.weight(1f).padding(top = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         entries.forEachIndexed { index, source ->
-                            Card(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color.Black)) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(source.name, { value -> entries = entries.toMutableList().also { it[index] = it[index].copy(name = value) } }, Modifier.fillMaxWidth(), label = { Text("直播源名称") }, singleLine = true)
-                                    OutlinedTextField(source.url, { value -> entries = entries.toMutableList().also { it[index] = it[index].copy(url = value) } }, Modifier.fillMaxWidth(), label = { Text("M3U / M3U8 地址") })
-                                    OmniActionButton(onClick = { selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
-                                    if (entries.size > 1) TextButton(onClick = { entries = entries.toMutableList().also { it.removeAt(index) } }) { Text("删除此直播源") }
+                            OmniManagedEntryCard(
+                                title = source.name,
+                                subtitle = source.url,
+                                onEdit = { editingSourceIndex = index; selectedSourceIndex = index },
+                                onDelete = {
+                                    if (entries.size <= 1) message = "至少保留一个直播源"
+                                    else { entries = entries.toMutableList().also { it.removeAt(index) }; if (editingSourceIndex == index) editingSourceIndex = -1 }
                                 }
-                            }
+                            )
                         }
                     }
-                    OmniActionButton(onClick = { entries = (entries + IptvSource("新直播源", "https://")).toMutableList() }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("添加直播源") }
+                    OmniActionButton(onClick = {
+                        entries = (entries + IptvSource("新直播源", "https://")).toMutableList()
+                        editingSourceIndex = entries.lastIndex
+                        selectedSourceIndex = entries.lastIndex
+                    }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("添加直播源") }
                     Spacer(Modifier.height(8.dp))
                     OmniActionButton(onClick = {
                         val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://", true) || it.url.startsWith("http://", true) || it.url.startsWith("file:", true) || (!it.url.contains("://") && java.io.File(it.url).isFile)) }
                         if (valid.isEmpty()) message = "至少需要一个有效的 HTTP(S) 或本地文件直播源"
                         else { IptvStore.saveSources(this@IptvSettingsActivity, valid); message = "已保存 ${valid.size} 个直播源" }
-                    }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("保存直播源") }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("保存直播源") }
                     Text(message, Modifier.padding(top = 8.dp))
+                }
+                if (editingSourceIndex in entries.indices) {
+                    val index = editingSourceIndex
+                    var sourceName by remember(index) { mutableStateOf(entries[index].name) }
+                    var sourceUrl by remember(index) { mutableStateOf(entries[index].url) }
+                    AlertDialog(
+                        onDismissRequest = { editingSourceIndex = -1; selectedSourceIndex = -1 },
+                        title = { Text("编辑直播源") },
+                        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(sourceName, { sourceName = it }, label = { Text("直播源名称") }, singleLine = true)
+                            OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("M3U / M3U8 地址") }, minLines = 2)
+                            OmniActionButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
+                        } },
+                        confirmButton = { TextButton(onClick = {
+                            entries = entries.toMutableList().also { it[index] = IptvSource(sourceName.trim(), sourceUrl.trim()) }
+                            editingSourceIndex = -1; selectedSourceIndex = -1
+                        }, enabled = sourceName.isNotBlank()) { Text("保存") } },
+                        dismissButton = { TextButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = -1 }) { Text("取消") } }
+                    )
                 }
                 if (showFileBrowser) DeviceFileBrowserDialog(
                     title = "选择 M3U 文件",
@@ -80,16 +108,12 @@ class IptvSettingsActivity : ComponentActivity() {
                             }
                             parsingFile = false
                             result.onSuccess { channels ->
-                                if (channels.isEmpty()) {
-                                    message = "未解析到有效频道，请检查 M3U 文件内容"
-                                } else if (targetIndex in entries.indices) {
+                                if (channels.isEmpty()) message = "未解析到有效频道，请检查 M3U 文件内容"
+                                else if (targetIndex in entries.indices) {
                                     entries = entries.toMutableList().also { rows -> rows[targetIndex] = rows[targetIndex].copy(url = picked.absolutePath) }
-                                    showFileBrowser = false
-                                    selectedSourceIndex = -1
+                                    showFileBrowser = false; editingSourceIndex = -1; selectedSourceIndex = -1
                                     message = "已解析 ${channels.size} 个频道，地址已设为 ${picked.absolutePath}"
-                                } else {
-                                    message = "直播源已变化，请重新选择要导入的直播源"
-                                }
+                                } else message = "直播源已变化，请重新选择要导入的直播源"
                             }.onFailure { message = "解析失败：${it.localizedMessage ?: "无法读取 M3U 文件"}" }
                         }
                     }

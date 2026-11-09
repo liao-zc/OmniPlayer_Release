@@ -1,6 +1,8 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.OmniManagementCard
+import com.omniplayer.core.ui.OmniManagedEntryCard
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -70,6 +72,10 @@ object SearchEngineStore {
             .putString("search-name", selected.name).putString("search-url", selected.homepage).apply()
     }
 
+    fun saveValidation(engine: SearchProvider) {
+        require(valid(engine)) { "请输入名称和有效的 HTTP(S) 网站地址" }
+    }
+
     private fun isRemovedEngine(url: String): Boolean = runCatching {
         val host = android.net.Uri.parse(url).host.orEmpty().lowercase()
         host == "clg.im" || host.endsWith(".clg.im") || host == "mjf2020.com" || host.endsWith(".mjf2020.com")
@@ -89,6 +95,8 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                 val engines = remember { mutableStateListOf<SearchProvider>().apply { addAll(SearchEngineStore.load(this@SearchEngineSettingsActivity)) } }
                 var defaultName by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
                 var message by remember { mutableStateOf("") }
+                var editingIndex by remember { mutableIntStateOf(-1) }
+                var addingEngine by remember { mutableStateOf(false) }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) {
@@ -106,30 +114,69 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                     }, modifier = Modifier.fillMaxWidth()) { Text("添加搜索引擎（${engines.size}/10）") }
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         engines.forEachIndexed { index, row ->
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { defaultName = row.name }) {
-                                        RadioButton(defaultName == row.name, { defaultName = row.name })
-                                        Text(if (defaultName == row.name) "默认 · ${row.name}" else row.name, Modifier.weight(1f))
-                                        TextButton(onClick = {
-                                            if (engines.size <= 1) message = "至少保留一个搜索引擎"
-                                            else { engines.removeAt(index); if (defaultName == row.name) defaultName = engines.first().name }
-                                        }) { Text("删除") }
-                                    }
-                                    OutlinedTextField(row.name, { engines[index] = engines[index].copy(name = it); if (defaultName == row.name) defaultName = it }, label = { Text("引擎名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                    OutlinedTextField(row.homepage, { engines[index] = engines[index].copy(homepage = it) }, label = { Text("网站首页地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                    OutlinedTextField(row.queryUrl.orEmpty(), { engines[index] = engines[index].copy(queryUrl = it.ifBlank { null }) }, label = { Text("搜索地址模板（%s 代表关键词，可留空）") }, modifier = Modifier.fillMaxWidth())
+                            OmniManagedEntryCard(
+                                title = if (defaultName == row.name) "?? ? ${row.name}" else row.name,
+                                subtitle = row.homepage,
+                                selected = defaultName == row.name,
+                                selectable = true,
+                                onSelect = { defaultName = row.name },
+                                onEdit = { editingIndex = index },
+                                onDelete = {
+                                    if (engines.size <= 1) message = "??????????"
+                                    else { engines.removeAt(index); if (defaultName == row.name) defaultName = engines.first().name }
                                 }
-                            }
+                            )
                         }
                     }
                     OmniActionButton(onClick = {
                         runCatching { SearchEngineStore.save(this@SearchEngineSettingsActivity, engines.toList(), defaultName); message = "已保存 ${engines.size} 个搜索引擎，默认：$defaultName" }
                             .onFailure { message = "保存失败：${it.localizedMessage}" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("保存搜索引擎") }
+                    if (addingEngine || editingIndex in engines.indices) {
+                        val original = if (addingEngine) null else engines[editingIndex]
+                        EngineEditorDialog(
+                            initial = original,
+                            onDismiss = { addingEngine = false; editingIndex = -1 },
+                            onSave = { updated ->
+                                val previousName = original?.name
+                                val duplicate = engines.withIndex().any { (index, row) -> row.name.equals(updated.name, ignoreCase = true) && (original == null || index != editingIndex) }
+                                if (duplicate) message = "搜索引擎名称不能重复"
+                                else {
+                                    if (original == null) engines.add(updated)
+                                    else engines[editingIndex] = updated
+                                    if (previousName == defaultName) defaultName = updated.name
+                                    addingEngine = false; editingIndex = -1; message = ""
+                                }
+                            },
+                            onError = { message = it }
+                        )
+                    }
                     Text(message, color = MaterialTheme.colorScheme.error)
                 }
             }
         }
     }
+}
+
+
+@Composable
+private fun EngineEditorDialog(initial: SearchProvider?, onDismiss: () -> Unit, onSave: (SearchProvider) -> Unit, onError: (String) -> Unit) {
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var homepage by remember(initial) { mutableStateOf(initial?.homepage.orEmpty()) }
+    var query by remember(initial) { mutableStateOf(initial?.queryUrl.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "??????" else "??????") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("????") }, singleLine = true)
+            OutlinedTextField(homepage, { homepage = it }, label = { Text("??????") }, singleLine = true)
+            OutlinedTextField(query, { query = it }, label = { Text("???????%s ??????????") }, minLines = 2)
+        } },
+        confirmButton = { TextButton(onClick = {
+            val engine = SearchProvider(name.trim(), homepage.trim(), query.trim().ifBlank { null })
+            runCatching { require(engine.name.isNotBlank()) { "???????" }; SearchEngineStore.saveValidation(engine) }
+                .onSuccess { onSave(engine) }.onFailure { onError(it.message ?: "????????") }
+        }, enabled = name.isNotBlank()) { Text("??") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("??") } }
+    )
 }

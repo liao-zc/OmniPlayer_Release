@@ -10,10 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +51,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.media3.common.MediaItem
@@ -74,15 +74,16 @@ class IptvActivity : ComponentActivity() {
             AppTheme(colorScheme = lightColorScheme(primary = iptvTeal)) {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
-                var sources by remember { mutableStateOf(IptvStore.sources(context)) }
-                var selectedSource by remember { mutableStateOf(IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()) }
-                var channels by remember { mutableStateOf(sources.firstOrNull { it.name == selectedSource }?.let { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) }.orEmpty()) }
+                var sources by remember { mutableStateOf(emptyList<IptvSource>()) }
+                var selectedSource by remember { mutableStateOf("") }
+                var channels by remember { mutableStateOf(emptyList<IptvChannel>()) }
                 var loading by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var group by remember { mutableStateOf("全部") }
                 var favoritesOnly by remember { mutableStateOf(false) }
-                var favorites by remember { mutableStateOf(IptvStore.favorites(context)) }
-                var savedFavorites by remember { mutableStateOf(IptvStore.favoriteChannels(context)) }
+                var favorites by remember { mutableStateOf(emptySet<String>()) }
+                var savedFavorites by remember { mutableStateOf(emptyList<IptvChannel>()) }
+                var watchHistory by remember { mutableStateOf(emptyList<IptvWatch>()) }
                 var managingFavorites by remember { mutableStateOf(false) }
                 var selectedFavoriteIds by remember { mutableStateOf(emptySet<String>()) }
                 var showHistory by remember { mutableStateOf(false) }
@@ -92,6 +93,7 @@ class IptvActivity : ComponentActivity() {
                 var query by remember { mutableStateOf("") }
                 var speeds by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
                 var playlistRequest by remember { mutableIntStateOf(0) }
+                val speedSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
                 val lifecycleOwner = LocalLifecycleOwner.current
 
                 fun loadPlaylist(source: IptvSource? = null) {
@@ -100,12 +102,17 @@ class IptvActivity : ComponentActivity() {
                     speeds = emptyMap()
                     val request = ++playlistRequest
                     scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { IptvPlaylistRepository.fetch(target.url) } }
-                            .onSuccess { body ->
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val body = IptvPlaylistRepository.fetch(target.url)
+                                IptvStore.parseM3u(body, target.name).also { parsed ->
+                                    IptvStore.migrateKnownFavorites(context, parsed)
+                                    if (parsed.isNotEmpty()) IptvStore.savePlaylist(context, target.url, parsed)
+                                }
+                            }
+                        }.onSuccess { parsed ->
                                 if (request != playlistRequest) return@onSuccess
-                                val parsed = IptvStore.parseM3u(body, target.name)
-                                IptvStore.migrateKnownFavorites(context, parsed)
-                                if (parsed.isNotEmpty()) { IptvStore.savePlaylist(context, target.url, parsed); channels = parsed; group = "全部" } else error = "播放列表中没有可识别的频道"
+                                if (parsed.isNotEmpty()) { channels = parsed; group = "全部" } else error = "播放列表中没有可识别的频道"
                                 group = "全部"; if (channels.isEmpty()) error = "播放列表中没有可识别的频道"
                             }
                             .onFailure { if (request == playlistRequest) error = "直播源加载失败：${it.localizedMessage ?: "网络错误"}" }
@@ -114,31 +121,44 @@ class IptvActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    if (IptvStore.needsInitialPlaylistRefresh(channels)) loadPlaylist()
+                    sources = withContext(Dispatchers.IO) { IptvStore.sources(context) }
+                    selectedSource = withContext(Dispatchers.IO) {
+                        IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()
+                    }
+                    favorites = withContext(Dispatchers.IO) { IptvStore.favorites(context) }
+                    savedFavorites = withContext(Dispatchers.IO) { IptvStore.favoriteChannels(context) }
+                    watchHistory = withContext(Dispatchers.IO) { IptvStore.watchHistory(context) }
+                    val target = sources.firstOrNull { it.name == selectedSource }
+                    val cached = target?.let { withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) } }.orEmpty()
+                    channels = cached
+                    if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)
                 }
 
                 DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
-                        val latest = IptvStore.sources(context)
+                    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) scope.launch {
+                        val latest = withContext(Dispatchers.IO) { IptvStore.sources(context) }
                         sources = latest
                         if (latest.none { it.name == selectedSource }) {
                             val fallback = latest.firstOrNull()
                             selectedSource = fallback?.name.orEmpty()
                             if (fallback != null) {
-                                IptvStore.selectSource(context, fallback.name)
-                                channels = IptvStore.cachedPlaylist(context, fallback.url).filter(IptvStore::isValidChannel)
+                                withContext(Dispatchers.IO) { IptvStore.selectSource(context, fallback.name) }
+                                val cached = withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, fallback.url).filter(IptvStore::isValidChannel) }
+                                if (selectedSource == fallback.name) channels = cached
+                                if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(fallback)
                             } else channels = emptyList()
                             speeds = emptyMap()
                             group = "全部"
                         }
-                        favorites = IptvStore.favorites(context); savedFavorites = IptvStore.favoriteChannels(context)
+                        favorites = withContext(Dispatchers.IO) { IptvStore.favorites(context) }
+                        savedFavorites = withContext(Dispatchers.IO) { IptvStore.favoriteChannels(context) }
                     } }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
                 BackHandler { finish() }
 
-                val watchHistory = remember(historyRevision) { IptvStore.watchHistory(context) }
+                LaunchedEffect(historyRevision) { watchHistory = withContext(Dispatchers.IO) { IptvStore.watchHistory(context) } }
                 val channelCatalog = when { showHistory -> watchHistory.map { it.channel }; favoritesOnly -> savedFavorites; else -> channels }
                 val groups = remember(channelCatalog) { listOf("全部") + channelCatalog.map { it.group }.distinct().sorted() }
                 val visible = remember(channelCatalog, group, query) {
@@ -163,8 +183,11 @@ class IptvActivity : ComponentActivity() {
                                 DropdownMenu(menu, { menu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
-                                    IptvStore.cachedPlaylist(context, src.url).filter(IptvStore::isValidChannel).takeIf { it.isNotEmpty() }?.let { channels = it }
                                     speeds = emptyMap(); group = "全部"; menu = false
+                                    scope.launch {
+                                        val cached = withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, src.url).filter(IptvStore::isValidChannel) }
+                                        if (selectedSource == src.name && cached.isNotEmpty()) channels = cached
+                                    }
                                     loadPlaylist(src)
                                 }) } }
                             }
@@ -197,8 +220,8 @@ class IptvActivity : ComponentActivity() {
                             }
                         }
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (showHistory) "搜索观看记录" else "搜索频道") })
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            groups.forEach { item -> FilterChip(selected = group == item, onClick = { group = item }, label = { Text(item) }) }
+                        LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(groups, key = { it }) { item -> FilterChip(selected = group == item, onClick = { group = item }, label = { Text(item) }) }
                         }
                         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
@@ -209,7 +232,7 @@ class IptvActivity : ComponentActivity() {
                                 LaunchedEffect(channel.id) {
                                     if (speeds[channel.id] == null) {
                                         speeds = speeds + (channel.id to "测速中…")
-                                        val result = withContext(Dispatchers.IO) { measureConnection(channel.url) }
+                                        val result = withContext(Dispatchers.IO) { speedSemaphore.withPermit { measureConnection(channel.url) } }
                                         speeds = speeds + (channel.id to result)
                                     }
                                 }
@@ -237,7 +260,7 @@ class IptvActivity : ComponentActivity() {
                                         } else if (!showHistory) TextButton(onClick = {
                                             scope.launch {
                                                 speeds = speeds + (channel.id to "测速中…")
-                                                val result = withContext(Dispatchers.IO) { measureConnection(channel.url) }
+                                                val result = withContext(Dispatchers.IO) { speedSemaphore.withPermit { measureConnection(channel.url) } }
                                                 speeds = speeds + (channel.id to result)
                                             }
                                         }) { Text("测速") }

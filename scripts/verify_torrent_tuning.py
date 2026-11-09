@@ -14,7 +14,7 @@ assert "runCatching { it.delete() }" in tasks
 schedule = tasks.split("fun schedule()", 1)[1].split("private fun connectExplicitPeers", 1)[0]
 assert "var stateChanged = false" in schedule and "if (stateChanged) persist()" in schedule
 actions = (root / "core/src/main/java/com/omniplayer/core/ui/OmniActions.kt").read_text(encoding="utf-8")
-assert "OmniActionButton(onClick = { entries = (entries + IptvSource" in live
+assert "OmniManagedEntryCard(" in live and "添加直播源" in live and "保存直播源" in live
 assert live.count("OmniActionButton(") >= 3
 assert "modifier = modifier.height(48.dp)" in actions and "RoundedCornerShape(12.dp)" in actions
 print("PASS: independent task limits, faster low-supply discovery, isolated session state, and shared live-source action buttons")

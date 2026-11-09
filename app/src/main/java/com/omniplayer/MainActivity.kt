@@ -280,8 +280,17 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(searchTrigger) {
                     if (searchTrigger == 0) return@LaunchedEffect
-                    delay(40_000)
-                    if (!searchComplete && searchState !in listOf("idle","empty","error")) {
+                    var activeMillis = 0L
+                    while (activeMillis < 40_000L) {
+                        delay(250L)
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activeMillis += 250L
+                    }
+                    // Keep the active search page intact while PlayerActivity is
+                    // covering this Activity. Its scanner can be paused by Android;
+                    // expiring it in the background produced a stale failure banner
+                    // when the user returned to the results.
+                    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        !searchComplete && searchState !in listOf("idle","empty","error")) {
                         searchComplete = true
                         magnetWebView?.evaluateJavascript("window.__fmpStopped=true",null)
                         searchState = if (results.isEmpty()) "timeout" else "results"
@@ -335,7 +344,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            if (ticket == completionTicket && pageNumber == number && !searchComplete) {
+                            if (ticket == completionTicket && pageNumber == number && !searchComplete &&
+                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 searchComplete = true
                                 searchState = if (results.isEmpty()) "timeout" else "results"
                                 searchMessage = if (results.isEmpty()) "搜索未完成" else ""
@@ -726,6 +736,8 @@ class MainActivity : ComponentActivity() {
                                                     return
                                                 }
                                                 runOnUiThread {
+                                                    if (generation != searchTrigger || selectedTab != "搜索结果" ||
+                                                        !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runOnUiThread
                                                     if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", request.url.toString()).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
                                                     searchState = if (results.isEmpty()) "error" else "results"
                                                     searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
@@ -733,7 +745,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
-                                            if (request?.isForMainFrame == true && generation == searchTrigger) {
+                                            if (request?.isForMainFrame == true && generation == searchTrigger && selectedTab == "搜索结果" &&
+                                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                                 val host = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
                                                 val status = response?.statusCode ?: 0
                                                 if (host.contains("mg.dobt.cc", true) && (status == 408 || status == 429 || status in 500..599) && scheduleDobtRetry(view, request.url.toString())) {
