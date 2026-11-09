@@ -483,6 +483,20 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1test123456/?p=40", episodes.last().pageUrl)
     }
 
+    @Test fun bilibiliSearchReadsEpisodeCountFromAvCollectionTitle() {
+        val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "video").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("title", "少年包青天 第一部【全40集】")
+                    .put("arcurl", "https://www.bilibili.com/video/av117369326274203")
+            ))
+        )))
+
+        val video = NetworkSiteSearchAdapters.parseBilibili(payload).single()
+
+        assertEquals(40, video.episodeCount)
+        assertTrue(video.url.contains("/video/av"))
+    }
+
     @Test fun bilibiliSearchUsesGotoUrlAndSeasonIdWhenSearchCardOmitsArcUrl() {
         val withGoto = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(

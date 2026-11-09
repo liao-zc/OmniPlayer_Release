@@ -37,6 +37,7 @@ search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSite
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2", "search_type=media_bangumi", "parseBilibiliMediaSearch"))
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
 assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
+assert "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "fetchIqiyiEpisodes" in catalog and "episodeCollectionId" in catalog
 assert '"mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }' in catalog
 assert '"tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }' in catalog

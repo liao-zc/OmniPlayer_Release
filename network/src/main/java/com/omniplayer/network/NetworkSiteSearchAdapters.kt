@@ -325,7 +325,7 @@ internal object NetworkSiteSearchAdapters {
                         .flatMap { source -> sequenceOf("episode_count", "episodeCount", "episodes_count", "videos", "video_count", "total_count").map { source.optInt(it, 0) } }
                         .firstOrNull { it > 0 }
                         ?: sequenceOf(item, media).filterNotNull()
-                            .map { source -> firstText(source, "index_show", "feature", "desc", "description") }
+                            .map { source -> "${firstText(source, "index_show", "feature", "desc", "description")} $title" }
                             .mapNotNull { Regex("(?:共\\s*)?(\\d{1,3})\\s*(?:集|话|話)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
                             .firstOrNull { it > 0 }
                         ?: 0
@@ -492,7 +492,7 @@ internal object NetworkSiteSearchAdapters {
                     .flatMap { source -> sequenceOf("episode_count", "episodeCount", "eps_count", "ep_size", "total_count").map { source.optInt(it, 0) } }
                     .firstOrNull { it > 0 }
                     ?: sequenceOf(row, media).filterNotNull().map { source ->
-                        firstText(source, "index_show", "new_ep", "desc", "description")
+                        "${firstText(source, "index_show", "new_ep", "desc", "description")} $title"
                     }.mapNotNull { Regex("(\\d{1,3})\\s*(?:\\u96c6|\\u8bdd|\\u8a71)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
                         .firstOrNull { it > 0 }
                     ?: previewEpisodes.size
