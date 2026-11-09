@@ -13,20 +13,22 @@ jobs:
   native-adapters:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     timeout-minutes: 60
+    env:
+      ANDROID_HOME: 'D:\Program Files\Android\Sdk'
+      ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check preinstalled Android SDK
+        run: |
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing on the remote runner.' }
+          if (-not (Test-Path "$env:ANDROID_HOME\build-tools\35.0.0\aapt.exe")) { throw 'Android build-tools 35.0.0 are missing on the remote runner.' }
       - name: Check source encoding and network feature contracts
         run: |
           python scripts/check_repository.py
