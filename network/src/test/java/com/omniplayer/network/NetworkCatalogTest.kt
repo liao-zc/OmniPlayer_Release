@@ -356,7 +356,7 @@ class NetworkCatalogTest {
         val biliResult = NetworkSiteSearchAdapters.parseBilibili(bili).single()
         assertEquals("《少年包青天》共40集", biliResult.title)
         assertEquals("https://www.bilibili.com/video/BV1abc", biliResult.url)
-        assertEquals(0, biliResult.episodeCount)
+        assertEquals(40, biliResult.episodeCount)
     }
 
     @Test fun mangoInitialStateReturnsEveryEpisodePageAndMemberMarker() {
