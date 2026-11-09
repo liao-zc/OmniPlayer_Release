@@ -3,6 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.21 点检报告</title><style>body{font:16px/1.6 sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:.6rem;text-align:left}.pass{color:#087f35}.blocked{color:#875c00}.pending{color:#555}</style></head>
 <body><h1>OmniPlayer 0.5.21 点检报告</h1>
 <p>本轮本地全量 CI 已通过，包括静态检查、Android 15 instrumentation/UI 回归和 16 种容器/编码夹具。联网的 Bilibili 实站验收单独运行失败：测试网络无法连接 API；剧集实站完整度、真实视频首帧和画面方向仍待实站复验，未标为通过。</p>
+<p>本轮远程实站验收记录：<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42615164015">Windows runner 测试</a>因网络连接重置而未能访问 Bilibili API；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42616844305">GitHub 托管 runner 重试</a>未启动任何测试，因 GitHub 账户付款状态被拒绝调度。实站剧集和播放仍为待验收。</p>
 <table><thead><tr><th>功能</th><th>用例</th><th>结果</th><th>验收标准与结果说明</th></tr></thead><tbody>
 <tr><td>磁播设置中文文案</td><td>CI-155、CI-158</td><td class="pass">通过</td><td>Android 15 模拟器逐项检查磁播设置页、搜索源编辑页标题和字段；中文可见且与期望文本完全一致。</td></tr>
 <tr><td>Bilibili 搜索卡片及逐集提取</td><td>CI-156、CI-159</td><td class="pass">离线用例通过；实站受阻</td><td>固定 JSON 覆盖 40 集、导航项过滤、唯一 HTTPS 地址、老版 av Web/API 回退及 Android View 嵌套数据结构。真实《少年包青天》搜索验收无法连接 Bilibili API，不能判定通过。</td></tr>
