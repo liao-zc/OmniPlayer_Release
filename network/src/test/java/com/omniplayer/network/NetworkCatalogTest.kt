@@ -468,6 +468,21 @@ class NetworkCatalogTest {
         assertTrue(video.episodes.single().vipRequired)
     }
 
+    @Test fun bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid() {
+        val pages = org.json.JSONArray()
+        repeat(40) { index ->
+            pages.put(org.json.JSONObject().put("cid", 90000 + index).put("page", index + 1).put("part", "第${index + 1}集"))
+        }
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1test123456").put("pages", pages))
+
+        val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(40, episodes.size)
+        assertEquals(40, episodes.map { it.pageUrl }.distinct().size)
+        assertEquals("https://www.bilibili.com/video/BV1test123456/?p=40", episodes.last().pageUrl)
+    }
+
     @Test fun bilibiliSearchUsesGotoUrlAndSeasonIdWhenSearchCardOmitsArcUrl() {
         val withGoto = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(

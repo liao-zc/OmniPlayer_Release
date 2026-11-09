@@ -29,7 +29,8 @@ class NetworkBilibiliLiveAcceptanceTest {
         val search = NetworkCatalog.fetch(site, site.searchUrl(query))
         val matching = search.filter {
             it.title.filterNot(Char::isWhitespace).contains(query) &&
-                (it.episodeCollectionId.isNotBlank() || it.url.contains("/video/BV", true) || it.url.contains("/bangumi/play/", true))
+                (it.episodeCollectionId.isNotBlank() || it.url.contains("/video/BV", true) ||
+                    it.url.contains("/video/av", true) || it.url.contains("/bangumi/play/", true))
         }.sortedByDescending { it.episodeCount }
         assertTrue(
             "Bilibili returned no matching series search card; url=${site.searchUrl(query)}; " +
