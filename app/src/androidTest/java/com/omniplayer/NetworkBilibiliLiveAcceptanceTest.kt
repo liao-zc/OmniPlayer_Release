@@ -67,28 +67,41 @@ class NetworkBilibiliLiveAcceptanceTest {
     private fun describeViewShape(videoUrl: String): String {
         val bvid = Regex("BV[0-9A-Za-z]+").find(videoUrl)?.value
         val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(videoUrl)?.groupValues?.getOrNull(1)
-        val query = if (bvid != null) "bvid=$bvid" else if (aid != null) "aid=$aid" else return "no-video-id"
-        val connection = URL("https://api.bilibili.com/x/web-interface/view?$query").openConnection() as HttpURLConnection
+        val probes = buildList {
+            if (bvid != null) add("https://api.bilibili.com/x/web-interface/view?bvid=$bvid")
+            if (aid != null) {
+                add("https://api.bilibili.com/x/web-interface/view?aid=$aid")
+                add("https://api.bilibili.com/x/web-interface/view/detail?aid=$aid")
+                add("https://app.bilibili.com/x/v2/view?aid=$aid&mobi_app=android&build=1002000&platform=android")
+                add("https://m.bilibili.com/video/av$aid/")
+            }
+        }
+        return probes.joinToString(" | ") { probeEndpoint(it) }
+    }
+
+    private fun probeEndpoint(endpoint: String): String {
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
         return try {
             connection.connectTimeout = 8_000
             connection.readTimeout = 8_000
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
             connection.setRequestProperty("Referer", "https://www.bilibili.com/")
+            connection.setRequestProperty("Origin", "https://www.bilibili.com")
+            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
             val responseCode = connection.responseCode
             val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (responseCode !in 200..299) return "http=$responseCode body=${body.take(500)}"
-            val payload = org.json.JSONObject(body)
-            val data = payload.optJSONObject("data")
+            val payload = runCatching { org.json.JSONObject(body) }.getOrNull()
+            val data = payload?.optJSONObject("data")
             val season = data?.optJSONObject("ugc_season")
             val sections = season?.optJSONArray("sections")
             val firstSection = sections?.optJSONObject(0)
             val episodeRows = firstSection?.optJSONArray("episodes")
-            "code=${payload.optInt("code", -1)},data=${data?.names()},season=${season?.names()}," +
-                "sections=${sections?.length()},section=${firstSection?.names()},episodes=${episodeRows?.length()}," +
-                "first=${episodeRows?.optJSONObject(0)?.toString()?.take(500)}"
+            "${endpoint.substringAfter("bilibili.com")}:http=$responseCode,api=${payload?.optInt("code", -1)}," +
+                "data=${data?.names()},season=${season?.names()},sections=${sections?.length()}," +
+                "episodes=${episodeRows?.length()},body=${body.take(350)}"
         } catch (error: Exception) {
-            "${error.javaClass.simpleName}:${error.message}"
+            "${endpoint.substringAfter("bilibili.com")}:${error.javaClass.simpleName}:${error.message}"
         } finally {
             connection.disconnect()
         }
