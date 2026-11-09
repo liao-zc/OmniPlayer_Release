@@ -44,7 +44,8 @@ class NetworkBilibiliLiveAcceptanceTest {
         val complete = inspected.firstOrNull { (_, detail) -> detail.episodes.size >= 40 }
         assertTrue(
             "Bilibili series must expose at least 40 episodes; searchCounts=${matching.map { it.episodeCount }}; " +
-                "detailCounts=${inspected.map { (candidate, detail) -> candidate.url to detail.episodes.size }}",
+                "detailCounts=${inspected.map { (candidate, detail) -> candidate.url to detail.episodes.size }}; " +
+                "viewShapes=${matching.take(2).map { candidate -> describeViewShape(candidate.url) }}",
             complete != null
         )
         val episodes = complete!!.second.episodes
@@ -62,6 +63,34 @@ class NetworkBilibiliLiveAcceptanceTest {
         assertTrue("At least one non-VIP episode must be available to play", resolved.isNotEmpty())
         assertBuiltInPlayback(resolved.first().first, resolved.first().second)
     }
+
+    private fun describeViewShape(videoUrl: String): String {
+        val bvid = Regex("BV[0-9A-Za-z]+").find(videoUrl)?.value
+        val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(videoUrl)?.groupValues?.getOrNull(1)
+        val query = if (bvid != null) "bvid=$bvid" else if (aid != null) "aid=$aid" else return "no-video-id"
+        val connection = URL("https://api.bilibili.com/x/web-interface/view?$query").openConnection() as HttpURLConnection
+        return try {
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 8_000
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+            connection.setRequestProperty("Referer", "https://www.bilibili.com/")
+            val payload = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val data = payload.optJSONObject("data")
+            val season = data?.optJSONObject("ugc_season")
+            val sections = season?.optJSONArray("sections")
+            val firstSection = sections?.optJSONObject(0)
+            val episodeRows = firstSection?.optJSONArray("episodes")
+            "code=${payload.optInt("code", -1)},data=${data?.names()},season=${season?.names()}," +
+                "sections=${sections?.length()},section=${firstSection?.names()},episodes=${episodeRows?.length()}," +
+                "first=${episodeRows?.optJSONObject(0)?.toString()?.take(500)}"
+        } catch (error: Exception) {
+            "${error.javaClass.simpleName}:${error.message}"
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun org.json.JSONObject.names(): String = keys().asSequence().toList().sorted().joinToString(",")
 
     private fun assertBuiltInPlayback(episode: NetworkEpisode, mediaUrl: String) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
