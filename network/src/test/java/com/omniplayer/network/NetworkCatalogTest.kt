@@ -393,6 +393,23 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", episodes.last().pageUrl)
     }
 
+    @Test fun bilibiliLegacyAvViewFallsBackToPublicAndroidMetadataShape() {
+        val urls = NetworkSiteSearchAdapters.bilibiliViewRequestUrls(null, "117369326274203")
+        assertEquals(3, urls.size)
+        assertTrue(urls[0].contains("/x/web-interface/view?aid="))
+        assertTrue(urls[1].contains("/x/web-interface/view/detail?aid="))
+        assertTrue(urls[2].contains("/x/v2/view?aid=") && urls[2].contains("mobi_app=android"))
+
+        val pages = org.json.JSONArray()
+            .put(org.json.JSONObject().put("cid", 501).put("page", 1).put("part", "Episode 1"))
+            .put(org.json.JSONObject().put("cid", 502).put("page", 2).put("part", "Episode 2"))
+        val wrapped = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("View", org.json.JSONObject().put("bvid", "BV1legacy12345").put("pages", pages)))
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(wrapped)
+        assertEquals(2, parsed.size)
+        assertEquals("https://www.bilibili.com/video/BV1legacy12345/?p=2", parsed.last().pageUrl)
+    }
+
     @Test fun bilibiliSeasonSearchPreviewHydratesAllFortyEpisodesFromPublicSeasonData() {
         val preview = org.json.JSONArray()
         for (number in 1..5) preview.put(org.json.JSONObject()

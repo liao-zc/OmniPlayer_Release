@@ -57,7 +57,8 @@ class SearchEngineStoreTest {
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })
             assertEquals("BD电影首发站", SearchEngineStore.defaultName())
             val edited = original.map { if (it.name == "clg63.top") it.copy(name = "clg edited") else it }
-            val withoutOne = edited.filterNot { it.name == "高清族" }
+            val engineToDelete = edited.first { it.name != SearchEngineStore.defaultName() && it.name != "clg edited" }
+            val withoutOne = edited.filterNot { it.name == engineToDelete.name }
             SearchEngineStore.save(context, withoutOne, "BD电影首发站")
             assertEquals(original.size - 1, SearchEngineStore.load(context).size)
             org.junit.Assert.assertTrue(SearchEngineStore.load(context).any { it.name == "clg edited" })

@@ -23,6 +23,7 @@ import org.json.JSONObject
 
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
+    private const val NAME_MIGRATION_KEY = "search-engine-names-canonicalized-v1"
     private const val DEFAULT_NAME = "BD\u7535\u5f71\u9996\u53d1\u7ad9"
 
     fun defaultName() = DEFAULT_NAME
@@ -39,11 +40,13 @@ object SearchEngineStore {
                 } }
             }.getOrDefault(emptyList()).filter(::valid).filterNot { isRemovedEngine(it.homepage) }.take(10)
             if (loaded.isNotEmpty()) {
-                // Rebuild bundled entries from their canonical definitions so saved names
-                // written by earlier mojibake builds are repaired on upgrade.
-                val normalizedLoaded = loaded.map { row ->
+                // Repair bundled names once for installs upgraded from versions
+                // that saved mojibake. Later loads must preserve user edits to
+                // built-in names and query templates.
+                val shouldRepairLegacyNames = !prefs.getBoolean(NAME_MIGRATION_KEY, false)
+                val normalizedLoaded = if (shouldRepairLegacyNames) loaded.map { row ->
                     builtInProviders.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(row.homepage) } ?: row
-                }
+                } else loaded
                 val missingClg = builtInProviders.filter { it.name == "clg63.top" && normalizedLoaded.none { row -> row.homepage.contains("clg63.top", true) } }
                 val upgraded = (normalizedLoaded + missingClg).take(10)
                 val hadRemovedEngine = runCatching {
@@ -54,7 +57,7 @@ object SearchEngineStore {
                 val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name
                     ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
                     ?: upgraded.first().name
-                if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault) save(context, upgraded, migratedDefault)
+                if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault || shouldRepairLegacyNames) save(context, upgraded, migratedDefault)
                 return upgraded
             }
         }
@@ -75,7 +78,8 @@ object SearchEngineStore {
         engines.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("homepage", it.homepage.trim()).put("queryUrl", it.queryUrl?.trim().orEmpty())) }
         val selected = engines.firstOrNull { it.name == defaultName } ?: engines.first()
         SettingsStore.prefs(context).edit().putString(KEY, rows.toString())
-            .putString("search-name", selected.name).putString("search-url", selected.homepage).apply()
+            .putString("search-name", selected.name).putString("search-url", selected.homepage)
+            .putBoolean(NAME_MIGRATION_KEY, true).apply()
     }
 
     fun saveValidation(engine: SearchProvider) {

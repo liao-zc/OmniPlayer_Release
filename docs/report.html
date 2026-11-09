@@ -1,7 +1,12 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.21 点检报告</title><style>body{font:16px/1.6 sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:.6rem;text-align:left}.pending{color:#875c00}</style></head><body><h1>OmniPlayer 0.5.21 点检报告</h1>
-<p>本轮结果以实际 CI 和真实站点验收为准；尚未运行的项目标记为待验收。</p><table><thead><tr><th>功能</th><th>用例</th><th>结果</th><th>验收标准</th></tr></thead><tbody>
-<tr><td>磁播设置中文</td><td>CI-155</td><td class="pending">待验收</td><td>设置页文案可读，无问号替代字或乱码</td></tr>
-<tr><td>Bilibili 剧集提取</td><td>CI-156</td><td class="pending">待验收</td><td>真实搜索《少年包青天》并提取不少于 40 条唯一逐集地址</td></tr>
-<tr><td>Bilibili 公开剧集播放</td><td>CI-157</td><td class="pending">待验收</td><td>逐集解析公开非 VIP 地址，并由 App 内 Media3 播放首帧</td></tr>
-<tr><td>Bilibili 画面方向</td><td>CI-149、CI-150</td><td class="pending">待验收</td><td>实际播放时画面正向，旋转元数据正确应用</td></tr></tbody></table>
-<p><a href="requirements-checklist.html">需求清单</a></p></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.21 点检报告</title><style>body{font:16px/1.6 sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:.6rem;text-align:left}.pass{color:#087f35}.blocked{color:#875c00}.pending{color:#555}</style></head>
+<body><h1>OmniPlayer 0.5.21 点检报告</h1>
+<p>本轮本地全量 CI 已通过，包括静态检查、Android 15 instrumentation/UI 回归和 16 种容器/编码夹具。联网的 Bilibili 实站验收单独运行失败：测试网络无法连接 API；剧集实站完整度、真实视频首帧和画面方向仍待实站复验，未标为通过。</p>
+<table><thead><tr><th>功能</th><th>用例</th><th>结果</th><th>验收标准与结果说明</th></tr></thead><tbody>
+<tr><td>磁播设置中文文案</td><td>CI-155、CI-158</td><td class="pass">通过</td><td>Android 15 模拟器逐项检查磁播设置页、搜索源编辑页标题和字段；中文可见且与期望文本完全一致。</td></tr>
+<tr><td>Bilibili 搜索卡片及逐集提取</td><td>CI-156、CI-159</td><td class="pass">离线用例通过；实站受阻</td><td>固定 JSON 覆盖 40 集、导航项过滤、唯一 HTTPS 地址、老版 av Web/API 回退及 Android View 嵌套数据结构。真实《少年包青天》搜索验收无法连接 Bilibili API，不能判定通过。</td></tr>
+<tr><td>Bilibili 公开剧集内置播放</td><td>CI-157</td><td class="blocked">未通过／待实站复验</td><td>验收标准为非 VIP 剧集解析成功并由 App 内 Media3 播放首帧。当前网络无法访问 Bilibili API，不能完成逐集解析和首帧验证。</td></tr>
+<tr><td>Bilibili 画面方向</td><td>CI-149、CI-150</td><td class="pending">待实站复验</td><td>播放器使用 Media3 TextureView；需要真实 Bilibili 视频首帧视觉验收确认画面正向，当前网络条件无法完成。</td></tr>
+</tbody></table>
+<p><a href="requirements-checklist.html">需求清单</a> | <a href="code-test-traceability.html">代码与测试对应</a></p></body></html>

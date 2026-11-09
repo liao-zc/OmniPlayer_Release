@@ -598,17 +598,47 @@ internal object NetworkSiteSearchAdapters {
         val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
         val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(video.url)?.groupValues?.getOrNull(1)
         if (bvid == null && aid == null) return emptyList()
-        val query = if (bvid != null) "bvid=${enc(bvid)}" else "aid=${enc(aid!!)}"
-        val payload = runCatching { getJson("https://api.bilibili.com/x/web-interface/view?$query", "https://www.bilibili.com/") }.getOrNull() ?: return emptyList()
-        val resolvedBvid = payload.optJSONObject("data")?.optString("bvid").orEmpty().ifBlank { bvid.orEmpty() }
-        if (resolvedBvid.isNotBlank() && payload.optInt("code", -1) == 0) bilibiliViewCache[resolvedBvid] = payload
-        return parseBilibiliEpisodes(payload, bvid)
+
+        // Search can return an av collection without a BV id. The web view API
+        // is intermittently unavailable for those older collection URLs, so
+        // retry the same public metadata through the official Android API and
+        // the web detail endpoint. No login-only API or signature is used.
+        val payload = bilibiliViewRequestUrls(bvid, aid).asSequence()
+            .mapNotNull { url -> runCatching { getJson(url, "https://www.bilibili.com/") }.getOrNull() }
+            .mapNotNull { response ->
+                val parsed = parseBilibiliEpisodes(response, bvid)
+                parsed.takeIf { it.isNotEmpty() }?.let { response to it }
+            }
+            .firstOrNull() ?: return emptyList()
+        val response = payload.first
+        val episodes = payload.second
+        val responseData = response.optJSONObject("data") ?: response.optJSONObject("result")
+        val normalizedView = responseData?.let(::unwrapBilibiliViewData)
+        val resolvedBvid = normalizedView?.optString("bvid").orEmpty().ifBlank { bvid.orEmpty() }
+        if (resolvedBvid.isNotBlank() && response.optInt("code", -1) == 0 && normalizedView != null) {
+            // Store a canonical view response: playback-by-page reads data.pages
+            // and must work regardless of which public endpoint supplied it.
+            val canonical = JSONObject().put("code", 0).put("data", normalizedView)
+            bilibiliViewCache[resolvedBvid] = canonical
+            bvid?.let { bilibiliViewCache[it] = canonical }
+        }
+        return episodes
     }
+
+    internal fun bilibiliViewRequestUrls(bvid: String?, aid: String?): List<String> = buildList {
+        if (!bvid.isNullOrBlank()) add("https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}")
+        if (!aid.isNullOrBlank()) {
+            add("https://api.bilibili.com/x/web-interface/view?aid=${enc(aid)}")
+            add("https://api.bilibili.com/x/web-interface/view/detail?aid=${enc(aid)}")
+            add("https://app.bilibili.com/x/v2/view?aid=${enc(aid)}&mobi_app=android&build=1002000&platform=android")
+        }
+    }.distinct()
 
     internal fun parseBilibiliEpisodes(payload: JSONObject, bvidHint: String? = null): List<NetworkEpisode> {
         if (payload.optInt("code", -1) != 0) return emptyList()
         val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return emptyList()
-        val seasonRows = bilibiliSeasonEpisodeRows(data)
+        val viewData = unwrapBilibiliViewData(data)
+        val seasonRows = bilibiliSeasonEpisodeRows(viewData)
         if (seasonRows.isNotEmpty()) {
             val seasonVip = isVipEpisode(data)
             return buildList {
@@ -635,9 +665,9 @@ internal object NetworkSiteSearchAdapters {
                 }
             }.distinctBy { it.pageUrl }
         }
-        val bvid = data.optString("bvid").ifBlank { bvidHint.orEmpty() }
-        val pages = data.optJSONArray("pages") ?: return emptyList()
-        val videoVip = isVipEpisode(data) || (data.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
+        val bvid = viewData.optString("bvid").ifBlank { bvidHint.orEmpty() }
+        val pages = viewData.optJSONArray("pages") ?: return emptyList()
+        val videoVip = isVipEpisode(viewData) || (viewData.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
         if (bvid.isBlank()) return emptyList()
         return buildList {
             for (index in 0 until pages.length()) {
@@ -647,6 +677,18 @@ internal object NetworkSiteSearchAdapters {
                 add(NetworkEpisode("bilibili:$bvid:$number", title, "https://www.bilibili.com/video/$bvid/?p=$number", videoVip || isVipEpisode(page)))
             }
         }.distinctBy { it.pageUrl }
+    }
+
+    /** The Android view endpoint wraps the normal view payload under View/ViewInfo. */
+    private fun unwrapBilibiliViewData(data: JSONObject): JSONObject {
+        var current = data
+        repeat(4) {
+            if (current.optJSONArray("pages") != null || current.optJSONArray("episodes") != null || current.optJSONObject("ugc_season") != null) return current
+            current = sequenceOf("View", "ViewInfo", "view", "archive")
+                .mapNotNull(current::optJSONObject)
+                .firstOrNull() ?: return current
+        }
+        return current
     }
 
     /** Season APIs split some episodes into extra sections. Include those section rows as well as the main list. */

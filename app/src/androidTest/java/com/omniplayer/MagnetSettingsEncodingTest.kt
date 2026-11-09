@@ -6,12 +6,36 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.magnet.SearchEngineSettingsActivity
+import com.omniplayer.settings.SettingsActivity
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MagnetSettingsEncodingTest {
+    @Test fun magnetSettingsScreenShowsReadableChineseLabels() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, SettingsActivity::class.java).putExtra("section", "magnet")
+        val scenario = androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(intent)
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            listOf(
+                "磁播设置",
+                "存储位置",
+                "下载目录（绝对路径）",
+                "选择下载文件夹",
+                "最大任务数",
+                "最大同时下载数量（1–8）",
+                "默认搜索引擎",
+                "保存磁播设置"
+            ).forEach { label ->
+                assertNotNull("Magnet settings label is missing or garbled: $label", awaitNode(ui, label))
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun searchEngineEditorShowsReadableChineseLabels() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
