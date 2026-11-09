@@ -5,32 +5,27 @@ permissions:
   contents: read
 jobs:
   bilibili-episodes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
-      - uses: android-actions/setup-android@v3
-        with: {packages: platform-tools}
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile app, unit tests, and instrumentation tests
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
-      - name: Enable KVM for the Android emulator
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo chmod 0666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-      - name: Run real Bilibili episode and public media acceptance
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./gradlew --no-daemon connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
+          $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+          if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the registered runner.' }
+          & $sdkManager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare Android 35 SDK packages.' }
+      - name: Require an Android 15 emulator
+        run: |
+          $devices = (& adb devices) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or $devices -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator on the self-hosted runner before dispatching acceptance.' }
+      - name: Compile app and run unit tests
+        run: .\gradlew.bat --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx768m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:ReservedCodeCacheSize=96m -Dfile.encoding=UTF-8' assembleDebug assembleDebugAndroidTest testDebugUnitTest
+      - name: Run magnet settings and live Bilibili acceptance on Android
+        run: .\gradlew.bat --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx768m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:ReservedCodeCacheSize=96m -Dfile.encoding=UTF-8' '-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest' connectedDebugAndroidTest
