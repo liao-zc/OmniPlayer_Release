@@ -74,7 +74,11 @@ class NetworkBilibiliLiveAcceptanceTest {
             connection.readTimeout = 8_000
             connection.setRequestProperty("User-Agent", "Mozilla/5.0")
             connection.setRequestProperty("Referer", "https://www.bilibili.com/")
-            val payload = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (responseCode !in 200..299) return "http=$responseCode body=${body.take(500)}"
+            val payload = org.json.JSONObject(body)
             val data = payload.optJSONObject("data")
             val season = data?.optJSONObject("ugc_season")
             val sections = season?.optJSONArray("sections")
