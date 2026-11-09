@@ -31,7 +31,7 @@ class NetworkBilibiliLiveAcceptanceTest {
             it.title.filterNot(Char::isWhitespace).contains(query) &&
                 (it.episodeCollectionId.isNotBlank() || it.url.contains("/video/BV", true) ||
                     it.url.contains("/video/av", true) || it.url.contains("/bangumi/play/", true))
-        }.sortedByDescending { it.episodeCount }
+        }.sortedBy { kotlin.math.abs(it.episodeCount - 40) }
         assertTrue(
             "Bilibili returned no matching series search card; url=${site.searchUrl(query)}; " +
                 "results=${search.take(20).map { listOf(it.title, it.url, it.episodeCount, it.episodeCollectionId) }}",

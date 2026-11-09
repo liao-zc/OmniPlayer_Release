@@ -483,6 +483,27 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1test123456/?p=40", episodes.last().pageUrl)
     }
 
+    @Test fun bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks() {
+        val episodes = org.json.JSONArray()
+        repeat(40) { index ->
+            episodes.put(org.json.JSONObject().put("arc", org.json.JSONObject()
+                .put("aid", 80000 + index).put("bvid", "BV1page${index.toString().padStart(4, '0')}X")
+                .put("title", "少年包青天 第${index + 1}集")))
+        }
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1root123456").put("pages", org.json.JSONArray().put(
+                org.json.JSONObject().put("cid", 1).put("page", 1).put("part", "合集入口")
+            )).put("ugc_season", org.json.JSONObject().put("sections", org.json.JSONArray().put(
+                org.json.JSONObject().put("episodes", episodes)
+            ))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(40, parsed.size)
+        assertEquals(40, parsed.map { it.pageUrl }.distinct().size)
+        assertEquals("https://www.bilibili.com/video/BV1page0039X/?p=1", parsed.last().pageUrl)
+    }
+
     @Test fun bilibiliSearchReadsEpisodeCountFromAvCollectionTitle() {
         val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "video").put("data", org.json.JSONArray().put(

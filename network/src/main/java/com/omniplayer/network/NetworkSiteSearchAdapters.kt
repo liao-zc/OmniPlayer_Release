@@ -614,13 +614,23 @@ internal object NetworkSiteSearchAdapters {
             return buildList {
                 for ((index, row) in seasonRows.withIndex()) {
                     val epId = firstText(row, "id", "ep_id", "epid")
-                    val bvid = row.optString("bvid")
+                    val arc = row.optJSONObject("arc")
+                    val bvid = firstText(row, "bvid").ifBlank { firstText(arc, "bvid") }
+                    val aid = firstText(row, "aid").ifBlank { firstText(arc, "aid") }
                     val pageNo = row.optInt("page", 1).coerceAtLeast(1)
                     val url = https(firstText(row, "share_url", "url", "link"))
-                        .ifBlank { if (bvid.isNotBlank()) "https://www.bilibili.com/video/$bvid/?p=$pageNo" else "https://www.bilibili.com/bangumi/play/ep$epId" }
-                    val title = clean(firstText(row, "long_title", "index_title", "title", "share_copy"))
+                        .ifBlank {
+                            when {
+                                bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid/?p=$pageNo"
+                                aid.isNotBlank() -> "https://www.bilibili.com/video/av$aid/?p=$pageNo"
+                                epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"
+                                else -> ""
+                            }
+                        }
+                    val title = clean(firstText(row, "long_title", "index_title", "title", "name", "share_copy")
+                        .ifBlank { firstText(arc, "title") })
                     if (title.isBlank() || !url.startsWith("https://")) continue
-                    val id = epId.ifBlank { firstText(row, "cid", "aid").ifBlank { "$bvid:$pageNo" } }
+                    val id = epId.ifBlank { firstText(row, "cid", "aid").ifBlank { bvid.ifBlank { "$aid:$pageNo" } } }
                     add(NetworkEpisode("bilibili:$id", title.take(120), url, seasonVip || isVipEpisode(row)))
                 }
             }.distinctBy { it.pageUrl }
@@ -646,8 +656,11 @@ internal object NetworkSiteSearchAdapters {
             if (array == null) return
             for (index in 0 until array.length()) {
                 val row = array.optJSONObject(index) ?: continue
-                val id = firstText(row, "id", "ep_id", "epid", "bvid", "cid")
-                val title = firstText(row, "long_title", "index_title", "title", "share_copy")
+                val arc = row.optJSONObject("arc")
+                val id = firstText(row, "id", "ep_id", "epid", "bvid", "cid", "aid")
+                    .ifBlank { firstText(arc, "bvid", "cid", "aid") }
+                val title = firstText(row, "long_title", "index_title", "title", "name", "share_copy")
+                    .ifBlank { firstText(arc, "title") }
                 val url = firstText(row, "share_url", "url", "link")
                 if (id.isNotBlank() && title.isNotBlank() && !isBilibiliNavigationTitle(title) &&
                     (url.isBlank() || url.startsWith("https://"))) rows.putIfAbsent(id, row)
@@ -670,6 +683,7 @@ internal object NetworkSiteSearchAdapters {
             }
         }
         listOf("section", "sections", "main_section", "sectionList").forEach { visitSections(data.opt(it)) }
+        visitSections(data.opt("ugc_season"))
         return rows.values.toList()
     }
 

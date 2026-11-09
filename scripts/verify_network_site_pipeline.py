@@ -38,6 +38,7 @@ assert all(token in search_adapters for token in ("search.youku.com/api/search",
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
 assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
+assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "fetchIqiyiEpisodes" in catalog and "episodeCollectionId" in catalog
 assert '"mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }' in catalog
 assert '"tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }' in catalog
