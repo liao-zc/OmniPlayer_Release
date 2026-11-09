@@ -31,7 +31,11 @@ class NetworkBilibiliLiveAcceptanceTest {
             it.title.filterNot(Char::isWhitespace).contains(query) &&
                 (it.episodeCollectionId.isNotBlank() || it.url.contains("/video/BV", true) || it.url.contains("/bangumi/play/", true))
         }.sortedByDescending { it.episodeCount }
-        assertTrue("Bilibili returned no matching series search card", matching.isNotEmpty())
+        assertTrue(
+            "Bilibili returned no matching series search card; url=${site.searchUrl(query)}; " +
+                "results=${search.take(20).map { listOf(it.title, it.url, it.episodeCount, it.episodeCollectionId) }}",
+            matching.isNotEmpty()
+        )
 
         val complete = matching.asSequence().take(10).mapNotNull { candidate ->
             runCatching { candidate to NetworkCatalog.fetchDetail(site, candidate) }.getOrNull()

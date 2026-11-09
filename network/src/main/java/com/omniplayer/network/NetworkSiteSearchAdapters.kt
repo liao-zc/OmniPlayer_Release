@@ -457,7 +457,57 @@ internal object NetworkSiteSearchAdapters {
         getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
     )
     private fun iqiyi(query: String): List<NetworkVideo> = parseIqiyi(getJson("https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${enc(query)}"))
-    private fun bilibili(query: String): List<NetworkVideo> = parseBilibili(getJson("https://api.bilibili.com/x/web-interface/search/all/v2?keyword=${enc(query)}", "https://www.bilibili.com/"))
+    private fun bilibili(query: String): List<NetworkVideo> {
+        val referer = "https://www.bilibili.com/"
+        val media = runCatching {
+            parseBilibiliMediaSearch(getJson(
+                "https://api.bilibili.com/x/web-interface/search/type?search_type=media_bangumi&page=1&keyword=${enc(query)}",
+                referer
+            ))
+        }.getOrDefault(emptyList())
+        val all = runCatching {
+            parseBilibili(getJson("https://api.bilibili.com/x/web-interface/search/all/v2?keyword=${enc(query)}", referer))
+        }.getOrDefault(emptyList())
+        return (media + all).distinctBy { it.url }
+    }
+
+    internal fun parseBilibiliMediaSearch(json: JSONObject): List<NetworkVideo> {
+        if (json.optInt("code", -1) != 0) return emptyList()
+        val rows = json.optJSONObject("data")?.optJSONArray("result") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val media = row.optJSONObject("media") ?: row.optJSONObject("season")
+                val title = clean(firstText(row, "title", "org_title", "season_title")
+                    .ifBlank { firstText(media, "title", "org_title", "season_title") })
+                val seasonId = firstText(row, "season_id", "seasonId", "ssid", "media_id", "mediaId")
+                    .ifBlank { firstText(media, "season_id", "seasonId", "ssid", "media_id", "mediaId") }
+                val target = https(firstText(row, "link", "url", "goto_url", "arcurl")
+                    .ifBlank { firstText(media, "link", "url", "goto_url", "arcurl") })
+                    .ifBlank { seasonId.takeIf(String::isNotBlank)?.let { "https://www.bilibili.com/bangumi/play/ss$it" }.orEmpty() }
+                if (title.isBlank() || seasonId.isBlank() || !target.startsWith("https://")) continue
+                val previewEpisodes = (parseBilibiliSearchEpisodes(row) + parseBilibiliSearchEpisodes(media))
+                    .distinctBy { it.pageUrl }
+                val episodeCount = sequenceOf(row, media).filterNotNull()
+                    .flatMap { source -> sequenceOf("episode_count", "episodeCount", "eps_count", "ep_size", "total_count").map { source.optInt(it, 0) } }
+                    .firstOrNull { it > 0 }
+                    ?: sequenceOf(row, media).filterNotNull().map { source ->
+                        firstText(source, "index_show", "new_ep", "desc", "description")
+                    }.mapNotNull { Regex("(\\d{1,3})\\s*(?:\\u96c6|\\u8bdd|\\u8a71)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                        .firstOrNull { it > 0 }
+                    ?: previewEpisodes.size
+                val id = firstText(row, "season_id", "media_id", "id").ifBlank { seasonId }
+                val posterRaw = firstText(row, "cover", "pic").ifBlank { firstText(media, "cover", "pic") }
+                val poster = posterRaw.let { if (it.startsWith("//")) "https:$it" else https(it) }
+                add(NetworkVideo(
+                    id = "bilibili:$id", title = title, url = target, poster = poster,
+                    description = clean(firstText(row, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
+                    episodeCount = maxOf(episodeCount, previewEpisodes.size), siteId = "bilibili",
+                    episodes = previewEpisodes, episodeCollectionId = seasonId
+                ))
+            }
+        }.distinctBy { it.url }
+    }
 
     private fun tencent(query: String): List<NetworkVideo> {
         val body = JSONObject().put("version", "26022601").put("clientType", 1).put("filterValue", "")

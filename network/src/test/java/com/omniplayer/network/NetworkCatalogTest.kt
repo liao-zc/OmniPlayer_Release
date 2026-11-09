@@ -457,6 +457,17 @@ class NetworkCatalogTest {
         assertEquals(2, parsed.map { it.pageUrl }.distinct().size)
     }
 
+    @Test fun bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata() {
+        val payload = org.json.JSONObject("""{"code":0,"data":{"result":[{"title":"\u5c11\u5e74\u5305\u9752\u5929","season_id":778899,"media_id":123456,"link":"https://www.bilibili.com/bangumi/play/ss778899","index_show":"40\u96c6\u5168","eps":[{"id":71001,"index_title":"\u7b2c1\u96c6","badge":"\u5927\u4f1a\u5458"}]}]}}""")
+        val video = NetworkSiteSearchAdapters.parseBilibiliMediaSearch(payload).single()
+        assertEquals("\u5c11\u5e74\u5305\u9752\u5929", video.title)
+        assertEquals("https://www.bilibili.com/bangumi/play/ss778899", video.url)
+        assertEquals("778899", video.episodeCollectionId)
+        assertEquals(40, video.episodeCount)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep71001", video.episodes.single().pageUrl)
+        assertTrue(video.episodes.single().vipRequired)
+    }
+
     @Test fun bilibiliSearchUsesGotoUrlAndSeasonIdWhenSearchCardOmitsArcUrl() {
         val withGoto = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
