@@ -34,7 +34,7 @@ if [ "$install_code" -eq 0 ]; then
     live_site_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=com.omniplayer.NetworkSearchParityAcceptanceTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest")
     echo 'Live-site acceptance excluded by OMNI_SKIP_LIVE_SITE_ACCEPTANCE=1; report these cases as pending.'
   fi
-  gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
+  gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
   instrumentation_code=$?
   if [ "$instrumentation_code" -ne 0 ]; then
     # The local emulator can briefly reject streamed package writes while it
@@ -42,9 +42,13 @@ if [ "$install_code" -eq 0 ]; then
     # app packages; a real test failure still fails the second run.
     adb install -r app/build/outputs/apk/debug/app-debug.apk && \
       adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk && \
-      gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
+      gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
     instrumentation_code=$?
   fi
+  # Instrumentation may leave the Windows ADB daemon down after package
+  # streaming. Restart it and reconnect before shell-driven screenshot tests.
+  adb start-server
+  adb wait-for-device
   bash scripts/run_ui_regressions.sh
   ui_code=$?
 fi

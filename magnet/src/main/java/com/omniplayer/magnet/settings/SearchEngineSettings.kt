@@ -1,13 +1,10 @@
 package com.omniplayer.magnet
-import com.omniplayer.core.*
-import com.omniplayer.core.ui.OmniActionButton
-import com.omniplayer.core.ui.OmniManagementCard
-import com.omniplayer.core.ui.OmniManagedEntryCard
+
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,12 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.omniplayer.core.*
+import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.OmniManagedEntryCard
 import org.json.JSONArray
 import org.json.JSONObject
 
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
-    private const val DEFAULT_NAME = "BD电影首发站"
+    private const val DEFAULT_NAME = "BD\u7535\u5f71\u9996\u53d1\u7ad9"
 
     fun defaultName() = DEFAULT_NAME
 
@@ -46,9 +46,10 @@ object SearchEngineStore {
                     (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
                 }.getOrDefault(false)
                 val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
-                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name ?: DEFAULT_NAME
-                if (upgraded.size != loaded.size || hadRemovedEngine || migratedDefault != savedDefault)
-                    save(context, upgraded, migratedDefault)
+                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name
+                    ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
+                    ?: upgraded.first().name
+                if (upgraded.size != loaded.size || hadRemovedEngine || migratedDefault != savedDefault) save(context, upgraded, migratedDefault)
                 return upgraded
             }
         }
@@ -56,15 +57,15 @@ object SearchEngineStore {
         val legacyUrl = prefs.getString("custom-url", "")?.trim().orEmpty()
         val migrated = (builtInProviders + if (legacyName.isNotBlank() && !isRemovedEngine(legacyUrl) && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
             listOf(SearchProvider(legacyName, legacyUrl, legacyUrl.takeIf { it.contains("%s") })) else emptyList()).distinctBy { it.name }.take(10)
-        save(context, migrated, DEFAULT_NAME)
+        save(context, migrated, migrated.firstOrNull { it.name == DEFAULT_NAME }?.name ?: migrated.first().name)
         return migrated
     }
 
     @Synchronized
     fun save(context: Context, engines: List<SearchProvider>, defaultName: String) {
-        require(engines.size in 1..10) { "搜索引擎数量需为 1–10 个" }
-        require(engines.all(::valid)) { "每个引擎都需要名称和有效的 HTTP(S) 地址" }
-        require(engines.map { it.name.trim().lowercase() }.distinct().size == engines.size) { "引擎名称不能重复" }
+        require(engines.size in 1..10) { "\u641c\u7d22\u5f15\u64ce\u6570\u91cf\u9700\u4e3a 1 \u5230 10 \u4e2a" }
+        require(engines.all(::valid)) { "\u6bcf\u4e2a\u641c\u7d22\u5f15\u64ce\u90fd\u9700\u8981\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u5730\u5740" }
+        require(engines.map { it.name.trim().lowercase() }.distinct().size == engines.size) { "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u91cd\u590d" }
         val rows = JSONArray()
         engines.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("homepage", it.homepage.trim()).put("queryUrl", it.queryUrl?.trim().orEmpty())) }
         val selected = engines.firstOrNull { it.name == defaultName } ?: engines.first()
@@ -73,11 +74,11 @@ object SearchEngineStore {
     }
 
     fun saveValidation(engine: SearchProvider) {
-        require(valid(engine)) { "请输入名称和有效的 HTTP(S) 网站地址" }
+        require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u7f51\u7ad9\u5730\u5740" }
     }
 
     private fun isRemovedEngine(url: String): Boolean = runCatching {
-        val host = android.net.Uri.parse(url).host.orEmpty().lowercase()
+        val host = Uri.parse(url).host.orEmpty().lowercase()
         host == "clg.im" || host.endsWith(".clg.im") || host == "mjf2020.com" || host.endsWith(".mjf2020.com")
     }.getOrDefault(false)
 
@@ -100,38 +101,35 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "返回磁播设置")
+                            Icon(Icons.Default.ArrowBack, contentDescription = "\u8fd4\u56de\u641c\u7d22\u5f15\u64ce\u7ba1\u7406")
                         }
-                        Text("搜索引擎管理", style = MaterialTheme.typography.titleLarge)
+                        Text("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", style = MaterialTheme.typography.titleLarge)
                     }
-                    Text("可编辑或删除当前引擎，最多 10 个。搜索地址模板可用 %s 表示关键词；留空时会尝试填写网页搜索框。", style = MaterialTheme.typography.bodySmall)
+                    Text("\u53ef\u7f16\u8f91\u6216\u5220\u9664\u641c\u7d22\u5f15\u64ce\uff0c\u6700\u591a 10 \u4e2a\u3002\u641c\u7d22\u5730\u5740\u6a21\u677f\u53ef\u7528 %s \u8868\u793a\u5173\u952e\u8bcd\uff1b\u7559\u7a7a\u65f6\u4f1a\u5c1d\u8bd5\u586b\u5199\u7f51\u9875\u641c\u7d22\u6846\u3002", style = MaterialTheme.typography.bodySmall)
                     OmniActionButton(onClick = {
-                        if (engines.size >= 10) message = "最多只能配置 10 个搜索引擎"
-                        else {
-                            val number = engines.size + 1
-                            engines.add(SearchProvider("自定义引擎 $number", "https://example.com/", "https://example.com/?q=%s"))
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("添加搜索引擎（${engines.size}/10）") }
+                        if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
+                        else addingEngine = true
+                    }, modifier = Modifier.fillMaxWidth()) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         engines.forEachIndexed { index, row ->
                             OmniManagedEntryCard(
-                                title = if (defaultName == row.name) "?? ? ${row.name}" else row.name,
+                                title = if (defaultName == row.name) "\u9ed8\u8ba4\uff1a${row.name}" else row.name,
                                 subtitle = row.homepage,
                                 selected = defaultName == row.name,
                                 selectable = true,
                                 onSelect = { defaultName = row.name },
                                 onEdit = { editingIndex = index },
                                 onDelete = {
-                                    if (engines.size <= 1) message = "??????????"
+                                    if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
                                     else { engines.removeAt(index); if (defaultName == row.name) defaultName = engines.first().name }
                                 }
                             )
                         }
                     }
                     OmniActionButton(onClick = {
-                        runCatching { SearchEngineStore.save(this@SearchEngineSettingsActivity, engines.toList(), defaultName); message = "已保存 ${engines.size} 个搜索引擎，默认：$defaultName" }
-                            .onFailure { message = "保存失败：${it.localizedMessage}" }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("保存搜索引擎") }
+                        runCatching { SearchEngineStore.save(this@SearchEngineSettingsActivity, engines.toList(), defaultName); message = "\u5df2\u4fdd\u5b58 ${engines.size} \u4e2a\u641c\u7d22\u5f15\u64ce\uff0c\u9ed8\u8ba4\uff1a$defaultName" }
+                            .onFailure { message = "\u4fdd\u5b58\u5931\u8d25\uff1a${it.localizedMessage}" }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("\u4fdd\u5b58\u641c\u7d22\u5f15\u64ce") }
                     if (addingEngine || editingIndex in engines.indices) {
                         val original = if (addingEngine) null else engines[editingIndex]
                         EngineEditorDialog(
@@ -140,7 +138,7 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                             onSave = { updated ->
                                 val previousName = original?.name
                                 val duplicate = engines.withIndex().any { (index, row) -> row.name.equals(updated.name, ignoreCase = true) && (original == null || index != editingIndex) }
-                                if (duplicate) message = "搜索引擎名称不能重复"
+                                if (duplicate) message = "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u91cd\u590d"
                                 else {
                                     if (original == null) engines.add(updated)
                                     else engines[editingIndex] = updated
@@ -158,7 +156,6 @@ class SearchEngineSettingsActivity : ComponentActivity() {
     }
 }
 
-
 @Composable
 private fun EngineEditorDialog(initial: SearchProvider?, onDismiss: () -> Unit, onSave: (SearchProvider) -> Unit, onError: (String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
@@ -166,17 +163,17 @@ private fun EngineEditorDialog(initial: SearchProvider?, onDismiss: () -> Unit, 
     var query by remember(initial) { mutableStateOf(initial?.queryUrl.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "??????" else "??????") },
+        title = { Text(if (initial == null) "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce" else "\u7f16\u8f91\u641c\u7d22\u5f15\u64ce") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it }, label = { Text("????") }, singleLine = true)
-            OutlinedTextField(homepage, { homepage = it }, label = { Text("??????") }, singleLine = true)
-            OutlinedTextField(query, { query = it }, label = { Text("???????%s ??????????") }, minLines = 2)
+            OutlinedTextField(name, { name = it }, label = { Text("\u540d\u79f0") }, singleLine = true)
+            OutlinedTextField(homepage, { homepage = it }, label = { Text("\u7f51\u7ad9\u5730\u5740") }, singleLine = true)
+            OutlinedTextField(query, { query = it }, label = { Text("\u641c\u7d22\u5730\u5740\u6a21\u677f\uff08\u53ef\u9009\uff0c%s \u4ee3\u8868\u5173\u952e\u8bcd\uff09") }, minLines = 2)
         } },
         confirmButton = { TextButton(onClick = {
             val engine = SearchProvider(name.trim(), homepage.trim(), query.trim().ifBlank { null })
-            runCatching { require(engine.name.isNotBlank()) { "???????" }; SearchEngineStore.saveValidation(engine) }
-                .onSuccess { onSave(engine) }.onFailure { onError(it.message ?: "????????") }
-        }, enabled = name.isNotBlank()) { Text("??") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("??") } }
+            runCatching { require(engine.name.isNotBlank()) { "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u4e3a\u7a7a" }; SearchEngineStore.saveValidation(engine) }
+                .onSuccess { onSave(engine) }.onFailure { onError(it.message ?: "\u641c\u7d22\u5f15\u64ce\u4fe1\u606f\u65e0\u6548") }
+        }, enabled = name.isNotBlank()) { Text("\u4fdd\u5b58") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("\u53d6\u6d88") } }
     )
 }

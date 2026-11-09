@@ -1,0 +1,35 @@
+name: Network site episode playback acceptance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bilibili-episodes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools}
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile app, unit tests, and instrumentation tests
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+      - name: Run real Bilibili episode and public media acceptance
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: ./gradlew --no-daemon connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
+      - name: Upload Bilibili acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilibili-episode-acceptance
+          path: app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: warn

@@ -17,11 +17,18 @@ def adb(*args: str) -> str:
     global _ui_snapshot
     if os.environ.get('FMP_FAST_UI') == '1':
         if args[:3] == ('shell', 'uiautomator', 'dump'):
-            raw = subprocess.check_output(['adb', 'shell', 'am', 'instrument', '-w', 'com.fmp.inspector/.SnapshotRunner'], text=True, encoding='utf-8')
-            match = re.search(r'INSTRUMENTATION_RESULT: tree=(\S+)', raw)
-            if not match: raise RuntimeError('Actual active-window inspection failed: '+raw)
-            _ui_snapshot = base64.b64decode(match.group(1)).decode('utf-8')
-            return 'Actual UI snapshot captured'
+            deadline = time.monotonic() + 45
+            last_output = ''
+            while time.monotonic() < deadline:
+                last_output = subprocess.check_output(['adb', 'shell', 'am', 'instrument', '-w', 'com.fmp.inspector/.SnapshotRunner'], text=True, encoding='utf-8', errors='replace')
+                match = re.search(r'INSTRUMENTATION_RESULT: tree=(\S+)', last_output)
+                if match:
+                    _ui_snapshot = base64.b64decode(match.group(1)).decode('utf-8')
+                    return 'Actual UI snapshot captured'
+                if 'No active UI window' not in last_output:
+                    raise RuntimeError('Actual active-window inspection failed: '+last_output)
+                time.sleep(.5)
+            raise RuntimeError('No active UI window after 45 seconds: '+last_output)
         if args == ('shell', 'cat', '/sdcard/window.xml') and _ui_snapshot is not None:
             return _ui_snapshot
     return subprocess.check_output(["adb", *args], text=True, encoding="utf-8", errors="replace")
@@ -34,13 +41,23 @@ def screenshot(name: str) -> None:
 
 
 def visible_text() -> str:
-    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-    xml = adb("shell", "cat", "/sdcard/window.xml")
-    tree = ET.fromstring(xml)
-    if dismiss_system_anr(tree):
-        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
-        tree = ET.fromstring(adb("shell", "cat", "/sdcard/window.xml"))
-    return " ".join(node.get("text", "") + " " + node.get("content-desc", "") for node in tree.iter("node"))
+    # A freshly installed Compose app can need a few seconds to produce its
+    # first frame on the emulator. Retry the transient "No active UI window"
+    # response instead of failing the entire screenshot suite immediately.
+    deadline = time.monotonic() + 45
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+            tree = ET.fromstring(adb("shell", "cat", "/sdcard/window.xml"))
+            if dismiss_system_anr(tree):
+                adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+                tree = ET.fromstring(adb("shell", "cat", "/sdcard/window.xml"))
+            return " ".join(node.get("text", "") + " " + node.get("content-desc", "") for node in tree.iter("node"))
+        except (subprocess.CalledProcessError, ET.ParseError) as error:
+            last_error = error
+            time.sleep(1)
+    raise RuntimeError(f"Active app window did not become available within 45 seconds: {last_error}")
 
 
 def dismiss_system_anr(tree: ET.Element) -> bool:

@@ -444,6 +444,19 @@ class NetworkCatalogTest {
         assertTrue(video.episodes[1].vipRequired)
     }
 
+    @Test fun bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes() {
+        val rows = org.json.JSONArray()
+            .put(org.json.JSONObject().put("ep_id", 81001).put("index_title", "第1集").put("long_title", "少年包青天 第一集"))
+            .put(org.json.JSONObject().put("ep_id", 81002).put("index_title", "第2集").put("long_title", "少年包青天 第二集"))
+            .put(org.json.JSONObject().put("title", "更多"))
+            .put(org.json.JSONObject().put("title", "展开全部"))
+            .put(org.json.JSONObject().put("title", "查看全部"))
+            .put(org.json.JSONObject().put("title", "下一页"))
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliSearchEpisodes(org.json.JSONObject().put("episodes", rows))
+        assertEquals(listOf("第1集", "第2集"), parsed.map { it.title })
+        assertEquals(2, parsed.map { it.pageUrl }.distinct().size)
+    }
+
     @Test fun bilibiliSearchUsesGotoUrlAndSeasonIdWhenSearchCardOmitsArcUrl() {
         val withGoto = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
@@ -476,6 +489,22 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/bangumi/play/ep88001", parsed[0].pageUrl)
         assertTrue(parsed[0].vipRequired)
         assertFalse(parsed[1].vipRequired)
+    }
+
+    @Test fun bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows() {
+        val main = org.json.JSONArray().put(org.json.JSONObject()
+            .put("id", 99001).put("long_title", "Episode 1").put("badge", ""))
+        val extras = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 99002).put("long_title", "Special 1").put("badge", "大会员"))
+            .put(org.json.JSONObject().put("title", "更多"))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("episodes", main)
+            .put("section", org.json.JSONArray().put(org.json.JSONObject().put("episodes", extras))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+        assertEquals(listOf("Episode 1", "Special 1"), parsed.map { it.title })
+        assertTrue(parsed.last().vipRequired)
+        assertEquals(2, parsed.map { it.pageUrl }.distinct().size)
     }
 
     @Test fun standaloneMemberOnlySearchResultKeepsOfficialLinkForAppPrompt() {
