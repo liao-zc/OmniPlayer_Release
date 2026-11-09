@@ -93,7 +93,7 @@ H03|内容管理|下载历史|下载历史最多保留最近 50 条；记录任�
 H04|内容管理|三类历史独立|搜索、播放和下载历史互不覆盖，入口清晰，复制/删除操作有效。|CI-12|近期需求脚本覆盖导航；批量操作待 UI 复核
 A01|架构|功能模块边界|app 组合壳；core 共享；magnet/live 是独立 Gradle library；未来新 feature 可复用 core。|CI-01|架构脚本已存在；完整 CI 待运行
 A02|文档与CI|需求映射测试|每个功能点有测试 ID；CI 中被实际调用的脚本与 workbook 一致。|CI-18|本轮新增校验器；待远端 CI
-A03|文档与CI|需求和报告|需求清单及 CI 测试集用 Excel 保存；README/点检报告为 UTF-8 且更新。|CI-18|本地编码静态检查；远端检查待执行
+A03|文档与CI|需求和报告|代码、文档和发布说明为 UTF-8；语言错乱、替换字符或非中文发布说明时 CI 失败。|CI-18|本地与发布前编码核验
 A04|发布|本地与远端一致|代码推送 GitHub；全量 CI 通过后上传 APK 并创建新 Release。|CI-19|当前本地提交；GitHub 网络/认证待恢复
 V01|电视直播|启动时保留频道列表|打开电视直播界面时不自动重新请求直播源；先显示该直播源最后一次成功解析的频道列表；仅在用户点刷新或主动切换直播源时重新加载；刷新失败时继续显示最近一次成功配置。|CI-26|源码及模拟器断网回归
 V02|通用设置|设备文件选择返回|从手机导入直播源文件时，目录浏览界面始终显示返回上级和取消；返回上级只退一层；取消回到设置且不修改当前配置；所有应用内设备文件浏览器共用此交互。|CI-27|共用文件浏览器与M3U导入回归
@@ -184,7 +184,7 @@ CI-14|媒体格式/轨道|ResourceFormatTest|文件格式分类和播放器轨�
 CI-15|更新|scripts/verify_update_flow.py; UpdateInstallReconcileTest|版本协调、重复安装提示、安装包清理、更新偏好|run_ui_regressions.sh + connectedDebugAndroidTest|Android仍需用户确认安装
 CI-16|用户数据保留|scripts/verify_user_data_retention.py; UserDataRetentionTest|缓存下载目录、任务路径、设置/收藏/导入数据迁移|library.yml + connectedDebugAndroidTest|重装需相同签名
 CI-17|当前功能总点检|scripts/verify_current_turn.py; scripts/verify_recent_requirements.py|近期需求静态映射和报告结果|library.yml + run_ui_regressions.sh|不是公网速度/兼容性证明
-CI-18|矩阵文档校验|scripts/verify_requirements_workbook.py|Workbook结构、ID唯一、需求都映射现有测试、必需检查加入CI|library.yml 静态阶段|本轮新增
+CI-18|文档和发布编码|scripts/check_repository.py; scripts/verify_release_notes.py|源码及文档必须为 UTF-8 且无乱码；发布说明必须为中文并与远端正文一致|library.yml 静态检查及发布后核验|本地生成异常测试和发布正文实时比对
 CI-19|发布|scripts/verify_apk_abi.py; gh release create|四ABI APK检查、校验和、版本与中文发布说明|workflow_dispatch publish_release=true|仅CI全绿后运行
 CI-20|公共BT网络验收|Controlled torrent fixture; native diagnostics|用自控种子验证元数据、有效数据、播放起始和速度指标|专项工作流，非本轮自动放行条件|排除用户指定的10条磁力链接测试
 CI-21|更新/安装|UpdateTransferPolicyTest; scripts/verify_current_revision.py|断点续传 Range 起点校验；临时网络/HTTP 错误重试；安装包包名、版本和 SHA-256 校验。|connectedDebugAndroidTest + library.yml 静态检查|Android 策略测试；网络由可控响应策略覆盖

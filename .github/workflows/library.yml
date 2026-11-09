@@ -63,7 +63,7 @@ jobs:
           python3 scripts/verify_v0438.py
           python3 scripts/verify_v0434.py
           python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/verify_shared_action_ui.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_streaming_tracks.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/verify_network_site_pipeline.py scripts/verify_episode_public_media.py scripts/verify_network_search_parity.py scripts/verify_video_decoder.py scripts/video_format_fixture.py scripts/verify_video_formats.py scripts/search_test_proxy.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py
+          python3 -m py_compile scripts/architecture-smoke-check.py scripts/verify_shared_action_ui.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_streaming_tracks.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0432.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/verify_network_site_pipeline.py scripts/verify_episode_public_media.py scripts/verify_network_search_parity.py scripts/verify_video_decoder.py scripts/video_format_fixture.py scripts/verify_video_formats.py scripts/search_test_proxy.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py scripts/verify_release_notes.py scripts/write_release_notes.py
           python3 scripts/verify_requirements_workbook.py
           python3 scripts/verify_v0429.py
           python3 scripts/verify_search_adapters.py
@@ -86,6 +86,7 @@ jobs:
           python3 scripts/verify_update_flow.py
           python3 scripts/verify_update_fallback.py
           python3 scripts/verify_release_pipeline.py
+          python3 scripts/verify_release_notes.py
           python3 scripts/verify_user_data_retention.py
           python3 scripts/verify_v0432.py
           python3 scripts/verify_v0437.py
@@ -213,6 +214,7 @@ jobs:
           done
           (cd release-assets && sha256sum OmniPlayer-*.apk > SHA256SUMS)
           python3 scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt
+          python3 scripts/verify_release_notes.py release-assets/release-notes.txt
           if [ "${{ inputs.local_build }}" = "true" ]; then
             LOCAL_RELEASE_DIR="$GITHUB_WORKSPACE/release-work/dist/v$VERSION"
             mkdir -p "$LOCAL_RELEASE_DIR"
@@ -220,6 +222,7 @@ jobs:
             echo "Locally built APKs retained in $LOCAL_RELEASE_DIR." >> "$GITHUB_STEP_SUMMARY"
           fi
           gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes-file release-assets/release-notes.txt
+          python3 scripts/verify_release_notes.py release-assets/release-notes.txt --publish "$VERSION" "${GITHUB_REPOSITORY}"
           for APK in release-assets/OmniPlayer-*.apk; do echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$APK")" >> "$GITHUB_STEP_SUMMARY"; done
           echo "Published split APKs to ${TAG}; native payload was limited to each target ABI." >> "$GITHUB_STEP_SUMMARY"
       - name: Publish the same signed APKs to the public release repository
@@ -231,8 +234,10 @@ jobs:
             echo 'OMNIPLAYER_RELEASE_TOKEN is not configured; the local release runner will mirror the primary assets as a fallback.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          TAG="v$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          TAG="v$VERSION"
           GH_TOKEN="$OMNIPLAYER_RELEASE_TOKEN" gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo liao-zc/OmniPlayer_Release --title "OmniPlayer $TAG" --notes-file release-assets/release-notes.txt
+          GH_TOKEN="$OMNIPLAYER_RELEASE_TOKEN" python3 scripts/verify_release_notes.py release-assets/release-notes.txt --publish "$VERSION" liao-zc/OmniPlayer_Release
           echo "Published the same signed APK assets to https://github.com/liao-zc/OmniPlayer_Release/releases/tag/${TAG}." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !inputs.local_ci_passed && inputs.upload_ci_artifacts }}

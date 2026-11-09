@@ -23,6 +23,10 @@ jobs:
           $actual = (git rev-parse 'HEAD^{tree}').Trim()
           $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree does not match release tree: $actual / $expected" }
+      - name: Reject garbled source and documentation
+        run: |
+          & python scripts/check_repository.py
+          if ($LASTEXITCODE -ne 0) { throw 'Source or documentation encoding check failed.' }
       - name: Load stable signing key
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
@@ -56,7 +60,10 @@ jobs:
           [IO.File]::WriteAllLines((Join-Path $assetDir 'APK-SIZES.txt'), $sizeLines, [Text.UTF8Encoding]::new($false))
           $hashLines = Get-ChildItem -LiteralPath $assetDir -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object { "$( (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLower() )  $($_.Name)" }
           [IO.File]::WriteAllLines((Join-Path $assetDir 'SHA256SUMS'), $hashLines, [Text.UTF8Encoding]::new($false))
-          $notes = [regex]::Unescape('\u6269\u5c55\u5b98\u65b9\u7f51\u7ad9\u5267\u96c6\u5a92\u4f53\u5730\u5740\u89e3\u6790\uff0c\u5e76\u589e\u52a0\u817e\u8baf charge=0 \u516c\u5f00\u64ad\u653e\u5143\u6570\u636e\u89e3\u6790\u3002Android 15 \u5b9e\u7ad9\u9010\u96c6\u9a8c\u6536\u672a\u901a\u8fc7\uff1a112 \u96c6\u672a\u53d6\u5f97\u516c\u5f00\u5a92\u4f53\u5730\u5740\uff0c\u53e6\u6709 1 \u96c6\u89e3\u6790\u5230\u5730\u5740\u4f46\u672a\u663e\u793a\u9996\u5e27\uff1b\u672c\u7248\u4e0d\u5ba3\u79f0\u9010\u96c6\u64ad\u653e\u5168\u90e8\u901a\u8fc7\uff0c\u4e0d\u7ed5\u8fc7\u4f1a\u5458\u3001\u6388\u6743\u6216 DRM \u9650\u5236\u3002')
+          & python scripts/write_release_notes.py $version (Join-Path $assetDir 'release-notes.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'Chinese release note generation failed.' }
+          & python scripts/verify_release_notes.py (Join-Path $assetDir 'release-notes.txt')
+          if ($LASTEXITCODE -ne 0) { throw 'Release notes contain garbled text.' }
           [IO.File]::WriteAllText((Join-Path $assetDir 'release-notes.txt'), $notes, [Text.UTF8Encoding]::new($false))
           $outDir = [IO.Path]::GetFullPath($env:LOCAL_OUTPUT_DIRECTORY)
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
@@ -75,6 +82,8 @@ jobs:
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
           & gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Main repository release upload failed.' }
+          & python scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw 'Published release notes are garbled or mismatched.' }
       - name: Publish identical APKs to OmniPlayer_Release
         env:
           GH_TOKEN: ${{ secrets.OMNIPLAYER_RELEASE_TOKEN }}
@@ -86,3 +95,5 @@ jobs:
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
           & gh release create "v$version" @files --repo liao-zc/OmniPlayer_Release --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'OmniPlayer_Release upload failed.' }
+          & python scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version 'liao-zc/OmniPlayer_Release'
+          if ($LASTEXITCODE -ne 0) { throw 'Published mirror notes are garbled or mismatched.' }

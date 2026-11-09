@@ -23,8 +23,17 @@ def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit("usage: write_release_notes.py VERSION OUTPUT")
     version, output = sys.argv[1:]
-    notes = NOTES.get(version, f"OmniPlayer {version} feature and stability update.")
-    Path(output).write_text(notes, encoding="utf-8", newline="")
+    notes = NOTES.get(version)
+    if notes is None:
+        raise SystemExit(f"Chinese release notes are required for version {version}.")
+    if "\ufffd" in notes or any(ord(char) < 32 and char not in "\r\n\t" for char in notes):
+        raise SystemExit("Release notes contain invalid or garbled characters.")
+    if not any("\u4e00" <= char <= "\u9fff" for char in notes):
+        raise SystemExit("Release notes must include a Chinese description.")
+    encoded = notes.encode("utf-8", errors="strict")
+    Path(output).write_bytes(encoded)
+    if Path(output).read_bytes().decode("utf-8", errors="strict") != notes:
+        raise SystemExit("Release notes UTF-8 round-trip failed.")
 
 if __name__ == "__main__":
     main()
