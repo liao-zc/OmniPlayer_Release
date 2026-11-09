@@ -38,10 +38,15 @@ class NetworkBilibiliLiveAcceptanceTest {
             matching.isNotEmpty()
         )
 
-        val complete = matching.asSequence().take(10).mapNotNull { candidate ->
+        val inspected = matching.take(10).mapNotNull { candidate ->
             runCatching { candidate to NetworkCatalog.fetchDetail(site, candidate) }.getOrNull()
-        }.firstOrNull { (_, detail) -> detail.episodes.size >= 40 }
-        assertTrue("少年包青天 must expose at least 40 episodes; counts=${matching.map { it.episodeCount }}", complete != null)
+        }
+        val complete = inspected.firstOrNull { (_, detail) -> detail.episodes.size >= 40 }
+        assertTrue(
+            "Bilibili series must expose at least 40 episodes; searchCounts=${matching.map { it.episodeCount }}; " +
+                "detailCounts=${inspected.map { (candidate, detail) -> candidate.url to detail.episodes.size }}",
+            complete != null
+        )
         val episodes = complete!!.second.episodes
         assertTrue("Each episode must have a title", episodes.all { it.title.isNotBlank() })
         assertTrue("Each episode must retain a usable HTTPS URL", episodes.all { it.pageUrl.startsWith("https://") })
