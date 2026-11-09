@@ -39,8 +39,13 @@ object SearchEngineStore {
                 } }
             }.getOrDefault(emptyList()).filter(::valid).filterNot { isRemovedEngine(it.homepage) }.take(10)
             if (loaded.isNotEmpty()) {
-                val missingClg = builtInProviders.filter { it.name == "clg63.top" && loaded.none { row -> row.homepage.contains("clg63.top", true) } }
-                val upgraded = (loaded + missingClg).take(10)
+                // Rebuild bundled entries from their canonical definitions so saved names
+                // written by earlier mojibake builds are repaired on upgrade.
+                val normalizedLoaded = loaded.map { row ->
+                    builtInProviders.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(row.homepage) } ?: row
+                }
+                val missingClg = builtInProviders.filter { it.name == "clg63.top" && normalizedLoaded.none { row -> row.homepage.contains("clg63.top", true) } }
+                val upgraded = (normalizedLoaded + missingClg).take(10)
                 val hadRemovedEngine = runCatching {
                     val rows = JSONArray(raw)
                     (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
@@ -49,7 +54,7 @@ object SearchEngineStore {
                 val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name
                     ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
                     ?: upgraded.first().name
-                if (upgraded.size != loaded.size || hadRemovedEngine || migratedDefault != savedDefault) save(context, upgraded, migratedDefault)
+                if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault) save(context, upgraded, migratedDefault)
                 return upgraded
             }
         }
@@ -76,6 +81,8 @@ object SearchEngineStore {
     fun saveValidation(engine: SearchProvider) {
         require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u7f51\u7ad9\u5730\u5740" }
     }
+
+    private fun canonicalHomepage(url: String) = url.trim().trimEnd('/').lowercase()
 
     private fun isRemovedEngine(url: String): Boolean = runCatching {
         val host = Uri.parse(url).host.orEmpty().lowercase()
