@@ -212,70 +212,7 @@ jobs:
             stat -c '%n %s bytes' "release-assets/$APK" >> release-assets/APK-SIZES.txt
           done
           (cd release-assets && sha256sum OmniPlayer-*.apk > SHA256SUMS)
-          case "$VERSION" in
-            0.5.19) NOTES="$(python3 -c 'import sys;sys.stdout.buffer.write("\u4fee\u590d Bilibili \u5267\u96c6\u64ad\u653e\u5916\u8df3\u6d4f\u89c8\u5668\uff1b\u8865\u9f50\u641c\u7d22\u5361\u7247 goto_url \u548c season_id \u89e3\u6790\uff0c\u4ece\u5b98\u65b9\u516c\u5f00\u63a5\u53e3\u83b7\u53d6\u5b63\u5267\u5168\u96c6\u5217\u8868\uff1b\u7f51\u64ad\u4f7f\u7528\u53ef\u8bc6\u522b\u89c6\u9891\u65cb\u8f6c\u5143\u6570\u636e\u7684 TextureView \u5185\u7f6e\u64ad\u653e\u5668\uff0c\u5e76\u4e3a\u72b6\u6001\u680f\u7559\u51fa\u5b89\u5168\u533a".encode("utf-8"))')" ;;\n            0.5.18) NOTES="$(python3 -c 'import sys;sys.stdout.buffer.write("\u4fee\u590d MKV\u7b49\u89c6\u9891\u4e0b\u8f7d\u672a\u5b8c\u6210\u65f6\u65e0\u6cd5\u8d77\u64ad\uff1a\u9996\u5e27\u524d\u5ef6\u540e\u6240\u6709\u5bb9\u5668\u7684\u5c3e\u90e8\u7d22\u5f15\u8bf7\u6c42\uff0c\u5e76\u4fdd\u6301\u5df2\u9a8c\u8bc1\u5206\u7247\u7684\u8fde\u7eed\u64ad\u653e\u8c03\u5ea6\uff1b\u8bb0\u4f4f\u6bcf\u4e2a\u89c6\u9891\u6700\u540e\u9009\u62e9\u7684\u97f3\u8f68\u548c\u5b57\u5e55\uff0c\u91cd\u65b0\u6253\u5f00\u65f6\u81ea\u52a8\u6062\u590d\uff1b\u65b0\u589e MKV\u3001MP4\u3001AVI\u3001MOV\u3001TS \u548c WebM \u56de\u5f52\u6d4b\u8bd5".encode("utf-8"))')" ;;
-            0.5.17) NOTES="$(python3 -c 'import sys;sys.stdout.buffer.write("\u6269\u5c55\u5b98\u65b9\u5267\u96c6\u5a92\u4f53\u5730\u5740\u89e3\u6790\uff1a\u4ece\u5b98\u65b9\u9875\u811a\u672c\u4e2d\u63d0\u53d6\u5df2\u516c\u5f00\u7684\u8f6c\u4e49\u5a92\u4f53\u5730\u5740\uff0c\u5e76\u652f\u6301\u817e\u8baf charge=0 \u5b98\u65b9\u516c\u5f00\u64ad\u653e\u54cd\u5e94\uff1b\u8865\u5145\u5b9e\u7ad9\u9010\u96c6\u9a8c\u6536\u4e0e\u5931\u8d25\u660e\u7ec6\u3002\u5b9e\u6d4b\u4ecd\u6709112\u96c6\u65e0\u516c\u5f00\u5a92\u4f53\u5730\u5740\u3001\u53e6\u67091\u96c6\u672a\u901a\u8fc7\u9996\u5e27\u9a8c\u6536\uff0c\u672c\u7248\u4e0d\u6807\u8bb0\u9010\u96c6\u64ad\u653e\u5168\u901a\u8fc7\uff1b\u4e0d\u7ed5\u8fc7\u4f1a\u5458\u3001\u6388\u6743\u6216 DRM \u9650\u5236".encode("utf-8"))')" ;;
-            0.5.16) NOTES="$(python3 -c 'import sys;sys.stdout.buffer.write("\u6539\u8fdb\u54d4\u54e9\u54d4\u54e9\u516c\u5f00\u5267\u96c6\u64ad\u653e\u5730\u5740\u89e3\u6790\uff1a\u4f7f\u7528\u5b98\u65b9 HTML5 \u64ad\u653e\u63a5\u53e3\u548c\u64ad\u653e\u5668\u6765\u6e90\u9875\u8bf7\u6c42\u5934\uff1b\u4fee\u590d\u817e\u8baf\u5267\u96c6\u7f16\u53f7\u63d0\u53d6\uff1b\u672a\u53d6\u5f97\u516c\u5f00\u5a92\u4f53\u5730\u5740\u65f6\u663e\u793a\u539f\u56e0\u548c\u5b98\u65b9\u9875\u9762\u5165\u53e3\u3002\u672c\u7248\u5b9e\u7ad9\u9a8c\u6536\u4e2d\u6709112\u96c6\u672a\u83b7\u5f97\u516c\u5f00\u5a92\u4f53\u5730\u5740\uff0c\u9010\u96c6\u64ad\u653e\u9a8c\u6536\u672a\u901a\u8fc7\uff1b\u4e0d\u7ed5\u8fc7\u4f1a\u5458\u3001\u6743\u9650\u6216 DRM \u9650\u5236".encode("utf-8"))')" ;;
-            0.5.14) NOTES='??????????????????????????????CI ???????????????????????????????????' ;;
-            0.5.13) NOTES='补全网播剧集列表并移除“更多”占位项；按实际来源站点解析详情。公开播放地址交给内置播放器；没有公开媒体地址时提供对应站点的官方播放页入口。' ;;
-            0.5.12) NOTES="$(python3 -c 'import sys;sys.stdout.buffer.write("\u4fee\u590d\u4e09\u4e2a\u7f51\u64ad\u641c\u7d22\u9a8c\u6536\u5173\u952e\u8bcd\u6587\u5b57\u7f16\u7801\uff1b\u6269\u5927 Media3 \u89e3\u7801\u5931\u8d25\u65f6 LibVLC/FFmpeg \u56de\u9000\u8303\u56f4\uff1b\u65b0\u589e 16 \u79cd\u89c6\u9891\u5bb9\u5668\u548c\u7f16\u7801\u6837\u7247\u64ad\u653e\u9a8c\u6536".encode("utf-8"))')" ;;
-            0.5.11) NOTES='网播预设站点精简为优酷、爱奇艺、腾讯视频、芒果TV和bilibili；修复优酷搜索请求与芒果TV搜索结果提取；新增五站三个关键词共45项实站验收。' ;;
-            0.5.10) NOTES="$(python3 -c 'print("\u672c\u7248\u4e3a\u7231\u5947\u827a\u3001\u817e\u8baf\u89c6\u9891\u3001\u4f18\u9177\u3001\u8292\u679cTV\u3001bilibili\u30011905\u548c\u897f\u74dc\u89c6\u9891\u589e\u52a0\u72ec\u7acb\u7684\u8be6\u60c5\u3001\u9009\u96c6\u4e0e\u516c\u5f00\u64ad\u653e\u5730\u5740\u89c4\u5219\uff1b\u8be6\u60c5\u548c\u5267\u96c6\u53ef\u5728\u5e94\u7528\u5185\u67e5\u770b\uff0c\u5e76\u4ea4\u7531\u5185\u7f6e\u64ad\u653e\u5668\u64ad\u653e\u516c\u5f00\u5a92\u4f53\u3002\u8865\u5145\u9010\u7ad9\u79bb\u7ebf\u5939\u5177\u4e0eCI\u68c0\u67e5\u3002\u767b\u5f55\u3001\u4f1a\u5458\u6388\u6743\u548cDRM\u5185\u5bb9\u4ecd\u9075\u5faa\u7f51\u7ad9\u5b98\u65b9\u6d41\u7a0b\u3002")')" ;;
-            0.5.9) NOTES='统一主页、磁播、网播和设置页面的操作按钮尺寸、字体、形状与底部导航样式；直播源、下载目录、搜索引擎和视频网站管理共用统一按钮组件；需求清单细化至159条原子需求和508条测试点，并补充共享界面组件检查。' ;;
-            0.5.4) NOTES='修正网播下载目录显示，默认路径显示为 Android/data/com.OmniPlayer/files/Downloads，并改用与磁播一致的应用内文件夹选择器；压缩网播设置中的视频网站卡片；统一网播主页标题与磁播高度；将搜索、历史和三点设置入口合并到搜索工具栏；底部导航统一为播放、任务、收藏、历史，并加入网播收藏管理。' ;;
-            0.5.6) NOTES='修正网播页顶部返回和标题为黑色；增加磁播设置齿轮入口；标题栏避开状态栏并下移；将搜索栏三点按钮用于选择当前网站；三点和收藏图标与磁播保持一致；更新需求清单和六项点检。' ;;
-            0.5.7) NOTES='修复 AVI 磁力播放起播和连续播放：保持首片优先并限制尾索引探测对顺序下载的干扰；根据供片速度选择边下边播或下载完成后切换至本地播放；补充 AVI 自动化回归和点检记录。' ;;
-            0.5.8) NOTES='统一下载文件夹按钮文字与直播源卡片样式；移除重复网播设置入口；放大磁力解析页标题；支持自定义解析结果收藏名称；AVI 在元数据和有效分片就绪后尽早起播，无需等到完整下载。' ;;
-            0.5.5) NOTES='修正网播下载位置，首次使用默认指向 Android/data/com.OmniPlayer/files/Downloads 并显示完整手机路径；目录选择增加开始浏览确认，取消不改变已保存位置；统一网播标题栏、搜索工具栏颜色和控件尺寸；压缩视频网站信息卡片；下载目录按钮统一为“选择下载文件夹”；磁力流播放解码失败时，若完整文件已下载则改用校验后的本地文件重试；补充指定 BTIH 云端首帧与播放进度验收。' ;;
-            0.5.3) NOTES='竖屏网播入口与网播设置改进；公开网页内容转为 App 原生卡片，不呈现需登录或会员授权的内容，并隔离广告提示；增加 Media3 内置播放器、播放列表、下载任务与历史；修复网播管理页底部导航被挤出。' ;;
-            0.5.2) NOTES='新增独立网络播放模块，内置七个视频网站首页浏览与站内搜索；新增公开备用更新仓 OmniPlayer_Release，自动更新优先查询主仓，主仓不可用时回退到公开仓；发布四种 ABI APK，并附带 SHA-256 校验文件。' ;;
-            0.4.32) NOTES='修复直播页启动时的自动刷新并保留最近成功频道列表；统一下载目录和任务管理；增加四种任务排序及可取消的文件删除确认；优化全屏控制条自动隐藏、首帧前计时与退出稳定性。' ;;
-            0.4.33) NOTES='修复直播频道列表仅在手动刷新或切换直播源时更新，并在刷新失败时保留上次成功内容；为手机文件浏览增加应用内返回；优化全屏控制条自动隐藏、下载任务排序与删除确认；改进首帧前计时和播放退出稳定性。' ;;
-            0.4.34) NOTES='修复旧软件名下载目录迁移至 OmniPlayer；区分任务列表的播放与下载状态图标；清理无效恢复任务；增强 Wi-Fi 下更新检查、断点下载重试和错误提示。' ;;
-            0.4.35) NOTES='修复启动与播放器退出时偶发白屏：备份恢复和下载目录迁移改为后台执行，启动期间显示可返回的准备界面；修复删除下载后列表被周期同步重新写回的问题。' ;;
-            0.4.36) NOTES='修复下载任务状态图标：同一下载箭头在下载中显示红色、暂停或非下载时显示黑色，点击可暂停/继续；修复单条及批量删除后列表不立即刷新的问题。' ;;
-            0.4.37) NOTES='调整磁力播放标题和设置图标，与电视直播界面保持一致；修复播放列表中失败说明重复显示；移除重复的软件更新入口；删除最后一个任务文件时，彻底清理本机文件、种子元数据、节点记录和下载历史。' ;;
-            0.4.38) NOTES='移除启动时恢复下载记录和存储目录的阻塞弹窗；任务与存储恢复改为后台执行，恢复失败时仍可直接使用主页。' ;;
-            0.4.39) NOTES='修复已删除下载任务被后台重新添加；同步播放页与任务列表的下载状态；打开文件不再启动下载；搜索排序后回到结果顶部；调整直播设置标题和添加源按钮位置；默认下载目录改用 Android 媒体目录下的 OmniPlayer 文件夹并保留卸载重装后的文件。' ;;
-            0.3.12) NOTES='磁力导航调整为播放、任务、收藏、历史；搜索栏操作顺序调整；已验证完整的缓存文件改为本地读取，避免重复下载。' ;;
-            0.4.0) NOTES='完成 Gradle 架构重构：共享能力归入 core，磁力与直播拆成独立 library modules，由 OmniPlayer 应用壳组合；保留旧安装数据与功能入口。' ;;
-            0.4.1) NOTES='Fullscreen seek recovery, one scrubber, PiP button removal, in-app back controls, ad dismissal and landscape layout.' ;;
-            0.4.2) NOTES='Fixed magnet player controls across fullscreen and rotation, made the home screen adaptive, separated magnet settings, and improved Android update installation and APK cleanup.' ;;
-            0.4.3) NOTES='Improved accessibility for per-file magnet copying; added Android UI regression coverage for fullscreen seeking, landscape home layout, and magnet-only settings.' ;;
-            0.4.4) NOTES='Fixed the in-player rewind, forward, and play/pause controls; refreshed playback control state while buffering.' ;;
-            0.4.5) NOTES='Separated embedded control view IDs from Media3 built-in controls and verified play/pause and seek actions against a controlled video.' ;;
-            0.4.6) NOTES='Use explicit Media3 seek commands for embedded rewind and forward buttons; record button actions in playback diagnostics.' ;;
-            0.4.7) NOTES='Handle play/pause using the player intent state during buffering so the icon and repeated button presses stay correct.' ;;
-            0.4.8) NOTES='Improve post-update reopening with a notification fallback when Android blocks background launches; clear the fallback after app launch and retain version-matched APK cleanup.' ;;
-            0.4.9) NOTES='修复 BT 搜索结果未完成误判；按站点解析 BD、Pomo、高清族文章详情页并映射分页；补充资源时间、热度、文件数与磁力信息提取；排序支持再次点击切换升降序。' ;;
-            0.4.10) NOTES='修复 BT 搜索引擎内嵌页面导航缺少 Cookie 与来源请求头导致的搜索失败；保留添加时间、热度、文件数、大小和格式提取；支持再次点击排序规则切换升序与降序。' ;;
-            0.4.11) NOTES='优化已完成下载与缓存文件的本地快速播放；稳定下载任务顺序；精简下载与缓存进度信息；改进存储目录选择的返回和取消操作；调整全屏播放器返回控件。' ;;
-            0.4.12) NOTES='修正磁力搜索资源名称与文件大小提取；按每条磁力链接定位对应资源行，支持复制按钮及 data-url 中的磁力链接；为 BT 搜索、BD 电影首发站、Pomo、高清族增加独立解析回归。' ;;
-            0.4.13) NOTES='修复搜索文件名方括号被误删、Pomo 与高清族复制按钮导致的文件大小漏提，以及将 4K 分辨率误识别为文件大小的问题；补充多按钮重复同一磁力的解析回归。' ;;
-            0.4.14) NOTES='修复 BT 搜索把复制控件标题误当文件名的问题；兼容高清族搜索结果列表结构变化，并排除分页链接，补充对应 WebView 回归。' ;;
-            0.4.15) NOTES='修复高清族源站临时返回 HTTP 403 时搜索直接失败的问题，最多重试两次；保留错误状态并补充搜索回归检查。' ;;
-            0.4.16) NOTES='区分源站搜索页条目与详情页链接：保留源站匹配结果，同时继续过滤详情页无关磁力；修正并补充分页与来源标记回归。' ;;
-            0.4.17) NOTES='修正 BT 搜索、BD、Pomo、高清族四站的资源名、大小和磁力链接提取；补充真实文件名、播放器画质和分页回归验证。' ;;
-            0.4.19) NOTES='修复缓存完成后本地快速播放并停止节点重连；精简播放器进度和解析区；任务列表增加暂停与继续；改进屏幕旋转适配。' ;;
-            0.4.20) NOTES='移除主页本地视频入口；修正下载状态图标切换和停止下载后保留数据播放；任务列表提供暂停/继续；修复 dobt 搜索翻页；完整缓存重播优先读取本地文件并跳过节点重连。' ;;
-            0.4.21) NOTES='修复自动更新安装完成后重复启动安装器并清理过期安装包；修复 dobt 与 clg63 按源站页码翻页及任务暂停/继续按钮显示；完整缓存复播跳过下载服务启动。' ;;
-            0.4.22) NOTES='调整电视直播非全屏控制栏至播放器内；移除美剧迷内置搜索引擎并迁移旧配置；修正背景色预览与主题色不一致；为字体导入增加明确的取消和返回路径。' ;;
-            0.4.23) NOTES='修复升级与重装后的用户数据保留：缓存/下载迁移到卸载后仍保留的媒体目录，收藏和设置增加本地恢复副本及 Android 备份；补充迁移、恢复和安装包清理回归检查。' ;;
-            0.4.24) NOTES='播放器控制条将已校验缓存区间以白色叠加到唯一进度条，并显示实时缓存速度；任务列表精简信息并排除已完成项目计数；元信息在任务文件列表出现后立即显示可用值；删除文件时清理空的内部子目录；控制图标略微放大。' ;;
-            0.4.25) NOTES='整理历史功能需求与 CI 点检表，逐条关联实际执行的回归检查；补充 IPTV 播放列表解析测试，修正播放器 UI 回归断言，并记录自动化测试未覆盖的设备验收边界。' ;;
-            0.4.28) NOTES='修复缓存复播与存储迁移回归；改进进度拖动后的 BT 分片优先级调度；补强升级和重装数据保留验证。' ;;
-            0.4.31) NOTES='优化电视直播控制栏，使其按视频画面比例收拢并缩小；增强字体文件夹的应用内返回导航；修正背景色样本与颜色名称的对应关系并删除过时存储路径快捷项；改进更新下载的 Wi-Fi 断线续传、HTTP 分段校验与安装包完整性验证。' ;;
-            0.4.30) NOTES='修复磁力狗 JavaScript 分页，可继续翻越过期页数；播放器将上一个文件图标移至控制栏最前；首片校验后保持顺序下载，跳转时优先请求目标分片；优化 BT 预取、低速节点发现、Tracker 回退和状态写入。' ;;
-            0.4.29) NOTES='修正通用背景色圆形样本；修复磁力狗源站分页跟随下一页链接并突破过期页数；将直播控制栏收进播放器；任务列表调整为两行布局；全屏快进/快退改为 5 秒并显示操作图标、目标时间和同步进度。' ;;
-            0.4.26) NOTES='细化功能需求的逐项验收用例；新增磁力播放器全屏手势，左滑后退、右滑前进、单击暂停或恢复，并加入手势策略仪器回归。' ;;
-            0.4.18) NOTES='修复 BT 搜索结果把复制按钮空标题“[]”显示成文件名的问题；按结果行提取中文字幕文件名，并增加真实关键词、文章标题隔离、文件大小和浏览器对照验收。' ;;
-            0.4.41) NOTES='新应用包名为 com.OmniPlayer；下载与播放数据默认保存于 Android/data/com.OmniPlayer/files；旧包名数据不迁移，后续同包升级保留用户数据。' ;;
-            0.4.42) NOTES='调整直播设置标题为左对齐，统一添加与保存直播源按钮样式；手机选择 M3U 文件后立即解析频道并使用原文件路径；直播列表为空或无有效频道时进入页面自动刷新；自动检查更新默认开启。' ;;
-            0.4.44) NOTES='分别应用下载和缓存并发上限；低供给资源每 6 秒重新发现 Peer；按种子隔离会话状态并兼容旧状态；直播设置按钮改为浅色并缩小。上传限速和 Peer 超时保留原值，待受控 A/B 后再决定。' ;;
-            0.4.43) NOTES='删除内置 clg.im 搜索源并迁移已保存配置，保留 clg63.top；缩短播放器校验分片的读取检查间隔并增大回环流传输块；更新需求、CI 与点检报告。公网实际速度提升尚未取得同条件对照数据。' ;;
-            *) NOTES='OmniPlayer 功能、稳定性与兼容性更新。' ;;
-          esac
-          printf '%s' "$NOTES" > release-assets/release-notes.txt
+          python3 scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt
           if [ "${{ inputs.local_build }}" = "true" ]; then
             LOCAL_RELEASE_DIR="$GITHUB_WORKSPACE/release-work/dist/v$VERSION"
             mkdir -p "$LOCAL_RELEASE_DIR"
