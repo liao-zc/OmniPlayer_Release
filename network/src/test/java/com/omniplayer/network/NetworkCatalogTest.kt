@@ -140,6 +140,15 @@ class NetworkCatalogTest {
         assertTrue(url.contains("platform=html5"))
     }
 
+    @Test fun bilibiliPgcEpisodeUsesThePublicEpisodePlayEndpoint() {
+        val url = NetworkSiteSearchAdapters.bilibiliPgcPublicPlayUrl("987654")
+        assertTrue(url.startsWith("https://api.bilibili.com/pgc/player/web/playurl?"))
+        assertTrue(url.contains("ep_id=987654"))
+        assertTrue(url.contains("platform=html5"))
+        val response = org.json.JSONObject("""{"code":0,"result":{"durl":[{"url":"https://cdn.example/episode.mp4"}]}}""")
+        assertEquals("https://cdn.example/episode.mp4", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(response))
+    }
+
     @Test fun tencentEpisodeNumberReadsChineseAndEnglishLabels() {
         assertEquals(1, NetworkSiteSearchAdapters.episodeNumber("少年包青天 第 1 集"))
         assertEquals(12, NetworkSiteSearchAdapters.episodeNumber("Episode 12"))
@@ -382,6 +391,91 @@ class NetworkCatalogTest {
         val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(response)
         assertEquals(2, episodes.size)
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", episodes.last().pageUrl)
+    }
+
+    @Test fun bilibiliSeasonSearchPreviewHydratesAllFortyEpisodesFromPublicSeasonData() {
+        val preview = org.json.JSONArray()
+        for (number in 1..5) preview.put(org.json.JSONObject()
+            .put("id", 9000 + number).put("title", "少年包青天第${number}集")
+            .put("url", "https://www.bilibili.com/bangumi/play/ep${9000 + number}"))
+        val search = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("season_id", 12345).put("title", "少年包青天").put("url", "https://www.bilibili.com/bangumi/play/ss12345")
+                    .put("episode_count", 40).put("eps", preview)
+            ))
+        )))
+        val video = NetworkSiteSearchAdapters.parseBilibili(search).single()
+        assertEquals(40, video.episodeCount)
+        assertEquals("12345", video.episodeCollectionId)
+        assertEquals(5, video.episodes.size) // Search is a preview; detail hydration must replace it with the full season.
+
+        val allEpisodes = org.json.JSONArray()
+        for (number in 1..40) allEpisodes.put(org.json.JSONObject()
+            .put("id", 9000 + number).put("cid", 100_000 + number).put("bvid", "BVepisode$number")
+            .put("title", "少年包青天第${number}集").put("long_title", "第${number}集"))
+        val season = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("season_id", "12345").put("episodes", allEpisodes))
+        val hydrated = NetworkSiteSearchAdapters.parseBilibiliEpisodes(season)
+        assertEquals(40, hydrated.size)
+        assertEquals("https://www.bilibili.com/video/BVepisode40/?p=1", hydrated.last().pageUrl)
+        assertEquals("第40集", hydrated.last().title)
+    }
+
+    @Test fun bilibiliSearchReadsNestedMediaSeasonMetadataAndFiltersNavigationRows() {
+        val preview = org.json.JSONArray()
+            .put(org.json.JSONObject().put("ep_id", 71001).put("index_title", "第1集").put("long_title", "少年包青天 第一集"))
+            .put(org.json.JSONObject().put("ep_id", 71002).put("index_title", "第2集").put("long_title", "少年包青天 第二集").put("badge", "大会员"))
+            .put(org.json.JSONObject().put("title", "更多"))
+        val search = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("media", org.json.JSONObject()
+                    .put("season_id", 778899).put("title", "少年包青天")
+                    .put("link", "https://www.bilibili.com/bangumi/play/ss778899")
+                    .put("episode_count", 40).put("eps", preview))
+            ))
+        )))
+
+        val video = NetworkSiteSearchAdapters.parseBilibili(search).single()
+        assertEquals("少年包青天", video.title)
+        assertEquals("778899", video.episodeCollectionId)
+        assertEquals(40, video.episodeCount)
+        assertEquals(2, video.episodes.size)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep71001", video.episodes[0].pageUrl)
+        assertTrue(video.episodes[1].vipRequired)
+    }
+
+    @Test fun bilibiliSearchUsesGotoUrlAndSeasonIdWhenSearchCardOmitsArcUrl() {
+        val withGoto = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("title", "少年包青天").put("media_id", 778899)
+                    .put("goto_url", "https://www.bilibili.com/bangumi/play/ss778899")
+                    .put("index_show", "40集全")
+            ))
+        )))
+        val gotoVideo = NetworkSiteSearchAdapters.parseBilibili(withGoto).single()
+        assertEquals("https://www.bilibili.com/bangumi/play/ss778899", gotoVideo.url)
+        assertEquals("778899", gotoVideo.episodeCollectionId)
+        assertEquals(40, gotoVideo.episodeCount)
+
+        val idOnly = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "media_bangumi").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("title", "少年包青天").put("season_id", 778899)
+            ))
+        )))
+        assertEquals("https://www.bilibili.com/bangumi/play/ss778899", NetworkSiteSearchAdapters.parseBilibili(idOnly).single().url)
+    }
+
+    @Test fun bilibiliSeasonEpisodesUseEpIdLinksAndPreserveVipStatus() {
+        val episodes = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 88001).put("long_title", "第1集").put("badge", "大会员"))
+            .put(org.json.JSONObject().put("id", 88002).put("long_title", "第2集").put("badge", "独家"))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject().put("episodes", episodes))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+        assertEquals(2, parsed.size)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep88001", parsed[0].pageUrl)
+        assertTrue(parsed[0].vipRequired)
+        assertFalse(parsed[1].vipRequired)
     }
 
     @Test fun standaloneMemberOnlySearchResultKeepsOfficialLinkForAppPrompt() {

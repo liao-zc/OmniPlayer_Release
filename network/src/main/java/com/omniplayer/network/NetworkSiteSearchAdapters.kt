@@ -299,17 +299,77 @@ internal object NetworkSiteSearchAdapters {
                 val items = group.optJSONArray("data") ?: continue
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index) ?: continue
-                    val title = clean(item.optString("title"))
-                    val target = https(item.optString("arcurl").ifBlank { item.optString("url") })
+                    val media = item.optJSONObject("media") ?: item.optJSONObject("season")
+                    val title = clean(firstText(item, "title", "name", "org_title").ifBlank { firstText(media, "title", "name", "org_title") })
+                    val bvid = firstText(item, "bvid").ifBlank { firstText(media, "bvid") }
+                    val seasonId = firstText(item, "season_id", "seasonId", "media_id", "mediaId", "ssid")
+                        .ifBlank { firstText(media, "season_id", "seasonId", "media_id", "mediaId", "ssid") }
+                    // Bilibili media_bangumi search cards commonly expose goto_url rather than
+                    // arcurl/url. Keep a canonical public detail URL if only an ID is returned.
+                    val target = https(firstText(item, "arcurl", "url", "goto_url", "share_url")
+                        .ifBlank { firstText(media, "arcurl", "url", "link", "goto_url", "share_url") })
+                        .ifBlank {
+                            when {
+                                seasonId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ss$seasonId"
+                                bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid"
+                                else -> ""
+                            }
+                        }
                     if (title.isBlank() || !target.startsWith("https://")) continue
-                    val id = item.optString("bvid").ifBlank { item.optString("season_id") }.ifBlank { target.substringAfterLast('/') }
-                    val poster = item.optString("pic").let { if (it.startsWith("//")) "https:$it" else https(it) }
-                    val episodes = episodeArray(item.optJSONArray("episodes"), "title", "url")
-                    add(NetworkVideo("bilibili:$id", title, target, poster, item.optString("desc"), episodeCount = item.optInt("episodeCount", episodes.size), siteId = "bilibili", episodes = episodes))
+                    val id = bvid.ifBlank { seasonId }.ifBlank { target.substringAfterLast('/') }
+                    val posterRaw = firstText(item, "pic", "cover").ifBlank { firstText(media, "pic", "cover") }
+                    val poster = posterRaw.let { if (it.startsWith("//")) "https:$it" else https(it) }
+                    val episodes = (parseBilibiliSearchEpisodes(item, bvid) + parseBilibiliSearchEpisodes(media, bvid))
+                        .distinctBy { it.pageUrl }
+                    val declaredCount = sequenceOf(item, media).filterNotNull()
+                        .flatMap { source -> sequenceOf("episode_count", "episodeCount", "episodes_count", "videos", "video_count", "total_count").map { source.optInt(it, 0) } }
+                        .firstOrNull { it > 0 }
+                        ?: sequenceOf(item, media).filterNotNull()
+                            .map { source -> firstText(source, "index_show", "feature", "desc", "description") }
+                            .mapNotNull { Regex("(?:共\\s*)?(\\d{1,3})\\s*(?:集|话|話)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                            .firstOrNull { it > 0 }
+                        ?: 0
+                    add(NetworkVideo(
+                        "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
+                        episodeCount = maxOf(declaredCount, episodes.size), siteId = "bilibili", episodes = episodes,
+                        episodeCollectionId = seasonId
+                    ))
                 }
             }
         }.distinctBy { it.url }
     }
+
+    /** Bilibili search cards expose season episodes under different keys, often only five preview rows. */
+    internal fun parseBilibiliSearchEpisodes(item: JSONObject?, bvidHint: String = ""): List<NetworkEpisode> {
+        val arrays = listOf("episodes", "eps", "episode_list", "episodeList", "pages")
+            .mapNotNull { item?.optJSONArray(it) }
+        val rows = linkedMapOf<String, NetworkEpisode>()
+        arrays.forEach { entries ->
+            for (index in 0 until entries.length()) {
+                val row = entries.optJSONObject(index) ?: continue
+                val pageNo = row.optInt("page", index + 1).coerceAtLeast(1)
+                val epId = firstText(row, "ep_id", "epid", "id")
+                val bvid = firstText(row, "bvid", "bv_id").ifBlank { bvidHint }
+                val url = https(firstText(row, "url", "link", "share_url", "shareUrl", "web_url", "long_url"))
+                    .ifBlank {
+                        when {
+                            epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"
+                            bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid/?p=$pageNo"
+                            else -> ""
+                        }
+                    }
+                val title = clean(firstText(row, "index_title", "long_title", "part", "title", "name", "label"))
+                if (title.isBlank() || !url.startsWith("https://") || isBilibiliNavigationTitle(title)) continue
+                val id = firstText(row, "cid", "ep_id", "epid", "id").ifBlank { "$bvid:$pageNo" }
+                val episode = NetworkEpisode("bilibili:$id", title.take(120), url, isVipEpisode(row))
+                rows.putIfAbsent(url.substringBefore('#'), episode)
+            }
+        }
+        return rows.values.toList()
+    }
+
+    private fun isBilibiliNavigationTitle(value: String): Boolean =
+        value.trim().lowercase() in setOf("更多", "全部", "展开", "展开全部", "查看全部", "下一页", "上一页")
 
     internal fun parseTencent(json: JSONObject): List<NetworkVideo> {
         val itemList = json.optJSONObject("data")?.optJSONObject("normalList")?.optJSONArray("itemList") ?: return emptyList()
@@ -451,6 +511,38 @@ internal object NetworkSiteSearchAdapters {
 
     /** Public Bilibili view metadata exposes every part of a multipart video. */
     internal fun fetchBilibiliEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        val seasonId = Regex("(?:/bangumi/play/ss|/media/md|season_id=|media_id=)(\\d+)", RegexOption.IGNORE_CASE)
+            .find(video.url)?.groupValues?.getOrNull(1)
+            ?: video.episodeCollectionId.filter(Char::isDigit).takeIf(String::isNotBlank)
+        if (seasonId != null) {
+            val seasonPayload = sequenceOf(
+                "https://api.bilibili.com/pgc/view/web/season?season_id=${enc(seasonId)}",
+                "https://api.bilibili.com/pgc/view/web/season?media_id=${enc(seasonId)}"
+            ).mapNotNull { url ->
+                runCatching { getJson(url, "https://www.bilibili.com/") }
+                    .onFailure { android.util.Log.w("NetworkEpisodeBilibiliSeason", "request failed: $url", it) }
+                    .getOrNull()
+            }
+                .firstOrNull {
+                    it.optInt("code", -1) == 0 &&
+                        (it.optJSONObject("result")?.optJSONArray("episodes") != null || it.optJSONObject("data")?.optJSONArray("episodes") != null)
+                }
+            if (seasonPayload != null) {
+                val seasonData = seasonPayload.optJSONObject("result") ?: seasonPayload.optJSONObject("data")
+                seasonData?.optString("season_id")?.takeIf(String::isNotBlank)?.let { bilibiliViewCache["season:$it"] = seasonPayload }
+                seasonData?.optJSONArray("episodes")?.let { rows ->
+                    for (index in 0 until rows.length()) {
+                        val epId = rows.optJSONObject(index)?.optString("id").orEmpty()
+                        if (epId.isNotBlank()) bilibiliViewCache["ep:$epId"] = seasonPayload
+                    }
+                }
+                val parsed = parseBilibiliEpisodes(seasonPayload)
+                if (parsed.isNotEmpty()) return parsed
+                android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId returned no episode rows")
+            } else {
+                android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId public API returned no usable payload")
+            }
+        }
         val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
         val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(video.url)?.groupValues?.getOrNull(1)
         if (bvid == null && aid == null) return emptyList()
@@ -463,7 +555,25 @@ internal object NetworkSiteSearchAdapters {
 
     internal fun parseBilibiliEpisodes(payload: JSONObject, bvidHint: String? = null): List<NetworkEpisode> {
         if (payload.optInt("code", -1) != 0) return emptyList()
-        val data = payload.optJSONObject("data") ?: return emptyList()
+        val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return emptyList()
+        val seasonRows = data.optJSONArray("episodes")
+        if (seasonRows != null) {
+            val seasonVip = isVipEpisode(data)
+            return buildList {
+                for (index in 0 until seasonRows.length()) {
+                    val row = seasonRows.optJSONObject(index) ?: continue
+                    val epId = firstText(row, "id", "ep_id", "epid")
+                    val bvid = row.optString("bvid")
+                    val pageNo = row.optInt("page", 1).coerceAtLeast(1)
+                    val url = https(firstText(row, "share_url", "url", "link"))
+                        .ifBlank { if (bvid.isNotBlank()) "https://www.bilibili.com/video/$bvid/?p=$pageNo" else "https://www.bilibili.com/bangumi/play/ep$epId" }
+                    val title = clean(firstText(row, "long_title", "index_title", "title", "share_copy"))
+                    if (title.isBlank() || !url.startsWith("https://")) continue
+                    val id = epId.ifBlank { firstText(row, "cid", "aid").ifBlank { "$bvid:$pageNo" } }
+                    add(NetworkEpisode("bilibili:$id", title.take(120), url, seasonVip || isVipEpisode(row)))
+                }
+            }.distinctBy { it.pageUrl }
+        }
         val bvid = data.optString("bvid").ifBlank { bvidHint.orEmpty() }
         val pages = data.optJSONArray("pages") ?: return emptyList()
         val videoVip = isVipEpisode(data) || (data.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
@@ -480,6 +590,25 @@ internal object NetworkSiteSearchAdapters {
 
     /** Use Bilibili's public view and playurl APIs for an explicitly public, single-file part. */
     internal fun resolveBilibiliPublicMedia(episode: NetworkEpisode): String {
+        val epId = Regex("/ep(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)
+        if (epId != null) {
+            val season = bilibiliViewCache["ep:$epId"]
+            val rows = (season?.optJSONObject("result") ?: season?.optJSONObject("data"))?.optJSONArray("episodes")
+            val selected = rows?.let { values ->
+                (0 until values.length()).asSequence().mapNotNull(values::optJSONObject)
+                    .firstOrNull { it.optString("id") == epId }
+            }
+            val bvid = selected?.optString("bvid").orEmpty()
+            val cid = selected?.optLong("cid", 0L) ?: 0L
+            if (bvid.isNotBlank() && cid > 0L) {
+                val response = runCatching { getJson(bilibiliPublicPlayUrl(bvid, cid), episode.pageUrl) }.getOrNull()
+                return response?.let(::parseBilibiliPublicMedia).orEmpty()
+            }
+            val response = runCatching {
+                getJson(bilibiliPgcPublicPlayUrl(epId), episode.pageUrl)
+            }.getOrNull()
+            return response?.let(::parseBilibiliPublicMedia).orEmpty()
+        }
         val bvid = Regex("BV[0-9A-Za-z]+").find(episode.pageUrl)?.value ?: return ""
         val pageNumber = Regex("[?&]p=(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
         val view = bilibiliViewCache[bvid] ?: runCatching {
@@ -500,9 +629,12 @@ internal object NetworkSiteSearchAdapters {
     internal fun bilibiliPublicPlayUrl(bvid: String, cid: Long): String =
         "https://api.bilibili.com/x/player/playurl?bvid=${enc(bvid)}&cid=$cid&qn=16&fnval=0&fnver=0&fourk=0&platform=html5"
 
+    internal fun bilibiliPgcPublicPlayUrl(epId: String): String =
+        "https://api.bilibili.com/pgc/player/web/playurl?ep_id=${enc(epId)}&qn=16&fnval=0&fnver=0&fourk=0&platform=html5"
+
     internal fun parseBilibiliPublicMedia(payload: JSONObject): String {
         if (payload.optInt("code", -1) != 0) return ""
-        val data = payload.optJSONObject("data") ?: return ""
+        val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return ""
         val rows = data.optJSONArray("durl") ?: return ""
         // durl entries are byte ranges/segments. Do not hand only the first segment
         // to Media3 and present it as though it were the complete episode.

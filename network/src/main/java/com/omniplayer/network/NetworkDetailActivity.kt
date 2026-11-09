@@ -1,7 +1,6 @@
 package com.omniplayer.network
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -71,7 +70,6 @@ class NetworkDetailActivity : ComponentActivity() {
                 var loading by remember { mutableStateOf(true) }
                 var resolving by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
-                var officialFallback by remember { mutableStateOf("") }
                 var detailReload by remember { mutableStateOf(0) }
                 var autoDownloadStarted by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
@@ -87,7 +85,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     loading = false
                     if (autoDownload && !autoDownloadStarted && detail?.episodes?.isNotEmpty() == true) {
                         autoDownloadStarted = true
-                        playEpisode(detail!!.episodes.first(), download = true, onBusy = { resolving = it }, onMessage = { message = it }, onFallback = { officialFallback = it })
+                        playEpisode(detail!!.episodes.first(), download = true, onBusy = { resolving = it }, onMessage = { message = it })
                     }
                 }
                 BackHandler { finish() }
@@ -117,7 +115,6 @@ class NetworkDetailActivity : ComponentActivity() {
                         detail?.episodes.isNullOrEmpty() -> androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(message)
-                                if (NetworkCatalog.isOfficialSitePage(site, video.url)) TextButton(onClick = { openOfficialPage(video.url) }) { Text("打开官方播放页") }
                             }
                         }
                         else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
@@ -127,10 +124,10 @@ class NetworkDetailActivity : ComponentActivity() {
                                     Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(if (episode.vipRequired) "${episode.title}  VIP" else episode.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, false, { resolving = it }, { message = it }, { officialFallback = it }) } }) {
+                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, false, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.PlayArrow, "\u64ad\u653e${episode.title}")
                                             }
-                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, true, { resolving = it }, { message = it }, { officialFallback = it }) } }) {
+                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, true, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.Download, "\u4e0b\u8f7d${episode.title}")
                                             }
                                         }
@@ -142,9 +139,6 @@ class NetworkDetailActivity : ComponentActivity() {
                     if (message.isNotBlank() && detail?.episodes?.isNotEmpty() == true) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                             Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                            if (officialFallback.startsWith("https://")) TextButton(onClick = {
-                                openOfficialPage(officialFallback)
-                            }) { Text("打开官方播放页") }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -153,19 +147,17 @@ class NetworkDetailActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun playEpisode(episode: NetworkEpisode, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit, onFallback: (String) -> Unit) {
+    private suspend fun playEpisode(episode: NetworkEpisode, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
         onBusy(true)
         onMessage("")
-        var resolved = false
         try {
             val mediaUrl = withContext(Dispatchers.IO) { NetworkCatalog.resolveEpisodeMedia(siteForIntent(), episode) }
             if (mediaUrl.isBlank()) {
                 onMessage(if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl))
                     "\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u5b98\u65b9\u5e73\u53f0\u89c2\u770b\u3002"
-                else "\u7ad9\u70b9\u6ca1\u6709\u516c\u5f00\u63d0\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u53ef\u7528\u7684\u5a92\u4f53\u5730\u5740\u3002\u53ef\u5c1d\u8bd5\u901a\u8fc7\u5b98\u65b9\u64ad\u653e\u9875\u89c2\u770b\u3002")
+                    else "\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
                 return
             }
-            resolved = true
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             val title = if (episode.title == parentTitle) parentTitle else "$parentTitle - ${episode.title}"
             val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
@@ -194,14 +186,7 @@ class NetworkDetailActivity : ComponentActivity() {
         } catch (error: Exception) {
             onMessage(error.localizedMessage ?: "\u89e3\u6790\u64ad\u653e\u5730\u5740\u5931\u8d25")
         } finally {
-            onFallback(if (resolved) "" else episode.pageUrl.takeIf { NetworkCatalog.isOfficialSitePage(siteForIntent(), it) }.orEmpty())
             onBusy(false)
-        }
-    }
-
-    private fun openOfficialPage(url: String) {
-        if (NetworkCatalog.isOfficialSitePage(siteForIntent(), url)) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }
     }
 

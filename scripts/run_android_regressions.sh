@@ -28,7 +28,13 @@ if [ "$install_code" -eq 0 ]; then
   if [ -n "${OMNI_NETWORK_TEST_PROXY_PORT:-}" ]; then
     network_proxy_args+=("-Pandroid.testInstrumentationRunnerArguments.networkProxyPort=${OMNI_NETWORK_TEST_PROXY_PORT}")
   fi
-  gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" connectedDebugAndroidTest
+  live_site_args=()
+  if [ "${OMNI_SKIP_LIVE_SITE_ACCEPTANCE:-0}" = "1" ]; then
+    # Keep offline fixture/UI tests running; external provider acceptance remains pending.
+    live_site_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=com.omniplayer.NetworkSearchParityAcceptanceTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest")
+    echo 'Live-site acceptance excluded by OMNI_SKIP_LIVE_SITE_ACCEPTANCE=1; report these cases as pending.'
+  fi
+  gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
   instrumentation_code=$?
   if [ "$instrumentation_code" -ne 0 ]; then
     # The local emulator can briefly reject streamed package writes while it
@@ -36,7 +42,7 @@ if [ "$install_code" -eq 0 ]; then
     # app packages; a real test failure still fails the second run.
     adb install -r app/build/outputs/apk/debug/app-debug.apk && \
       adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk && \
-      gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" connectedDebugAndroidTest
+      gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms128m -Xmx768m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" connectedDebugAndroidTest
     instrumentation_code=$?
   fi
   bash scripts/run_ui_regressions.sh

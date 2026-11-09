@@ -10,6 +10,7 @@ global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivi
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
+search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 detail = read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
 catalog_tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 network_gradle = read("network/build.gradle.kts")
@@ -18,6 +19,11 @@ network_settings = read("network/src/main/java/com/omniplayer/network/NetworkSet
 downloads = read("network/src/main/java/com/omniplayer/network/NetworkDownloads.kt")
 library = read("network/src/main/java/com/omniplayer/network/NetworkLibrary.kt")
 network_player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
+network_player_layout = read("network/src/main/res/layout/network_player_view.xml")
+network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
+network_bili_live_test = read("app/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
+android_regression_runner = read("scripts/run_android_regressions.sh")
+local_full_ci_runner = read("scripts/run_local_full_ci.ps1")
 manifest = read("network/src/main/AndroidManifest.xml")
 
 expected = {
@@ -61,6 +67,13 @@ checks = {
     "each of five configured platforms has independent search/detail/episode/media rules": all(f'"{site}" to generic.copy(' in adapters for site in ("iqiyi", "tencent", "youku", "mango", "bilibili")) and all(token in catalog for token in ("rules.searchCards", "fetchDetail", "parseDetail", "resolveEpisodeMedia", "rules.mediaSelectors")),
     "detail pages expose selectable episodes and resolve only public media": all(token in adapters for token in ("data class NetworkEpisode", "data class NetworkEpisodeGroup", "data class NetworkDetail")) and all(token in catalog for token in ("NetworkEpisodeGroup", "NetworkEpisode(", "extractPublicMedia", "isDirectMedia")),
     "search result opens native details and selected episode launches the in-app player": all(token in network_home for token in ("openDetail(video, resultSite, false)", "NetworkDetailActivity.EXTRA_PAGE_URL")) and all(token in detail for token in ("fetchDetail(site, video)", "detail!!.groups", "resolveEpisodeMedia", "NetworkPlayerActivity.EXTRA_URL")),
+    "episode play action stays inside the app and sends resolved media to NetworkPlayerActivity": "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in network_player and "Intent(this, NetworkPlayerActivity::class.java)" in detail,
+    "bilibili season search cards hydrate complete public episode lists beyond previews": all(token in search_adapters for token in ("parseBilibiliSearchEpisodes", 'season_id', 'eps', "pgc/view/web/season?season_id=", 'optJSONArray("episodes")')) and all(name in catalog_tests for name in ("bilibiliSeasonSearchPreviewHydratesAllFortyEpisodesFromPublicSeasonData", "bilibiliSearchReadsNestedMediaSeasonMetadataAndFiltersNavigationRows", "bilibiliSeasonEpisodesUseEpIdLinksAndPreserveVipStatus")) and "showboySearchHydratesAtLeastFortyUniqueEpisodeLinks" in network_bili_live_test,
+    "bilibili public episode playback resolves media for the in-app player": "pgc/player/web/playurl?ep_id=" in search_adapters and "resolveBilibiliPublicMedia" in search_adapters,
+    "network playback uses the in-app player with a rotation-aware texture surface": "R.layout.network_player_view" in network_player and 'app:surface_type="texture_view"' in network_player_layout,
+    "network player content remains below system bars": ".safeDrawingPadding()" in network_player and "WindowCompat.setDecorFitsSystemWindows(window, false)" in network_player and "playerLocation[1] >= statusBarHeight" in network_ui_test,
+    "emulator regression verifies native player surface and status-bar clearance": "networkPlayerUsesTheInAppTextureSurfaceForVideoRotation" in network_ui_test and "videoSurfaceView is TextureView" in network_ui_test,
+    "offline full CI explicitly leaves external provider acceptance pending": "OMNI_SKIP_LIVE_SITE_ACCEPTANCE" in android_regression_runner and "NetworkSearchParityAcceptanceTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest" in android_regression_runner and "[switch]$SkipLiveSiteAcceptance" in local_full_ci_runner,
     "public HLS/DASH formats are handled by Media3 playback modules": all(token in catalog for token in (".m3u8", ".mpd")) and "media3-exoplayer-hls" in network_gradle and "media3-exoplayer-dash" in network_gradle,
     "offline fixtures cover each built-in platform and custom-site fallback": "everyBuiltInSiteHasIndependentDetailEpisodeRules" in catalog_tests and "customSiteUsesGenericEpisodeRules" in catalog_tests and "builtInSiteIds" in adapters,
     "login-gated and DRM media are excluded without embedding website pages": "isRestricted" in catalog and "does not run site scripts or load ad frames" in catalog and "WebView" not in network_home and "DRM" in catalog,

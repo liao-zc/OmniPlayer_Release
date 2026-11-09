@@ -1,4 +1,4 @@
-﻿param([switch]$PublishRelease,[switch]$RemoteBuild)
+﻿param([switch]$PublishRelease,[switch]$RemoteBuild,[switch]$SkipLiveSiteAcceptance)
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -36,6 +36,7 @@ $temporaryFixtures = @('optimization-fixture.json', 'search-pages-expected.json'
 # before starting so the Android tests cannot race against old fixture data.
 foreach ($fixture in $temporaryFixtures) { if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Force } }
 $oldFastUi = $env:FMP_FAST_UI
+$oldSkipLiveSiteAcceptance = $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE
 $fixtureProcesses = @()
 try {
     $networkProxyPort = 18888
@@ -61,6 +62,10 @@ try {
     if (-not (Test-Path 'search-pages-expected.json')) { throw 'Controlled search fixture did not become ready; see %TEMP%\omni-search-fixture.err.log.' }
     if (-not (Test-Path 'format-fixtures.json')) { throw 'Video codec fixtures did not become ready; see %TEMP%\omni-video-formats.err.log.' }
     $env:FMP_FAST_UI = '1'
+    if ($SkipLiveSiteAcceptance) {
+        $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = '1'
+        Write-Host 'External provider checks are unavailable; those cases remain pending while local tests run.'
+    }
     Write-Host 'Running the same Android 15 instrumented and UI regressions as CI, on the local emulator.'
     & $bash scripts/run_android_regressions.sh
     if ($LASTEXITCODE -ne 0) { throw 'Local Android instrumentation or UI regression failed.' }
@@ -69,6 +74,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Video container/codec playback acceptance failed.' }
 } finally {
     if ($oldFastUi) { $env:FMP_FAST_UI = $oldFastUi } else { Remove-Item Env:FMP_FAST_UI -ErrorAction SilentlyContinue }
+    if ($oldSkipLiveSiteAcceptance) { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = $oldSkipLiveSiteAcceptance } else { Remove-Item Env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE -ErrorAction SilentlyContinue }
     Remove-Item Env:OMNI_NETWORK_TEST_PROXY_PORT -ErrorAction SilentlyContinue
     & adb reverse --remove tcp:18888 | Out-Null
     foreach ($process in $fixtureProcesses) { if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } }

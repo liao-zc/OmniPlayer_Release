@@ -2,12 +2,16 @@ package com.omniplayer
 
 import android.content.Intent
 import android.accessibilityservice.AccessibilityService
+import android.view.View
+import android.view.ViewGroup
+import android.view.TextureView
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkSites
+import com.omniplayer.network.NetworkPlayerActivity
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,6 +20,32 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class NetworkPlaybackUiTest {
+    @Test fun networkPlayerUsesTheInAppTextureSurfaceForVideoRotation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/rotation-check.mp4")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Rotation check")
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        try {
+            scenario.onActivity { activity ->
+                val playerView = findPlayerView(activity.window.decorView)
+                assertNotNull("Episode playback opens the app's native PlayerView", playerView)
+                assertTrue("TextureView applies encoded video rotation metadata", playerView!!.videoSurfaceView is TextureView)
+                val statusBarId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (statusBarId != 0) {
+                    val statusBarHeight = activity.resources.getDimensionPixelSize(statusBarId)
+                    val playerLocation = IntArray(2)
+                    playerView.getLocationOnScreen(playerLocation)
+                    assertTrue("Video starts below the status bar inset", playerLocation[1] >= statusBarHeight)
+                }
+                assertTrue("Player activity remains in the app", !activity.isFinishing)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun networkTabsWorkAndWebsiteSelectorOmitsDuplicateSettingsEntry() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -70,6 +100,12 @@ class NetworkPlaybackUiTest {
             ui.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
         }
         ui.waitForIdle(500, 5000)
+    }
+
+    private fun findPlayerView(view: View): androidx.media3.ui.PlayerView? {
+        if (view is androidx.media3.ui.PlayerView) return view
+        if (view is ViewGroup) for (index in 0 until view.childCount) findPlayerView(view.getChildAt(index))?.let { return it }
+        return null
     }
 
     private fun awaitNode(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? {

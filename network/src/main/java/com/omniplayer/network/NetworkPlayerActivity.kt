@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.WindowManager
+import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -95,6 +96,11 @@ class NetworkPlayerActivity : ComponentActivity() {
         NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         originalOrientation = requestedOrientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = false
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF19A89E), background = Color.Black, surface = Color(0xFF17191B))) {
                 var controlsVisible by remember { mutableStateOf(true) }
@@ -111,7 +117,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 var vipPrompt by remember { mutableStateOf(false) }
-                var vipEpisodePage by remember { mutableStateOf("") }
                 var vipPromptIsVip by remember { mutableStateOf(false) }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 val playerScope = rememberCoroutineScope()
@@ -136,7 +141,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
                 val shownPosition = if (dragging) (position + (gestureDelta * duration / 450f).toLong()).coerceIn(0, duration.coerceAtLeast(0)) else position
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         Box(
                             Modifier.fillMaxWidth().then(if (fullScreen) Modifier.weight(1f) else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp))
                                 .pointerInput(duration, fullScreen) {
@@ -162,12 +167,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            AndroidView(factory = { context -> PlayerView(context).apply {
-                                useController = false
-                                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                this.player = player
-                            } }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
+                            AndroidView(factory = { context ->
+                                (LayoutInflater.from(context).inflate(R.layout.network_player_view, null, false) as PlayerView).apply {
+                                    useController = false
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    this.player = player
+                                }
+                            }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
                             if (dragging) Surface(color = Color(0x99000000), shape = MaterialTheme.shapes.medium) {
                                 Text(if (gestureDelta < 0) "快退 ${formatTime(shownPosition)}" else "快进 ${formatTime(shownPosition)}", color = Color.White, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
                             }
@@ -232,7 +239,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                     }.orEmpty()
                                                     if (media.isBlank()) {
                                                         vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
-                                                        vipEpisodePage = episode.pageUrl
                                                         vipPrompt = true
                                                     } else {
                                                         val episodeTitle = "$title - ${episode.title}"
@@ -290,22 +296,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                     onDismissRequest = { vipPrompt = false },
                     title = { Text(if (vipPromptIsVip) "需要会员" else "暂时无法内置播放") },
                     text = {
-                        Text(if (vipPromptIsVip) "该剧集需要视频网站会员权限，请前往官方平台观看。"
-                        else "站点未提供公开媒体地址，暂时无法使用内置播放器播放。可前往该站官方播放页面查看。")
+                        Text(if (vipPromptIsVip) "该剧集需要视频网站会员权限，当前不能通过内置播放器播放。"
+                        else "站点未公开提供可供内置播放器使用的媒体地址，暂时无法播放。")
                     },
-                    confirmButton = {
-                        Row {
-                            TextButton(onClick = { vipPrompt = false }) { Text("知道了") }
-                            TextButton(onClick = {
-                                val official = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
-                                    ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
-                                if (official != null && NetworkCatalog.isOfficialSitePage(official, vipEpisodePage)) {
-                                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(vipEpisodePage))) }
-                                }
-                                vipPrompt = false
-                            }) { Text("打开官方页面") }
-                        }
-                    }
+                    confirmButton = { TextButton(onClick = { vipPrompt = false }) { Text("知道了") } }
                 )
                 tick.hashCode()
             }

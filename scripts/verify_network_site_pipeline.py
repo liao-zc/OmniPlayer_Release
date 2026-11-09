@@ -71,7 +71,7 @@ assert "LazyRow(" in player and "items(episodes" in player and "episode.vipRequi
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
 assert "player.setMediaItem(MediaItem.fromUri(media))" in player and "\u9700\u8981\u4f1a\u5458" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
-assert "isOfficialSitePage" in catalog and "openOfficialPage" in detail
+assert "isOfficialSitePage" in catalog and "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in player
 assert "officialPlaybackFallbackStaysOnSelectedProviderHost" in tests
 assert "collectEpisodePages" in catalog and "episodeExpansionUrls" in catalog
 assert "MAX_EPISODE_PAGES" in catalog and "MAX_EXPANSION_LINKS" in catalog
