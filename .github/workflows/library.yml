@@ -219,7 +219,7 @@ jobs:
             cp release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt "$LOCAL_RELEASE_DIR/"
             echo "Locally built APKs retained in $LOCAL_RELEASE_DIR." >> "$GITHUB_STEP_SUMMARY"
           fi
-          gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes "$NOTES"
+          gh release create "$TAG" release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt --repo "${GITHUB_REPOSITORY}" --target "$GITHUB_SHA" --title "OmniPlayer $TAG" --notes-file release-assets/release-notes.txt
           for APK in release-assets/OmniPlayer-*.apk; do echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$APK")" >> "$GITHUB_STEP_SUMMARY"; done
           echo "Published split APKs to ${TAG}; native payload was limited to each target ABI." >> "$GITHUB_STEP_SUMMARY"
       - name: Publish the same signed APKs to the public release repository
