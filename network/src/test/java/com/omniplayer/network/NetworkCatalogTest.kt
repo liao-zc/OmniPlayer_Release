@@ -9,6 +9,20 @@ import org.junit.Test
 class NetworkCatalogTest {
     private val site = NetworkSite("fixture", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
 
+    @Test fun nativeProviderPipelineHasIndependentAdaptersForEachConfiguredPlatform() {
+        assertEquals(setOf("youku", "iqiyi", "tencent", "mango", "bilibili"), NetworkSiteSearchAdapters.providerSiteIds())
+        assertTrue("custom websites stay on the generic HTML pipeline", "fixture" !in NetworkSiteSearchAdapters.providerSiteIds())
+    }
+
+    @Test fun providerPublicMediaStageNeverResolvesVipEpisodes() {
+        val vip = NetworkEpisode("vip", "VIP Episode", "https://www.iqiyi.com/v_123.html", vipRequired = true)
+        assertEquals("", NetworkSiteSearchAdapters.resolvePublicMedia(
+            NetworkSite("iqiyi", "iQIYI", "https://www.iqiyi.com/", "https://so.iqiyi.com/so/q_{query}"),
+            vip,
+            null
+        ))
+    }
+
     @Test fun extractsNativeVideoCardsWithTitlePosterAndCanonicalLink() {
         val page = Jsoup.parse(
             """

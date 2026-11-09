@@ -1,0 +1,43 @@
+name: Network provider adapter CI
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'network/**'
+      - 'scripts/verify_network_provider_architecture.py'
+      - 'scripts/verify_network_feature.py'
+      - '.github/workflows/network-adapters.yml'
+permissions:
+  contents: read
+jobs:
+  native-adapters:
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check source encoding and network feature contracts
+        run: |
+          python scripts/check_repository.py
+          python scripts/verify_network_provider_architecture.py
+          python scripts/verify_network_feature.py
+          python scripts/verify_requirements_workbook.py
+      - name: Run network unit tests and assemble app
+        run: gradle --no-daemon :network:testDebugUnitTest :app:assembleDebug
+      - name: Upload network test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-provider-ci
+          path: network/build/test-results/testDebugUnitTest/

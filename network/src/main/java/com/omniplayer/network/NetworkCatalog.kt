@@ -98,14 +98,7 @@ object NetworkCatalog {
         val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
         val pages = fetchEpisodePages(provider, video)
         val pageDetail = pages.firstOrNull()
-        val providerEpisodes = when (provider.id) {
-            "iqiyi" -> runCatching { NetworkSiteSearchAdapters.fetchIqiyiEpisodes(video.episodeCollectionId) }.getOrDefault(emptyList())
-            "youku" -> runCatching { NetworkSiteSearchAdapters.fetchYoukuEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeYouku", video.url, it) }.getOrDefault(emptyList())
-            "tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeTencent", video.url, it) }.getOrDefault(video.episodes)
-            "mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeMango", video.url, it) }.getOrDefault(emptyList())
-            "bilibili" -> runCatching { NetworkSiteSearchAdapters.fetchBilibiliEpisodes(video) }.onFailure { android.util.Log.w("NetworkEpisodeBilibili", video.url, it) }.getOrDefault(emptyList())
-            else -> emptyList()
-        }
+        val providerEpisodes = NetworkSiteSearchAdapters.fetchEpisodes(provider, video)
         if (provider.id == "youku") android.util.Log.i("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
         val allEpisodes = providerEpisodes + pages.flatMap { it.episodes } + video.episodes
         // Mango detail HTML contains season tabs and recommendations. Its episode API
@@ -291,12 +284,8 @@ object NetworkCatalog {
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return ""
         if (isRestricted("", document.location())) return ""
         val embedded = extractPublicMedia(site, document)
-        val providerMedia = if (embedded.isBlank() && site.id == "youku") {
-            NetworkSiteSearchAdapters.resolveYoukuPublicMedia(episode.pageUrl, document)
-        } else if (embedded.isBlank() && site.id == "bilibili") {
-            NetworkSiteSearchAdapters.resolveBilibiliPublicMedia(episode)
-        } else if (embedded.isBlank() && site.id == "tencent") {
-            NetworkSiteSearchAdapters.resolveTencentPublicMedia(episode)
+        val providerMedia = if (embedded.isBlank()) {
+            NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)
         } else embedded
         return providerMedia.takeIf { it.startsWith("https://", true) && !isRestricted("", it) }.orEmpty()
     }

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网络播放适配器验收记录</title>
+</head>
+<body>
+  <h1>网络播放适配器验收记录</h1>
+  <table border="1">
+    <thead><tr><th>检查项</th><th>验收标准</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>五个内置站点适配器</td><td>优酷、爱奇艺、腾讯视频、芒果 TV、哔哩哔哩各自使用站点专属的搜索、剧集与公开播放地址规则。</td><td>等待远程 CI</td></tr>
+      <tr><td>自定义站点回退</td><td>用户添加的网站仍通过通用 HTML 规则解析详情、剧集和公开媒体。</td><td>等待远程 CI</td></tr>
+      <tr><td>VIP 权限边界</td><td>标记为 VIP 的剧集在调用公开媒体解析器前被拦截，保留 App 内提示。</td><td>等待远程 CI</td></tr>
+      <tr><td>内置播放器</td><td>可公开播放的媒体交给应用内 Media3 播放器。</td><td>等待远程 CI</td></tr>
+      <tr><td>真实站点联网与首帧</td><td>五站真实搜索、逐集链接和首帧播放均需远程网络实测成功。</td><td>尚未执行；不计为通过</td></tr>
+    </tbody>
+  </table>
+  <p>本次实现根据脚本及参考仓的站点流程独立编写，没有复制 GPL-3.0 用户脚本代码。自动验收通过前，不发布“全项通过”的结论。</p>
+  <p><a href="network-provider-integration.html">实现说明</a> | <a href="report.html">完整点检报告</a></p>
+</body>
+</html>

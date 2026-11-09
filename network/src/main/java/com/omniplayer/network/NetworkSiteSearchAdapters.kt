@@ -6,26 +6,52 @@ import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.net.URLEncoder
 
-/** Official public search endpoints used by the native catalog. No member or playback signatures are requested. */
+/** Native site adapters use public search/detail data and never request member or playback signatures. */
 internal object NetworkSiteSearchAdapters {
+    /**
+     * Native provider pipeline. Each site owns its public search, episode-list,
+     * and public-media rules; custom sites continue through NetworkCatalog's
+     * generic HTML adapter. Keeping the three stages together prevents a site
+     * from accidentally using another provider's playback rules.
+     */
+    private data class ProviderAdapter(
+        val search: (String) -> List<NetworkVideo>,
+        val episodes: (NetworkVideo) -> List<NetworkEpisode> = { emptyList() },
+        val publicMedia: (NetworkEpisode, org.jsoup.nodes.Document?) -> String = { _, _ -> "" }
+    )
+
     private val bilibiliViewCache = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     private const val agent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val youkuPageAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 
-    fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = try {
-        val results = when (site.id) {
-            "youku" -> youku(query)
-            "iqiyi" -> iqiyi(query)
-            "bilibili" -> bilibili(query)
-            "tencent" -> tencent(query)
-            "mango" -> mango(query)
-            else -> emptyList()
-        }
-        results
-    } catch (error: Exception) {
-        android.util.Log.w("NetworkSearch", "${site.id} search failed", error)
-        emptyList()
+    private val providers by lazy {
+        mapOf(
+            "youku" to ProviderAdapter(::youku, ::fetchYoukuEpisodes, { episode, document ->
+                document?.let { resolveYoukuPublicMedia(episode.pageUrl, it) }.orEmpty()
+            }),
+            "iqiyi" to ProviderAdapter(::iqiyi, { video -> fetchIqiyiEpisodes(video.episodeCollectionId) }),
+            "tencent" to ProviderAdapter(::tencent, ::fetchTencentEpisodes, { episode, _ -> resolveTencentPublicMedia(episode) }),
+            "mango" to ProviderAdapter(::mango, ::fetchMangoEpisodes),
+            "bilibili" to ProviderAdapter(::bilibili, ::fetchBilibiliEpisodes, { episode, _ -> resolveBilibiliPublicMedia(episode) })
+        )
     }
+
+    fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = runCatching {
+        providers[site.id.lowercase()]?.search?.invoke(query).orEmpty()
+    }.onFailure { android.util.Log.w("NetworkSearch", "${site.id} search failed", it) }.getOrDefault(emptyList())
+
+    fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> = runCatching {
+        providers[site.id.lowercase()]?.episodes?.invoke(video).orEmpty()
+    }.onFailure { android.util.Log.w("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(emptyList())
+
+    fun resolvePublicMedia(site: NetworkSite, episode: NetworkEpisode, document: org.jsoup.nodes.Document?): String {
+        if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)) return ""
+        return runCatching { providers[site.id.lowercase()]?.publicMedia?.invoke(episode, document).orEmpty() }
+            .onFailure { android.util.Log.w("NetworkPublicMedia", "${site.id} public media lookup failed", it) }
+            .getOrDefault("")
+    }
+
+    internal fun providerSiteIds(): Set<String> = providers.keys
 
     internal fun parseYouku(json: JSONObject): List<NetworkVideo> {
         val items = json.optJSONArray("pageComponentList") ?: return emptyList()
