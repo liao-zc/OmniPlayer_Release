@@ -2,10 +2,13 @@ name: Network provider adapter CI
 on:
   workflow_dispatch:
   push:
+    branches: [omni-sync-main]
     paths:
       - 'network/**'
       - 'scripts/verify_network_provider_architecture.py'
       - 'scripts/verify_network_feature.py'
+      - 'scripts/build_requirements_workbook.ps1'
+      - 'docs/network-provider-*.html'
       - '.github/workflows/network-adapters.yml'
 permissions:
   contents: read

@@ -407,6 +407,7 @@ $verifiedResultByRequirement = @{
     'N50' = (U '\u5b9e\u7ad9\u53d7\u963b')
     'N51' = (U '\u5b9e\u7ad9\u53d7\u963b')
     'N52' = (U '\u901a\u8fc7')
+    'N53' = (U '\u901a\u8fc7')
 }
 $verifiedFailureByRequirement = @{
     'N49' = (U 'Bilibili API \u4e0d\u53ef\u8fbe\uff0c\u672a\u80fd\u76ee\u89c6\u9a8c\u6536\u5b9e\u9645\u753b\u9762\u65b9\u5411')
