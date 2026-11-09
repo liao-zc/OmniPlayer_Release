@@ -64,7 +64,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Chinese release note generation failed.' }
           & python scripts/verify_release_notes.py (Join-Path $assetDir 'release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Release notes contain garbled text.' }
-          [IO.File]::WriteAllText((Join-Path $assetDir 'release-notes.txt'), $notes, [Text.UTF8Encoding]::new($false))
           $outDir = [IO.Path]::GetFullPath($env:LOCAL_OUTPUT_DIRECTORY)
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
           Copy-Item -Path (Join-Path $assetDir 'OmniPlayer-*.apk') -Destination $outDir -Force

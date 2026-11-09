@@ -7,11 +7,15 @@ workflow = (ROOT / ".github/workflows/library.yml").read_text(encoding="utf-8")
 mirror = (ROOT / "scripts/mirror_release.ps1").read_text(encoding="utf-8")
 runner = (ROOT / "scripts/run_local_full_ci.ps1").read_text(encoding="utf-8")
 local_runner = (ROOT / "scripts/ensure_local_release_runner.ps1").read_text(encoding="utf-8")
+local_release = (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8")
+tag_release = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
 configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(encoding="utf-8")
 notes_writer = (ROOT / "scripts/write_release_notes.py").read_text(encoding="utf-8")
 
 checks = {
     "release workflow writes notes with a dedicated UTF-8 writer": 'scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt' in workflow and 'write_bytes(encoded)' in notes_writer and 'notes.encode("utf-8", errors="strict")' in notes_writer,
+    "local release retains writer-generated notes rather than overwriting them with an undefined value": "write_release_notes.py $version" in local_release and "$notes" not in local_release,
+    "tag-triggered release uses the validated version-specific UTF-8 notes": 'scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt' in tag_release and '--notes-file release-assets/release-notes.txt' in tag_release,
     "v0.5.21 notes describe encoding and Bilibili playback fixes in Chinese": '0.5.21' in notes_writer and r'\u4e71\u7801\u6587\u6848' in notes_writer and r'\u5b63\u5267\u5168\u96c6' in notes_writer and 'versionName = "0.5.21"' in (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"),
     "known live-site playback failure can be published without claiming the full CI passed": "publish_after_site_acceptance_failure" in workflow and "112 non-VIP episodes without public media URLs" in workflow and "1 resolved URL failed first-frame playback" in workflow and "does not mark per-episode playback as passed" in workflow,
     "offline-action local release workflow builds and mirrors all signed ABI packages": (ROOT / ".github/workflows/local-release.yml").exists() and "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8") and "OMNIPLAYER_RELEASE_TOKEN" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8") and "verify_apk_abi.py" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8"),
