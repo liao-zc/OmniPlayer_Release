@@ -34,7 +34,7 @@ jobs:
           python scripts/verify_network_feature.py
           python scripts/verify_requirements_workbook.py
       - name: Run network unit tests and assemble app
-        run: '& "$env:GRADLE_EXE" --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1024m :network:testDebugUnitTest :app:assembleDebug'
+        run: '& "$env:GRADLE_EXE" --no-daemon :network:testDebugUnitTest :app:assembleDebug'
       - name: Upload network test results
         if: always()
         uses: actions/upload-artifact@v4
