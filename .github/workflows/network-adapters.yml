@@ -17,6 +17,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     timeout-minutes: 60
     env:
+      GIT_AUTO_PULL_POST_CHECKOUT: '1'
       ANDROID_HOME: 'D:\Program Files\Android\Sdk'
       ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
       GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'

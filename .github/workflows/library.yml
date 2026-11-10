@@ -31,6 +31,8 @@ permissions:
   contents: write
 jobs:
   full-audit:
+    env:
+      GIT_AUTO_PULL_POST_CHECKOUT: '1'
     runs-on: ${{ inputs.local_build && fromJSON('["self-hosted","Windows","X64","omniplayer-release"]') || 'ubuntu-latest' }}
     defaults:
       run:
