@@ -17,8 +17,9 @@
       <tr><td>Bilibili 视频画面方向</td><td>通过（方向校正回归）</td><td>远程模拟器验证 TextureView 与 180° 方向校正；因无法访问 Bilibili 实际视频，真实视频画面未作目视验收。</td></tr>
       <tr><td>网播使用与磁播一致的 App 内播放器</td><td>通过（播放器 UI 回归）；实站流待验收</td><td>Media3 内置播放器及控制条远程回归通过；真实 Bilibili 流首帧、音轨和字幕交互未验证。</td></tr>
       <tr><td>需求与 CI 清单</td><td>通过</td><td>工作簿含 196 项需求、650 个原子测试点、21 个模块页；每个测试点单独成行。</td></tr>
-      <tr><td>远程自动化检查</td><td>待本次运行</td><td>v0.5.24 的当前提交尚未完成远程 CI；本地静态检查已通过，Android 全量构建未在本机完成。</td></tr>
-      <tr><td>Release</td><td>待发布</td><td>仅在当前提交远程 CI 全部通过后发布主仓与 OmniPlayer_Release；不得将旧版发布记录记为本版本结果。</td></tr>
+      <tr><td>远程自动化检查</td><td>未通过，未完成</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42793923879">Linux 运行 42793923879</a> 被 GitHub 账户付款或支出限额拦截；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42795761465">Windows 运行 42795761465</a> 因主机分页文件过小，连 gh.exe 都无法启动。更早的构建还记录了 JVM 原生内存分配失败。远程全量 CI 未通过。</td></tr>
+      <tr><td>本地静态检查</td><td>通过</td><td>发布流程回归 31/31；架构边界、文档链接、网播脚本运行时、音轨字幕记忆等检查通过。它们不能代替 Android 模拟器全量回归。</td></tr>
+      <tr><td>Release</td><td>未发布</td><td>0.5.24 尚未发布到主仓或 OmniPlayer_Release。待远程 Android 全量 CI 通过后再发布；不得将旧版发布记录记为本版本结果。</td></tr>
     </tbody>
   </table>
   <p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p>
