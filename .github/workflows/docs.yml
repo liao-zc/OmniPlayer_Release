@@ -4,10 +4,12 @@ permissions:
   contents: read
 jobs:
   documentation:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
     steps:
       - uses: actions/checkout@v4
       - name: Reject encrypted Git objects
-        run: python3 scripts/check_repository.py
+        shell: powershell
+        run: python scripts/check_repository.py
       - name: Validate UTF-8 HTML and local links
-        run: python3 scripts/check_docs.py
+        shell: powershell
+        run: python scripts/check_docs.py
