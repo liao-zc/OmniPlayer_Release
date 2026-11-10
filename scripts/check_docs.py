@@ -12,6 +12,8 @@ for path in paths:
     text = data.decode("utf-8-sig", errors="strict")
     if b"E-SafeNet" in data[:256] or b"\x00" in data:
         raise RuntimeError(f"Unreadable/encrypted HTML document: {path}")
+    if re.search(r"\?{2,}", text):
+        raise RuntimeError(f"Repeated question marks indicate damaged text: {path}")
     if "<html" not in text.lower() or "<body" not in text.lower():
         raise RuntimeError(f"Document is not a complete HTML page: {path}")
     for target in re.findall(r'(?:href|src)=[\"\']([^\"\']+)[\"\']', text, re.I):

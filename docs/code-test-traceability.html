@@ -1,12 +1,8 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.22 ???????</title></head><body>
-<h1>OmniPlayer 0.5.22 ??? CI ????</h1>
-<p>??????????????????????????????????????? <a href="?????CI???.xlsx">Excel ??????</a>?</p>
-<table border="1"><thead><tr><th>??</th><th>????</th><th>?? CI ??</th></tr></thead><tbody>
-<tr><td>?????</td><td>app, core</td><td>CI-01, CI-06, CI-07, CI-18</td></tr>
-<tr><td>????</td><td>magnet/search, magnet/model</td><td>CI-03, CI-04, CI-05</td></tr>
-<tr><td>???????</td><td>magnet/engine, magnet/library</td><td>CI-10, CI-11, CI-12</td></tr>
-<tr><td>????</td><td>magnet/player</td><td>CI-13</td></tr>
-<tr><td>????</td><td>live/source, live/channels, live/player, live/model</td><td>CI-08, CI-09, CI-25, CI-26, CI-67, CI-68</td></tr>
-<tr><td>????</td><td>network/model, site adapters, catalog, resolver, player, downloads</td><td>CI-77?CI-89, CI-101</td></tr>
-<tr><td>????</td><td>settings.gradle.kts, feature build.gradle.kts, model packages</td><td>CI-01</td></tr>
-</tbody></table><p><a href="architecture.html">????</a> | <a href="report.html">??????</a></p></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.22 代码与测试追踪</title></head><body>
+<h1>OmniPlayer 0.5.22 代码与测试追踪</h1><p>功能模块对应源码职责与 CI 测试。逐项映射见 <a href="需求清单与CI测试集.xlsx">Excel 需求与 CI 测试集</a>。</p>
+<table border="1"><thead><tr><th>功能模块</th><th>源码职责</th><th>CI 测试</th></tr></thead><tbody>
+<tr><td>产品与通用</td><td>app、core</td><td>CI-01、CI-06、CI-07、CI-18</td></tr><tr><td>磁力搜索</td><td>magnet/search、magnet/model</td><td>CI-03、CI-04、CI-05</td></tr>
+<tr><td>磁力任务与内容管理</td><td>magnet/engine、magnet/library</td><td>CI-10、CI-11、CI-12</td></tr><tr><td>磁力播放</td><td>magnet/player</td><td>CI-13</td></tr>
+<tr><td>电视直播</td><td>live/source、live/channels、live/player、live/model</td><td>CI-08、CI-09、CI-25、CI-26、CI-67、CI-68</td></tr>
+<tr><td>网络播放</td><td>network/model、站点适配、目录、解析、播放器、下载</td><td>CI-77 至 CI-89、CI-101</td></tr><tr><td>模块架构</td><td>Gradle 配置和模型包</td><td>架构 smoke check、远端 network adapter CI</td></tr>
+</tbody></table><p><a href="architecture.html">软件架构</a> | <a href="report.html">点检报告</a></p></body></html>

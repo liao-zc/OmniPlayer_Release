@@ -24,6 +24,8 @@ for path in paths:
         if b"\x00" in data:
             raise RuntimeError("Binary data in text Git object: " + path)
         text = data.decode("utf-8-sig", errors="strict")
+        if path.endswith((".md", ".html", ".htm")) and re.search(r"\?{2,}", text):
+            raise RuntimeError("Repeated question marks indicate damaged documentation: " + path)
         if "\ufffd" in text:
             raise RuntimeError("Unicode replacement character (garbled text): " + path)
         for pattern in mojibake_patterns:
