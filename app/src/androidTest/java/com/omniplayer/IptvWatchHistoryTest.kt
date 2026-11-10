@@ -1,4 +1,6 @@
 package com.omniplayer
+
+import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*

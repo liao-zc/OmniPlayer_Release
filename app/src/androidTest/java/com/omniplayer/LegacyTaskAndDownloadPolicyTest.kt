@@ -1,5 +1,7 @@
 package com.omniplayer
 
+import com.omniplayer.magnet.model.*
+
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UpdateTransferPolicy
 import com.omniplayer.magnet.PersistedTaskPolicy

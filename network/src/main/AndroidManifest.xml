@@ -4,5 +4,6 @@
         <activity android:name="com.omniplayer.network.NetworkDetailActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name="com.omniplayer.network.NetworkSettingsActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name="com.omniplayer.network.NetworkPlayerActivity" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name="com.omniplayer.network.NetworkWebPlayerActivity" android:exported="false" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:hardwareAccelerated="true" />
     </application>
 </manifest>

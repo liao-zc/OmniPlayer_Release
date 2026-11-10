@@ -1,4 +1,6 @@
 package com.omniplayer.magnet
+
+import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 /** Downloads and cache/playback tasks never consume each other's slots. */
 object TaskLanePolicy {

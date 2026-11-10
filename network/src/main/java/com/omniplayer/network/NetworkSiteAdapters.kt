@@ -1,27 +1,11 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** One episode entry from a site's public detail page. [pageUrl] can be an episode page or a public media URL. */
-data class NetworkEpisode(
-    val id: String,
-    val title: String,
-    val pageUrl: String,
-    /** The provider marks this episode as paid/member-only; the official page URL remains usable. */
-    val vipRequired: Boolean = false
-)
-
-data class NetworkEpisodeGroup(val title: String, val episodes: List<NetworkEpisode>)
-
-data class NetworkDetail(
-    val video: NetworkVideo,
-    val description: String,
-    val groups: List<NetworkEpisodeGroup>
-) {
-    val episodes: List<NetworkEpisode> get() = groups.flatMap { it.episodes }
-}
-
 internal object NetworkEpisodeJson {
     fun encode(episodes: List<NetworkEpisode>): String = JSONArray().apply {
         episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl).put("vipRequired", it.vipRequired)) }

@@ -1,4 +1,6 @@
 package com.omniplayer.live
+
+import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import android.content.Intent
 import android.os.Bundle
@@ -135,7 +137,7 @@ class IptvPlayerActivity : ComponentActivity() {
                 val videoTop = if (landscape) 8.dp else 90.dp
                 val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
                 val channelListTop = videoTop + videoHeight + 8.dp
-                val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }
+                val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }.distinctBy { it.id }
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
                     channelChoices.filter { channelGroup == "全部" || it.group.ifBlank { "其他" } == channelGroup }
@@ -149,7 +151,12 @@ class IptvPlayerActivity : ComponentActivity() {
                 }
 
                 BackHandler { goBack() }
-                DisposableEffect(currentChannel.url, retry) {
+                DisposableEffect(currentChannel.id, currentChannel.url, retry) {
+                    if (currentChannel.url.isBlank()) {
+                        playbackError = "播放地址为空，请切换其他线路"
+                        buffering = false
+                        return@DisposableEffect onDispose { }
+                    }
                     val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
                     val exo = ExoPlayer.Builder(this@IptvPlayerActivity).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
                     val listener = object : Player.Listener {
@@ -328,10 +335,11 @@ data class LiveVideoBounds(val width: Float, val height: Float)
 
 object LiveVideoLayoutPolicy {
     fun fit(containerWidth: Float, containerHeight: Float, videoAspectRatio: Float): LiveVideoBounds {
-        require(containerWidth > 0f && containerHeight > 0f)
         val ratio = videoAspectRatio.takeIf { it.isFinite() && it in .5f..3.5f } ?: (16f / 9f)
-        val width = minOf(containerWidth, containerHeight * ratio)
-        val height = width / ratio
+        val safeWidth = containerWidth.takeIf { it.isFinite() && it > 0f } ?: 0f
+        val safeHeight = containerHeight.takeIf { it.isFinite() && it > 0f } ?: 0f
+        val width = minOf(safeWidth, safeHeight * ratio)
+        val height = if (width > 0f) width / ratio else 0f
         return LiveVideoBounds(width, height)
     }
 }

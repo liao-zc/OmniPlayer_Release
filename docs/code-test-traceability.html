@@ -1,8 +1,12 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.21 代码与测试对应</title></head>
-<body><h1>代码与测试对应</h1><table border="1"><thead><tr><th>功能</th><th>代码</th><th>测试</th></tr></thead><tbody>
-<tr><td>磁播设置文案</td><td>SettingsActivity、SearchEngineSettingsActivity</td><td>MagnetSettingsEncodingTest、verify_current_network_playback.py</td></tr>
-<tr><td>Bilibili 搜索及逐集提取</td><td>NetworkSiteSearchAdapters、NetworkCatalog</td><td>NetworkCatalogTest、NetworkBilibiliLiveAcceptanceTest</td></tr>
-<tr><td>Bilibili 旧版 av 元数据回退</td><td>bilibiliViewRequestUrls、unwrapBilibiliViewData</td><td>bilibiliLegacyAvViewFallsBackToPublicAndroidMetadataShape</td></tr>
-<tr><td>内置播放与画面方向</td><td>NetworkPlayerActivity、network_player_view.xml</td><td>NetworkPlaybackUiTest、NetworkBilibiliLiveAcceptanceTest</td></tr>
-</tbody></table><p><a href="requirements-checklist.html">需求清单</a> | <a href="report.html">点检报告</a></p></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.22 ???????</title></head><body>
+<h1>OmniPlayer 0.5.22 ??? CI ????</h1>
+<p>??????????????????????????????????????? <a href="?????CI???.xlsx">Excel ??????</a>?</p>
+<table border="1"><thead><tr><th>??</th><th>????</th><th>?? CI ??</th></tr></thead><tbody>
+<tr><td>?????</td><td>app, core</td><td>CI-01, CI-06, CI-07, CI-18</td></tr>
+<tr><td>????</td><td>magnet/search, magnet/model</td><td>CI-03, CI-04, CI-05</td></tr>
+<tr><td>???????</td><td>magnet/engine, magnet/library</td><td>CI-10, CI-11, CI-12</td></tr>
+<tr><td>????</td><td>magnet/player</td><td>CI-13</td></tr>
+<tr><td>????</td><td>live/source, live/channels, live/player, live/model</td><td>CI-08, CI-09, CI-25, CI-26, CI-67, CI-68</td></tr>
+<tr><td>????</td><td>network/model, site adapters, catalog, resolver, player, downloads</td><td>CI-77?CI-89, CI-101</td></tr>
+<tr><td>????</td><td>settings.gradle.kts, feature build.gradle.kts, model packages</td><td>CI-01</td></tr>
+</tbody></table><p><a href="architecture.html">????</a> | <a href="report.html">??????</a></p></body></html>

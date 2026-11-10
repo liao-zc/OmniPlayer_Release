@@ -1,5 +1,7 @@
 package com.omniplayer
 
+import com.omniplayer.magnet.model.*
+
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.omniplayer.magnet.CachePlaybackPolicy
 import com.omniplayer.magnet.StoredVideos

@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile

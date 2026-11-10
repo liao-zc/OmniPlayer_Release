@@ -1,5 +1,7 @@
 package com.omniplayer
 
+import com.omniplayer.magnet.model.*
+
 import android.Manifest
 import android.content.Intent
 import android.app.Activity

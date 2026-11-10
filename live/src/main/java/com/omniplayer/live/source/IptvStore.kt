@@ -1,24 +1,11 @@
 package com.omniplayer.live
+
+import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
-
-data class IptvSource(val name: String, val url: String)
-data class IptvChannel(
-    val name: String,
-    val url: String,
-    val group: String,
-    val logo: String,
-    val id: String,
-    val legacyId: String = ""
-)
-data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
-
-object IptvSession {
-    @Volatile var channels: List<IptvChannel> = emptyList()
-}
 
 object IptvStore {
     const val DEFAULT_URL = "https://testingcf.jsdelivr.net/gh/liao-zc/iptv-live@main/IPTV_ALL.m3u"
@@ -45,7 +32,7 @@ object IptvStore {
         buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
             val channel = row.toChannel()
             if (channel.url.startsWith("http://") || channel.url.startsWith("https://")) add(IptvWatch(channel, row.optLong("watchedAt")))
-        } }.sortedByDescending { it.watchedAt }
+        } }.sortedByDescending { it.watchedAt }.distinctBy { it.channel.id }
     }.getOrDefault(emptyList()) }
 
     fun recordWatch(context: Context, channel: IptvChannel) {
@@ -181,9 +168,10 @@ object IptvStore {
             if (!temporary.renameTo(cacheFile)) temporary.copyTo(cacheFile, overwrite = true)
             prefs.edit().remove(key).apply()
         }
-        buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { add(it.toChannel()) } }
+        buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { add(it.toChannel()) } }.distinctBy { it.id }
     }.getOrDefault(emptyList()) }
 
+    @Synchronized
     fun savePlaylist(context: Context, url: String, channels: List<IptvChannel>) {
         ensureLegacyPlaylistCacheMigrated(context)
         if (url.isBlank() || channels.isEmpty()) return
@@ -200,8 +188,8 @@ object IptvStore {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(FAVORITE_ROWS, "[]"))
         buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
             val url = row.optString("url")
-            if (url.startsWith("http://") || url.startsWith("https://")) add(IptvChannel(row.optString("name"), url, row.optString("group", "其他"), row.optString("logo"), row.optString("id"), row.optString("legacyId")))
-        } }
+            if (url.startsWith("http://") || url.startsWith("https://")) add(row.toChannel())
+        } }.distinctBy { it.id }
     }.getOrDefault(emptyList()) }
 
     fun favorites(context: Context): Set<String> { ensureLegacyPlaylistCacheMigrated(context); return runCatching {
@@ -240,35 +228,20 @@ object IptvStore {
         prefs.edit().putString(FAVORITE_ROWS, rows.toString()).putString("favorites", ids.toString()).apply()
     }
 
-    fun parseM3u(text: String, sourceName: String): List<IptvChannel> {
-        val out = mutableListOf<IptvChannel>()
-        var title = ""
-        var group = "其他"
-        var logo = ""
-        var id = ""
-        text.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { line ->
-            if (line.startsWith("#EXTINF", true)) {
-                title = line.substringAfter(',', "").trim().ifBlank { "未命名频道" }
-                group = attr(line, "group-title").ifBlank { "其他" }
-                logo = attr(line, "tvg-logo")
-                id = attr(line, "tvg-id")
-            } else if (!line.startsWith('#') && (line.startsWith("http://", true) || line.startsWith("https://", true))) {
-                require(out.size < MAX_CHANNELS) { "直播源频道超过 $MAX_CHANNELS 个，已停止解析以避免设备内存耗尽" }
-                val channelName = title.ifBlank { line.substringAfterLast('/').substringBefore('?').ifBlank { "未命名频道" } }
-                val digest = MessageDigest.getInstance("SHA-256").digest("${id.ifBlank { channelName }}\u0000$line".toByteArray(Charsets.UTF_8))
-                val key = digest.take(12).joinToString("") { "%02x".format(it) }
-                out.add(IptvChannel(channelName, line, group, logo, key, id))
-                title = ""; group = "其他"; logo = ""; id = ""
-            }
-        }
-        return out
-    }
-
-    private fun attr(line: String, key: String): String {
-        val regex = Regex("(?:^|\\s)${Regex.escape(key)}=\\\"([^\\\"]*)\\\"", RegexOption.IGNORE_CASE)
-        return regex.find(line)?.groupValues?.getOrNull(1).orEmpty()
-    }
+    fun parseM3u(text: String, @Suppress("UNUSED_PARAMETER") sourceName: String): List<IptvChannel> = IptvM3uParser.parse(text)
 
     private fun IptvChannel.toJson() = JSONObject().put("id", id).put("legacyId", legacyId).put("name", name).put("url", url).put("group", group).put("logo", logo)
-    private fun JSONObject.toChannel() = IptvChannel(optString("name"), optString("url"), optString("group", "其他"), optString("logo"), optString("id"), optString("legacyId"))
+
+    private fun JSONObject.toChannel(): IptvChannel {
+        val name = optString("name")
+        val url = optString("url")
+        return IptvChannel(
+            name,
+            url,
+            optString("group", "其他"),
+            optString("logo"),
+            optString("id").ifBlank { IptvChannelIdentity.stableId("", name, url) },
+            optString("legacyId")
+        )
+    }
 }

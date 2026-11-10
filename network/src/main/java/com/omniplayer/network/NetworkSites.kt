@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.content.Context
 import android.net.Uri
 import com.omniplayer.core.SettingsStore
@@ -7,18 +9,6 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-
-data class NetworkSite(
-    val id: String,
-    val name: String,
-    val homepage: String,
-    val searchTemplate: String,
-    val enabled: Boolean = true
-) {
-    fun searchUrl(query: String): String = searchTemplate.replace(
-        "{query}", Uri.encode(query).replace("+", "%20")
-    )
-}
 
 object NetworkSites {
     val defaults = listOf(

@@ -1,4 +1,6 @@
 package com.omniplayer.magnet
+
+import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.net.Uri
 import androidx.media3.datasource.DataSpec

@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.net.Uri
 import android.os.Bundle
 import android.content.pm.ActivityInfo
@@ -234,13 +236,23 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                     episodeSwitching = true
                                                     val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
                                                         ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
-                                                    val media = selectedSite?.let {
-                                                        runCatching { withContext(kotlinx.coroutines.Dispatchers.IO) { NetworkCatalog.resolveEpisodeMedia(it, episode) } }.getOrDefault("")
-                                                    }.orEmpty()
-                                                    if (media.isBlank()) {
+                                                    val resolved = selectedSite?.let {
+                                                        runCatching {
+                                                            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                                NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
+                                                            }
+                                                        }.getOrNull()
+                                                    }
+                                                    if (resolved is ResolvedMedia.WebPage) {
+                                                        startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
+                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
+                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl))
+                                                    } else if (resolved == null) {
                                                         vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
                                                         vipPrompt = true
                                                     } else {
+                                                        val media = resolved.url
                                                         val episodeTitle = "$title - ${episode.title}"
                                                         player.setMediaItem(MediaItem.fromUri(media))
                                                         player.prepare()

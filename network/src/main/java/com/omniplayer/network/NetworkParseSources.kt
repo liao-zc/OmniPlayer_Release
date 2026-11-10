@@ -1,0 +1,160 @@
+package com.omniplayer.network
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.net.URLEncoder
+
+enum class ParseKind { CLOUD, JSON_API, WEB_PAGE }
+
+data class NetworkParseSource(
+    val id: String,
+    val name: String,
+    val kind: ParseKind,
+    val endpoint: String,
+    val enabled: Boolean = true
+) {
+    fun pageUrl(target: String): String = endpoint.replace("{url}", URLEncoder.encode(target, "UTF-8"))
+
+    fun apiUrl(title: String, episode: String): String = endpoint
+        .replace("{title}", URLEncoder.encode(title, "UTF-8"))
+        .replace("{episode}", URLEncoder.encode(episode, "UTF-8"))
+}
+
+object NetworkParseSources {
+    /** 与油猴脚本 video_vip 的 videoParseList 完全一致的 8 个内置解析源。 */
+    val defaults: List<NetworkParseSource> = listOf(
+        NetworkParseSource("cloud-wsyzy", "无损云解析", ParseKind.CLOUD, NetworkCloudLibrary.SITE),
+        NetworkParseSource("jx-aibox", "臻享解析", ParseKind.WEB_PAGE, "https://aibox.eu.org/?url={url}"),
+        NetworkParseSource("jx-lxyy", "LX解析", ParseKind.WEB_PAGE, "https://jx.lxyy.club/index.php?url={url}"),
+        NetworkParseSource("jx-qige", "七哥解析", ParseKind.WEB_PAGE, "https://jx.202617.xyz/tv.php?url={url}"),
+        NetworkParseSource("jx-txnq", "TXNQ解析", ParseKind.WEB_PAGE, "https://bfq.txnp.cn/player?url={url}"),
+        NetworkParseSource("jx-789", "789解析", ParseKind.WEB_PAGE, "https://jiexi.789jiexi.com/?url={url}"),
+        NetworkParseSource("jx-bingdou", "冰豆解析", ParseKind.WEB_PAGE, "https://bd.jx.cn/?url={url}"),
+        NetworkParseSource("jx-qilin", "麒麟解析", ParseKind.WEB_PAGE, "https://free.maccms.xyz/?url={url}")
+    )
+
+    fun load(context: Context): List<NetworkParseSource> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return defaults
+        val saved = runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val row = array.optJSONObject(index) ?: return@mapNotNull null
+                val kind = runCatching { ParseKind.valueOf(row.optString("kind")) }.getOrDefault(ParseKind.WEB_PAGE)
+                NetworkParseSource(row.optString("id"), row.optString("name"), kind, row.optString("endpoint"), row.optBoolean("enabled", true))
+                    .takeIf {
+                        it.id.isNotBlank() && it.name.isNotBlank() &&
+                            (it.endpoint.startsWith("http://", true) || it.endpoint.startsWith("https://", true))
+                    }
+            }
+        }.getOrNull() ?: return defaults
+        if (saved.isEmpty()) return defaults
+        // 老版本已保存过解析源时补入内置的「无损云解析」（对应脚本的一次性索引迁移）。
+        return if (saved.any { it.kind == ParseKind.CLOUD }) saved
+        else listOf(defaults.first()) + saved
+    }
+
+    fun save(context: Context, sources: List<NetworkParseSource>) {
+        val array = JSONArray()
+        sources.forEach { source ->
+            array.put(
+                JSONObject().put("id", source.id).put("name", source.name).put("kind", source.kind.name)
+                    .put("endpoint", source.endpoint).put("enabled", source.enabled)
+            )
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+    }
+
+    fun enabled(context: Context): List<NetworkParseSource> = load(context).filter { it.enabled }
+
+    fun selected(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
+        return enabled(context).firstOrNull { it.id == saved }?.id ?: enabled(context).firstOrNull()?.id.orEmpty()
+    }
+
+    fun select(context: Context, id: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
+    }
+
+    fun nextId(): String = "parse-${System.currentTimeMillis()}"
+
+    /** 批量导入解析源；支持 JSON 数组或每行“名称|类型|地址”。返回新增数量。 */
+    fun importFromText(context: Context, text: String): Int {
+        val imported = parseImported(text)
+        if (imported.isEmpty()) return 0
+        val current = load(context)
+        val merged = (current + imported).distinctBy { it.endpoint.trim().trimEnd('&') }
+        save(context, merged)
+        if (selected(context).isBlank()) merged.firstOrNull()?.let { select(context, it.id) }
+        return merged.size - current.size
+    }
+
+    internal fun parseImported(text: String): List<NetworkParseSource> {
+        val raw = text.trim()
+        if (raw.isBlank()) return emptyList()
+        if (raw.startsWith("[")) return parseImportedJson(raw)
+        val base = System.nanoTime()
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapIndexedNotNull { index, line ->
+                val parts = line.split('|', '\t').map { it.trim() }.filter { it.isNotEmpty() }
+                if (parts.size != 2 && parts.size < 3) return@mapIndexedNotNull null
+                val name = parts[0]
+                val hint = if (parts.size >= 3) parts[1] else ""
+                val endpoint = normalizeEndpoint(if (parts.size >= 3) parts[2] else parts[1])
+                buildSource("import-$base-$index", name, hint, endpoint, true)
+            }
+            .distinctBy { it.endpoint }
+    }
+
+    private fun parseImportedJson(raw: String): List<NetworkParseSource> {
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val base = System.nanoTime()
+        return (0 until array.length()).mapNotNull { index ->
+            val row = array.optJSONObject(index) ?: return@mapNotNull null
+            val endpoint = normalizeEndpoint(
+                row.optString("endpoint").ifBlank { row.optString("url").ifBlank { row.optString("api") } }
+            )
+            buildSource(
+                "import-$base-$index",
+                row.optString("name"),
+                row.optString("kind"),
+                endpoint,
+                row.optBoolean("enabled", true)
+            )
+        }.distinctBy { it.endpoint }
+    }
+
+    private fun buildSource(id: String, name: String, hint: String, endpoint: String, enabled: Boolean): NetworkParseSource? {
+        if (endpoint.isBlank()) return null
+        val kind = when {
+            hint.contains("json", true) || hint.contains("api", true) || hint.contains("库") -> ParseKind.JSON_API
+            hint.contains("web", true) || hint.contains("页") -> ParseKind.WEB_PAGE
+            endpoint.contains("{title}") || endpoint.contains("{episode}") -> ParseKind.JSON_API
+            else -> ParseKind.WEB_PAGE
+        }
+        if (kind == ParseKind.JSON_API && !endpoint.contains("{title}") && !endpoint.contains("{episode}")) return null
+        if (kind == ParseKind.WEB_PAGE && !endpoint.contains("{url}")) return null
+        return NetworkParseSource(id, name.ifBlank { hostOf(endpoint) }, kind, endpoint, enabled)
+    }
+
+    private fun normalizeEndpoint(value: String): String {
+        val trimmed = value.trim()
+        if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) return ""
+        return when {
+            trimmed.contains("{url}") || trimmed.contains("{title}") || trimmed.contains("{episode}") -> trimmed
+            trimmed.contains("?url=") || trimmed.endsWith("url=") -> trimmed.trimEnd('&') + "{url}"
+            else -> trimmed
+        }
+    }
+
+    private fun hostOf(endpoint: String): String =
+        runCatching { URI(endpoint.replace("{url}", "").replace("{title}", "").replace("{episode}", "")).host }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "解析源"
+
+    private const val PREFS = "network-parse-sources"
+    private const val KEY = "sources"
+    private const val KEY_SELECTED = "selected"
+}

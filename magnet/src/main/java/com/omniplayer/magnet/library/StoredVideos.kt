@@ -1,4 +1,6 @@
 package com.omniplayer.magnet
+
+import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.content.Context
 

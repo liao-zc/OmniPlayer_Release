@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationItem
 import com.omniplayer.core.ui.OmniNavigationIcons

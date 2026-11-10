@@ -1,8 +1,11 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import com.omniplayer.core.ui.OmniActionButton
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
+import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniManagedEntryCard
 
 import android.content.Intent
@@ -14,6 +17,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,8 +49,18 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var showFolderChooser by remember { mutableStateOf(false) }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
+                var parseSources by remember { mutableStateOf(NetworkParseSources.load(this@NetworkSettingsActivity)) }
+                var editingParse by remember { mutableStateOf<NetworkParseSource?>(null) }
+                var addingParse by remember { mutableStateOf(false) }
+                var showDefaultParse by remember { mutableStateOf(false) }
+                var showImportParse by remember { mutableStateOf(false) }
+                var importText by remember { mutableStateOf("") }
+                var selectedParse by remember { mutableStateOf(NetworkParseSources.selected(this@NetworkSettingsActivity)) }
+                var scriptConfig by remember { mutableStateOf(NetworkScriptConfig.load(this@NetworkSettingsActivity)) }
+                var scriptUrl by remember { mutableStateOf(scriptConfig.remoteUrl) }
+                var showScriptFileChooser by remember { mutableStateOf(false) }
                 BackHandler(enabled = showDirectoryPickerPrompt) { showDirectoryPickerPrompt = false }
-                BackHandler(enabled = !showFolderChooser && !showDirectoryPickerPrompt) { finish() }
+                BackHandler(enabled = !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { finish() }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
@@ -56,6 +70,82 @@ class NetworkSettingsActivity : ComponentActivity() {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(sites, key = { it.id }) { site ->
                             OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
+                        }
+                        item(key = "network-script-config") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                                Text("脚本配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (scriptConfig.useLocalFile) "当前使用手机中的脚本文件" else "当前使用网络脚本",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(scriptConfig.displayValue, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                OutlinedTextField(
+                                    value = scriptUrl,
+                                    onValueChange = { scriptUrl = it },
+                                    label = { Text("脚本地址") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OmniActionButton(
+                                    onClick = {
+                                        runCatching { NetworkScriptConfig.saveRemote(this@NetworkSettingsActivity, scriptUrl) }
+                                            .onSuccess {
+                                                scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
+                                                message = "已保存并使用网络脚本"
+                                            }
+                                            .onFailure { message = it.localizedMessage ?: "脚本地址无效" }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("保存并使用网络脚本") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OmniActionButton(
+                                        onClick = { showScriptFileChooser = true },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("从手机选择脚本文件") }
+                                    OmniActionButton(
+                                        onClick = {
+                                            NetworkScriptConfig.useDefault(this@NetworkSettingsActivity)
+                                            scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
+                                            scriptUrl = scriptConfig.remoteUrl
+                                            message = "已恢复默认脚本地址"
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("恢复默认") }
+                                }
+                            }
+                        }
+                        item(key = "parse-header") {
+                            Text("解析源", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+                        }
+                        items(parseSources, key = { "parse-${it.id}" }) { source ->
+                            val mark = if (source.id == selectedParse) "\uff08\u9ed8\u8ba4\uff09" else ""
+                            val kindName = when (source.kind) {
+                                ParseKind.CLOUD -> "\u4e91\u7aef\u76f4\u8fde"
+                                ParseKind.WEB_PAGE -> "\u89e3\u6790\u9875"
+                                ParseKind.JSON_API -> "\u8d44\u6e90\u5e93"
+                            }
+                            OmniManagedEntryCard(
+                                title = source.name + mark,
+                                subtitle = (if (source.enabled) "" else "\u5df2\u505c\u7528 \u00b7 ") + kindName + " \u00b7 " + source.endpoint,
+                                onEdit = {
+                                    if (source.kind == ParseKind.CLOUD) message = "\u65e0\u635f\u4e91\u89e3\u6790\u4e3a\u5185\u7f6e\u4e91\u7aef\u76f4\u8fde\uff0c\u65e0\u9700\u914d\u7f6e\u5730\u5740"
+                                    else editingParse = source
+                                }
+                            )
+                        }
+                        item(key = "parse-actions") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (parseSources.isEmpty()) {
+                                    Text(
+                                        "\u5c1a\u672a\u914d\u7f6e\u89e3\u6790\u6e90\uff1a\u5f53\u524d\u4ec5\u4f7f\u7528\u7ad9\u70b9\u516c\u5f00\u76f4\u94fe\u3002\u53ef\u70b9\u51fb\u201c\u6279\u91cf\u5bfc\u5165\u89e3\u6790\u6e90\u201d\u7c98\u8d34\u811a\u672c\u4e2d\u7684\u63a5\u53e3\u5217\u8868\u3002",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                OmniActionButton(onClick = { addingParse = true }, modifier = Modifier.fillMaxWidth()) { Text("\u6dfb\u52a0\u89e3\u6790\u6e90") }
+                                OmniActionButton(onClick = { importText = ""; showImportParse = true }, modifier = Modifier.fillMaxWidth()) { Text("\u6279\u91cf\u5bfc\u5165\u89e3\u6790\u6e90") }
+                                OmniActionButton(onClick = { showDefaultParse = true }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u9ed8\u8ba4\u89e3\u6790\u6e90") }
+                            }
                         }
                     }
                     OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }
@@ -106,6 +196,99 @@ class NetworkSettingsActivity : ComponentActivity() {
                             .onFailure { message = "\u76ee\u5f55\u4e0d\u53ef\u7528\uff1a${it.localizedMessage}" }
                     }
                 )
+                if (showScriptFileChooser) DeviceFileBrowserDialog(
+                    title = "选择网络播放脚本",
+                    extensions = setOf("js"),
+                    initialDirectory = java.io.File(folderRoot),
+                    navigationRoot = java.io.File(folderRoot),
+                    onDismiss = { showScriptFileChooser = false },
+                    onSelected = { file ->
+                        runCatching {
+                            require(file.length() in 1..(2L * 1024 * 1024)) { "脚本文件为空或超过 2 MB" }
+                            NetworkScriptConfig.saveLocal(this@NetworkSettingsActivity, file)
+                        }.onSuccess {
+                            scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
+                            showScriptFileChooser = false
+                            message = "已导入并使用本地脚本文件"
+                        }.onFailure { message = it.localizedMessage ?: "脚本导入失败" }
+                    }
+                )
+                if (addingParse || editingParse != null) {
+                    val originalParse = editingParse
+                    ParseSourceEditorDialog(
+                        initial = originalParse,
+                        onDismiss = { addingParse = false; editingParse = null },
+                        onSave = { name, kind, endpoint, enabled ->
+                            runCatching {
+                                require(name.isNotBlank()) { "名称不能为空" }
+                                require(endpoint.startsWith("https://") || endpoint.startsWith("http://")) { "地址必须是 http 或 https" }
+                                require(if (kind == ParseKind.WEB_PAGE) endpoint.contains("{url}") else endpoint.contains("{title}")) {
+                                    if (kind == ParseKind.WEB_PAGE) "解析页地址需要包含 {url}" else "资源库地址需要包含 {title}"
+                                }
+                                val updated = NetworkParseSource(originalParse?.id ?: NetworkParseSources.nextId(), name.trim(), kind, endpoint.trim(), enabled)
+                                parseSources = if (originalParse == null) parseSources + updated
+                                else parseSources.map { if (it.id == originalParse.id) updated else it }
+                                NetworkParseSources.save(this@NetworkSettingsActivity, parseSources)
+                                if (selectedParse.isBlank()) {
+                                    NetworkParseSources.select(this@NetworkSettingsActivity, updated.id)
+                                    selectedParse = updated.id
+                                }
+                                message = "已保存"
+                                addingParse = false; editingParse = null
+                            }.onFailure { message = it.message ?: "保存失败" }
+                        }
+                    )
+                }
+                if (showImportParse) {
+                    AlertDialog(
+                        onDismissRequest = { showImportParse = false },
+                        title = { Text("批量导入解析源") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("每行一个：名称|类型|地址（类型可填 web 或 api，也可省略自动识别）。也支持粘贴 JSON 数组。", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(
+                                    importText,
+                                    { importText = it },
+                                    label = { Text("解析源列表") },
+                                    placeholder = { Text("虾米解析|web|https://example.com/jx/?url=\n资源库|api|https://example.com/api?title={title}&episode={episode}") },
+                                    minLines = 6
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val added = NetworkParseSources.importFromText(this@NetworkSettingsActivity, importText)
+                                parseSources = NetworkParseSources.load(this@NetworkSettingsActivity)
+                                selectedParse = NetworkParseSources.selected(this@NetworkSettingsActivity)
+                                message = if (added > 0) "已导入 $added 个解析源（重复地址自动跳过）" else "没有识别到可用的解析源，请检查格式或地址占位符"
+                                if (added > 0) showImportParse = false
+                            }, enabled = importText.isNotBlank()) { Text("导入") }
+                        },
+                        dismissButton = { TextButton(onClick = { showImportParse = false }) { Text("取消") } }
+                    )
+                }
+                if (showDefaultParse) {
+                    AlertDialog(
+                        onDismissRequest = { showDefaultParse = false },
+                        title = { Text("选择默认解析源") },
+                        text = {
+                            Column {
+                                if (parseSources.isEmpty()) Text("还没有解析源，请先添加。")
+                                parseSources.forEach { source ->
+                                    Row(Modifier.fillMaxWidth().clickable {
+                                        NetworkParseSources.select(this@NetworkSettingsActivity, source.id)
+                                        selectedParse = source.id
+                                        showDefaultParse = false
+                                    }, verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(selected = source.id == selectedParse, onClick = null)
+                                        Text(source.name + if (source.enabled) "" else "（已停用）", Modifier.padding(start = 6.dp), maxLines = 1)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { showDefaultParse = false }) { Text("关闭") } }
+                    )
+                }
                 if (adding || editing != null) {
                     val original = editing
                     SiteEditorDialog(
@@ -160,6 +343,44 @@ class NetworkSettingsActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable
+private fun ParseSourceEditorDialog(initial: NetworkParseSource?, onDismiss: () -> Unit, onSave: (String, ParseKind, String, Boolean) -> Unit) {
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var kind by remember(initial) { mutableStateOf(initial?.kind ?: ParseKind.WEB_PAGE) }
+    var endpoint by remember(initial) { mutableStateOf(initial?.endpoint.orEmpty()) }
+    var enabled by remember(initial) { mutableStateOf(initial?.enabled ?: true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "添加解析源" else "编辑解析源") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("类型", style = MaterialTheme.typography.bodyMedium)
+                    RadioButton(selected = kind == ParseKind.WEB_PAGE, onClick = { kind = ParseKind.WEB_PAGE })
+                    Text("解析页")
+                    RadioButton(selected = kind == ParseKind.JSON_API, onClick = { kind = ParseKind.JSON_API })
+                    Text("资源库")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = enabled, onCheckedChange = { enabled = it })
+                    Text("启用该解析源")
+                }
+                OutlinedTextField(
+                    endpoint,
+                    { endpoint = it },
+                    label = { Text(if (kind == ParseKind.WEB_PAGE) "解析页地址（使用 {url}）" else "资源库地址（使用 {title}、{episode}）") },
+                    minLines = 2
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, kind, endpoint, enabled) }, enabled = name.isNotBlank() && endpoint.isNotBlank()) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }
 
 @Composable

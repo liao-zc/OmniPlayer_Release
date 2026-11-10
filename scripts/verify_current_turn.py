@@ -65,6 +65,7 @@ checks={
     "whole parse result favorite is separate, persistent, and reopens in parse mode": all(x in library for x in ('favoriteScope: String = "file"', 'item.optString("favoriteScope", "file")', '"favoriteScope", entry.favoriteScope', "fun addTorrentFavorite", "fun removeTorrentFavorite", "fun isTorrentFavorite")) and 'entry.favoriteScope == "torrent"' in main and 'else "play")' in main and 'Text(if (torrentFavorite) "\u5df2\u6536\u85cf\u89e3\u6790\u7ed3\u679c" else "\u6536\u85cf\u89e3\u6790\u7ed3\u679c")' in player and "torrentParseResultFavoriteIsDistinctAndReopensInParseMode" in read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt"),
 }
 live_store=read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt")
+live_parser=read("live/src/main/java/com/omniplayer/live/source/IptvM3uParser.kt")
 live_activity=read("live/src/main/java/com/omniplayer/live/channels/IptvActivity.kt")
 live_settings=read("live/src/main/java/com/omniplayer/live/settings/IptvSettingsActivity.kt")
 magnet_settings=read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt")
@@ -75,7 +76,7 @@ checks.update({
     "large IPTV playlist cache is file-backed and removed from SharedPreferences": "iptv-playlists" in live_store and "prefs.edit().remove(key).apply()" in live_store and "savePlaylist(context, target.url, parsed)" in live_activity,
     "IPTV fetch, parse and cache failures are caught off the UI thread": "runCatching {" in live_activity and "IptvPlaylistRepository.fetch(target.url)" in live_activity and "IptvStore.parseM3u(body, target.name)" in live_activity and "onFailure { if (request == playlistRequest) error" in live_activity and "IptvStore.cachedPlaylist(context, it.url)" in live_activity,
     "channel connection probes have a shared concurrency limit": "Semaphore(3)" in live_activity and live_activity.count("speedSemaphore.withPermit { measureConnection(channel.url) }") >= 2,
-    "oversized IPTV playlists fail with a clear channel limit": "MAX_CHANNELS = 50_000" in live_store and "\u76f4\u64ad\u6e90\u9891\u9053\u8d85\u8fc7 $MAX_CHANNELS \u4e2a" in live_store,
+    "M3U parsing is isolated and oversized playlists fail with a channel limit": "IptvM3uParser.parse(text)" in live_store and "MAX_CHANNELS = 50_000" in live_parser and r"\u76f4\u64ad\u6e90\u9891\u9053\u8d85\u8fc7 $MAX_CHANNELS" in live_parser,
     "website, IPTV and magnet setting lists share the same management card": "OmniManagedEntryCard" in shared_cards and "OmniManagedEntryCard" in network_settings and "OmniManagedEntryCard" in live_settings and "OmniManagedEntryCard" in magnet_settings,
     "search expiry is ignored while player Activity covers the results": "lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)" in main,
 })

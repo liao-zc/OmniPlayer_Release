@@ -1,19 +1,10 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-
-data class NetworkRecord(
-    val id: String,
-    val title: String,
-    val url: String,
-    val siteName: String,
-    val poster: String = "",
-    val positionMs: Long = 0,
-    val durationMs: Long = 0,
-    val updatedAt: Long = System.currentTimeMillis()
-)
 
 object NetworkLibrary {
     private const val PREFS = "network-player-library"

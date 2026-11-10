@@ -1,5 +1,7 @@
 package com.omniplayer.live
 
+import com.omniplayer.live.model.*
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent

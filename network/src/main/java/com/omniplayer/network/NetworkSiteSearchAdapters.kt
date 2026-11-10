@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup

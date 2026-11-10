@@ -1,0 +1,26 @@
+package com.omniplayer.live.model
+
+data class IptvChannel(
+    val name: String,
+    val url: String,
+    val group: String,
+    val logo: String,
+    val id: String,
+    val legacyId: String = ""
+)
+
+data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
+
+data class IptvSource(val name: String, val url: String)
+
+object IptvSession {
+    @Volatile var channels: List<IptvChannel> = emptyList()
+}
+
+object IptvChannelIdentity {
+    fun stableId(sourceId: String, name: String, url: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("${sourceId.ifBlank { name }}\u0000$url".toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+}

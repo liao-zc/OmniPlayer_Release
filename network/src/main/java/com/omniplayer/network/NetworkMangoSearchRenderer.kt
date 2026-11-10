@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.app.Activity
 import android.graphics.Color
 import android.view.View

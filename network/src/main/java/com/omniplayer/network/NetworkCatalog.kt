@@ -1,22 +1,11 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.net.URI
-
-data class NetworkVideo(
-    val id: String,
-    val title: String,
-    val url: String,
-    val poster: String = "",
-    val description: String = "",
-    val mediaUrl: String = "",
-    val episodeCount: Int = 0,
-    val siteId: String = "",
-    val episodes: List<NetworkEpisode> = emptyList(),
-    val episodeCollectionId: String = ""
-)
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
 object NetworkCatalog {

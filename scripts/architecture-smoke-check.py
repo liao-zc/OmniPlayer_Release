@@ -95,6 +95,33 @@ for module in ("core", "magnet", "live", "network"):
     gradle_file = (root / module / "build.gradle.kts").read_text(encoding="utf-8")
     if 'id("com.android.library")' not in gradle_file:
         raise SystemExit(f":{module} is not configured as an Android library")
+# The three user-facing features depend on shared core contracts, but never on
+# each other's implementation. The app is the sole composition layer.
+feature_names = ("magnet", "live", "network")
+for module in feature_names:
+    gradle_file = (root / module / "build.gradle.kts").read_text(encoding="utf-8")
+    if 'implementation(project(":core"))' not in gradle_file:
+        raise SystemExit(f":{module} must depend on shared :core")
+    for sibling in set(feature_names) - {module}:
+        if f'project(":{sibling}")' in gradle_file:
+            raise SystemExit(f":{module} must not depend on feature :{sibling}")
+    source = "\n".join(p.read_text(encoding="utf-8") for p in (root / module / "src/main/java").rglob("*.kt"))
+    for sibling in set(feature_names) - {module}:
+        if f"com.omniplayer.{sibling}." in source:
+            raise SystemExit(f":{module} source imports implementation details from :{sibling}")
+
+if not (root / "live/src/main/java/com/omniplayer/live/source/IptvM3uParser.kt").is_file():
+    raise SystemExit("Live M3U parsing must remain separate from playlist storage")
+
+domain_models = {
+    "magnet": (root / "magnet/src/main/java/com/omniplayer/magnet/model/TorrentTask.kt", "package com.omniplayer.magnet.model"),
+    "live": (root / "live/src/main/java/com/omniplayer/live/model/IptvModels.kt", "package com.omniplayer.live.model"),
+    "network": (root / "network/src/main/java/com/omniplayer/network/model/NetworkModels.kt", "package com.omniplayer.network.model"),
+}
+for module, (path, package) in domain_models.items():
+    if not path.is_file() or package not in path.read_text(encoding="utf-8"):
+        raise SystemExit(f":{module} domain models are not isolated in their own package")
+
 inspector_gradle = (root / "ui-inspector/build.gradle.kts").read_text(encoding="utf-8")
 if 'implementation(project(":app"))' in inspector_gradle:
     raise SystemExit(":ui-inspector must remain an independent regression app")

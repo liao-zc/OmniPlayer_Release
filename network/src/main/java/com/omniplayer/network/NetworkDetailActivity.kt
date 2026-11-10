@@ -1,11 +1,14 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.*
+
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,14 +16,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,12 +49,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Site detail and episode-selection stage. Only public media URLs are handed to the native player/downloader. */
 class NetworkDetailActivity : ComponentActivity() {
+    private var resolveToken = 0
+    private val cloudChoices = mutableStateOf<List<CloudChoice>>(emptyList())
+    private var choiceResult: CompletableDeferred<CloudChoice?>? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val video = NetworkVideo(
@@ -73,6 +85,7 @@ class NetworkDetailActivity : ComponentActivity() {
                 var detailReload by remember { mutableStateOf(0) }
                 var autoDownloadStarted by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+                val choices by cloudChoices
                 LaunchedEffect(site.id, video.url, detailReload) {
                     loading = true
                     val result = runCatching { withContext(Dispatchers.IO) { NetworkCatalog.fetchDetail(site, video) } }
@@ -143,21 +156,63 @@ class NetworkDetailActivity : ComponentActivity() {
                     }
                     Spacer(Modifier.height(4.dp))
                 }
+                if (choices.isNotEmpty()) {
+                    AlertDialog(
+                        onDismissRequest = { resolveChoice(null) },
+                        title = { Text("\u9009\u62e9\u64ad\u653e\u7ed3\u679c") },
+                        text = {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                choices.forEach { choice ->
+                                    Column(Modifier.fillMaxWidth().clickable { resolveChoice(choice) }.padding(vertical = 8.dp)) {
+                                        Text(choice.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (choice.subtitle.isNotBlank()) {
+                                            Text(choice.subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF607078), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { resolveChoice(null) }) { Text("\u53d6\u6d88") } }
+                    )
+                }
             }
         }
     }
 
     private suspend fun playEpisode(episode: NetworkEpisode, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
+        val token = ++resolveToken
         onBusy(true)
         onMessage("")
         try {
-            val mediaUrl = withContext(Dispatchers.IO) { NetworkCatalog.resolveEpisodeMedia(siteForIntent(), episode) }
-            if (mediaUrl.isBlank()) {
+            val resolved = withContext(Dispatchers.IO) {
+                NetworkMediaResolver.resolve(
+                    this@NetworkDetailActivity,
+                    siteForIntent(),
+                    episode,
+                    intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                ) { chooseCloud(it) }
+            }
+            if (token != resolveToken) return
+            if (resolved == null) {
                 onMessage(if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl))
                     "\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u5b98\u65b9\u5e73\u53f0\u89c2\u770b\u3002"
                     else "\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
                 return
             }
+            if (resolved is ResolvedMedia.WebPage) {
+                if (download) {
+                    onMessage("\u8be5\u7ebf\u8def\u4ec5\u652f\u6301\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u652f\u6301\u4e0b\u8f7d\u3002")
+                    return
+                }
+                val webParent = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                val webTitle = if (episode.title == webParent) webParent else "$webParent - ${episode.title}"
+                startActivity(Intent(this, NetworkWebPlayerActivity::class.java)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, webTitle)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl))
+                return
+            }
+            val mediaUrl = (resolved as ResolvedMedia.Direct).url
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             val title = if (episode.title == parentTitle) parentTitle else "$parentTitle - ${episode.title}"
             val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
@@ -177,7 +232,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteForIntent().name)
-                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, (resolved as ResolvedMedia.Direct).headers["Referer"] ?: episode.pageUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
                     .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
@@ -186,7 +241,28 @@ class NetworkDetailActivity : ComponentActivity() {
         } catch (error: Exception) {
             onMessage(error.localizedMessage ?: "\u89e3\u6790\u64ad\u653e\u5730\u5740\u5931\u8d25")
         } finally {
-            onBusy(false)
+            if (token == resolveToken) onBusy(false)
+        }
+    }
+
+    /** 云端资源库命中多个结果时暂停解析，等待用户在弹窗中选择（对应脚本的 askChoice 面板）。 */
+    private suspend fun chooseCloud(items: List<CloudChoice>): CloudChoice? {
+        val result = CompletableDeferred<CloudChoice?>()
+        withContext(Dispatchers.Main) {
+            choiceResult = result
+            cloudChoices.value = items
+        }
+        return result.await()
+    }
+
+    private fun resolveChoice(choice: CloudChoice?) {
+        val result = choiceResult ?: return
+        choiceResult = null
+        cloudChoices.value = emptyList()
+        if (choice == null) {
+            result.completeExceptionally(IllegalStateException("\u5df2\u53d6\u6d88\u9009\u62e9\u64ad\u653e\u7ed3\u679c"))
+        } else {
+            result.complete(choice)
         }
     }
 
