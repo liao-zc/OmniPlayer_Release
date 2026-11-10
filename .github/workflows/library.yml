@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_live_site_acceptance:
+        description: Leave external website acceptance pending when this runner has no route to provider sites
+        required: false
+        type: boolean
+        default: false
       upload_ci_artifacts:
         description: Upload CI screenshots and reports as a GitHub artifact
         required: false
@@ -164,6 +169,8 @@ jobs:
         id: build_local
         if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
         run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
@@ -237,6 +244,9 @@ jobs:
       - name: Record known live-site acceptance failure
         if: ${{ inputs.publish_after_site_acceptance_failure }}
         run: echo 'Release requested with a known live-site playback acceptance failure. The Android 15 run found 112 non-VIP episodes without public media URLs and 1 resolved URL failed first-frame playback. This release does not mark per-episode playback as passed.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record live-site acceptance unavailable from this runner
+        if: ${{ inputs.skip_live_site_acceptance && !inputs.local_ci_passed }}
+        run: echo 'External provider checks were excluded because this runner cannot reach the provider domains. The 45 website search/detail/episode comparisons and Bilibili live-season acceptance remain pending; this run does not claim them as passed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Publish validated APK to GitHub Releases
         if: ${{ inputs.publish_release && success() }}
         env:
