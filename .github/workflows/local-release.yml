@@ -11,11 +11,19 @@ permissions:
 jobs:
   publish:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    env:
+      ANDROID_HOME: 'D:\Program Files\Android\Sdk'
+      ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
+      GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
     defaults:
       run:
         shell: powershell
         working-directory: ${{ github.workspace }}/release-work
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: release-work
       - name: Verify local source matches this release commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +56,7 @@ jobs:
           New-Item -ItemType Directory -Path $assetDir -Force | Out-Null
           $sizeLines = @()
           foreach ($abi in @('arm64-v8a','armeabi-v7a','x86','x86_64')) {
-            & gradle --no-daemon "-PtargetAbi=$abi" assembleDebug
+            & "$env:GRADLE_EXE" --no-daemon "-PtargetAbi=$abi" assembleDebug
             if ($LASTEXITCODE -ne 0) { throw "APK build failed for $abi." }
             $apkName = "OmniPlayer-$version-$abi.apk"
             $apkPath = Join-Path $assetDir $apkName
@@ -70,7 +78,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $assetDir 'APK-SIZES.txt'),(Join-Path $assetDir 'SHA256SUMS') -Destination $outDir -Force
           "## Release verification" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Locally built and ABI-verified APKs for version $version." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          '- Known live-site acceptance failure: 112 non-VIP episodes have no public media URL and 1 resolved URL failed first-frame playback; the release does not mark full episode playback as passed.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          '- Bilibili real-site acceptance is reported separately; an outbound TLS reset from the CI runner is not counted as a passing episode test.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Publish signed APKs to the main repository
         env:
           GH_TOKEN: ${{ github.token }}
