@@ -3,6 +3,7 @@ param(
     [switch]$StartOnly
 )
 $ErrorActionPreference = 'Stop'
+$env:GIT_AUTO_PULL_POST_CHECKOUT = '1'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $gitBashDirectory = Join-Path $env:ProgramFiles 'Git\bin'
 if (Test-Path -LiteralPath (Join-Path $gitBashDirectory 'bash.exe')) { $env:PATH = "$gitBashDirectory;$env:PATH" }
