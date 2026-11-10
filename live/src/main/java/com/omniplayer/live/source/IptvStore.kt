@@ -1,6 +1,7 @@
 package com.omniplayer.live
 
 import com.omniplayer.live.model.*
+import com.omniplayer.live.source.IptvM3uParser
 import com.omniplayer.core.*
 import android.content.Context
 import org.json.JSONArray
