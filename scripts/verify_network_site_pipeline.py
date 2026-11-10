@@ -39,11 +39,11 @@ assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
 assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
-assert "fetchIqiyiEpisodes" in catalog and "episodeCollectionId" in catalog
-assert '"mango" -> runCatching { NetworkSiteSearchAdapters.fetchMangoEpisodes(video) }' in catalog
-assert '"tencent" -> runCatching { NetworkSiteSearchAdapters.fetchTencentEpisodes(video) }' in catalog
-assert '"bilibili" -> runCatching { NetworkSiteSearchAdapters.fetchBilibiliEpisodes(video) }' in catalog
-assert "fetchYoukuEpisodes" in catalog and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
+assert "fetchIqiyiEpisodes" in search_adapters and "episodeCollectionId" in catalog
+assert '"mango" to ProviderAdapter(::mango, ::fetchMangoEpisodes)' in search_adapters
+assert '"tencent" to ProviderAdapter(::tencent, ::fetchTencentEpisodes' in search_adapters
+assert '"bilibili" to ProviderAdapter(::bilibili, ::fetchBilibiliEpisodes' in search_adapters
+assert "fetchYoukuEpisodes" in search_adapters and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
 assert "parseYoukuEpisodeScript" in search_adapters and "parseYoukuEpisodeHydration" in search_adapters
 assert "resolveYoukuPublicMedia" in search_adapters and "parseYoukuUpsMedia" in search_adapters
 assert "resolveBilibiliPublicMedia" in search_adapters and "parseBilibiliPublicMedia" in search_adapters

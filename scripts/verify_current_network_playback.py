@@ -23,7 +23,11 @@ checks = {
     "Bilibili search exposes av collection episode count from title": "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in tests and "$title" in adapter,
     "Bilibili navigation labels are filtered": all(s in adapter for s in (r"\u66f4\u591a", r"\u5168\u90e8", r"\u5c55\u5f00", r"\u67e5\u770b\u5168\u90e8", r"\u4e0b\u4e00\u9875", r"\u4e0a\u4e00\u9875")) and "bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes" in tests,
     "season parser includes nested episode sections": "bilibiliSeasonEpisodeRows" in adapter and "bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows" in tests,
-    "episode URL resolver feeds Media3 inside the app": "resolveBilibiliPublicMedia(episode)" in catalog and "NetworkCatalog.resolveEpisodeMedia(it, episode)" in player and "player.setMediaItem(MediaItem.fromUri(media))" in player,
+    "episode URL resolver feeds Media3 inside the app": (
+        "NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)" in catalog
+        and "NetworkCatalog.resolveEpisodeMedia(siteForIntent(), episode)" in read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
+        and "player.setMediaItem(MediaItem.fromUri(uri))" in player
+    ),
     "Media3 player uses rotation-aware TextureView": 'app:surface_type="texture_view"' in layout and "RESIZE_MODE_FIT" in player,
     "live acceptance fails instead of skipping when Bilibili is unreachable": "assumeTrue" not in live and "Bilibili API is unreachable" in live,
     "live acceptance asks Media3 to render a non-VIP episode": "onRenderedFirstFrame" in live and "val resolved = playableEpisodes.map" in live,
