@@ -1,6 +1,7 @@
 .gradle/
 .kotlin/
 .idea/
+.vscode/
 local.properties
 **/build/
 .DS_Store
