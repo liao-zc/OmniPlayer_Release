@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.network.model.NetworkRecord
+
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle

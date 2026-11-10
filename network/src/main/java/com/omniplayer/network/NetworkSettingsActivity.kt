@@ -74,6 +74,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                         items(sites, key = { it.id }) { site ->
                             OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
                         }
+                        }
                         if (showScriptParseSettings) {
                         item(key = "network-script-config") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
