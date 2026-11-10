@@ -42,7 +42,7 @@ checks = {
     "selecting another unfinished file resumes the torrent session":
         "if (!task.complete && !task.paused && !task.queued) resumeEngine(task)" in tasks,
     "player page has one compact cache coverage line and no duplicate title heading":
-        "R.id.player_cache_coverage" in player and "coverage, f.size" in player
+        "CacheCoverageView(context)" in player and "view.submit(coverage" in player
         and "LinearProgressIndicator" not in inline_file_card
         and "Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge)" not in player,
     "resource status card is compact and uses retry/diagnostic actions without another bar":

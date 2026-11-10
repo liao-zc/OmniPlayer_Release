@@ -7,7 +7,8 @@ import java.io.File
 data class NetworkScriptSource(
     val remoteUrl: String,
     val localFilePath: String,
-    val useLocalFile: Boolean
+    val useLocalFile: Boolean,
+    val desktopUserAgent: Boolean
 ) {
     val displayValue: String
         get() = if (useLocalFile) localFilePath else remoteUrl
@@ -20,14 +21,22 @@ object NetworkScriptConfig {
     private const val KEY_URL = "remote-url"
     private const val KEY_LOCAL_FILE = "local-file"
     private const val KEY_USE_LOCAL = "use-local-file"
+    private const val KEY_DESKTOP_UA = "desktop-user-agent"
 
     fun load(context: Context): NetworkScriptSource {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return NetworkScriptSource(
             remoteUrl = prefs.getString(KEY_URL, DEFAULT_URL)?.takeIf(String::isNotBlank) ?: DEFAULT_URL,
             localFilePath = prefs.getString(KEY_LOCAL_FILE, "").orEmpty(),
-            useLocalFile = prefs.getBoolean(KEY_USE_LOCAL, false)
+            useLocalFile = prefs.getBoolean(KEY_USE_LOCAL, false),
+            desktopUserAgent = prefs.getBoolean(KEY_DESKTOP_UA, false)
         )
+    }
+
+    fun saveDesktopUserAgent(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_DESKTOP_UA, enabled)
+            .apply()
     }
 
     fun saveRemote(context: Context, url: String) {

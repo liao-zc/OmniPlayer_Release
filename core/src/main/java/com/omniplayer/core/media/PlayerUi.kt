@@ -189,17 +189,30 @@ fun PlayerGestureLayer(
                 PlaybackGestureAction.PLAY -> "继续播放"
                 PlaybackGestureAction.NONE -> ""
             }
+            val icon = when (action) {
+                PlaybackGestureAction.REWIND -> Icons.Default.FastRewind
+                PlaybackGestureAction.FORWARD -> Icons.Default.FastForward
+                PlaybackGestureAction.PAUSE -> Icons.Default.Pause
+                PlaybackGestureAction.PLAY -> Icons.Default.PlayArrow
+                PlaybackGestureAction.NONE -> Icons.Default.PlayArrow
+            }
             Surface(
                 color = Color(0xD920252B),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.align(Alignment.Center)
             ) {
-                Text(
-                    "$label ${formatPlaybackTime(position)}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
-                )
+                ) {
+                    Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(56.dp))
+                    Text(
+                        "$label ${formatPlaybackTime(position)}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
             }
         }
     }

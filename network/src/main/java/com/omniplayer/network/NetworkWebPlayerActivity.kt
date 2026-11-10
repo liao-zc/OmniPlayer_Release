@@ -27,11 +27,12 @@ import org.json.JSONArray
 class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: WebView
-    private var scriptCode: String? = null
-    private var injectedUrl: String? = null
+    private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
     private lateinit var status: TextView
+    private lateinit var diagnostic: TextView
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
@@ -51,6 +52,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
+        val scriptSource = NetworkScriptConfig.load(this)
+        val userAgent = if (scriptSource.desktopUserAgent) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -62,7 +65,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             settings.allowContentAccess = false
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.setSupportMultipleWindows(false)
-            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
+            settings.userAgentString = userAgent
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(MediaCandidateBridge(), "OmniMediaResolver")
@@ -78,11 +81,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    injectScript(url)
+                    runtime?.injectCurrentPage()
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                    consoleMessage ?: return false
+                    runtime?.reportConsole(
+                        consoleMessage.message().orEmpty(),
+                        consoleMessage.lineNumber(),
+                        consoleMessage.sourceId().orEmpty(),
+                        consoleMessage.messageLevel().ordinal
+                    )
+                    return true
+                }
+
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     callback?.onCustomViewHidden()
                     status.text = "已拦截网页内播放器，正在提取地址并切换到内置播放器…"
@@ -96,6 +110,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        runtime = NetworkUserScriptRuntime(
+            context = this,
+            webView = webView,
+            scope = lifecycleScope,
+            onStatus = ::showDiagnostic,
+            onMedia = ::openNativePlayer
+        ).also { it.install() }
         status = TextView(this).apply {
             text = "正在提取视频地址；成功后将使用 App 内置播放器播放"
             textSize = 13f
@@ -113,17 +134,34 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 rightMargin = 12
             }
         )
+        diagnostic = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xFFB0BEC5.toInt())
+            setBackgroundColor(0xCC000000.toInt())
+            setPadding(12, 6, 12, 6)
+            visibility = View.GONE
+        }
+        root.addView(
+            diagnostic,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = 86
+                leftMargin = 12
+                rightMargin = 12
+            }
+        )
         setContentView(root)
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
         lifecycleScope.launch {
-            scriptCode = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
-            if (scriptCode != null) {
-                injectScript(webView.url.orEmpty())
+            val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
+            if (code != null) {
+                runtime?.start(code, scriptSource.displayValue.ifBlank { "default" })
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 scanHandler.post(scanRunnable)
             } else {
                 status.text = "脚本加载失败，无法提取播放地址；返回后可使用内置解析"
+                showDiagnostic("脚本加载失败，已回退到内置解析")
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -133,12 +171,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         })
     }
 
-    private fun injectScript(url: String?) {
-        val code = scriptCode ?: return
-        val target = url.orEmpty()
-        if (target.isBlank() || target == injectedUrl) return
-        injectedUrl = target
-        webView.evaluateJavascript(code, null)
+    private fun showDiagnostic(message: String) {
+        if (!::diagnostic.isInitialized) return
+        diagnostic.text = message
+        diagnostic.visibility = View.VISIBLE
+        diagnosticHandler.removeCallbacksAndMessages(null)
+        diagnosticHandler.postDelayed({
+            if (::diagnostic.isInitialized) diagnostic.visibility = View.GONE
+        }, 8000L)
     }
 
     private inner class MediaCandidateBridge {
@@ -194,6 +234,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         scanHandler.removeCallbacksAndMessages(null)
+        diagnosticHandler.removeCallbacksAndMessages(null)
+        runtime?.release()
         runCatching {
             root.removeView(webView)
             webView.stopLoading()
@@ -212,6 +254,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         const val EXTRA_POSTER = "network-web-poster"
         const val EXTRA_EPISODES = "network-web-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-web-current-episode-id"
+
+        private const val MOBILE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){

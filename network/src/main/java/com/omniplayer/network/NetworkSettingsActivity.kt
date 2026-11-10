@@ -58,6 +58,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var selectedParse by remember { mutableStateOf(NetworkParseSources.selected(this@NetworkSettingsActivity)) }
                 var scriptConfig by remember { mutableStateOf(NetworkScriptConfig.load(this@NetworkSettingsActivity)) }
                 var scriptUrl by remember { mutableStateOf(scriptConfig.remoteUrl) }
+                var desktopUserAgent by remember { mutableStateOf(scriptConfig.desktopUserAgent) }
                 var showScriptFileChooser by remember { mutableStateOf(false) }
                 var showScriptParseSettings by remember { mutableStateOf(false) }
                 BackHandler(enabled = showDirectoryPickerPrompt) { showDirectoryPickerPrompt = false }
@@ -89,6 +90,28 @@ class NetworkSettingsActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("\u684c\u9762\u7248 UA", style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "\u90e8\u5206\u811a\u672c\u57fa\u4e8e\u684c\u9762\u9875\u9762\u7ed3\u6784\u7f16\u5199\uff0c\u5f00\u542f\u540e\u7f51\u9875\u64ad\u653e\u5668\u4f1a\u4f7f\u7528\u684c\u9762\u6d4f\u89c8\u5668\u6807\u8bc6\u3002",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = desktopUserAgent,
+                                        onCheckedChange = {
+                                            desktopUserAgent = it
+                                            NetworkScriptConfig.saveDesktopUserAgent(this@NetworkSettingsActivity, it)
+                                            scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
+                                            message = if (it) "\u5df2\u5f00\u542f\u684c\u9762\u7248 UA" else "\u5df2\u5173\u95ed\u684c\u9762\u7248 UA"
+                                        }
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = scriptUrl,
                                     onValueChange = { scriptUrl = it },

@@ -13,7 +13,7 @@ checks = {
     "magnet settings UI checks its readable Chinese controls": all(value in settings_tests for value in ("磁播设置", "存储位置", "选择下载文件夹", "保存磁播设置")),
     "legacy av lookup tries official web and Android view APIs": all(value in adapter for value in ("bilibiliViewRequestUrls", "x/web-interface/view/detail?aid=", "x/v2/view?aid=")),
     "wrapped Android View response is covered by a unit test": "unwrapBilibiliViewData" in adapter and "bilibiliLegacyAvViewFallsBackToPublicAndroidMetadataShape" in network_tests,
-    "network acceptance runs on a hosted Android emulator with outbound site access": "runs-on: ubuntu-latest" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow,
+    "network acceptance uses the configured Windows API 35 emulator runner": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "Run Bilibili acceptance on API 35 emulator" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow,
     "network acceptance runs app instrumentation tests": ":app:connectedDebugAndroidTest" in workflow,
 }
 
