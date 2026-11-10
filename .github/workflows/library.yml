@@ -37,7 +37,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ github.workspace }}/release-work
+        working-directory: ${{ inputs.local_build && github.workspace || format('{0}/release-work', github.workspace) }}
     steps:
       - uses: actions/checkout@v4
         if: ${{ !inputs.local_build }}
@@ -221,7 +221,7 @@ jobs:
           python3 scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt
           python3 scripts/verify_release_notes.py release-assets/release-notes.txt
           if [ "${{ inputs.local_build }}" = "true" ]; then
-            LOCAL_RELEASE_DIR="$GITHUB_WORKSPACE/release-work/dist/v$VERSION"
+            LOCAL_RELEASE_DIR="$GITHUB_WORKSPACE/dist/v$VERSION"
             mkdir -p "$LOCAL_RELEASE_DIR"
             cp release-assets/OmniPlayer-*.apk release-assets/SHA256SUMS release-assets/APK-SIZES.txt "$LOCAL_RELEASE_DIR/"
             echo "Locally built APKs retained in $LOCAL_RELEASE_DIR." >> "$GITHUB_STEP_SUMMARY"
