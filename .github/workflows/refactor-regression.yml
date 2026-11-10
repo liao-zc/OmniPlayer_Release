@@ -66,7 +66,7 @@ jobs:
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
           $avd = (& $emulator -list-avds | Select-Object -First 1).Trim()
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
-          $arguments = "-avd $avd -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $arguments = "-avd $avd -memory 2048 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
           try {
             & $adb wait-for-device
