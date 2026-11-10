@@ -96,7 +96,7 @@ try {
     }
 }
 Write-Host 'LOCAL FULL CI PASSED.'
-if (-not $PublishRelease) { return }
+if (-not $PublishRelease) { exit 0 }
 $versionLine = Select-String -Path app/build.gradle.kts -Pattern 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
 if (-not $versionLine) { throw 'Could not determine the app version.' }
 $version = [regex]::Match($versionLine.Line,'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
