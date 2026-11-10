@@ -42,10 +42,9 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ inputs.local_build && github.workspace || format('{0}/release-work', github.workspace) }}
+        working-directory: ${{ format('{0}/release-work', github.workspace) }}
     steps:
       - uses: actions/checkout@v4
-        if: ${{ !inputs.local_build }}
         with:
           fetch-depth: 0
           path: release-work
