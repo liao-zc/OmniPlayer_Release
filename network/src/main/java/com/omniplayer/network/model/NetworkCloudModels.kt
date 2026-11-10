@@ -4,7 +4,7 @@ package com.omniplayer.network.model
 data class CloudChoice(val id: String, val name: String, val subtitle: String)
 
 internal data class CloudWork(val id: String, val name: String, val score: Int = 0)
-internal data class CloudEpisode(val name: String, val url: String)
+data class CloudEpisode(val name: String, val url: String)
 internal data class CloudRecord(
     val id: String,
     val year: String,

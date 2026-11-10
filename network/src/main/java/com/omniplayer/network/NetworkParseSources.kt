@@ -107,6 +107,7 @@ object NetworkParseSources {
                 buildSource("import-$base-$index", name, hint, endpoint, true)
             }
             .distinctBy { it.endpoint }
+            .toList()
     }
 
     private fun parseImportedJson(raw: String): List<NetworkParseSource> {

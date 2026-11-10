@@ -251,7 +251,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                     } else if (resolved == null) {
                                                         vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
                                                         vipPrompt = true
-                                                    } else {
+                                                    } else if (resolved is ResolvedMedia.Direct) {
                                                         val media = resolved.url
                                                         val episodeTitle = "$title - ${episode.title}"
                                                         player.setMediaItem(MediaItem.fromUri(media))
@@ -261,11 +261,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                         currentTitle = episodeTitle
                                                         activeMediaUrl = media
                                                         trackedMediaUrl = media
-                                                        intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
+                                                        this@NetworkPlayerActivity.intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
                                                         position = 0L
                                                         duration = 0L
-                                                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
                                                     }
                                                     episodeSwitching = false
                                                 }
