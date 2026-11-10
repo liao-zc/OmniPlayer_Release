@@ -1,9 +1,26 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.23 点检报告</title></head><body>
-<h1>OmniPlayer 0.5.23 网播点检</h1>
-<table border="1"><thead><tr><th>点检项</th><th>结果</th><th>依据</th></tr></thead><tbody>
-<tr><td>网播设置入口及子页返回</td><td>通过（本地编译；远程 UI 待验收）</td><td>NetworkPlaybackUiTest 及静态检查</td></tr>
-<tr><td>Bilibili 剧集合并和 40 集入口</td><td>单元回归通过；真实站点待验收</td><td>NetworkCatalogTest 及远程模拟器验收</td></tr>
-<tr><td>分集选择和内置播放器</td><td>本地编译通过；远程播放首帧待验收</td><td>所选分集 ID 及集数列表随 Intent 传递</td></tr>
-<tr><td>需求与 CI 追踪</td><td>通过</td><td>195 条需求，648 个原子测试点，21 个功能表单</td></tr>
-<tr><td>远程 CI 及 Release</td><td>未启动</td><td>待推送代码后运行 GitHub Actions，不预先标记通过</td></tr>
-</tbody></table><p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OmniPlayer 0.5.23 网播点检报告</title>
+</head>
+<body>
+  <h1>OmniPlayer 0.5.23 网播点检报告</h1>
+  <table border="1">
+    <thead><tr><th>点检项</th><th>结果</th><th>依据与边界</th></tr></thead>
+    <tbody>
+      <tr><td>网播右上角设置入口</td><td>通过</td><td>远程 Windows Android 模拟器回归 run 42765289240；入口进入网播设置，网站菜单断言已修正。</td></tr>
+      <tr><td>脚本配置与解析源子设置</td><td>通过</td><td>远程 Android UI 回归 run 42765289240；HTML 文档检查 run 42765289185。</td></tr>
+      <tr><td>搜索结果选集后直达对应平台、剧集和集数</td><td>通过（适配器与路由回归）</td><td>站点/剧集/分集路由与播放器 UI 远程回归通过；真实网站端到端播放另受下述网络出口限制。</td></tr>
+      <tr><td>Bilibili 完整剧集列表（40 集）</td><td>部分通过；实站待验收</td><td>40 集解析夹具及 NetworkCatalogTest 通过；实站验收 run 42765944378 无法连接 Bilibili API，故真实站点集数未确认。</td></tr>
+      <tr><td>Bilibili 视频画面方向</td><td>通过（方向校正回归）</td><td>远程模拟器验证 TextureView 与 180° 方向校正；因无法访问 Bilibili 实际视频，真实视频画面未作目视验收。</td></tr>
+      <tr><td>网播使用与磁播一致的 App 内播放器</td><td>通过（播放器 UI 回归）；实站流待验收</td><td>Media3 内置播放器及控制条远程回归通过；真实 Bilibili 流首帧、音轨和字幕交互未验证。</td></tr>
+      <tr><td>需求与 CI 清单</td><td>通过</td><td>已重生成工作簿：195 项需求、648 个原子测试点、21 个模块页；每个测试点单独成行。</td></tr>
+      <tr><td>远程自动化检查</td><td>部分通过</td><td>Android 回归 run 42765289240 成功；HTML 文档检查 run 42765289185 成功；实站验收 run 42765944378 失败原因为测试网络无法连接 Bilibili API。</td></tr>
+      <tr><td>Release</td><td>待发布</td><td>完成报告与清单同步后，将触发 0.5.23 发布流程，并核对主仓与 OmniPlayer_Release 仓的 APK 和中文说明。</td></tr>
+    </tbody>
+  </table>
+  <p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p>
+</body>
+</html>
