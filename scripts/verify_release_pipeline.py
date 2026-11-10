@@ -45,6 +45,7 @@ checks = {
     "self-hosted Windows CI boots Android 15 and runs the same complete local suite": "Start local Android 15 emulator on Windows runner" in workflow and "OmniApi35" in workflow and "scripts/run_local_full_ci.ps1" in workflow and "scripts/run_android_regressions.sh" in runner,
     "Linux-only fixture and emulator setup is skipped on the Windows runner": "if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}" in workflow and "sudo apt-get install" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow,
     "Windows CI stops its emulator before building release APK variants": "Stop local Android emulator after Windows regression tests" in workflow and workflow.index("Stop local Android emulator after Windows regression tests") < workflow.index("Publish validated APK to GitHub Releases"),
+    "full CI cleanup ignores an already-removed adb reverse rule without returning failure": "try { & adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }" in runner and "$LASTEXITCODE = 0" in runner,
 }
 
 for name, passed in checks.items():

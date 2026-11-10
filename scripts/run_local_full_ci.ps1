@@ -84,7 +84,10 @@ try {
     if ($oldFastUi) { $env:FMP_FAST_UI = $oldFastUi } else { Remove-Item Env:FMP_FAST_UI -ErrorAction SilentlyContinue }
     if ($oldSkipLiveSiteAcceptance) { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = $oldSkipLiveSiteAcceptance } else { Remove-Item Env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE -ErrorAction SilentlyContinue }
     Remove-Item Env:OMNI_NETWORK_TEST_PROXY_PORT -ErrorAction SilentlyContinue
-    & adb reverse --remove tcp:18888 | Out-Null
+    try { & adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
+    # The rule is optional and may already be absent; keep that cleanup result
+    # from leaking as the PowerShell script's final native exit code.
+    $LASTEXITCODE = 0
     foreach ($process in $fixtureProcesses) { if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } }
     foreach ($fixture in $temporaryFixtures) { if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Force } }
     $generatedFormatData = Join-Path $root 'format-data'
