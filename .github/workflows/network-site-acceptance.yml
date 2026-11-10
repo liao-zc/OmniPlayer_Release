@@ -5,35 +5,52 @@ permissions:
   contents: read
 jobs:
   bilibili-episodes:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
     timeout-minutes: 45
+    env:
+      ANDROID_HOME: 'D:\Program Files\Android\Sdk'
+      ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
+      GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
-      - uses: android-actions/setup-android@v3
-        with: {packages: platform-tools}
-      - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.9'}
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile app and run unit tests
-        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
-      - name: Enable KVM
+      - name: Check Android SDK and emulator
+        shell: powershell
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          emulator-boot-timeout: 600
-          disable-animations: true
-          script: gradle --no-daemon '-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest' :app:connectedDebugAndroidTest
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
+          if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
+          if (-not (Test-Path "$env:ANDROID_HOME\platform-tools\adb.exe")) { throw 'ADB is missing.' }
+          if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
+          python scripts/check_repository.py
+      - name: Compile app and run unit tests
+        shell: powershell
+        run: '& "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest'
+      - name: Run Bilibili acceptance on API 35 emulator
+        shell: powershell
+        run: |
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $avd = (& $emulator -list-avds | Select-Object -First 1).Trim()
+          if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
+          $arguments = "-avd $avd -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
+          try {
+            & $adb wait-for-device
+            $deadline = (Get-Date).AddMinutes(10)
+            do {
+              Start-Sleep -Seconds 3
+              $boot = (& $adb shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+            } while ($boot -ne '1' -and (Get-Date) -lt $deadline)
+            if ($boot -ne '1') { throw 'Android emulator did not finish booting within 10 minutes.' }
+            & $adb shell settings put global window_animation_scale 0
+            & $adb shell settings put global transition_animation_scale 0
+            & $adb shell settings put global animator_duration_scale 0
+            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest" :app:connectedDebugAndroidTest
+            if ($LASTEXITCODE -ne 0) { throw 'Bilibili network playback acceptance failed.' }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
