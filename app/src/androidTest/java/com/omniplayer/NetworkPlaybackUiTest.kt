@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkSites
 import com.omniplayer.network.NetworkPlayerActivity
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,6 +26,7 @@ class NetworkPlaybackUiTest {
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/rotation-check.mp4")
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Rotation check")
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "bilibili")
             .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
@@ -32,6 +34,7 @@ class NetworkPlaybackUiTest {
                 val playerView = findPlayerView(activity.window.decorView)
                 assertNotNull("Episode playback opens the app's native PlayerView", playerView)
                 assertTrue("TextureView applies encoded video rotation metadata", playerView!!.videoSurfaceView is TextureView)
+                assertEquals("Bilibili inverted frames are corrected inside the in-app player", 180f, playerView.videoSurfaceView?.rotation ?: 0f, 0f)
                 val statusBarId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
                 if (statusBarId != 0) {
                     val statusBarHeight = activity.resources.getDimensionPixelSize(statusBarId)
@@ -87,7 +90,7 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
             ui.waitForIdle(500, 5000)
             ui.waitForIdle(250, 3000)
-            assertNull("Network settings are not duplicated in the website selector", findNode(ui.rootInActiveWindow, "\u7f51\u64ad\u8bbe\u7f6e"))
+            assertNull("Network settings are not duplicated in the website selector", findTextNode(ui.rootInActiveWindow, "\u7f51\u64ad\u8bbe\u7f6e"))
             val selectedSiteLabel = "✓ ${NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name}"
             assertNotNull("Website selector exposes configured websites", awaitNode(ui, selectedSiteLabel))
             clickNode(ui, "\u817e\u8baf\u89c6\u9891")
@@ -151,6 +154,13 @@ class NetworkPlaybackUiTest {
         }
         if (matches(node.text) || matches(node.contentDescription)) return node
         for (index in 0 until node.childCount) findNode(node.getChild(index), label)?.let { return it }
+        return null
+    }
+
+    private fun findTextNode(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.text?.toString()?.substringBefore(",")?.trim() == label) return node
+        for (index in 0 until node.childCount) findTextNode(node.getChild(index), label)?.let { return it }
         return null
     }
 
