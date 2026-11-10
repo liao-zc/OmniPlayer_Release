@@ -4,8 +4,8 @@ import com.omniplayer.magnet.model.*
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.omniplayer.magnet.TaskFile
-import com.omniplayer.magnet.TorrentTask
+import com.omniplayer.magnet.model.TaskFile
+import com.omniplayer.magnet.model.TorrentTask
 import com.omniplayer.magnet.TorrentTasks
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

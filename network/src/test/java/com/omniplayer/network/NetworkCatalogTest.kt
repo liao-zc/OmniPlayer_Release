@@ -408,6 +408,17 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", episodes.last().pageUrl)
     }
 
+    @Test fun bilibiliEpisodeIdIsNotMistakenForItsOrdinalWhenResolvingTheSelectedEpisode() {
+        assertEquals(40, NetworkCloudLibrary.currentEpisodeNumber(
+            "https://www.bilibili.com/bangumi/play/ep123456789",
+            "少年包青天第40集"
+        ))
+        assertEquals(6, NetworkCloudLibrary.currentEpisodeNumber(
+            "https://www.bilibili.com/video/BV1example/?p=6",
+            "少年包青天第6集"
+        ))
+    }
+
     @Test fun bilibiliLegacyAvViewFallsBackToPublicAndroidMetadataShape() {
         val urls = NetworkSiteSearchAdapters.bilibiliViewRequestUrls(null, "117369326274203")
         assertEquals(3, urls.size)
@@ -451,6 +462,21 @@ class NetworkCatalogTest {
         assertEquals(40, hydrated.size)
         assertEquals("https://www.bilibili.com/video/BVepisode40/?p=1", hydrated.last().pageUrl)
         assertEquals("第40集", hydrated.last().title)
+    }
+
+    @Test fun bilibiliHydrationCombinesPreviewAndCompletePublicEndpointLists() {
+        val preview = (1..5).map { number ->
+            NetworkEpisode("preview-$number", "第${number}集", "https://www.bilibili.com/bangumi/play/ep$number")
+        }
+        val full = (1..40).map { number ->
+            NetworkEpisode("full-$number", "第${number}集", "https://www.bilibili.com/bangumi/play/ep$number")
+        }
+
+        val merged = NetworkSiteSearchAdapters.mergeBilibiliEpisodeLists(listOf(preview, full))
+
+        assertEquals(40, merged.size)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep40", merged.last().pageUrl)
+        assertEquals("第1集", merged.first().title)
     }
 
     @Test fun bilibiliSearchReadsNestedMediaSeasonMetadataAndFiltersNavigationRows() {

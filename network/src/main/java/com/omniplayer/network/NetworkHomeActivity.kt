@@ -107,9 +107,9 @@ class NetworkHomeActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
                         Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF263238), modifier = Modifier.weight(1f), maxLines = 1)
                         IconButton(
-                            onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) },
-                            modifier = Modifier.semantics { contentDescription = "\u78c1\u64ad\u8bbe\u7f6e" }
-                        ) { Icon(Icons.Default.Settings, "\u78c1\u64ad\u8bbe\u7f6e", tint = Color(0xFF263238)) }
+                            onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) },
+                            modifier = Modifier.semantics { contentDescription = "\u7f51\u64ad\u8bbe\u7f6e" }
+                        ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = Color(0xFF263238)) }
                     }
                     Row(Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(

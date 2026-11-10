@@ -46,6 +46,28 @@ class NetworkPlaybackUiTest {
         }
     }
 
+    @Test fun networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val ui = instrumentation.uiAutomation
+        val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
+        try {
+            clickNode(ui, "\u7f51\u64ad\u8bbe\u7f6e")
+            assertNotNull("Network settings heading is visible", awaitNode(ui, "\u7f51\u64ad\u8bbe\u7f6e"))
+            assertNotNull("Website management is visible on the parent settings page", awaitNode(ui, "\u89c6\u9891\u7f51\u7ad9"))
+            clickNode(ui, "\u6253\u5f00\u811a\u672c\u4e0e\u89e3\u6790\u8bbe\u7f6e")
+            assertNotNull("Script and parser subpage heading is visible", awaitNode(ui, "\u811a\u672c\u4e0e\u89e3\u6790\u8bbe\u7f6e"))
+            assertNotNull("Script configuration is on the subpage", awaitNode(ui, "\u811a\u672c\u914d\u7f6e"))
+            assertNotNull("Parser source settings are on the subpage", awaitNode(ui, "\u89e3\u6790\u6e90"))
+            assertNull("Download folder controls stay on the parent settings page", findNode(ui.rootInActiveWindow, "\u4e0b\u8f7d\u4f4d\u7f6e"))
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            ui.waitForIdle(500, 5000)
+            assertNotNull("Back returns one level to Network settings", awaitNode(ui, "\u7f51\u64ad\u8bbe\u7f6e"))
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun networkTabsWorkAndWebsiteSelectorOmitsDuplicateSettingsEntry() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -56,10 +78,10 @@ class NetworkPlaybackUiTest {
             val activeSiteName = NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name
             assertNotNull("Search control is available for the selected website", awaitNode(ui, "搜索${activeSiteName}视频"))
             assertNotNull("Search history action is available", awaitNode(ui, "搜索历史"))
-            assertNotNull("Magnet settings gear is available", awaitNode(ui, "\u78c1\u64ad\u8bbe\u7f6e"))
+            assertNotNull("Network settings gear is available", awaitNode(ui, "\u7f51\u64ad\u8bbe\u7f6e"))
             assertNotNull("Three-dot website selector is available", awaitNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9"))
-            clickNode(ui, "\u78c1\u64ad\u8bbe\u7f6e")
-            assertNotNull("Magnet gear opens Magnet settings", awaitNode(ui, "\u78c1\u64ad\u8bbe\u7f6e"))
+            clickNode(ui, "\u7f51\u64ad\u8bbe\u7f6e")
+            assertNotNull("Network gear opens Network settings", awaitNode(ui, "\u7f51\u64ad\u8bbe\u7f6e"))
             ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             ui.waitForIdle(500, 5000)
             clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")

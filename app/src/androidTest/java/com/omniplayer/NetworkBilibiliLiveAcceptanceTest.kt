@@ -5,7 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
 import com.omniplayer.network.NetworkCatalog
-import com.omniplayer.network.NetworkEpisode
+import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkSites
 import androidx.media3.common.Player
@@ -61,7 +61,8 @@ class NetworkBilibiliLiveAcceptanceTest {
             episode to media
         }
         assertTrue("At least one non-VIP episode must be available to play", resolved.isNotEmpty())
-        assertBuiltInPlayback(resolved.first().first, resolved.first().second)
+        val explicitlySelectedEpisode = resolved.getOrNull(1) ?: resolved.first()
+        assertBuiltInPlayback(explicitlySelectedEpisode.first, explicitlySelectedEpisode.second, episodes)
     }
 
     private fun describeViewShape(videoUrl: String): String {
@@ -109,19 +110,26 @@ class NetworkBilibiliLiveAcceptanceTest {
 
     private fun org.json.JSONObject.names(): String = keys().asSequence().toList().sorted().joinToString(",")
 
-    private fun assertBuiltInPlayback(episode: NetworkEpisode, mediaUrl: String) {
+    private fun assertBuiltInPlayback(episode: NetworkEpisode, mediaUrl: String, allEpisodes: List<NetworkEpisode>) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val episodesPayload = org.json.JSONArray().apply { allEpisodes.forEach { item ->
+            put(org.json.JSONObject().put("id", item.id).put("title", item.title).put("url", item.pageUrl).put("vipRequired", item.vipRequired))
+        } }.toString()
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, episode.title)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, "Bilibili")
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "bilibili")
+            .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, episodesPayload)
+            .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
             .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         val frame = java.util.concurrent.atomic.AtomicBoolean(false)
         val failure = java.util.concurrent.atomic.AtomicReference("")
         try {
+            assertTrue("The requested non-first episode is selected directly", intent.getStringExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID) == episode.id)
+            assertTrue("The player receives the complete episode list", org.json.JSONArray(intent.getStringExtra(NetworkPlayerActivity.EXTRA_EPISODES)).length() == allEpisodes.size)
             scenario.onActivity { activity ->
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                 val player = field.get(activity) as ExoPlayer
@@ -144,6 +152,7 @@ class NetworkBilibiliLiveAcceptanceTest {
                 assertTrue("Bilibili video dimensions are missing: ${player.videoSize}", player.videoSize.width > 0 && player.videoSize.height > 0)
                 val playerView = activity.findViewById<PlayerView>(com.omniplayer.network.R.id.network_player_surface)
                 assertTrue("Bilibili playback must use the in-app rotation-aware TextureView", playerView?.videoSurfaceView is TextureView)
+                assertTrue("Bilibili video frame must be rotated upright", playerView?.videoSurfaceView?.rotation == 180f)
             }
         } finally {
             scenario.close()

@@ -27,6 +27,9 @@ object NetworkMediaResolver {
         parentTitle: String,
         onChoice: (suspend (List<CloudChoice>) -> CloudChoice?)? = null
     ): ResolvedMedia? = withContext(Dispatchers.IO) {
+        if (episode.vipRequired || NetworkCatalog.isVipRequired("${episode.title} ${episode.pageUrl}")) {
+            return@withContext null
+        }
         val official = runCatching { NetworkCatalog.resolveEpisodeMedia(site, episode) }.getOrDefault("")
         if (official.startsWith("https://", true)) {
             return@withContext ResolvedMedia.Direct(
@@ -48,7 +51,7 @@ object NetworkMediaResolver {
                 ParseKind.WEB_PAGE -> {
                     val url = source.pageUrl(episode.pageUrl)
                     if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-                        return@withContext ResolvedMedia.WebPage(url)
+                        extractPublicMedia(url, episode.pageUrl)?.let { return@withContext it }
                     }
                 }
             }
@@ -71,9 +74,28 @@ object NetworkMediaResolver {
         return if (NetworkCloudLibrary.isDirectMedia(target.url)) {
             ResolvedMedia.Direct(target.url, NetworkCloudLibrary.mediaHeaders())
         } else {
-            ResolvedMedia.WebPage(NetworkCloudLibrary.playerPage(target.url))
+            extractPublicMedia(target.url, episode.pageUrl)
         }
     }
+
+    /** Resolve only explicit public media references; never hand a provider page to a browser player. */
+    private fun extractPublicMedia(url: String, referer: String): ResolvedMedia.Direct? = runCatching {
+        val document = Jsoup.connect(url).userAgent(AGENT)
+            .header("Referer", referer)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .timeout(15_000)
+            .get()
+        val candidates = buildList {
+            document.select("video[src], video source[src], source[src], meta[property=og:video], meta[property=og:video:url]").forEach { node ->
+                add(node.absUrl("src").ifBlank { node.absUrl("content") })
+            }
+            val html = document.html().replace("\\/", "/").replace("&amp;", "&")
+            Regex("https?://[^\\s\\\"'<>\\\\]+", RegexOption.IGNORE_CASE).findAll(html).forEach { add(it.value.trimEnd(')', ',', ';')) }
+        }
+        val media = candidates.firstOrNull { NetworkCloudLibrary.isDirectMedia(it) && !NetworkCatalog.isVipRequired(it) }
+            ?: return@runCatching null
+        ResolvedMedia.Direct(media, headers(url))
+    }.getOrNull()
 
     private fun resolveApi(context: Context, source: NetworkParseSource, parentTitle: String, episode: NetworkEpisode): ResolvedMedia.Direct? {
         val url = source.apiUrl(parentTitle, episode.title)

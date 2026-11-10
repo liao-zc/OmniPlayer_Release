@@ -10,8 +10,8 @@ import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.omniplayer.magnet.TaskFile
-import com.omniplayer.magnet.TorrentTask
+import com.omniplayer.magnet.model.TaskFile
+import com.omniplayer.magnet.model.TorrentTask
 import com.omniplayer.magnet.VlcTorrentPlayer
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue

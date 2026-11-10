@@ -5,7 +5,8 @@ import com.omniplayer.live.model.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.live.IptvPlaylistRepository
-import com.omniplayer.live.IptvChannel
+import com.omniplayer.live.model.IptvChannel
+import com.omniplayer.live.model.IptvSource
 import com.omniplayer.live.IptvStore
 import com.omniplayer.live.IptvActivity
 import androidx.test.core.app.ActivityScenario
@@ -95,7 +96,7 @@ class IptvPlaylistParserTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val oldSources = IptvStore.sources(context)
         val oldSelected = IptvStore.selectedSource(context)
-        val sources = (0 until 7).map { index -> com.omniplayer.live.IptvSource("Fixture $index", "https://fixture.example/$index.m3u") }
+        val sources = (0 until 7).map { index -> com.omniplayer.live.model.IptvSource("Fixture $index", "https://fixture.example/$index.m3u") }
         IptvStore.saveSources(context, sources)
         IptvStore.selectSource(context, sources.first().name)
         sources.forEachIndexed { index, source ->

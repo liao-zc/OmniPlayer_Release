@@ -1,10 +1,9 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.22 点检报告</title></head><body>
-<h1>OmniPlayer 0.5.22 点检报告</h1><p>本报告记录三个 feature 的模块拆分、模型与解析职责迁移，以及当前可执行的 CI 验证结果。</p>
-<table border="1"><thead><tr><th>功能点</th><th>检查内容</th><th>结果</th></tr></thead><tbody>
-<tr><td>模块边界</td><td>Gradle 中 app 组合 core、magnet、live、network；feature 之间没有直接依赖。</td><td>通过：架构静态检查。</td></tr>
-<tr><td>磁力模型</td><td>TorrentTask 与 TaskFile 移入 magnet.model，磁力任务仍由 magnet 内部管理。</td><td>通过：源码检查并纳入 App 组合编译。</td></tr>
-<tr><td>直播模型与解析</td><td>频道、来源和观看记录移入 live.model；M3U 解析独立于存储。</td><td>通过：源码检查并纳入 App 组合编译。</td></tr>
-<tr><td>网播模型与职责</td><td>站点、视频、剧集、历史和云解析模型移入 network.model；搜索、目录、解析和播放器职责分开。</td><td>通过：network:testDebugUnitTest 与 App 编译。远端运行 <a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42752288650">42752288650</a>。</td></tr>
-<tr><td>需求与追踪</td><td>Excel 按功能分 sheet，189 项需求、638 条原子测试点、21 个 sheet。</td><td>通过：需求表验证。</td></tr>
-<tr><td>完整 Android CI</td><td>Android instrumentation/UI emulator 全套。</td><td>待验证：GitHub hosted runner 因账户付款或支出上限拒绝启动，不能标记通过。</td></tr>
-</tbody></table><p><a href="https://github.com/liao-zc/OmniPlayer/actions/workflows/library.yml">完整 CI 工作流</a> | <a href="requirements-checklist.html">需求清单</a> | <a href="code-test-traceability.html">代码与测试追踪</a></p></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.23 点检报告</title></head><body>
+<h1>OmniPlayer 0.5.23 网播点检</h1>
+<table border="1"><thead><tr><th>点检项</th><th>结果</th><th>依据</th></tr></thead><tbody>
+<tr><td>网播设置入口及子页返回</td><td>通过（本地编译；远程 UI 待验收）</td><td>NetworkPlaybackUiTest 及静态检查</td></tr>
+<tr><td>Bilibili 剧集合并和 40 集入口</td><td>单元回归通过；真实站点待验收</td><td>NetworkCatalogTest 及远程模拟器验收</td></tr>
+<tr><td>分集选择和内置播放器</td><td>本地编译通过；远程播放首帧待验收</td><td>所选分集 ID 及集数列表随 Intent 传递</td></tr>
+<tr><td>需求与 CI 追踪</td><td>通过</td><td>195 条需求，648 个原子测试点，21 个功能表单</td></tr>
+<tr><td>远程 CI 及 Release</td><td>未启动</td><td>待推送代码后运行 GitHub Actions，不预先标记通过</td></tr>
+</tbody></table><p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p></body></html>

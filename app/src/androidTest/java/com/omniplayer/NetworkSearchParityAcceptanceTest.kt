@@ -5,10 +5,13 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkHomeActivity
-import com.omniplayer.network.NetworkDetail
+import com.omniplayer.network.model.NetworkDetail
+import com.omniplayer.network.model.NetworkVideo
+import com.omniplayer.network.model.NetworkSite
+import com.omniplayer.network.model.*
 import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkCatalog
-import com.omniplayer.network.NetworkEpisode
+import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkSites
 import androidx.media3.common.Player
@@ -45,7 +48,7 @@ class NetworkSearchParityAcceptanceTest {
             var completed = 0
             val pairFailures = mutableListOf<String>()
             val playbackFailures = mutableListOf<String>()
-            val completeEpisodeLists = mutableListOf<Triple<com.omniplayer.network.NetworkSite, com.omniplayer.network.NetworkVideo, NetworkDetail>>()
+            val completeEpisodeLists = mutableListOf<Triple<com.omniplayer.network.model.NetworkSite, com.omniplayer.network.model.NetworkVideo, NetworkDetail>>()
             sites.forEach { site ->
                 queries.forEach { query ->
                     val searchUrl = site.searchUrl(query)
@@ -64,8 +67,8 @@ class NetworkSearchParityAcceptanceTest {
                     assertTrue("${site.name} / $query: each search card maps to an HTTPS detail URL with a title", result.all { it.title.isNotBlank() && it.url.startsWith("https://") })
                     completed++
 
-                    val candidates = relevant.sortedWith(compareByDescending<com.omniplayer.network.NetworkVideo> { it.episodes.size }.thenByDescending { it.episodeCount })
-                    var verified: Pair<com.omniplayer.network.NetworkVideo, NetworkDetail>? = null
+                    val candidates = relevant.sortedWith(compareByDescending<com.omniplayer.network.model.NetworkVideo> { it.episodes.size }.thenByDescending { it.episodeCount })
+                    var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val incompleteSeries = mutableListOf<String>()
                     for (candidate in candidates) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
@@ -134,7 +137,7 @@ class NetworkSearchParityAcceptanceTest {
     private fun assertBuiltInPlayback(
         instrumentation: android.app.Instrumentation,
         context: android.content.Context,
-        site: com.omniplayer.network.NetworkSite,
+        site: com.omniplayer.network.model.NetworkSite,
         episode: NetworkEpisode
     ) {
         val mediaUrl = NetworkCatalog.resolveEpisodeMedia(site, episode)

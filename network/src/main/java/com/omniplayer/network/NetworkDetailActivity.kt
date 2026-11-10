@@ -98,7 +98,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     loading = false
                     if (autoDownload && !autoDownloadStarted && detail?.episodes?.isNotEmpty() == true) {
                         autoDownloadStarted = true
-                        playEpisode(detail!!.episodes.first(), download = true, onBusy = { resolving = it }, onMessage = { message = it })
+                        playEpisode(detail!!.episodes.first(), detail!!.episodes, download = true, onBusy = { resolving = it }, onMessage = { message = it })
                     }
                 }
                 BackHandler { finish() }
@@ -137,10 +137,10 @@ class NetworkDetailActivity : ComponentActivity() {
                                     Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(if (episode.vipRequired) "${episode.title}  VIP" else episode.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, false, { resolving = it }, { message = it }) } }) {
+                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, detail?.episodes.orEmpty(), false, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.PlayArrow, "\u64ad\u653e${episode.title}")
                                             }
-                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, true, { resolving = it }, { message = it }) } }) {
+                                            IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, detail?.episodes.orEmpty(), true, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.Download, "\u4e0b\u8f7d${episode.title}")
                                             }
                                         }
@@ -179,7 +179,7 @@ class NetworkDetailActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun playEpisode(episode: NetworkEpisode, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
+    private suspend fun playEpisode(episode: NetworkEpisode, allEpisodes: List<NetworkEpisode>, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
         val token = ++resolveToken
         onBusy(true)
         onMessage("")
@@ -190,7 +190,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     siteForIntent(),
                     episode,
                     intent.getStringExtra(EXTRA_TITLE).orEmpty()
-                ) { chooseCloud(it) }
+                )
             }
             if (token != resolveToken) return
             if (resolved == null) {
@@ -204,12 +204,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     onMessage("\u8be5\u7ebf\u8def\u4ec5\u652f\u6301\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u652f\u6301\u4e0b\u8f7d\u3002")
                     return
                 }
-                val webParent = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-                val webTitle = if (episode.title == webParent) webParent else "$webParent - ${episode.title}"
-                startActivity(Intent(this, NetworkWebPlayerActivity::class.java)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, webTitle)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl))
+                onMessage("\u89e3\u6790\u9875\u672a\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u516c\u5f00\u89c6\u9891\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u64ad\u653e\u3002")
                 return
             }
             val mediaUrl = (resolved as ResolvedMedia.Direct).url
@@ -235,7 +230,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     .putExtra(NetworkPlayerActivity.EXTRA_REFERER, (resolved as ResolvedMedia.Direct).headers["Referer"] ?: episode.pageUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
-                    .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
+                    .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
                     .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
             }
         } catch (error: Exception) {

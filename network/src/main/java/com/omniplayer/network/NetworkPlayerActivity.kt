@@ -174,6 +174,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     useController = false
                                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    if (siteId == "bilibili") {
+                                        // Some Bilibili transcodes carry an inverted frame orientation while
+                                        // omitting rotation metadata. Correct the video surface only; keep all
+                                        // player controls and episode labels upright.
+                                        videoSurfaceView?.rotation = 180f
+                                    }
                                     this.player = player
                                 }
                             }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
@@ -244,10 +250,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                         }.getOrNull()
                                                     }
                                                     if (resolved is ResolvedMedia.WebPage) {
-                                                        startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
-                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
-                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
-                                                            .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl))
+                                                        vipPromptIsVip = false
+                                                        vipPrompt = true
                                                     } else if (resolved == null) {
                                                         vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
                                                         vipPrompt = true

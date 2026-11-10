@@ -59,18 +59,30 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var scriptConfig by remember { mutableStateOf(NetworkScriptConfig.load(this@NetworkSettingsActivity)) }
                 var scriptUrl by remember { mutableStateOf(scriptConfig.remoteUrl) }
                 var showScriptFileChooser by remember { mutableStateOf(false) }
+                var showScriptParseSettings by remember { mutableStateOf(false) }
                 BackHandler(enabled = showDirectoryPickerPrompt) { showDirectoryPickerPrompt = false }
-                BackHandler(enabled = !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { finish() }
+                BackHandler(enabled = showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { showScriptParseSettings = false }
+                BackHandler(enabled = !showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { finish() }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text("网播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { if (showScriptParseSettings) showScriptParseSettings = false else finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
+                        Text(if (showScriptParseSettings) "脚本与解析设置" else "网播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
-                    Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (!showScriptParseSettings) Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!showScriptParseSettings) {
                         items(sites, key = { it.id }) { site ->
                             OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
                         }
+                        item(key = "network-script-parse-entry") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                Text("\u811a\u672c\u914d\u7f6e\u4e0e\u89e3\u6790\u6e90", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("\u7ba1\u7406\u7f51\u64ad\u811a\u672c\u548c\u89c6\u9891\u89e3\u6790\u6e90", style = MaterialTheme.typography.bodySmall)
+                                OmniActionButton(onClick = { showScriptParseSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("\u6253\u5f00\u811a\u672c\u4e0e\u89e3\u6790\u8bbe\u7f6e") }
+                            }
+                        }
+                        }
+                        if (showScriptParseSettings) {
                         item(key = "network-script-config") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                                 Text("脚本配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -147,14 +159,15 @@ class NetworkSettingsActivity : ComponentActivity() {
                                 OmniActionButton(onClick = { showDefaultParse = true }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u9ed8\u8ba4\u89e3\u6790\u6e90") }
                             }
                         }
+                        }
                     }
-                    OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }
-                    OmniActionButton(onClick = { deleteIds = emptySet(); showDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    if (!showScriptParseSettings) OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }
+                    if (!showScriptParseSettings) OmniActionButton(onClick = { deleteIds = emptySet(); showDelete = true }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("删除视频网站")
                     }
-                    Text("下载位置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                    OmniActionButton(onClick = {
+                    if (!showScriptParseSettings) Text("下载位置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (!showScriptParseSettings) Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    if (!showScriptParseSettings) OmniActionButton(onClick = {
                         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
                             android.widget.Toast.makeText(this@NetworkSettingsActivity, "请允许 OmniPlayer 管理文件后，再次选择下载文件夹。", android.widget.Toast.LENGTH_LONG).show()
                             runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }

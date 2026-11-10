@@ -1,2 +1,15 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.22 网播站点接入</title></head><body>
-<h1>网播站点接入</h1><p>网络播放将站点适配器、搜索、详情目录、媒体解析和播放器分层。已配置网站走各自适配逻辑，自定义网站走通用 HTML 解析。</p><ul><li>站点适配器负责站点搜索结果和剧集列表的提取。</li><li>媒体 resolver 解析公开视频地址，并将可播放媒体交给 Media3。</li><li>用户可在网播设置中配置解析脚本来源；脚本可以使用默认网络地址或通过通用文件选择器导入。</li><li>会员限制、DRM 和需登录内容遵循站点权限，不尝试绕过验证。</li></ul><p><a href="architecture.html">软件架构</a> | <a href="report.html">点检报告</a></p></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.23 网播站点接入</title></head><body>
+<h1>网络播放</h1>
+<p>站点适配器按网站分开处理搜索、剧集和播放地址。</p><p>网络播放使用独立的站点搜索、详情、剧集提取、媒体解析与应用内播放器。</p>
+<h2>本次调整</h2>
+<ul>
+<li>主页右上角设置图标打开网播设置。</li>
+<li>脚本配置与解析源位于网播设置的子页面，并可通过应用内返回回到网站与下载设置。</li>
+<li>选择平台、剧集和分集后，播放器直接打开所选分集，并保留平台、剧集和当前分集信息。</li>
+<li>Bilibili 剧集详情合并公开接口的剧集列表；40 集目标需有第 1 集至第 40 集的独立入口。</li>
+<li>Bilibili 视频在应用内使用 Media3 和 TextureView 播放，修正倒置画面。</li>
+<li>网播共用内置播放器的暂停、跳转、音轨、字幕和全屏交互；控件和集数文字保持正向。</li>
+</ul>
+<h2>权限边界</h2><p>仅解析公开可用的媒体地址。需要登录、会员或 DRM 授权的内容遵循站点权限，不绕过验证；无法获取公开直链时在应用内提示。</p>
+<h2>验收</h2><p>CI 用例 CI-161 至 CI-166。单元测试覆盖 Bilibili 集数合并；Android 模拟器覆盖设置路由、子页返回和应用内播放；远程真实站点测试覆盖少年包青天 40 集及非会员视频首帧。未运行的远程测试不标记为通过。</p>
+<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="report.html">点检报告</a></p></body></html>

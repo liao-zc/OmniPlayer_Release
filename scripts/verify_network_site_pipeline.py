@@ -22,7 +22,7 @@ for profile in re.findall(r'"([a-z0-9]+)" to generic\.copy\((.*?\n        )\)', 
 assert "fun fetchDetail" in catalog and "internal fun parseDetail" in catalog
 assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
-assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkCatalog.resolveEpisodeMedia" in detail
+assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail and "NetworkCatalog.resolveEpisodeMedia(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
 assert "NetworkDetailActivity" in manifest
 assert '".m3u8"' in catalog and '".mpd"' in catalog
@@ -69,7 +69,7 @@ assert "youkuEpisodeTitlesWithChineseEpisodeSuffixesAreKept" in tests
 assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "episode.vipRequired" in detail and "\\u4f1a\\u5458" in detail
 assert ' VIP' in detail and "EXTRA_EPISODES" in detail and "EXTRA_CURRENT_EPISODE_ID" in detail
-assert "intent.getStringExtra(EXTRA_EPISODES).orEmpty()" in detail
+assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
 assert "LazyRow(" in player and "items(episodes" in player and "episode.vipRequired" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
 assert "player.setMediaItem(MediaItem.fromUri(media))" in player and "\u9700\u8981\u4f1a\u5458" in player

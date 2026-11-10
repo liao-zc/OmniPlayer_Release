@@ -29,7 +29,7 @@ checks = {
     ),
     "episodes continue to play through the app's Media3 player": "NetworkPlayerActivity::class.java" in read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt") and "ExoPlayer.Builder" in player,
     "the new requirement and atomic CI case are recorded in the workbook source": "Add-RequirementRow 'N53'" in workbook_source and "Add-CiRow 'CI-160'" in workbook_source,
-    "HTML documentation explains the native port and its VIP boundary": all(token in integration_doc for token in ("站点适配器", "Media3", "VIP", "GPL-3.0")),
+    "HTML documentation explains site rules, native Media3 playback, and access limits": all(token in integration_doc for token in ("\u7ad9\u70b9\u9002\u914d\u5668", "Media3", "DRM", "\u767b\u5f55")),
 }
 
 for name, passed in checks.items():

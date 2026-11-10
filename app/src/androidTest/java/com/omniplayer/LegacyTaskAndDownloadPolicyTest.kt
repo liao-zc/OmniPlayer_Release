@@ -4,7 +4,7 @@ import com.omniplayer.magnet.model.*
 
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UpdateTransferPolicy
-import com.omniplayer.magnet.PersistedTaskPolicy
+import com.omniplayer.magnet.model.PersistedTaskPolicy
 import com.omniplayer.magnet.LibraryStore
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray

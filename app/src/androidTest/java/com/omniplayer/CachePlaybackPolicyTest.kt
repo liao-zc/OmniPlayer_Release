@@ -5,8 +5,8 @@ import com.omniplayer.magnet.model.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.omniplayer.magnet.CachePlaybackPolicy
 import com.omniplayer.magnet.StoredVideos
-import com.omniplayer.magnet.TaskFile
-import com.omniplayer.magnet.TorrentTask
+import com.omniplayer.magnet.model.TaskFile
+import com.omniplayer.magnet.model.TorrentTask
 import com.omniplayer.magnet.LibraryEntry
 import com.omniplayer.magnet.LibraryStore
 import com.omniplayer.magnet.TrackPreferenceStore

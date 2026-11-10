@@ -98,14 +98,15 @@ object NetworkCloudLibrary {
 
     /** Episode number resolution copied from the userscript. */
     internal fun currentEpisodeNumber(pageUrl: String, episodeTitle: String): Int {
-        Regex("[?&](?:ep|episode|p|e|cur)=(\\d{1,5})(?!\\d)", RegexOption.IGNORE_CASE)
+        Regex("[?&](?:episode|p|e|cur)=(\\d{1,5})(?!\\d)", RegexOption.IGNORE_CASE)
             .find(pageUrl)?.let { return it.groupValues[1].toIntOrNull() ?: 0 }
         Regex("/p(\\d{1,5})\\.html", RegexOption.IGNORE_CASE)
             .find(pageUrl)?.let { return it.groupValues[1].toIntOrNull() ?: 0 }
-        Regex("/ep(\\d{1,5})(?!\\d)", RegexOption.IGNORE_CASE)
-            .find(pageUrl)?.let { return it.groupValues[1].toIntOrNull() ?: 0 }
-        Regex("第?\\s*(\\d{1,8})\\s*[集期话]")
-            .find("$episodeTitle $pageUrl")?.let { return it.groupValues[1].toIntOrNull() ?: 0 }
+        Regex("\\u7b2c\\s*(\\d{1,8})\\s*[\\u96c6\\u671f\\u8bdd\\u56de]|(?:episode|ep)\\s*(\\d{1,8})", RegexOption.IGNORE_CASE)
+            .find(episodeTitle)?.let { match ->
+                return match.groupValues.drop(1).firstOrNull(String::isNotBlank)?.toIntOrNull() ?: 0
+            }
+        Regex("\\d{1,8}").find(episodeTitle)?.let { return it.value.toIntOrNull() ?: 0 }
         return 0
     }
 

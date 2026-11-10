@@ -26,8 +26,8 @@ import com.omniplayer.magnet.VlcTorrentPlayer
 import com.omniplayer.magnet.StoredVideos
 import com.omniplayer.magnet.HistoryEntry
 import com.omniplayer.magnet.HistoryStore
-import com.omniplayer.magnet.TaskFile
-import com.omniplayer.magnet.TorrentTask
+import com.omniplayer.magnet.model.TaskFile
+import com.omniplayer.magnet.model.TorrentTask
 import com.omniplayer.magnet.TorrentTasks
 import com.omniplayer.magnet.TorrentHttpStream
 import org.junit.Assert.assertFalse

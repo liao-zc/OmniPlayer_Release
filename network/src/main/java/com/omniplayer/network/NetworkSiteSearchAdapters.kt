@@ -593,11 +593,12 @@ internal object NetworkSiteSearchAdapters {
 
     /** Public Bilibili view metadata exposes every part of a multipart video. */
     internal fun fetchBilibiliEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        var seasonEpisodes = emptyList<NetworkEpisode>()
         val seasonId = Regex("(?:/bangumi/play/ss|/media/md|season_id=|media_id=)(\\d+)", RegexOption.IGNORE_CASE)
             .find(video.url)?.groupValues?.getOrNull(1)
             ?: video.episodeCollectionId.filter(Char::isDigit).takeIf(String::isNotBlank)
         if (seasonId != null) {
-            val seasonPayload = sequenceOf(
+            val seasonPayloads = sequenceOf(
                 "https://api.bilibili.com/pgc/view/web/season?season_id=${enc(seasonId)}",
                 "https://api.bilibili.com/pgc/view/web/season?media_id=${enc(seasonId)}"
             ).mapNotNull { url ->
@@ -605,41 +606,44 @@ internal object NetworkSiteSearchAdapters {
                     .onFailure { android.util.Log.w("NetworkEpisodeBilibiliSeason", "request failed: $url", it) }
                     .getOrNull()
             }
-                .firstOrNull {
+                .filter {
                     it.optInt("code", -1) == 0 &&
                         (it.optJSONObject("result")?.optJSONArray("episodes") != null || it.optJSONObject("data")?.optJSONArray("episodes") != null)
                 }
-            if (seasonPayload != null) {
+                .toList()
+            seasonPayloads.forEach { seasonPayload ->
                 val seasonData = seasonPayload.optJSONObject("result") ?: seasonPayload.optJSONObject("data")
                 seasonData?.optString("season_id")?.takeIf(String::isNotBlank)?.let { bilibiliViewCache["season:$it"] = seasonPayload }
                 parseBilibiliEpisodes(seasonPayload).forEach { episode ->
                     Regex("/ep(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)
                         ?.let { bilibiliViewCache["ep:$it"] = seasonPayload }
                 }
-                val parsed = parseBilibiliEpisodes(seasonPayload)
-                if (parsed.isNotEmpty()) return parsed
-                android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId returned no episode rows")
-            } else {
+            }
+            seasonEpisodes = mergeBilibiliEpisodeLists(seasonPayloads.map { parseBilibiliEpisodes(it) })
+            if (seasonEpisodes.size >= video.episodeCount.coerceAtLeast(1)) return seasonEpisodes
+            if (seasonEpisodes.isEmpty()) {
                 android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId public API returned no usable payload")
             }
         }
         val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
         val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(video.url)?.groupValues?.getOrNull(1)
-        if (bvid == null && aid == null) return emptyList()
+        if (bvid == null && aid == null) return seasonEpisodes
 
         // Search can return an av collection without a BV id. The web view API
         // is intermittently unavailable for those older collection URLs, so
         // retry the same public metadata through the official Android API and
         // the web detail endpoint. No login-only API or signature is used.
-        val payload = bilibiliViewRequestUrls(bvid, aid).asSequence()
+        val payloads = bilibiliViewRequestUrls(bvid, aid).asSequence()
             .mapNotNull { url -> runCatching { getJson(url, "https://www.bilibili.com/") }.getOrNull() }
             .mapNotNull { response ->
                 val parsed = parseBilibiliEpisodes(response, bvid)
                 parsed.takeIf { it.isNotEmpty() }?.let { response to it }
             }
-            .firstOrNull() ?: return emptyList()
+            .toList()
+        val payload = payloads.maxByOrNull { it.second.size }
+        if (payload == null) return seasonEpisodes
         val response = payload.first
-        val episodes = payload.second
+        val episodes = mergeBilibiliEpisodeLists(listOf(seasonEpisodes, payloads.flatMap { it.second }))
         val responseData = response.optJSONObject("data") ?: response.optJSONObject("result")
         val normalizedView = responseData?.let(::unwrapBilibiliViewData)
         val resolvedBvid = normalizedView?.optString("bvid").orEmpty().ifBlank { bvid.orEmpty() }
@@ -651,6 +655,12 @@ internal object NetworkSiteSearchAdapters {
             bvid?.let { bilibiliViewCache[it] = canonical }
         }
         return episodes
+    }
+
+    internal fun mergeBilibiliEpisodeLists(lists: List<List<NetworkEpisode>>): List<NetworkEpisode> {
+        val unique = linkedMapOf<String, NetworkEpisode>()
+        lists.forEach { episodes -> episodes.forEach { unique.putIfAbsent(it.pageUrl.substringBefore('#'), it) } }
+        return unique.values.toList()
     }
 
     internal fun bilibiliViewRequestUrls(bvid: String?, aid: String?): List<String> = buildList {
