@@ -12,36 +12,38 @@ $runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
 $runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
 $repositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT = Join-Path $repositoryRoot 'dist'
-$branch = (& git -C $repositoryRoot branch --show-current).Trim()
-if (-not $branch) { throw 'A named local source branch is required.' }
-$runnerWorkspace = Join-Path $runnerRoot '_work\OmniPlayer\OmniPlayer'
-$releaseCheckout = Join-Path $runnerWorkspace 'release-work'
-$seedCheckout = Join-Path $runnerWorkspace ("release-work-seed-" + (& git -C $repositoryRoot rev-parse --short HEAD).Trim())
-New-Item -ItemType Directory -Path $runnerWorkspace -Force | Out-Null
-$workspaceFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $runnerWorkspace).Path).TrimEnd('\') + '\'
-$seedFull = [IO.Path]::GetFullPath($seedCheckout)
-if (-not $seedFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $seedFull) -notlike 'release-work-seed-*') {
-    throw "Refusing to seed an unexpected local runner path: $seedFull"
-}
-if (Test-Path -LiteralPath $seedCheckout) { Remove-Item -LiteralPath $seedCheckout -Recurse -Force -ErrorAction SilentlyContinue }
-& git clone --shared --branch $branch $repositoryRoot $seedCheckout
-if ($LASTEXITCODE -ne 0) { throw 'Could not seed the local release workspace from the validated source checkout.' }
-if (Test-Path -LiteralPath $releaseCheckout) {
-    $checkoutFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $releaseCheckout).Path)
-    if (-not $checkoutFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $checkoutFull) -ne 'release-work') {
-        throw "Refusing to replace an unexpected local runner path: $checkoutFull"
+if (-not $StartOnly) {
+    $branch = (& git -C $repositoryRoot branch --show-current).Trim()
+    if (-not $branch) { throw 'A named local source branch is required.' }
+    $runnerWorkspace = Join-Path $runnerRoot '_work\OmniPlayer\OmniPlayer'
+    $releaseCheckout = Join-Path $runnerWorkspace 'release-work'
+    $seedCheckout = Join-Path $runnerWorkspace ("release-work-seed-" + (& git -C $repositoryRoot rev-parse --short HEAD).Trim())
+    New-Item -ItemType Directory -Path $runnerWorkspace -Force | Out-Null
+    $workspaceFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $runnerWorkspace).Path).TrimEnd('\') + '\'
+    $seedFull = [IO.Path]::GetFullPath($seedCheckout)
+    if (-not $seedFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $seedFull) -notlike 'release-work-seed-*') {
+        throw "Refusing to seed an unexpected local runner path: $seedFull"
     }
-    # Preserve the stale runner workspace and atomically put the clean seed at
-    # the fixed Actions working-directory path. This avoids recursive deletion
-    # races with Gradle's transient build files on Windows.
-    $staleCheckout = Join-Path $runnerWorkspace ("release-work-stale-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    Move-Item -LiteralPath $checkoutFull -Destination $staleCheckout
+    if (Test-Path -LiteralPath $seedCheckout) { Remove-Item -LiteralPath $seedCheckout -Recurse -Force -ErrorAction SilentlyContinue }
+    & git clone --shared --branch $branch $repositoryRoot $seedCheckout
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed the local release workspace from the validated source checkout.' }
+    if (Test-Path -LiteralPath $releaseCheckout) {
+        $checkoutFull = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $releaseCheckout).Path)
+        if (-not $checkoutFull.StartsWith($workspaceFull,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $checkoutFull) -ne 'release-work') {
+            throw "Refusing to replace an unexpected local runner path: $checkoutFull"
+        }
+        # Preserve the stale runner workspace and atomically put the clean seed at
+        # the fixed Actions working-directory path. This avoids recursive deletion
+        # races with Gradle's transient build files on Windows.
+        $staleCheckout = Join-Path $runnerWorkspace ("release-work-stale-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        Move-Item -LiteralPath $checkoutFull -Destination $staleCheckout
+    }
+    Move-Item -LiteralPath $seedCheckout -Destination $releaseCheckout
 }
-Move-Item -LiteralPath $seedCheckout -Destination $releaseCheckout
 
 function Get-RegisteredRunner {
     $all = & gh api "repos/$repository/actions/runners" --jq '.runners[] | [.name,.status,.busy] | @tsv' 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot query this repository’s self-hosted runners. Check the local GitHub CLI login.' }
+    if ($LASTEXITCODE -ne 0) { throw "Cannot query this repository's self-hosted runners. Check the local GitHub CLI login." }
     $items = $all | Where-Object { $_.StartsWith("$runnerName`t",[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
     if ($items) { return (($items -split "`t")[1..2]) }
     return $null
