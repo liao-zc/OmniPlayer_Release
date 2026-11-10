@@ -9,6 +9,7 @@ main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 search = read("magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt")
 history = read("magnet/src/main/java/com/omniplayer/magnet/library/HistoryStore.kt")
 player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
+shared_player = read("core/src/main/java/com/omniplayer/core/media/PlayerUi.kt")
 live = read("live/src/main/java/com/omniplayer/live/channels/IptvActivity.kt")
 live_player = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
@@ -28,10 +29,10 @@ checks = {
     "search results deduplicate and show magnet links": 'distinctBy { magnetIdentity(it.magnet) }' in search and 'Text(item.magnet' in search,
     "search size sorting exists": '"大小" -> compareBy<MagnetResult> { it.bytes }' in search and '"大小"' in search,
     "search playback and task histories are independently managed": 'val sections = listOf("搜索", "播放", "任务")' in history and 'HistoryStore.clear(c,"下载")' in history and 'Text("复制")' in history and 'HistoryStore.remove(c,recordKind,entry.source)' in history,
-    "previous cached/downloaded file control is connected": 'playPreviousStored()' in player and 'R.id.player_previous).setOnClickListener' in player and all('android:id="@+id/player_previous"' in x for x in layouts),
-    "download ranges overlay the single playback timeline without a second bar": 'Text(CacheCoverage.describe(cacheRanges' not in player and all(x.count("DefaultTimeBar") == 1 and x.count("CacheCoverageView") == 1 for x in layouts) and "R.id.player_cache_coverage" in player and "coverage, f.size" in player and "下载 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒" in player,
-    "seekbar remains active for duration and dragging": 'it.setDuration(duration); it.setPosition(resolvedPosition' in player and 'this@PlayerActivity.player?.seekTo(position)' in player,
-    "fullscreen transition refreshes time and progress controls": 'postDelayed' in player and 'player_duration)?.text = formatTime(duration)' in player,
+    "previous cached/downloaded file control is connected": 'playPreviousStored()' in player and 'onPrev = { playPreviousStored() }' in player and 'if (onPrev != null)' in shared_player and 'Icons.Default.SkipPrevious' in shared_player and all('android:id="@+id/player_previous"' in x for x in layouts),
+    "download ranges overlay the single playback timeline without a second bar": 'Text(CacheCoverage.describe(cacheRanges' not in player and 'timelineOverlay = {' in player and 'CacheCoverageView(context)' in player and 'view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)' in player and shared_player.count('Slider(') == 1 and 'timelineOverlay?.invoke(this)' in shared_player,
+    "seekbar remains active for duration and dragging": 'Slider(' in shared_player and 'enabled = duration > 0L' in shared_player and 'onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview)' in shared_player and 'onSeekTo = { seekWithPriority(active, it) }' in player,
+    "fullscreen transition refreshes time and progress controls": 'rememberPlaybackSnapshot(player)' in shared_player and 'durationMs = player.duration.takeIf { it > 0L } ?: 0L' in shared_player and 'onToggleFullscreen = { changeFullscreen(!fullscreen) }' in player,
     "live stream has one buffering indicator, inline controls and colored connection speed": live_player.count("CircularProgressIndicator(") == 1 and "setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)" in live_player and "receiveSpeedBps" in live_player and "formatNetworkSpeed(receiveSpeedBps)" in live_player and "if (liveStream)" in live_player and "LinearProgressIndicator" not in live_player,
     "live source restores last-successful channels and reloads only after user action": 'DEFAULT_URL = "https://testingcf.jsdelivr.net/gh/liao-zc/iptv-live@main/IPTV_ALL.m3u"' in read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt") and "cachedPlaylist(context" in live and "savePlaylist(context" in live and "LaunchedEffect(selectedSource, sources)" not in live and "loadPlaylist(src)" in live,
     "live channel chooser uses full loaded playlist from favorites": 'IptvSession.channels = channels' in live and 'Text("电视直播", fontWeight = FontWeight.Bold)' in live,

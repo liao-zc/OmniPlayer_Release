@@ -35,6 +35,8 @@ for extension, video, audio in codecs:
         case_id = f"CI-{115 + index}"
     assert f"Add-CiRow '{case_id}'" in workbook, f"Workbook is missing {case_id} for {extension}/{video}/{audio}"
 assert "download_sha256_matches" in playback and "all(row['passed'] for row in rows)" in playback
+assert "visible_fixture_video" in playback and "rendered_pixels" in playback, "Real decode acceptance must verify displayed pixels when LibVLC omits track dimensions"
+assert "?ci='+run_id" in fixture and "urllib.parse.urlsplit(self.path).path" in fixture, "Each fixture run must avoid stale task reuse"
 assert "scripts/video_format_fixture.py" in local_ci and "scripts/verify_video_formats.py" in local_ci
 print("PASS decoder policy retries all unsupported recognized videos")
 print("PASS fallback explicitly disables LibVLC hardware decoding when software decode is requested")

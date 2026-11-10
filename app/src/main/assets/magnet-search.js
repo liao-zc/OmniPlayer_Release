@@ -107,15 +107,18 @@
     return 0;
   }
   function currentPageNumber() {
-    const appPage=new URL(location.href).searchParams.get('__fmp_app_page');
-    if(appPage&&Number.isFinite(parseInt(appPage,10))&&parseInt(appPage,10)>0)return parseInt(appPage,10);
-    const activePage = activeNumericPageNumber(false);
-    if (activePage > 0) return activePage;
+    const appPage=parseInt(window.__fmpAppPage||'',10);
+    if(Number.isFinite(appPage)&&appPage>0)return appPage;
     const params=new URL(location.href).searchParams;
-    for(const key of ['__fmp_app_page','page','p','pg','pageNo','pageNum']){const number=parseInt(params.get(key)||'',10);if(Number.isFinite(number)&&number>0)return number;}
-    return 1;
+    const urlPages=['__fmp_app_page','page','p','pg','pageNo','pageNum']
+      .map(key=>parseInt(params.get(key)||'',10)).filter(number=>Number.isFinite(number)&&number>0);
+    const pathPage=/\/page\/(\d+)/.exec(location.pathname);
+    if(pathPage)urlPages.push(parseInt(pathPage[1],10));
+    return Math.max(1,activeNumericPageNumber(true),...urlPages);
   }
   function sourcePageNumber(){
+    const appPage=parseInt(window.__fmpAppPage||'',10);
+    if(Number.isFinite(appPage)&&appPage>0)return appPage;
     const activePage = activeNumericPageNumber(true);
     if (activePage > 0) return activePage;
     const params=new URL(location.href).searchParams;
@@ -307,6 +310,11 @@
     const next=target===current+1?anchors.find(isNextPageAnchor):null;
     const button=numeric||next;
     if(!button)return false;
+    // The source may update its result list without changing the URL and may
+    // render the active page as a non-anchor node (for example Layui). Keep the
+    // requested app page explicit so empty pages still publish the right page
+    // number and their own next link to the native pager.
+    window.__fmpAppPage=target;
     button.click();
     setTimeout(()=>{if(!window.__fmpStopped){window.__fmpScan();info();}},250);
     return true;

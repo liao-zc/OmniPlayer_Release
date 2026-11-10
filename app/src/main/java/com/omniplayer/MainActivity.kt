@@ -631,7 +631,7 @@ class MainActivity : ComponentActivity() {
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ pageUrl, row -> runOnUiThread {
-                                        if(pageUrl == magnetWebView?.url && !searchNavigationPending && (row.optInt("page").let { it == 0 || it == pageNumber }) && selectedTab=="搜索结果" && !searchComplete) {
+                                        if(pageUrl == magnetWebView?.url && !searchNavigationPending && row.optInt("page") == pageNumber && selectedTab=="搜索结果") {
                                             val link=normalizeMagnetUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }

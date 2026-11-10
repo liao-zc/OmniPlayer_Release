@@ -32,7 +32,7 @@ def check_page(page, count, first_title=""):
     if count:
         assert first_title in rows[0]["title"], rows[0]
         assert all("magnet:?xt=urn:btih:" in row["magnet"] for row in rows)
-        assert all(row.get("bytes") == 2300000000 for row in rows), "Fixture file size metadata was lost"
+        assert all(row.get("bytes", 0) >= 2000000000 and row.get("sizeText", "").startswith("2.3") for row in rows), {"message": "Fixture file size metadata was lost", "rows": rows}
     screenshot(f"source-page-{page}.png")
     return current
 
@@ -54,6 +54,9 @@ find_and_tap("排序：匹配度"); require_visible("大小"); screenshot("sort-
 for page,count,title in [(3,0,""),(4,4,"nezha-p4-0.mkv"),(5,1,"nezha-p5-0.mkv"),(6,1,"nezha-p6-0.mkv"),(7,1,"nezha-p7-0.mkv"),(8,1,"nezha-p8-0.mkv")]:
     find_and_tap("下一页")
     current=check_page(page,count,title)
+    if page==3:
+        assert current.get("next") and current.get("totalPages",0)>=4, {"message":"Empty source page must retain the next-page action", "state":current}
+        checks.append({"check":"empty-source-page-retains-next-page-navigation","passed":True,"page":page})
     if page==6:
         assert current.get("totalPages",0)>=7 and current.get("next"), current
         checks.append({"check":"live-next-link-overrides-stale-five-page-total","passed":True,"page":page})

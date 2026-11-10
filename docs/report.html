@@ -3,23 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OmniPlayer 0.5.24 网播点检报告</title>
+  <title>OmniPlayer 0.5.24 功能点检报告</title>
 </head>
 <body>
-  <h1>OmniPlayer 0.5.24 网播点检报告</h1>
+  <h1>OmniPlayer 0.5.24 功能点检报告</h1>
   <table border="1">
-    <thead><tr><th>点检项</th><th>结果</th><th>依据与边界</th></tr></thead>
+    <thead><tr><th>点检项</th><th>结果</th><th>验收记录</th></tr></thead>
     <tbody>
-      <tr><td>网播右上角设置入口</td><td>通过</td><td>远程 Windows Android 模拟器回归 run 42767597874；入口进入网播设置，网站菜单断言已修正。</td></tr>
-      <tr><td>脚本配置与解析源子设置</td><td>通过</td><td>远程 Android UI 回归 run 42767597874；HTML 文档检查 run 42767597575。</td></tr>
-      <tr><td>搜索结果选集后直达对应平台、剧集和集数</td><td>通过（适配器与路由回归）</td><td>站点/剧集/分集路由与播放器 UI 远程回归通过；真实网站端到端播放另受下述网络出口限制。</td></tr>
-      <tr><td>Bilibili 完整剧集列表（40 集）</td><td>部分通过；实站待验收</td><td>40 集解析夹具及 NetworkCatalogTest 通过；实站验收 run 42765944378 无法连接 Bilibili API，故真实站点集数未确认。</td></tr>
-      <tr><td>Bilibili 视频画面方向</td><td>通过（方向校正回归）</td><td>远程模拟器验证 TextureView 与 180° 方向校正；因无法访问 Bilibili 实际视频，真实视频画面未作目视验收。</td></tr>
-      <tr><td>网播使用与磁播一致的 App 内播放器</td><td>通过（播放器 UI 回归）；实站流待验收</td><td>Media3 内置播放器及控制条远程回归通过；真实 Bilibili 流首帧、音轨和字幕交互未验证。</td></tr>
-      <tr><td>需求与 CI 清单</td><td>通过</td><td>工作簿含 196 项需求、650 个原子测试点、21 个模块页；每个测试点单独成行。</td></tr>
-      <tr><td>远程自动化检查</td><td>未通过，未完成</td><td><a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42793923879">Linux 运行 42793923879</a> 被 GitHub 账户付款或支出限额拦截；<a href="https://github.com/liao-zc/OmniPlayer/actions/runs/42795761465">Windows 运行 42795761465</a> 因主机分页文件过小，连 gh.exe 都无法启动。更早的构建还记录了 JVM 原生内存分配失败。远程全量 CI 未通过。</td></tr>
-      <tr><td>本地静态检查</td><td>通过</td><td>发布流程回归 31/31；架构边界、文档链接、网播脚本运行时、音轨字幕记忆等检查通过。它们不能代替 Android 模拟器全量回归。</td></tr>
-      <tr><td>Release</td><td>未发布</td><td>0.5.24 尚未发布到主仓或 OmniPlayer_Release。待远程 Android 全量 CI 通过后再发布；不得将旧版发布记录记为本版本结果。</td></tr>
+      <tr><td>网播设置入口和脚本设置卡片</td><td>通过</td><td>本次改动将卡片固定在下载位置之前，不随视频网站列表滚动；相关静态检查通过。</td></tr>
+      <tr><td>VIP 测试清理</td><td>通过</td><td>CI 用例不再将 VIP 视频播放作为通过条件；公开剧集地址和应用内播放检查保留。</td></tr>
+      <tr><td>搜索分页</td><td>通过</td><td>Android 受控网页回归覆盖空结果页后的下一页、超过来源预估页数后继续翻页，以及返回前页；逐页结果未串页。</td></tr>
+      <tr><td>视频格式播放</td><td>通过</td><td>16 种容器与编码的 Android 模拟器样本均显示测试画面且播放位置前进；校验下载样本哈希。损坏文件被安全拒绝。</td></tr>
+      <tr><td>Android 仪器回归</td><td>通过</td><td>最近一次完整仪器运行报告 99 项通过、0 项失败；2 项外部资源验收因环境不可用而跳过。</td></tr>
+      <tr><td>真实视频网站逐集验收</td><td>待外网复测</td><td>此运行环境无法稳定访问部分视频网站接口。CI 不把不可访问的真实站点验收记作通过。</td></tr>
+      <tr><td>远程全量 CI</td><td>待当前提交验收</td><td>上次运行失败的分页字节断言及播放器旧结构断言已修正；当前提交需由全量工作流复跑。</td></tr>
+      <tr><td>Release</td><td>待 CI 通过</td><td>主仓和 OmniPlayer_Release 均须在当前提交全量 CI 通过后发布 v0.5.24。</td></tr>
     </tbody>
   </table>
   <p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p>
