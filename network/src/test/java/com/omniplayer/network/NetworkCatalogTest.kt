@@ -1,5 +1,6 @@
 ﻿package com.omniplayer.network
 
+import com.omniplayer.network.model.*
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
