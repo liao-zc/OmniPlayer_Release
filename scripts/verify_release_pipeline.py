@@ -41,6 +41,9 @@ checks = {
     "mirror validates all six assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror,
     "release-pipeline regression check runs locally and in GitHub audit": "scripts/verify_release_pipeline.py" in runner and "python3 scripts/verify_release_pipeline.py" in workflow,
     "mirror secret setup reads a secure prompt and never saves the token locally": "Read-Host" in configurer and "-AsSecureString" in configurer and "gh secret set OMNIPLAYER_RELEASE_TOKEN" in configurer and "--body" not in configurer,
+    "self-hosted Windows CI boots Android 15 and runs the same complete local suite": "Start local Android 15 emulator on Windows runner" in workflow and "OmniApi35" in workflow and "scripts/run_local_full_ci.ps1" in workflow and "scripts/run_android_regressions.sh" in runner,
+    "Linux-only fixture and emulator setup is skipped on the Windows runner": "if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}" in workflow and "sudo apt-get install" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow,
+    "Windows CI stops its emulator before building release APK variants": "Stop local Android emulator after Windows regression tests" in workflow and workflow.index("Stop local Android emulator after Windows regression tests") < workflow.index("Publish validated APK to GitHub Releases"),
 }
 
 for name, passed in checks.items():

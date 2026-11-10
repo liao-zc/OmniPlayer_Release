@@ -133,17 +133,45 @@ jobs:
           [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
           "FMP_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build APK and Android instrumentation APK
+      - name: Start local Android 15 emulator on Windows runner
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $devices = (& $adb devices | Out-String)
+          if ($devices -notmatch '(?m)^emulator-\d+\s+device') {
+            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -WindowStyle Hidden
+          }
+          $deadline = (Get-Date).AddMinutes(10)
+          do {
+            Start-Sleep -Seconds 3
+            $devices = (& $adb devices | Out-String)
+            $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
+          } while (-not $serial -and (Get-Date) -lt $deadline)
+          if (-not $serial) { throw 'Android 15 emulator did not start on the local runner.' }
+          $bootDeadline = (Get-Date).AddMinutes(5)
+          do {
+            Start-Sleep -Seconds 3
+            $boot = (& $adb -s $serial shell getprop sys.boot_completed | Out-String).Trim()
+          } while ($boot -ne '1' -and (Get-Date) -lt $bootDeadline)
+          if ($boot -ne '1') { throw 'Android 15 emulator did not finish booting.' }
+      - name: Build APK and Android instrumentation APK on hosted Linux
         id: build_apk
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+      - name: Run full Android CI on the local Windows runner
+        id: build_local
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           mkdir -p ci-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/OmniPlayer-debug-universal.apk
       - name: Prepare controlled multi-file BitTorrent fixture
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y python3-libtorrent python3-pil ffmpeg
@@ -151,30 +179,30 @@ jobs:
           for i in $(seq 1 180); do test -f optimization-fixture.json && break; sleep 1; done
           test -f optimization-fixture.json
       - name: Prepare controlled search pagination fixture
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           python3 scripts/search_page_fixture.py > search-fixture.log 2>&1 &
           for i in $(seq 1 30); do test -f search-pages-expected.json && break; sleep 1; done
           test -f search-pages-expected.json
       - name: Prepare real video format fixtures
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           /usr/bin/python3 scripts/video_format_fixture.py > video-format-fixture.log 2>&1 &
           for i in $(seq 1 240); do test -f format-fixtures.json && break; sleep 1; done
           test -f format-fixtures.json || (tail -100 video-format-fixture.log; exit 1)
       - name: Enable KVM
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Free runner disk for Android emulator userdata
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: reactivecircus/android-emulator-runner@v2
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         id: emulator_regression
         env: {FMP_FAST_UI: '1'}
         with:
@@ -189,12 +217,20 @@ jobs:
       - name: Write report to workflow summary
         if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
-          OMNI_BUILD_OUTCOME: ${{ steps.build_apk.outcome }}
+          OMNI_BUILD_OUTCOME: ${{ inputs.local_build && steps.build_local.outcome || steps.build_apk.outcome }}
           OMNI_EMULATOR_OUTCOME: ${{ steps.emulator_regression.outcome }}
         run: |
           python3 scripts/summarize_ci_results.py
           echo '## Emulator regression suites' >> "$GITHUB_STEP_SUMMARY"
           cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop local Android emulator after Windows regression tests
+        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $devices = (& $adb devices | Out-String)
+          $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
+          if ($serial) { & $adb -s $serial emu kill }
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}
         run: echo 'Local full CI passed; this job only builds signed ABI packages and publishes releases.' >> "$GITHUB_STEP_SUMMARY"
