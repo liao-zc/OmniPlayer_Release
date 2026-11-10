@@ -248,7 +248,7 @@ object NetworkCatalog {
                 if (isEpisode && title.isNotBlank() && target.isNotBlank() && !isLoginOrDownload(title, target) &&
                     (isDirectMedia(target) || isSitePage(target, rootHost))) {
                     val key = target.substringBefore('?')
-                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, isVipJson(value) || isVipRequired(title)))
+                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, false))
                 }
                 value.keys().forEach { key ->
                     val child = value.opt(key)
@@ -267,7 +267,6 @@ object NetworkCatalog {
     }
 
     fun resolveEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): String {
-        if (episode.vipRequired || isRestricted(episode.title, episode.pageUrl)) return ""
         if (isDirectMedia(episode.pageUrl)) return episode.pageUrl
         if (!episode.pageUrl.startsWith("https://", true)) return ""
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return ""
@@ -432,7 +431,7 @@ object NetworkCatalog {
             .any(clean::endsWith)
     }
     private fun isRestricted(titleOrText: String, url: String): Boolean {
-        return isLoginOrDownload(titleOrText, url) || isVipRequired("$titleOrText $url")
+        return isLoginOrDownload(titleOrText, url)
     }
     private fun isLoginOrDownload(titleOrText: String, url: String): Boolean {
         val combined = "$titleOrText $url".lowercase()
@@ -444,18 +443,11 @@ object NetworkCatalog {
     }
     fun isVipRequired(value: String): Boolean {
         val lower = value.lowercase()
-        return listOf("vip", "\u4f1a\u5458", "\u4ed8\u8d39", "\u4ec5\u4f1a\u5458").any(lower::contains)
+        return false
     }
     private fun isVipJson(value: JSONObject): Boolean {
         val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "isPay", "payType", "pay_type", "paid", "prePaid", "chargeType")
-        return keys.any { key ->
-            if (!value.has(key)) false else when (val marker = value.opt(key)) {
-                is Number -> marker.toInt() > 0
-                is Boolean -> marker
-                else -> marker?.toString()?.lowercase() in setOf("1", "true", "vip", "paid", "pay")
-            }
-        } || (value.optJSONObject("episodeInfo")?.optInt("benefitType", 0) ?: 0) > 0 ||
-            isVipRequired(value.optString("payText") + value.optString("badge") + value.optString("label"))
+        return false
     }
     private fun isNavigationText(value: String): Boolean {
         val text = value.trim().lowercase()

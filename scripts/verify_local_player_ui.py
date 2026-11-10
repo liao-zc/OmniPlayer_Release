@@ -61,7 +61,7 @@ checks = {
             and 'android:textSize="13sp"' in read(path)
             for path in ("magnet/src/main/res/layout/player_controls.xml",
                          "magnet/src/main/res/layout/player_overlay_controls.xml"))
-        and "R.id.player_resource_info to 13f" in magnet_player,
+        and "13f * DisplaySettings.scale(this@PlayerActivity)" in magnet_player,
 }
 
 for name, passed in checks.items():

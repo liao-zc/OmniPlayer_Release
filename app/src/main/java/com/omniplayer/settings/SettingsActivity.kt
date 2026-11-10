@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +89,9 @@ class SettingsActivity : ComponentActivity() {
                 var autoUpdate by remember { mutableStateOf(prefs.getBoolean("auto-update-check", true)) }
                 val updateScope = rememberCoroutineScope()
                 val entrySection = intent.getStringExtra("section") ?: "menu"
-                var section by remember { mutableStateOf(entrySection) }
+                // 旋转屏幕会重建 Activity，必须用 rememberSaveable 保留当前分类，
+                // 否则会退回到入口菜单。
+                var section by rememberSaveable { mutableStateOf(entrySection) }
                 BackHandler(enabled = section != entrySection) { section = "menu" }
                 var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
                 var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }

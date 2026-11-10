@@ -86,18 +86,19 @@ class NetworkHomeActivity : ComponentActivity() {
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-                fun loadPage(url: String) {
+                fun loadPage(url: String, target: NetworkSite = site) {
                     loading = true; error = ""; tab = NetworkTab.Browse
                     scope.launch {
                         val result = runCatching {
-                            NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, site, url)
+                            NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)
                         }
                         result.onSuccess { videos = it; if (it.isEmpty()) error = "此页面没有提取到可显示的视频内容。" }
                             .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
                         loading = false
                     }
                 }
-                LaunchedEffect(site.id) { loadPage(site.homepage) }
+                // 切换视频源时，搜索栏有内容就直接搜索；没有内容才加载新站点首页。
+                LaunchedEffect(site.id) { if (query.isBlank()) loadPage(site.homepage) }
                 BackHandler(enabled = showHistoryPicker || tab != NetworkTab.Browse) {
                     if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
                 }
@@ -131,9 +132,14 @@ class NetworkHomeActivity : ComponentActivity() {
                             DropdownMenu(expanded = showSearchActions, onDismissRequest = { showSearchActions = false }) {
                                 sites.forEach { item ->
                                     DropdownMenuItem(text = { Text(if (selectedId == item.id) "\u2713 ${item.name}" else item.name) }, onClick = {
+                                        val keyword = query.trim()
                                         selectedId = item.id
                                         NetworkSites.select(this@NetworkHomeActivity, item.id)
                                         showSearchActions = false
+                                        if (keyword.isNotEmpty()) {
+                                            NetworkSites.addHistory(this@NetworkHomeActivity, keyword)
+                                            loadPage(item.searchUrl(keyword), item)
+                                        }
                                     })
                                 }
                             }

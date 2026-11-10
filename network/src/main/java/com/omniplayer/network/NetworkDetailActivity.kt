@@ -136,7 +136,7 @@ class NetworkDetailActivity : ComponentActivity() {
                                 items(group.episodes, key = { it.id }) { episode ->
                                     Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(if (episode.vipRequired) "${episode.title}  VIP" else episode.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(episode.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, detail?.episodes.orEmpty(), false, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.PlayArrow, "\u64ad\u653e${episode.title}")
                                             }
@@ -194,9 +194,23 @@ class NetworkDetailActivity : ComponentActivity() {
             }
             if (token != resolveToken) return
             if (resolved == null) {
-                onMessage(if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl))
-                    "\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u5b98\u65b9\u5e73\u53f0\u89c2\u770b\u3002"
-                    else "\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
+                if (!download && episode.pageUrl.isNotBlank()) {
+                    val script = runCatching { NetworkScriptLoader.load(this@NetworkDetailActivity) }.getOrNull()
+                    if (script != null) {
+                        startActivity(Intent(this@NetworkDetailActivity, NetworkWebPlayerActivity::class.java)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, episode.title)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteForIntent().name)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
+                            .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                        onMessage("正在提取播放地址，成功后将使用内置播放器")
+                        return
+                    }
+                }
+                onMessage("\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
                 return
             }
             if (resolved is ResolvedMedia.WebPage) {

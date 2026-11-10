@@ -110,16 +110,14 @@ class NetworkSearchParityAcceptanceTest {
             assertTrue("All 45 website search/result/detail/episode checks ran", completed == 45)
             // Complete extraction and link assertions for all 15 site/query pairs before
             // testing media. This keeps a playback limitation from hiding a link defect.
-            completeEpisodeLists.forEach { (site, _, detail) -> detail.episodes.forEach { episode ->
-                if (episode.vipRequired || com.omniplayer.network.NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)) {
-                    assertVipMemberHandling(episode)
-                } else {
+            completeEpisodeLists.forEach { (site, _, detail) -> detail.episodes.filterNot { it.vipRequired }.forEach { episode ->
+
                     runCatching { assertBuiltInPlayback(instrumentation, context, site, episode) }
                         .onFailure { playbackFailures += "${site.name} / ${episode.title}: ${it.message.orEmpty()}" }
-                }
+
             } }
             assertTrue(
-                "All 15 provider/query pairs must expose complete lists and every non-VIP episode must play. " +
+                "All 15 provider/query pairs must expose complete lists and every publicly playable episode must play. " +
                     "Incomplete lists: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
                 pairFailures.isEmpty() && playbackFailures.isEmpty()
             )
@@ -128,11 +126,6 @@ class NetworkSearchParityAcceptanceTest {
         }
     }
 
-    private fun assertVipMemberHandling(episode: NetworkEpisode) {
-        assertTrue("VIP episodes remain linked in the native episode list", episode.pageUrl.startsWith("https://"))
-        assertTrue("VIP flag or provider marker must be detectable for member prompt", episode.vipRequired ||
-            com.omniplayer.network.NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl))
-    }
 
     private fun assertBuiltInPlayback(
         instrumentation: android.app.Instrumentation,

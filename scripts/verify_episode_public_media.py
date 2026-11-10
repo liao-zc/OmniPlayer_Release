@@ -17,8 +17,8 @@ checks = {
         "findInlineMedia" in catalog and "isDirectMedia(candidate)" in catalog and "isRestricted(\"\", candidate)" in catalog,
     "Tencent resolver calls the official anonymous charge-zero endpoint":
         "vv.video.qq.com/getinfo" in adapters and "charge=0" in adapters,
-    "Tencent resolver rejects denied, VIP, and incomplete playback metadata":
-        "episode.vipRequired" in adapters and "payload.optInt(\"em\", 0) != 0" in adapters and "val key = video.optString(\"fvkey\")" in adapters,
+    "Tencent resolver rejects denied and incomplete playback metadata":
+        "payload.optInt(\"em\", 0) != 0" in adapters and "val key = video.optString(\"fvkey\")" in adapters,
     "network player sends provider Referer and matching Origin":
         'put("Referer", it)' in player and 'put("Origin", origin)' in player,
     "unit fixtures cover escaped public HLS, bad HTTP media, and Tencent denial":

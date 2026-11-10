@@ -13,16 +13,30 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.json.JSONArray
 
 class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: WebView
-    private var customView: View? = null
-    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private var scriptCode: String? = null
+    private var injectedUrl: String? = null
+    private var resolvedMediaUrl: String? = null
+    private lateinit var status: TextView
+    private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scanRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
+            webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+            scanHandler.postDelayed(this, 700L)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,82 +63,139 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             settings.userAgentString = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            addJavascriptInterface(MediaCandidateBridge(), "OmniMediaResolver")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
+                    if (isMediaUrl(target)) {
+                        openNativePlayer(target)
+                        return true
+                    }
                     return !(target.startsWith("http://", true) || target.startsWith("https://", true))
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    injectScript(url)
+                    view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    showCustomView(view, callback)
+                    callback?.onCustomViewHidden()
+                    status.text = "已拦截网页内播放器，正在提取地址并切换到内置播放器…"
+                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
 
-                override fun onHideCustomView() {
-                    hideCustomView()
-                }
+                override fun onHideCustomView() = Unit
             }
-            val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
-            if (referer.isBlank()) loadUrl(url) else loadUrl(url, mapOf("Referer" to referer))
         }
         root.addView(
             webView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        status = TextView(this).apply {
+            text = "正在提取视频地址；成功后将使用 App 内置播放器播放"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xAA000000.toInt())
+            setPadding(14, 10, 14, 10)
+            setOnClickListener { finish() }
+        }
         root.addView(
-            TextView(this).apply {
-                text = "\u2715"
-                textSize = 22f
-                setTextColor(Color.WHITE)
-                setPadding(36, 18, 36, 18)
-                setOnClickListener { finish() }
-            },
+            status,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.START
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 topMargin = 28
-                leftMargin = 6
+                leftMargin = 12
+                rightMargin = 12
             }
         )
         setContentView(root)
+        val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
+        if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
+        lifecycleScope.launch {
+            scriptCode = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
+            if (scriptCode != null) {
+                injectScript(webView.url.orEmpty())
+                webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                scanHandler.post(scanRunnable)
+            } else {
+                status.text = "脚本加载失败，无法提取播放地址；返回后可使用内置解析"
+            }
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
-                    hideCustomView()
-                    return
-                }
                 if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
     }
 
-    private fun showCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
-        if (customView != null) {
-            callback?.onCustomViewHidden()
-            return
-        }
-        customView = view
-        customCallback = callback
-        webView.visibility = View.GONE
-        view?.let {
-            root.addView(
-                it,
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            )
+    private fun injectScript(url: String?) {
+        val code = scriptCode ?: return
+        val target = url.orEmpty()
+        if (target.isBlank() || target == injectedUrl) return
+        injectedUrl = target
+        webView.evaluateJavascript(code, null)
+    }
+
+    private inner class MediaCandidateBridge {
+        @JavascriptInterface
+        fun onCandidates(json: String) {
+            val candidates = runCatching { JSONArray(json) }.getOrNull() ?: return
+            val urls = (0 until candidates.length()).mapNotNull { candidates.optString(it).takeIf(::isMediaUrl) }
+            if (urls.isEmpty()) return
+            runOnUiThread { openNativePlayer(urls.first()) }
         }
     }
 
-    private fun hideCustomView() {
-        customView?.let { root.removeView(it) }
-        customView = null
-        customCallback?.onCustomViewHidden()
-        customCallback = null
-        webView.visibility = View.VISIBLE
+    private fun isMediaUrl(raw: String): Boolean {
+        val uri = runCatching { android.net.Uri.parse(raw) }.getOrNull() ?: return false
+        val scheme = uri.scheme ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val path = uri.path.orEmpty().lowercase()
+        return listOf(".m3u8", ".mpd", ".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm", ".flv", ".ts")
+            .any { path.endsWith(it) }
+    }
+
+    private fun openNativePlayer(mediaUrl: String) {
+        if (resolvedMediaUrl != null || isFinishing) return
+        resolvedMediaUrl = mediaUrl
+        scanHandler.removeCallbacks(scanRunnable)
+        status.text = "已提取播放地址，正在打开内置播放器…"
+        val pageUrl = webView.url.orEmpty().ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
+        val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
+        val poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
+        val episodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty().ifBlank { mediaUrl }
+        val record = NetworkRecord(episodeId, title, mediaUrl, siteName, poster)
+        NetworkLibrary.addToPlaylist(this, record)
+        NetworkLibrary.recordHistory(this, record)
+        val playerIntent = android.content.Intent(this, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteName)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
+            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, pageUrl)
+            .putExtra(
+                NetworkPlayerActivity.EXTRA_COOKIE,
+                CookieManager.getInstance().getCookie(mediaUrl)
+                    ?: CookieManager.getInstance().getCookie(pageUrl).orEmpty()
+            )
+            .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, webView.settings.userAgentString)
+            .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty())
+        startActivity(playerIntent)
+        finish()
     }
 
     override fun onDestroy() {
+        scanHandler.removeCallbacksAndMessages(null)
         runCatching {
             root.removeView(webView)
             webView.stopLoading()
+            webView.removeJavascriptInterface("OmniMediaResolver")
             webView.destroy()
         }
         super.onDestroy()
@@ -134,5 +205,27 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
         const val EXTRA_REFERER = "network-web-referer"
+        const val EXTRA_SITE = "network-web-site"
+        const val EXTRA_SITE_ID = "network-web-site-id"
+        const val EXTRA_POSTER = "network-web-poster"
+        const val EXTRA_EPISODES = "network-web-episodes"
+        const val EXTRA_CURRENT_EPISODE_ID = "network-web-current-episode-id"
+
+        private const val MEDIA_SCAN_SCRIPT = """
+            (function(){
+              try {
+                var urls=[];
+                document.querySelectorAll('video').forEach(function(v){
+                  if(v.currentSrc) urls.push(v.currentSrc);
+                  if(v.src) urls.push(v.src);
+                  v.querySelectorAll('source[src]').forEach(function(s){urls.push(s.src)});
+                });
+                performance.getEntriesByType('resource').forEach(function(r){urls.push(r.name)});
+                var seen=Object.create(null);
+                urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
+                if(urls.length && window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify(urls));
+              } catch(e) {}
+            })();
+        """
     }
 }

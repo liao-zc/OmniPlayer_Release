@@ -5,7 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import android.content.Intent
 import com.omniplayer.magnet.PlayerActivity
-import com.omniplayer.magnet.player.FullscreenControlsPolicy
+import com.omniplayer.core.media.PlaybackControlsPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,10 +15,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FullscreenPlaybackControlsTest {
     @Test fun fullscreenControlsHideOnlyAfterTheConfiguredIdleDelay() {
-        assertEquals(5_000L, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)
-        assertTrue(FullscreenControlsPolicy.shouldAutoHide(fullscreen = true, floating = false))
-        assertFalse(FullscreenControlsPolicy.shouldAutoHide(fullscreen = false, floating = false))
-        assertFalse(FullscreenControlsPolicy.shouldAutoHide(fullscreen = true, floating = true))
+        assertEquals(5_000L, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
+        assertTrue(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = true, floating = false))
+        assertFalse(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = false, floating = false))
+        assertFalse(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = true, floating = true))
     }
 
     @Test fun invalidPlaybackCanExitAndHomeCanOpenAgain() {

@@ -74,14 +74,6 @@ class NetworkSettingsActivity : ComponentActivity() {
                         items(sites, key = { it.id }) { site ->
                             OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
                         }
-                        item(key = "network-script-parse-entry") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                                Text("\u811a\u672c\u914d\u7f6e\u4e0e\u89e3\u6790\u6e90", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text("\u7ba1\u7406\u7f51\u64ad\u811a\u672c\u548c\u89c6\u9891\u89e3\u6790\u6e90", style = MaterialTheme.typography.bodySmall)
-                                OmniActionButton(onClick = { showScriptParseSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("\u6253\u5f00\u811a\u672c\u4e0e\u89e3\u6790\u8bbe\u7f6e") }
-                            }
-                        }
-                        }
                         if (showScriptParseSettings) {
                         item(key = "network-script-config") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -91,6 +83,11 @@ class NetworkSettingsActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(scriptConfig.displayValue, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                Text(
+                                    "\u5185\u7f6e\u89e3\u6790\u5931\u8d25\u65f6\u4f1a\u52a0\u8f7d\u8be5\u811a\u672c\u5e76\u5728\u7f51\u9875\u64ad\u653e\u5668\u5185\u6267\u884c\uff1b\u811a\u672c\u4e3a\u7a7a\u6216\u52a0\u8f7d\u5931\u8d25\u65f6\u4ecd\u4f7f\u7528\u5185\u7f6e\u89e3\u6790\u3002",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 OutlinedTextField(
                                     value = scriptUrl,
                                     onValueChange = { scriptUrl = it },
@@ -102,6 +99,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                                     onClick = {
                                         runCatching { NetworkScriptConfig.saveRemote(this@NetworkSettingsActivity, scriptUrl) }
                                             .onSuccess {
+                                                NetworkScriptLoader.invalidate()
                                                 scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                                                 message = "已保存并使用网络脚本"
                                             }
@@ -117,6 +115,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                                     OmniActionButton(
                                         onClick = {
                                             NetworkScriptConfig.useDefault(this@NetworkSettingsActivity)
+                                            NetworkScriptLoader.invalidate()
                                             scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                                             scriptUrl = scriptConfig.remoteUrl
                                             message = "已恢复默认脚本地址"
@@ -164,6 +163,12 @@ class NetworkSettingsActivity : ComponentActivity() {
                     if (!showScriptParseSettings) OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }
                     if (!showScriptParseSettings) OmniActionButton(onClick = { deleteIds = emptySet(); showDelete = true }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("删除视频网站")
+                    }
+                    if (!showScriptParseSettings) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Text("\u811a\u672c\u914d\u7f6e", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            OmniActionButton(onClick = { showScriptParseSettings = true }, modifier = Modifier.fillMaxWidth()) { Text("\u6253\u5f00\u811a\u672c\u914d\u7f6e") }
+                        }
                     }
                     if (!showScriptParseSettings) Text("下载位置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (!showScriptParseSettings) Text(folderPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -220,6 +225,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                             require(file.length() in 1..(2L * 1024 * 1024)) { "脚本文件为空或超过 2 MB" }
                             NetworkScriptConfig.saveLocal(this@NetworkSettingsActivity, file)
                         }.onSuccess {
+                            NetworkScriptLoader.invalidate()
                             scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                             showScriptFileChooser = false
                             message = "已导入并使用本地脚本文件"

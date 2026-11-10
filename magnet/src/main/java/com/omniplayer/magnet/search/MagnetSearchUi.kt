@@ -217,7 +217,10 @@ fun SearchResultsScreen(
         } else if (state != "loading") {
             Text(if (state == "empty") "没有搜索结果" else "搜索未完成", Modifier.padding(16.dp))
             Button(onClick = onRetry) { Text("重试搜索") }
-        } else TextButton(onClick = onCancel) { Text("取消搜索并返回") }
+        } else {
+            Text("正在加载第 $page 页…", Modifier.padding(16.dp))
+            TextButton(onClick = onCancel) { Text("取消搜索并返回") }
+        }
     }
     if (jumpDialog) {
         val requester = remember { androidx.compose.ui.focus.FocusRequester() }

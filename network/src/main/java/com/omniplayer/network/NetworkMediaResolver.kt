@@ -27,9 +27,6 @@ object NetworkMediaResolver {
         parentTitle: String,
         onChoice: (suspend (List<CloudChoice>) -> CloudChoice?)? = null
     ): ResolvedMedia? = withContext(Dispatchers.IO) {
-        if (episode.vipRequired || NetworkCatalog.isVipRequired("${episode.title} ${episode.pageUrl}")) {
-            return@withContext null
-        }
         val official = runCatching { NetworkCatalog.resolveEpisodeMedia(site, episode) }.getOrDefault("")
         if (official.startsWith("https://", true)) {
             return@withContext ResolvedMedia.Direct(
@@ -92,7 +89,7 @@ object NetworkMediaResolver {
             val html = document.html().replace("\\/", "/").replace("&amp;", "&")
             Regex("https?://[^\\s\\\"'<>\\\\]+", RegexOption.IGNORE_CASE).findAll(html).forEach { add(it.value.trimEnd(')', ',', ';')) }
         }
-        val media = candidates.firstOrNull { NetworkCloudLibrary.isDirectMedia(it) && !NetworkCatalog.isVipRequired(it) }
+        val media = candidates.firstOrNull { NetworkCloudLibrary.isDirectMedia(it) }
             ?: return@runCatching null
         ResolvedMedia.Direct(media, headers(url))
     }.getOrNull()

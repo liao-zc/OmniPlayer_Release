@@ -13,20 +13,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
@@ -34,12 +24,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.omniplayer.core.media.FloatingPlayback
+import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlayerControlsOverlay
+import com.omniplayer.core.media.PlayerGestureLayer
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionOverride
@@ -60,6 +52,8 @@ class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var trackedMediaUrl: String = ""
     private var fullScreen = false
+    private var floating by mutableStateOf(false)
+    private var pipRequested by mutableStateOf(false)
     private var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,12 +100,10 @@ class NetworkPlayerActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF19A89E), background = Color.Black, surface = Color(0xFF17191B))) {
                 var controlsVisible by remember { mutableStateOf(true) }
+                var controlsInteraction by remember { mutableIntStateOf(0) }
                 var tick by remember { mutableIntStateOf(0) }
                 var trackDialog by remember { mutableStateOf(false) }
-                var speedMenu by remember { mutableStateOf(false) }
                 var selectedTrackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
-                var gestureDelta by remember { mutableFloatStateOf(0f) }
-                var dragging by remember { mutableStateOf(false) }
                 var speed by remember { mutableFloatStateOf(1f) }
                 var duration by remember { mutableLongStateOf(0L) }
                 var position by remember { mutableLongStateOf(initialPosition) }
@@ -120,10 +112,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 var vipPrompt by remember { mutableStateOf(false) }
                 var vipPromptIsVip by remember { mutableStateOf(false) }
+                var switchError by remember { mutableStateOf("") }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 val playerScope = rememberCoroutineScope()
-                val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                val density = LocalDensity.current.density
+                fun revealControls() {
+                    controlsVisible = true
+                    controlsInteraction++
+                }
                 LaunchedEffect(Unit) {
                     while (true) {
                         delay(500)
@@ -134,92 +129,78 @@ class NetworkPlayerActivity : ComponentActivity() {
                         NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
                     }
                 }
-                LaunchedEffect(controlsVisible, player.isPlaying, fullScreen) {
-                    if (controlsVisible && com.omniplayer.core.media.PlaybackControlsPolicy.shouldAutoHideVideo(player.isPlaying, floating = false)) {
+                LaunchedEffect(controlsVisible, player.isPlaying, fullScreen, floating, controlsInteraction) {
+                    if (controlsVisible && com.omniplayer.core.media.PlaybackControlsPolicy.shouldAutoHideVideo(player.isPlaying, floating = floating)) {
                         delay(com.omniplayer.core.media.PlaybackControlsPolicy.VIDEO_AUTO_HIDE_DELAY_MS)
                         controlsVisible = false
                     }
                 }
                 BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
-                val shownPosition = if (dragging) (position + (gestureDelta * duration / 450f).toLong()).coerceIn(0, duration.coerceAtLeast(0)) else position
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         Box(
-                            Modifier.fillMaxWidth().then(if (fullScreen) Modifier.weight(1f) else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp))
-                                .pointerInput(duration, fullScreen) {
-                                    detectHorizontalDragGestures(onHorizontalDrag = { change, amount ->
-                                        change.consume(); dragging = true; gestureDelta += amount
-                                    }, onDragEnd = {
-                                        if (dragging) {
-                                            val seek = com.omniplayer.core.media.FullscreenPlaybackPolicy.seekForSwipe(
-                                                gestureDelta,
-                                                0f,
-                                                80f * density,
-                                                position,
-                                                duration
-                                            )
-                                            if (seek != null) position = com.omniplayer.core.media.PlaybackCommands.seekTo(player, seek.targetMs)
-                                        }
-                                        gestureDelta = 0f; dragging = false; controlsVisible = true
-                                    }, onDragCancel = { gestureDelta = 0f; dragging = false })
-                                }
-                                .clickable {
-                                    controlsVisible = true
-                                    com.omniplayer.core.media.PlaybackCommands.toggle(player)
-                                },
-                            contentAlignment = Alignment.Center
+                            Modifier.fillMaxWidth().then(
+                                if (fullScreen) Modifier.weight(1f)
+                                else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp)
+                            )
                         ) {
-                            AndroidView(factory = { context ->
-                                (LayoutInflater.from(context).inflate(R.layout.network_player_view, null, false) as PlayerView).apply {
-                                    useController = false
-                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    if (siteId == "bilibili") {
-                                        // Some Bilibili transcodes carry an inverted frame orientation while
-                                        // omitting rotation metadata. Correct the video surface only; keep all
-                                        // player controls and episode labels upright.
-                                        videoSurfaceView?.rotation = 180f
+                            PlayerGestureLayer(
+                                player = player,
+                                modifier = Modifier.fillMaxSize(),
+                                onInteraction = { revealControls() },
+                                onTogglePlay = { PlaybackCommands.toggle(player); revealControls() },
+                                onSeekTo = { PlaybackCommands.seekTo(player, it) }
+                            ) {
+                                AndroidView(factory = { context ->
+                                    (LayoutInflater.from(context).inflate(R.layout.network_player_view, null, false) as PlayerView).apply {
+                                        useController = false
+                                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        if (siteId == "bilibili") {
+                                            // Some Bilibili transcodes carry an inverted frame orientation while
+                                            // omitting rotation metadata. Correct the video surface only; keep all
+                                            // player controls and episode labels upright.
+                                            videoSurfaceView?.rotation = 180f
+                                        }
+                                        this.player = player
                                     }
-                                    this.player = player
-                                }
-                            }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
-                            if (dragging) Surface(color = Color(0x99000000), shape = MaterialTheme.shapes.medium) {
-                                Text(if (gestureDelta < 0) "快退 ${formatTime(shownPosition)}" else "快进 ${formatTime(shownPosition)}", color = Color.White, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
-                            }
-                            if (controlsVisible) {
-                                if (!fullScreen) IconButton(onClick = { finish() }, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
-                                Text(currentTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 56.dp, end = 56.dp))
-                                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    IconButton(onClick = { playAdjacent(-1) }) { Icon(Icons.Default.SkipPrevious, "上一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
-                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.seekBy(player, -10_000) }) { Icon(Icons.Default.FastRewind, "快退10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
-                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.toggle(player) }, modifier = Modifier.size(64.dp)) {
-                                        Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "播放暂停", tint = Color.White, modifier = Modifier.size(52.dp))
+                                }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
+                                PlayerControlsOverlay(
+                                    player = player,
+                                    title = currentTitle,
+                                    visible = controlsVisible && !floating,
+                                    fullscreen = fullScreen,
+                                    onBack = if (!fullScreen) ({ finish() }) else null,
+                                    onToggleFullscreen = { setFullScreen(!fullScreen); revealControls() },
+                                    onEnterFloating = { enterFloating() },
+                                    onPrev = { playAdjacent(-1) },
+                                    onNext = { playAdjacent(1) },
+                                    onPlayPause = { PlaybackCommands.toggle(player); controlsVisible = true },
+                                    onSeekTo = { PlaybackCommands.seekTo(player, it) },
+                                    onUserInteraction = { revealControls() },
+                                    speed = speed,
+                                    onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(player, it) },
+                                    actionContent = {
+                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) {
+                                            Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White)
+                                        }
+                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) {
+                                            Icon(Icons.Default.Subtitles, "字幕", tint = Color.White)
+                                        }
                                     }
-                                    IconButton(onClick = { com.omniplayer.core.media.PlaybackCommands.seekBy(player, 10_000) }) { Icon(Icons.Default.FastForward, "快进10秒", tint = Color.White, modifier = Modifier.size(34.dp)) }
-                                    IconButton(onClick = { playAdjacent(1) }) { Icon(Icons.Default.SkipNext, "下一个", tint = Color.White, modifier = Modifier.size(30.dp)) }
-                                }
-                                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xBB000000)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(formatTime(shownPosition), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    Slider(value = if (duration > 0) shownPosition.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                                        onValueChange = { position = it.toLong(); dragging = true },
-                                        onValueChangeFinished = { com.omniplayer.core.media.PlaybackCommands.seekTo(player, position); dragging = false; controlsVisible = true },
-                                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f).height(34.dp))
-                                    Text(formatTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                }
+                                )
                             }
                         }
                         if (!fullScreen) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(siteName, color = Color.LightGray, modifier = Modifier.weight(1f), maxLines = 1)
-                                Box {
-                                    TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×") }
-                                    DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                                        listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; com.omniplayer.core.media.PlaybackCommands.setSpeed(player, rate); speedMenu = false }) }
-                                    }
+                                if (episodeSwitching) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF41D3C4)
+                                    )
                                 }
-                                IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }
-                                IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) { Icon(Icons.Default.Subtitles, "字幕", tint = Color.White) }
-                                IconButton(onClick = { setFullScreen(true) }) { Icon(Icons.Default.Fullscreen, "全屏", tint = Color.White) }
                             }
                             Text(currentTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                             if (episodes.isNotEmpty()) {
@@ -238,40 +219,62 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             },
                                             shape = MaterialTheme.shapes.small,
                                             modifier = Modifier.clickable(enabled = !episodeSwitching) {
-                                                if (!selected) playerScope.launch {
-                                                    episodeSwitching = true
-                                                    val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
-                                                        ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
-                                                    val resolved = selectedSite?.let {
-                                                        runCatching {
-                                                            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                                NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
+                                                if (!selected) {
+                                                    playerScope.launch {
+                                                        episodeSwitching = true
+                                                        switchError = ""
+                                                        try {
+                                                            val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
+                                                                ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+                                                            val resolved = selectedSite?.let {
+                                                                runCatching {
+                                                                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                                        NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
+                                                                    }
+                                                                }.getOrNull()
                                                             }
-                                                        }.getOrNull()
+                                                            if (resolved is ResolvedMedia.WebPage) {
+                                                                vipPromptIsVip = false
+                                                                vipPrompt = true
+                                                            } else if (resolved == null) {
+                                                                val script = if (episode.pageUrl.isNotBlank())
+                                                                    runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }.getOrNull() else null
+                                                                if (script != null) {
+                                                                    startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                                                                } else {
+                                                                    vipPromptIsVip = false
+                                                                    vipPrompt = true
+                                                                }
+                                                            } else if (resolved is ResolvedMedia.Direct) {
+                                                                val media = resolved.url
+                                                                val episodeTitle = "$title - ${episode.title}"
+                                                                player.setMediaItem(MediaItem.fromUri(media))
+                                                                player.prepare()
+                                                                player.playWhenReady = true
+                                                                currentEpisodeId = episode.id
+                                                                currentTitle = episodeTitle
+                                                                activeMediaUrl = media
+                                                                trackedMediaUrl = media
+                                                                this@NetworkPlayerActivity.intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
+                                                                position = 0L
+                                                                duration = 0L
+                                                                NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                                NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                                            }
+                                                        } catch (error: Exception) {
+                                                            switchError = error.localizedMessage ?: "切换剧集失败，请重试"
+                                                        } finally {
+                                                            episodeSwitching = false
+                                                        }
                                                     }
-                                                    if (resolved is ResolvedMedia.WebPage) {
-                                                        vipPromptIsVip = false
-                                                        vipPrompt = true
-                                                    } else if (resolved == null) {
-                                                        vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)
-                                                        vipPrompt = true
-                                                    } else if (resolved is ResolvedMedia.Direct) {
-                                                        val media = resolved.url
-                                                        val episodeTitle = "$title - ${episode.title}"
-                                                        player.setMediaItem(MediaItem.fromUri(media))
-                                                        player.prepare()
-                                                        player.playWhenReady = true
-                                                        currentEpisodeId = episode.id
-                                                        currentTitle = episodeTitle
-                                                        activeMediaUrl = media
-                                                        trackedMediaUrl = media
-                                                        this@NetworkPlayerActivity.intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
-                                                        position = 0L
-                                                        duration = 0L
-                                                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                                    }
-                                                    episodeSwitching = false
                                                 }
                                             }
                                         ) {
@@ -286,19 +289,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                        }
-                    }
-                    if (fullScreen && controlsVisible) {
-                        Row(Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0x99000000), MaterialTheme.shapes.large), verticalAlignment = Alignment.CenterVertically) {
-                            Box {
-                                TextButton(onClick = { speedMenu = true }) { Text("${"%.2f".format(speed)}×", color = Color.White) }
-                                DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { speed = rate; com.omniplayer.core.media.PlaybackCommands.setSpeed(player, rate); speedMenu = false }) }
-                                }
-                            }
-                            IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) { Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White) }
-                            IconButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) { Icon(Icons.Default.Subtitles, "字幕", tint = Color.White) }
-                            IconButton(onClick = { setFullScreen(false); controlsVisible = true }) { Icon(Icons.Default.FullscreenExit, "退出全屏", tint = Color.White) }
                         }
                     }
                 }
@@ -316,6 +306,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                         else "站点未公开提供可供内置播放器使用的媒体地址，暂时无法播放。")
                     },
                     confirmButton = { TextButton(onClick = { vipPrompt = false }) { Text("知道了") } }
+                )
+                if (switchError.isNotBlank()) AlertDialog(
+                    onDismissRequest = { switchError = "" },
+                    title = { Text("切换剧集失败") },
+                    text = { Text(switchError) },
+                    confirmButton = { TextButton(onClick = { switchError = "" }) { Text("知道了") } }
                 )
                 tick.hashCode()
             }
@@ -347,8 +343,27 @@ class NetworkPlayerActivity : ComponentActivity() {
         finish()
     }
 
+    private fun enterFloating() {
+        if (floating || pipRequested) return
+        pipRequested = true
+        if (!FloatingPlayback.enter(this)) {
+            pipRequested = false
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating = isInPictureInPictureMode
+        pipRequested = false
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (exoPlayer?.playWhenReady == true && !isFinishing) enterFloating()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
-    override fun onPause() { exoPlayer?.pause(); super.onPause() }
+    override fun onPause() { if (!floating && !pipRequested) exoPlayer?.pause(); super.onPause() }
     override fun onDestroy() { exoPlayer?.let { NetworkLibrary.updateProgress(this, trackedMediaUrl, it.currentPosition, it.duration.coerceAtLeast(0)); it.release() }; exoPlayer = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
 
     companion object {
@@ -386,9 +401,4 @@ private fun TrackPickerDialog(tracks: Tracks, type: Int, onDismiss: () -> Unit, 
             rows.forEach { (group, index, label) -> TextButton(onClick = { onSelect(group, index, type) }) { Text(label) } }
             if (rows.isEmpty()) Text("当前视频没有可用轨道")
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
-}
-
-private fun formatTime(milliseconds: Long): String {
-    val seconds = (milliseconds.coerceAtLeast(0) / 1000)
-    return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%02d:%02d".format(seconds / 60, seconds % 60)
 }

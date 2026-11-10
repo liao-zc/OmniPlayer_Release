@@ -74,7 +74,7 @@ class SearchAdapterWebViewTest {
         val pageInfo = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
         val web = arrayOfNulls<WebView>(1)
         val bridge = object {
-            @JavascriptInterface fun onResults(json: String) {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) {
                 val array = JSONArray(json)
                 for (index in 0 until array.length()) {
                     val row = array.optJSONObject(index) ?: continue
@@ -86,7 +86,7 @@ class SearchAdapterWebViewTest {
                     }
                 }
             }
-            @JavascriptInterface fun onPageInfo(json: String) {
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) {
                 pageInfo.set(JSONObject(json))
                 pageInfoDone.countDown()
             }

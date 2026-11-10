@@ -2,7 +2,11 @@ package com.omniplayer.magnet
 
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
-import com.omniplayer.magnet.player.FullscreenControlsPolicy
+import com.omniplayer.core.media.FullscreenPlaybackPolicy
+import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlaybackControlsPolicy
+import com.omniplayer.core.media.PlayerControlsOverlay
+import com.omniplayer.core.media.PlayerGestureLayer
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -41,8 +45,10 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.datasource.*
@@ -85,14 +92,10 @@ class PlayerActivity : ComponentActivity() {
     private var savedPosition = 0L
     private var retryAfter = 0L
     private var task: TorrentTask? = null
-    private var activeView: PlayerView? = null
-    private var activeOverlay: View? = null
-    private var scrubbing = false
+    private var controlsVisible by mutableStateOf(true)
     private var lastEmbeddedControl = "none"
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var feedbackHide: Runnable? = null
     private var controlsHide: Runnable? = null
-    private var resumeAfterScrub = false
     private var attached = false
     private var superseded = false
     private var lastHistoryAt=0L
@@ -149,7 +152,22 @@ class PlayerActivity : ComponentActivity() {
                     minOf(configuration.screenHeightDp * 0.58f, configuration.screenWidthDp * 9f / 16f).coerceAtLeast(160f).dp
                 } else (configuration.screenWidthDp * 9f / 16f).coerceAtLeast(180f).dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
-                LaunchedEffect(current) { while (true) { playbackUiTick++; delay(500) } }
+                LaunchedEffect(current) {
+                    while (true) {
+                        playbackUiTick++
+                        val active = player
+                        val file = current?.files?.firstOrNull { it.index == current.playingIndex }
+                        if (current != null && file != null && active?.isPlaying == true &&
+                            System.currentTimeMillis() - lastHistoryAt > 5000) {
+                            lastHistoryAt = System.currentTimeMillis()
+                            LibraryStore.addPlayback(
+                                this@PlayerActivity, file.path.substringAfterLast('/'),
+                                StoredVideos.fileSource(current, file), active.currentPosition, active.duration.coerceAtLeast(0L)
+                            )
+                        }
+                        delay(500)
+                    }
+                }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
                 var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
                 var torrentFavorite by remember(current) { mutableStateOf(current?.let { LibraryStore.isTorrentFavorite(this, it.source) } == true) }
@@ -300,13 +318,12 @@ class PlayerActivity : ComponentActivity() {
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
                                         .put("outgoingUtp", current.outgoingUtp).put("fullscreen", fullscreen).put("floating", floating).put("transportFallbackUsed", current.transportFallbackUsed).put("metadataReplacements", current.engine?.metadataReplacements ?: 0).put("restoredTrackers", current.engine?.restoredTrackers ?: 0).put("networkMessage", current.networkMessage)
                                         .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("lastSeekPositionMs", current.lastSeekPositionMs).put("lastSeekPiece", current.lastSeekPiece).put("startupPieces", startupPieces).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
-                                        .put("controllerEnabled", activeOverlay?.visibility == View.VISIBLE).put("controllerFullyVisible", activeOverlay?.isShown == true).put("controllerRootVisibility", activeOverlay?.visibility ?: -1).put("qualityViewVisibility", activeOverlay?.findViewById<View>(R.id.player_quality)?.visibility ?: -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: lastVlcDebug)
+                                        .put("controllerEnabled", controlsVisible).put("controllerFullyVisible", controlsVisible).put("controllerRootVisibility", if (controlsVisible) View.VISIBLE else View.GONE).put("qualityViewVisibility", -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: lastVlcDebug)
                                         .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
                                     val tasks = JSONArray()
                                     TorrentTasks.tasks.values.forEach { tasks.put(JSONObject().put("id", it.id).put("done", it.done).put("total", it.total).put("paused", it.paused).put("queued", it.queued).put("cancelled", it.cancelled).put("folder", it.folder.absolutePath)) }
                                     File(filesDir, "tasks-check.json").writeText(tasks.toString())
                                 }.onFailure { android.util.Log.w("OmniPlayer", "Unable to update debug state", it) } }
-                                refreshProgress()
                                 delay(500)
                             }
                         }
@@ -510,7 +527,6 @@ class PlayerActivity : ComponentActivity() {
         updateSystemBars()
         window.decorView.postDelayed({
             showEmbeddedControls()
-            refreshProgress()
         }, 120)
     }
     private fun requestPlayback(play: Boolean) {
@@ -722,7 +738,6 @@ class PlayerActivity : ComponentActivity() {
         }
         if(existing != null) LibraryStore.removeFavoriteBySource(this, existing.source)
         else LibraryStore.addFavorite(this,f?.path?.substringAfterLast('/') ?: t.title,link)
-        refreshProgress()
     }
     private fun isFavoriteLink(link: String): Boolean {
         val hash = Regex("(?i)btih:([a-f0-9]{40})").find(link)?.groupValues?.get(1)?.lowercase()
@@ -759,11 +774,6 @@ class PlayerActivity : ComponentActivity() {
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(file.path.substringAfterLast('/'), link))
         android.widget.Toast.makeText(this, "已复制磁力链接（包含文件选择，需接收方支持）", android.widget.Toast.LENGTH_SHORT).show()
     }
-    private fun cycleSpeed() {
-        val values = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-        speed = values[(values.indexOf(speed) + 1) % values.size]
-        player?.let { com.omniplayer.core.media.PlaybackCommands.setSpeed(it, speed) }
-    }
     /** TC-043.1/TC-043.2: toggle immersive bounds without replacing the active player. */
     private fun changeFullscreen(enabled: Boolean) {
         if (enabled && !fullscreen) normalOrientation = resources.configuration.orientation
@@ -774,7 +784,6 @@ class PlayerActivity : ComponentActivity() {
         updateSystemBars()
         window.decorView.postDelayed({
             showEmbeddedControls()
-            refreshProgress()
         }, 120)
     }
     private fun updateSystemBars() {
@@ -818,197 +827,119 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun showEmbeddedControls() {
         if (floating) return
-        val overlay = activeOverlay ?: return
-        overlay.visibility = View.VISIBLE
+        controlsVisible = true
         controlsHide?.let(feedbackHandler::removeCallbacks)
         val hide = Runnable {
-            if (FullscreenControlsPolicy.shouldAutoHide(fullscreen, floating)) overlay.visibility = View.GONE
+            if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) controlsVisible = false
         }
         controlsHide = hide
-        if (FullscreenControlsPolicy.shouldAutoHide(fullscreen, floating)) feedbackHandler.postDelayed(hide, FullscreenControlsPolicy.AUTO_HIDE_DELAY_MS)
+        if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) feedbackHandler.postDelayed(hide, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
     }
-    private fun showGestureFeedback(action: FullscreenPlaybackAction, positionMs: Long) {
-        val overlay = activeOverlay ?: return
-        val panel = overlay.findViewById<View>(R.id.player_gesture_feedback) ?: return
-        val (label, icon) = when (action) {
-            FullscreenPlaybackAction.REWIND -> "快退" to androidx.media3.ui.R.drawable.exo_icon_rewind
-            FullscreenPlaybackAction.FORWARD -> "快进" to androidx.media3.ui.R.drawable.exo_icon_fastforward
-            FullscreenPlaybackAction.PAUSE -> "已暂停" to androidx.media3.ui.R.drawable.exo_icon_pause
-            FullscreenPlaybackAction.PLAY -> "继续播放" to androidx.media3.ui.R.drawable.exo_icon_play
-            FullscreenPlaybackAction.NONE -> return
-        }
-        overlay.findViewById<android.widget.ImageView>(R.id.player_gesture_icon)?.setImageResource(icon)
-        overlay.findViewById<TextView>(R.id.player_gesture_action)?.text = label
-        overlay.findViewById<TextView>(R.id.player_gesture_position)?.text = formatTime(positionMs)
-        panel.visibility = View.VISIBLE
-        feedbackHide?.let(feedbackHandler::removeCallbacks)
-        feedbackHide = Runnable { panel.visibility = View.GONE }
-        feedbackHandler.postDelayed(feedbackHide!!, 1_100L)
-    }
-    private fun applyFullscreenSwipe(deltaX: Float, deltaY: Float): Boolean {
-        if (!fullscreen) return false
-        val seek = FullscreenPlaybackGesture.seekForSwipe(
-            deltaX,
-            deltaY,
-            80f * resources.displayMetrics.density,
-            player?.currentPosition ?: return false,
-            player?.duration?.coerceAtLeast(0L) ?: 0L
-        ) ?: return false
-        val current = player ?: return false
-        val before = current.currentPosition
-        val action = seek.action
-        val target = seek.targetMs
-        current.seekTo(target)
-        lastEmbeddedControl = if (action == FullscreenPlaybackAction.REWIND) {
-            "gesture-rewind:$before->$target"
-        } else "gesture-forward:$before->$target"
-        task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
+    private fun seekWithPriority(active: Player, targetMs: Long) {
+        val before = active.currentPosition
+        active.seekTo(targetMs)
+        lastEmbeddedControl = "seek:$before->$targetMs"
+        task?.let { TorrentTasks.prioritizeSeek(it, targetMs, active.duration.coerceAtLeast(0L)) }
         showEmbeddedControls()
-        refreshProgress(target)
-        showGestureFeedback(action, target)
-        return true
     }
     @Composable
     private fun VideoSurface(modifier: Modifier, onQuality: () -> Unit = {}, onFiles: () -> Unit) {
-        AndroidView(factory = { context ->
-            android.widget.FrameLayout(context).apply {
-                val surface = android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, this, false) as PlayerView
-                addView(surface, android.widget.FrameLayout.LayoutParams(-1, -1))
-                val overlay = android.view.LayoutInflater.from(context).inflate(R.layout.player_overlay_controls, this, false)
-                addView(overlay, android.widget.FrameLayout.LayoutParams(-1, -1))
-                activeView = surface
-                activeOverlay = overlay
-                surface.apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                setShutterBackgroundColor(android.graphics.Color.BLACK)
-                useController = false
-                var gestureDownX = 0f
-                var gestureDownY = 0f
-                var gestureDownAt = 0L
-                var gestureMoved = false
-                val gestureTouchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-                val swipeThreshold = 80f * resources.displayMetrics.density
-                setOnTouchListener { _, event ->
-                    if (!fullscreen) return@setOnTouchListener false
-                    when (event.actionMasked) {
-                        android.view.MotionEvent.ACTION_DOWN -> {
-                            gestureDownX = event.x
-                            gestureDownY = event.y
-                            gestureDownAt = event.eventTime
-                            gestureMoved = false
-                            true
+        val currentTask = task
+        val activeFile = currentTask?.files?.firstOrNull { it.index == currentTask.playingIndex }
+        val link = if (currentTask != null && activeFile != null) StoredVideos.fileSource(currentTask, activeFile)
+            else currentTask?.source.orEmpty()
+        val known = if (currentTask != null && activeFile != null) mediaFactsFor(link, currentTask, activeFile) else 0L to 0
+        val mediaDuration = player?.duration?.takeIf { it > 0 } ?: known.first
+        val mediaHeight = player?.videoSize?.height?.takeIf { it > 0 } ?: known.second
+        val resourceInfo = if (activeFile != null && currentTask != null) {
+            val percent = (activeFile.done.toDouble() * 100 / activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
+            "${if (mediaDuration > 0) historyTime(mediaDuration) else "时长读取中"} · ${if (mediaHeight > 0) "${mediaHeight}P" else "分辨率读取中"} · ${bytes(activeFile.size)} · ${"%.1f".format(percent)}% · 下载 ${bytes(currentTask.payloadRate.toLong())}/秒"
+        } else ""
+        val coverage = when {
+            currentTask == null || activeFile == null -> emptyList()
+            currentTask.complete && StoredVideos.verifiedLocalFile(currentTask, activeFile) != null -> listOf(CacheRange(0L, activeFile.size))
+            else -> TorrentTasks.verifiedRanges(currentTask, activeFile)
+        }
+        val coverageDescription = CacheCoverage.describe(coverage, activeFile?.size ?: 0L, mediaDuration)
+        val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
+        val active = player
+
+        Box(modifier.background(Color.Black)) {
+            if (active == null) {
+                AndroidView(factory = { context ->
+                    (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        useController = false
+                    }
+                }, modifier = Modifier.fillMaxSize())
+            } else {
+                PlayerGestureLayer(
+                    player = active,
+                    modifier = Modifier.fillMaxSize(),
+                    enabled = fullscreen,
+                    onInteraction = { showEmbeddedControls() },
+                    onTogglePlay = {
+                        requestPlayback(active.playWhenReady != true)
+                        showEmbeddedControls()
+                    },
+                    onSeekTo = { seekWithPriority(active, it) }
+                ) {
+                    AndroidView(factory = { context ->
+                        (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                            setShutterBackgroundColor(android.graphics.Color.BLACK)
+                            useController = false
+                            this.player = active
                         }
-                        android.view.MotionEvent.ACTION_MOVE -> {
-                            val dx = event.x - gestureDownX
-                            val dy = event.y - gestureDownY
-                            if (kotlin.math.abs(dx) > gestureTouchSlop || kotlin.math.abs(dy) > gestureTouchSlop) gestureMoved = true
-                            true
-                        }
-                        android.view.MotionEvent.ACTION_UP -> {
-                            val dx = event.x - gestureDownX
-                            val dy = event.y - gestureDownY
-                            val isSwipe = FullscreenPlaybackGesture.isHorizontalSwipe(dx, dy, swipeThreshold)
-                            if (isSwipe) {
-                                applyFullscreenSwipe(dx, dy)
-                            } else if (!gestureMoved && event.eventTime - gestureDownAt in 0L..500L &&
-                                kotlin.math.abs(dx) <= gestureTouchSlop && kotlin.math.abs(dy) <= gestureTouchSlop) {
-                                val action = FullscreenPlaybackGesture.tap(player?.playWhenReady == true)
-                                val shouldPlay = action == FullscreenPlaybackAction.PLAY
-                                lastEmbeddedControl = if (shouldPlay) "gesture-play" else "gesture-pause"
-                                requestPlayback(shouldPlay)
-                                showEmbeddedControls()
-                                refreshProgress()
-                                showGestureFeedback(action, player?.currentPosition ?: 0L)
+                    }, update = { view ->
+                        if (view.player !== player) view.player = player
+                        if (player is VlcTorrentPlayer) view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
+                    }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxSize())
+                    PlayerControlsOverlay(
+                        player = active,
+                        title = overlayTitle,
+                        visible = controlsVisible && !floating,
+                        fullscreen = fullscreen,
+                        onToggleFullscreen = { changeFullscreen(!fullscreen) },
+                        onPrev = { playPreviousStored() },
+                        onNext = { playNextStored() },
+                        onPlayPause = { requestPlayback(active.playWhenReady != true); showEmbeddedControls() },
+                        onSeekBackward = { seekWithPriority(active, FullscreenPlaybackPolicy.rewindTarget(active.currentPosition)) },
+                        onSeekForward = { seekWithPriority(active, FullscreenPlaybackPolicy.forwardTarget(active.currentPosition, active.duration.coerceAtLeast(0L))) },
+                        onSeekTo = { seekWithPriority(active, it) },
+                        onUserInteraction = { showEmbeddedControls() },
+                        speed = speed,
+                        onSpeedSelected = { value -> speed = value; PlaybackCommands.setSpeed(active, value) },
+                        infoText = resourceInfo,
+                        infoTextStyle = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
+                        ),
+                        actionContent = {
+                            TextButton(onClick = { showEmbeddedControls(); onQuality() }) { Text("画质", color = Color.White) }
+                            IconButton(onClick = { showEmbeddedControls(); showTrackMenu() }) { Icon(Icons.Default.VolumeUp, "音轨与字幕", tint = Color.White) }
+                        },
+                        controlsContent = {
+                            IconButton(onClick = { showEmbeddedControls(); onFiles() }) { Icon(Icons.Default.PlaylistPlay, "切换视频", tint = Color.White) }
+                            IconButton(onClick = { showEmbeddedControls(); toggleFavorite() }) {
+                                Icon(
+                                    if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    if (isFavoriteLink(link)) "取消收藏" else "收藏视频",
+                                    tint = Color.White
+                                )
                             }
-                            true
+                        },
+                        timelineOverlay = {
+                            AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
+                                view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
+                            }, modifier = Modifier.fillMaxSize())
                         }
-                        android.view.MotionEvent.ACTION_CANCEL -> true
-                        else -> true
-                    }
+                    )
                 }
-                setOnClickListener {
-                    if (!fullscreen) overlay.visibility = if (overlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                }
-                if (player is VlcTorrentPlayer) findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
-                player?.let { this.player = it }
-                }
-                overlay.findViewById<View>(R.id.player_fullscreen).setOnClickListener { changeFullscreen(!fullscreen) }
-                overlay.findViewById<View>(R.id.player_files).setOnClickListener { onFiles() }
-                overlay.findViewById<View>(R.id.player_speed).setOnClickListener { cycleSpeed() }
-                overlay.findViewById<View>(R.id.player_next).setOnClickListener { playNextStored() }
-                overlay.findViewById<View>(R.id.player_previous).setOnClickListener { playPreviousStored() }
-                overlay.findViewById<View>(R.id.player_favorite).setOnClickListener { toggleFavorite() }
-                overlay.findViewById<View>(R.id.player_quality).setOnClickListener { onQuality() }
-                overlay.findViewById<View>(R.id.player_tracks).setOnClickListener { showTrackMenu() }
-                overlay.findViewById<View>(R.id.player_rewind).setOnClickListener {
-                    val current = player ?: return@setOnClickListener
-                    val before = current.currentPosition
-                    val target = FullscreenPlaybackGesture.rewindTarget(before)
-                    lastEmbeddedControl = "rewind:$before->$target"
-                    current.seekTo(target)
-                    task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
-                    showEmbeddedControls()
-                    refreshProgress(target)
-                    showGestureFeedback(FullscreenPlaybackAction.REWIND, target)
-                }
-                overlay.findViewById<View>(R.id.player_forward).setOnClickListener {
-                    val current = player ?: return@setOnClickListener
-                    val before = current.currentPosition
-                    val target = FullscreenPlaybackGesture.forwardTarget(before, current.duration.coerceAtLeast(0L))
-                    lastEmbeddedControl = "forward:$before->$target"
-                    current.seekTo(target)
-                    task?.let { TorrentTasks.prioritizeSeek(it, target, current.duration.coerceAtLeast(0L)) }
-                    showEmbeddedControls()
-                    refreshProgress(target)
-                    showGestureFeedback(FullscreenPlaybackAction.FORWARD, target)
-                }
-                overlay.findViewById<View>(R.id.player_play_pause).setOnClickListener {
-                    val shouldPlay = player?.playWhenReady != true
-                    lastEmbeddedControl = if (shouldPlay) "play" else "pause"
-                    requestPlayback(shouldPlay)
-                    showEmbeddedControls()
-                    refreshProgress()
-                    showGestureFeedback(if (shouldPlay) FullscreenPlaybackAction.PLAY else FullscreenPlaybackAction.PAUSE, player?.currentPosition ?: 0L)
-                }
-                overlay.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress).addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
-                    override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
-                        scrubbing = true; resumeAfterScrub = this@PlayerActivity.player?.playWhenReady == true
-                        this@PlayerActivity.player?.pause()
-                    }
-                    override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) {
-                        overlay.findViewById<TextView>(R.id.player_position).text = formatTime(position)
-                    }
-                    override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) {
-                        if (!canceled) {
-                            this@PlayerActivity.player?.seekTo(position)
-                            val scheduled = task?.let { TorrentTasks.prioritizeSeek(it, position, this@PlayerActivity.player?.duration ?: 0L) } == true
-                            lastEmbeddedControl = "scrub:$position scheduled=$scheduled"
-                        }
-                        scrubbing = false
-                        if (resumeAfterScrub) this@PlayerActivity.player?.play()
-                    }
-                })
             }
-        }, update = { view ->
-            val surface = view.findViewById<PlayerView>(R.id.video_surface)
-            val overlay = view.findViewById<View>(R.id.player_controls_overlay)
-            val playerChanged = surface.player !== player
-            if (surface.useController) surface.useController = false
-            if (playerChanged) {
-                surface.player = player
-                if (player != null && !floating) showEmbeddedControls()
-            }
-            if (player is VlcTorrentPlayer) surface.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
-            overlay.findViewById<TextView>(R.id.player_speed).text = "${speed}×"
-            overlay.findViewById<View>(R.id.player_fullscreen).contentDescription = if (fullscreen) "退出全屏" else "全屏播放"
-        }, onRelease = { view ->
-            val releasedSurface = view.findViewById<PlayerView>(R.id.video_surface)
-            val releasedOverlay = view.findViewById<View>(R.id.player_controls_overlay)
-            if (activeView === releasedSurface) activeView = null
-            if (activeOverlay === releasedOverlay) activeOverlay = null
-            releasedSurface.player = null
-        }, modifier = modifier.background(Color.Black))
+        }
     }
     private fun formatTime(value: Long): String {
         val seconds = (value.coerceAtLeast(0) / 1000)
@@ -1121,54 +1052,6 @@ class PlayerActivity : ComponentActivity() {
         exo.trackSelectionParameters = builder.build()
         return true
     }
-    /** TC-043.3: publish current position, duration, buffered position and cache ranges. */
-    private fun refreshProgress(positionOverrideMs: Long? = null) {
-        val view=activeOverlay ?: return
-        val t=task
-        val f=t?.files?.firstOrNull { it.index==t.playingIndex }
-        val link=if(t!=null && f!=null) StoredVideos.fileSource(t,f) else t?.source.orEmpty()
-        val favorite=isFavoriteLink(link)
-        view.findViewById<android.widget.ImageButton>(R.id.player_favorite)?.apply { setImageResource(if(favorite)R.drawable.ic_heart_filled else R.drawable.ic_heart_outline);contentDescription=if(favorite)"取消收藏" else "收藏视频" }
-        if(f!=null) {
-            val known = mediaFactsFor(link, t, f)
-            val duration=player?.duration?.takeIf{it>0} ?: known.first
-            val height=player?.videoSize?.height?.takeIf{it>0} ?: known.second
-            val percent=(f.done.toDouble()*100/f.size.coerceAtLeast(1)).coerceIn(0.0,100.0)
-            view.findViewById<TextView>(R.id.player_resource_info)?.apply {
-                text="${if(duration>0)historyTime(duration) else "时长读取中"} · ${if(height>0) "${height}P" else "分辨率读取中"} · ${bytes(f.size)} · ${"%.1f".format(percent)}% · 下载 ${bytes(t?.payloadRate?.toLong() ?: 0L)}/秒"
-                typeface=DisplaySettings.typeface(this@PlayerActivity)
-            }
-            val coverage = if (t != null && t.complete && StoredVideos.verifiedLocalFile(t, f) != null) {
-                listOf(CacheRange(0L, f.size))
-            } else if (t != null) TorrentTasks.verifiedRanges(t, f) else emptyList()
-            view.findViewById<CacheCoverageView>(R.id.player_cache_coverage)?.submit(
-                coverage, f.size, CacheCoverage.describe(coverage, f.size, duration)
-            )
-            if(player?.isPlaying==true && System.currentTimeMillis()-lastHistoryAt>5000) {lastHistoryAt=System.currentTimeMillis();LibraryStore.addPlayback(this,f.path.substringAfterLast('/'),link,player?.currentPosition ?: 0,duration)}
-        }
-        for((id,size) in listOf(R.id.player_position to 12f,R.id.player_duration to 12f,R.id.player_speed to 13f,R.id.player_quality to 11f,R.id.player_resource_info to 13f)) view.findViewById<TextView>(id)?.apply { typeface=DisplaySettings.typeface(this@PlayerActivity);setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,size*DisplaySettings.scale(this@PlayerActivity)) }
-        val current=player ?: return
-        if (scrubbing) return
-        val file = t?.files?.firstOrNull { it.index == t.playingIndex }
-        val source = if (t != null && file != null) StoredVideos.fileSource(t, file) else t?.source.orEmpty()
-        val known = if (t != null && file != null) mediaFactsFor(source, t, file).first else 0L
-        val duration = current.duration.takeIf { it > 0 }
-            ?: known.takeIf { it > 0 }
-            ?: 0L
-        view.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.player_progress)?.let {
-            val displayPosition = if (t?.renderedFrameAt == 0L) 0L else current.currentPosition.coerceAtLeast(0L)
-            val resolvedPosition = positionOverrideMs ?: displayPosition
-            it.setDuration(duration); it.setPosition(resolvedPosition.coerceIn(0L, duration.takeIf { d -> d > 0L } ?: Long.MAX_VALUE)); it.setBufferedPosition(current.bufferedPosition)
-            it.isEnabled = duration > 0
-        }
-        val displayPosition = if (t?.renderedFrameAt == 0L) 0L else current.currentPosition.coerceAtLeast(0L)
-        view.findViewById<TextView>(R.id.player_position)?.text = formatTime(positionOverrideMs ?: displayPosition)
-        view.findViewById<TextView>(R.id.player_duration)?.text = formatTime(duration)
-        view.findViewById<android.widget.ImageButton>(R.id.player_play_pause)?.apply {
-            setImageResource(if (current.playWhenReady) androidx.media3.ui.R.drawable.exo_icon_pause else androidx.media3.ui.R.drawable.exo_icon_play)
-            contentDescription = if (current.playWhenReady) "暂停" else "播放"
-        }
-    }
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {
         if (durationCacheKey != source) {
             durationCacheKey = source
@@ -1189,8 +1072,6 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onDestroy() {
-        feedbackHide?.let { feedbackHandler.removeCallbacks(it) }
-        feedbackHide = null
         controlsHide?.let { feedbackHandler.removeCallbacks(it) }
         controlsHide = null
         releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }

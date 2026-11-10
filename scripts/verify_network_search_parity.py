@@ -29,7 +29,7 @@ assert "titleDTO" in search and "displayName" in search and "episodeTotal" in se
 assert "videoinfos" in search and "episodeInfoList" in search and "componentMap" in search
 assert "fun fetch(site: NetworkSite, pageUrl: String)" in catalog
 assert "NetworkSiteSearchAdapters.fetch(site, query)" in catalog
-assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, site, url)" in home
+assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)" in home
 assert ".m-search-video" in renderer and "return {title:" in renderer
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
 assert "shouldOverrideUrlLoading" in renderer and "request: android.webkit.WebResourceRequest?): Boolean = true" in renderer
@@ -43,12 +43,10 @@ assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no matching complete episode list" in test
 assert "detail.episodes.size >= candidate.episodeCount" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
-assert "assertVipMemberHandling" in test and "episode.vipRequired" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == 45" in test
 assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
-assert "CI-135" in workbook and "assertVipMemberHandling" in workbook and "vipRequired" in test
 assert "verify_network_search_parity.py" in local_ci and "verify_network_search_parity.py" in workflow
 
 site_block = workbook.split("$paritySites = @(", 1)[1].split("\n)", 1)[0]

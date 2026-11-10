@@ -77,12 +77,14 @@ for consumer in (root / "app/src/main/java/com/omniplayer/settings/SettingsActiv
 for consumer in (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt", root / "network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"):
     if "PlaybackCommands" not in consumer.read_text(encoding="utf-8"):
         raise SystemExit(f"Player bypasses shared transport commands: {consumer.relative_to(root)}")
-for consumer in (root / "magnet/src/main/java/com/omniplayer/magnet/player/FullscreenControlsPolicy.kt", root / "network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"):
+for consumer in (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt", root / "network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"):
     if "PlaybackControlsPolicy" not in consumer.read_text(encoding="utf-8"):
         raise SystemExit(f"Player visibility logic bypasses shared policy: {consumer.relative_to(root)}")
-for consumer in (root / "network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt", root / "magnet/src/main/java/com/omniplayer/magnet/player/FullscreenPlaybackGesture.kt"):
-    if "FullscreenPlaybackPolicy" not in consumer.read_text(encoding="utf-8"):
-        raise SystemExit(f"Player gesture logic bypasses the shared policy: {consumer.relative_to(root)}")
+for consumer in (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt", root / "network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"):
+    if "PlayerGestureLayer(" not in consumer.read_text(encoding="utf-8"):
+        raise SystemExit(f"Player gesture layer is not shared: {consumer.relative_to(root)}")
+if "FullscreenPlaybackPolicy" not in (root / "core/src/main/java/com/omniplayer/core/media/PlayerUi.kt").read_text(encoding="utf-8"):
+    raise SystemExit("Shared player gestures are missing the core fullscreen policy")
 print("Checked shared sorting, file selection, content management, visual card, and playback command consumers")
 
 bridge_in_app = root / "app/src/main/java/com/masterwok/simpletorrentandroid"

@@ -36,15 +36,15 @@ checks = {
     ),
     "Media3 player uses rotation-aware TextureView": 'app:surface_type="texture_view"' in layout and "RESIZE_MODE_FIT" in player,
     "network home settings opens the network settings feature": "NetworkSettingsActivity::class.java" in home and '"section", "magnet"' not in home,
-    "script and parser preferences live behind a network settings subpage": all(token in settings_screen for token in ("showScriptParseSettings", "network-script-parse-entry", "parse-actions", "if (!showScriptParseSettings) Text(folderPath")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
+    "script and parser preferences live behind a network settings subpage": all(token in settings_screen for token in ("showScriptParseSettings", "parse-actions", "if (!showScriptParseSettings) Text(folderPath", "\\u6253\\u5f00\\u811a\\u672c\\u914d\\u7f6e")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
     "episode playback retains the exact selected episode and complete hydrated list": "NetworkEpisodeJson.encode(allEpisodes)" in detail and "EXTRA_CURRENT_EPISODE_ID, episode.id" in detail and "EXTRA_EPISODES, episodesPayload" in live and "EXTRA_CURRENT_EPISODE_ID, episode.id" in live,
     "episode playback avoids a second cloud work selection prompt": 'episode,\n                    intent.getStringExtra(EXTRA_TITLE).orEmpty()\n                )' in detail,
     "parser pages resolve public media before native playback": "extractPublicMedia(url, episode.pageUrl)" in resolver and "player.setMediaItem(MediaItem.fromUri(uri))" in player,
     "network player corrects the Bilibili inverted frame": 'siteId == "bilibili"' in player and "videoSurfaceView?.rotation = 180f" in player,
     "Bilibili detail hydration merges provider endpoint episode lists": "mergeBilibiliEpisodeLists" in adapter and "bilibiliHydrationCombinesPreviewAndCompletePublicEndpointLists" in tests,
-    "network player retains shared native playback controls": all(token in player for token in ("PlaybackCommands.toggle", "PlaybackCommands.seekTo", "TrackPickerDialog", "setFullScreen(true)", "LazyRow(")),
+    "network player retains shared native playback controls": all(token in player for token in ("PlaybackCommands.toggle", "PlaybackCommands.seekTo", "TrackPickerDialog", "PlayerControlsOverlay(", "LazyRow(")),
     "live acceptance fails instead of skipping when Bilibili is unreachable": "assumeTrue" not in live and "Bilibili API is unreachable" in live,
-    "live acceptance asks Media3 to render a non-VIP episode": "onRenderedFirstFrame" in live and "val resolved = playableEpisodes.map" in live,
+    "live acceptance asks Media3 to render a publicly playable episode": "onRenderedFirstFrame" in live and "val resolved = playableEpisodes.map" in live,
     "remote site workflow includes settings UI and selected-episode playback acceptance": "com.omniplayer.NetworkPlaybackUiTest" in site_workflow and "explicitlySelectedEpisode" in live and "EXTRA_CURRENT_EPISODE_ID" in live,
 }
 for label, passed in checks.items():

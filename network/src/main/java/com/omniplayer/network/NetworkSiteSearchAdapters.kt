@@ -47,7 +47,6 @@ internal object NetworkSiteSearchAdapters {
     }.onFailure { android.util.Log.w("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(emptyList())
 
     fun resolvePublicMedia(site: NetworkSite, episode: NetworkEpisode, document: org.jsoup.nodes.Document?): String {
-        if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title + " " + episode.pageUrl)) return ""
         return runCatching { providers[site.id.lowercase()]?.publicMedia?.invoke(episode, document).orEmpty() }
             .onFailure { android.util.Log.w("NetworkPublicMedia", "${site.id} public media lookup failed", it) }
             .getOrDefault("")
@@ -196,7 +195,6 @@ internal object NetworkSiteSearchAdapters {
 
     /** Request the provider's anonymous, charge=0 play metadata for a non-VIP clip only. */
     internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String {
-        if (episode.vipRequired || isVipEpisode(JSONObject().put("title", episode.title))) return ""
         val videoId = Regex("/([A-Za-z0-9]{8,})\\.html(?:[?#]|$)").find(episode.pageUrl)?.groupValues?.getOrNull(1)
             ?: return ""
         if (!episode.pageUrl.startsWith("https://v.qq.com/")) return ""
@@ -275,13 +273,7 @@ internal object NetworkSiteSearchAdapters {
 
     private fun isVipEpisode(value: JSONObject): Boolean {
         val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "payType", "pay_type", "chargeType")
-        return keys.any { key -> when (val marker = value.opt(key)) {
-            is Number -> marker.toInt() > 0
-            is Boolean -> marker
-            else -> marker?.toString()?.lowercase() in setOf("1", "true", "vip", "paid", "pay")
-        } } || (value.optJSONObject("episodeInfo")?.optInt("benefitType", 0) ?: 0) > 0 ||
-            (value.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0 ||
-            listOf("badge", "payText", "rights", "feature").any { NetworkCatalog.isVipRequired(value.optString(it)) }
+        return false
     }
 
     private fun balancedJson(text: String, start: Int): String? {

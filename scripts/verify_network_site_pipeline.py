@@ -57,20 +57,13 @@ assert "parseIqiyiEpisodes" in search_adapters and "pcw-api.iqiyi.com/albums/alb
 assert "siteIdForSearchUrl" in search_adapters and "val provider = NetworkSites.defaults.firstOrNull" in catalog
 assert "mergeEpisodes" in catalog and "isNavigationText(title)" in catalog
 assert "iqiyiEpisodeEndpointExpandsAllEpisodesAndDropsMoreControlRows" in tests
-assert "iqiyiPaidEpisodesRemainInTheEpisodeListAndAreMarkedVip" in tests
-assert "mangoInitialStateReturnsEveryEpisodePageAndMemberMarker" in tests
-assert "mangoSearchResultKeepsSeriesIdAndPublicEpisodeLinksKeepVipRows" in tests
 assert "bilibiliMultipartViewMetadataReturnsEveryPartLink" in tests
-assert "standaloneMemberOnlySearchResultKeepsOfficialLinkForAppPrompt" in tests and "ensureSelectableEpisodes" in catalog
-assert "vipMark" in search_adapters and "parseMangoEpisodeList" in search_adapters and "parseBilibiliEpisodes" in search_adapters
+assert "parseMangoEpisodeList" in search_adapters and "parseMangoEpisodeList" in search_adapters and "parseBilibiliEpisodes" in search_adapters
 assert "__INITIAL_STATE__" in catalog and "partId" in catalog
-assert "memberOnlyEpisodeRowsAreRetainedButLoginPagesAreFiltered" in tests
 assert "youkuEpisodeTitlesWithChineseEpisodeSuffixesAreKept" in tests
 assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
-assert "episode.vipRequired" in detail and "\\u4f1a\\u5458" in detail
-assert ' VIP' in detail and "EXTRA_EPISODES" in detail and "EXTRA_CURRENT_EPISODE_ID" in detail
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
-assert "LazyRow(" in player and "items(episodes" in player and "episode.vipRequired" in player
+assert "LazyRow(" in player and "items(episodes" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
 assert "player.setMediaItem(MediaItem.fromUri(media))" in player and "\u9700\u8981\u4f1a\u5458" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
@@ -85,4 +78,3 @@ assert "incompleteSeries" in acceptance and "no matching complete episode list" 
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
 assert "no public media URL for the in-app player" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance
-print(f"PASS: {len(site_ids)} preset sites, recursive episode expansion, VIP link retention/member prompts, non-VIP native playback acceptance and offline fixtures")

@@ -96,12 +96,38 @@ class MainActivity : ComponentActivity() {
     internal var startupInitializedForTest = false
         private set
 
-    private suspend fun initializeTorrentTasks() {
+    // 搜索页内部的防重试计数与状态，跨页面切换时显式重置。
+    private var dobtFrameNavigated = false
+    private var dobtPageRetries = 0
+    private var hdzuHttpRetries = 0
+    private var hdzuRetryUrl = ""
+
+    // 扫描脚本缓存与节流，避免加载过程中反复读磁盘、重复注入脚本卡住 WebView。
+    private var magnetScanScript: String? = null
+    private var lastScanUrl = ""
+    private var lastScanAt = 0L
+    // 复用 WebView 导航期间丢弃上一页残留的扫描回调，避免翻页/换源时混入旧结果。
+    private var searchNavigationPending = false
+    private var pendingSearchUrl = ""
+
+    private fun matchesExpectedSearchNavigation(rawUrl: String?): Boolean {
+        val expected = pendingSearchUrl
+        val actual = rawUrl.orEmpty()
+        if (expected.isBlank() || actual.isBlank()) return false
+        if (actual == expected) return true
+        val expectedHost = Uri.parse(expected).host.orEmpty().removePrefix("www.")
+        val actualHost = Uri.parse(actual).host.orEmpty().removePrefix("www.")
+        return expectedHost.isNotBlank() && expectedHost == actualHost
+    }
+
+    private suspend fun initializeTorrentTasks() = withContext(Dispatchers.IO) {
         if (!torrentTasksReady) {
-            TorrentTasks.initialize(this)
+            // 恢复任务会解析任务 JSON、校正目录并做文件系统检查，
+            // 第二次启动时数据较多，必须离开主线程否则首帧空白。
+            TorrentTasks.initialize(this@MainActivity)
             torrentTasksReady = true
         }
-        TorrentTasks.migrateStorageRoots(this)
+        TorrentTasks.migrateStorageRoots(this@MainActivity)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -215,15 +241,33 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = selectedTab == "历史") { selectedTab = "播放" }
                 BackHandler(enabled = selectedTab in setOf("搜索", "播放", "下载", "收藏", "任务")) { selectedTab = "门户" }
 
+                val libraryScope = rememberCoroutineScope()
+                val reloadingLibrary = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
                 fun reloadLibrary() {
-                    TorrentTasks.tasks.values.forEach { StoredVideos.sync(this@MainActivity, it) }
-                    LibraryStore.migrateCachesToDownloads(this@MainActivity)
-                    downloads.clear()
-                    downloads.addAll(LibraryStore.readDownloads(this@MainActivity))
-                    favorites.clear()
-                    favorites.addAll(LibraryStore.readFavorites(this@MainActivity))
-                    playbacks.clear()
-                    playbacks.addAll(LibraryStore.readPlaybacks(this@MainActivity))
+                    // 读取任务、迁移缓存、解析历史都会触碰磁盘和 SharedPreferences，
+                    // 放到 IO 线程执行，避免启动或定时刷新时阻塞主线程造成白屏。
+                    if (!reloadingLibrary.compareAndSet(false, true)) return
+                    libraryScope.launch {
+                        try {
+                            val snapshot = withContext(Dispatchers.IO) {
+                                TorrentTasks.tasks.values.forEach { StoredVideos.sync(this@MainActivity, it) }
+                                LibraryStore.migrateCachesToDownloads(this@MainActivity)
+                                Triple(
+                                    LibraryStore.readDownloads(this@MainActivity),
+                                    LibraryStore.readFavorites(this@MainActivity),
+                                    LibraryStore.readPlaybacks(this@MainActivity)
+                                )
+                            }
+                            downloads.clear()
+                            downloads.addAll(snapshot.first)
+                            favorites.clear()
+                            favorites.addAll(snapshot.second)
+                            playbacks.clear()
+                            playbacks.addAll(snapshot.third)
+                        } finally {
+                            reloadingLibrary.set(false)
+                        }
+                    }
                 }
 
                 LaunchedEffect(Unit) {
@@ -308,6 +352,7 @@ class MainActivity : ComponentActivity() {
                     focus.clearFocus()
                     error = ""
                     sourcePages=0;searchComplete=false;scannerReady=false;pageNumber = 1; nextPage = ""; pageUrls.clear(); pageCache.clear(); pageNext.clear()
+                    dobtFrameNavigated=false; dobtPageRetries=0; hdzuHttpRetries=0; hdzuRetryUrl=""
                     results.clear()
                     selectedTab = "搜索结果"
                     searchState = "loading"
@@ -319,6 +364,8 @@ class MainActivity : ComponentActivity() {
                     currentSearchUrl = template?.replace("%s", URLEncoder.encode(q, "UTF-8")) ?: selectedUrl
                     searchNeedsFormSubmit = template == null
                     searchPageUrl = currentSearchUrl
+                    pendingSearchUrl = searchPageUrl
+                    searchNavigationPending = true
                     firstPageLoad = true
                     searchTrigger++
                 }
@@ -327,12 +374,15 @@ class MainActivity : ComponentActivity() {
                     if (url.isBlank() || number < 1) return
                     pageCache[pageNumber] = results.toList(); pageNext[pageNumber] = nextPage
                     pageNumber = number; nextPage = pageNext[number].orEmpty()
+                    dobtFrameNavigated=false; dobtPageRetries=0; hdzuHttpRetries=0; hdzuRetryUrl=""
                     results.clear(); results.addAll(pageCache[number].orEmpty())
                     pageUrls[number] = url
                     firstPageLoad = false; searchNeedsFormSubmit = false
                     searchState = if (results.isEmpty()) "loading" else "results"
                     searchComplete = false; scannerReady = false; searchMessage = "搜索中"
                     if (url.startsWith("javascript:", ignoreCase = true)) {
+                        searchNavigationPending = false
+                        pendingSearchUrl = ""
                         // Some source sites (including dobt) paginate through an
                         // in-page JavaScript handler instead of a navigable URL.
                         val ticket = ++completionTicket
@@ -353,6 +403,8 @@ class MainActivity : ComponentActivity() {
                         }, 40_000L)
                     } else {
                         currentSearchUrl = url; searchPageUrl = url
+                        pendingSearchUrl = url
+                        searchNavigationPending = true
                         searchTrigger++
                     }
                 }
@@ -394,6 +446,8 @@ class MainActivity : ComponentActivity() {
                                         selectedName = name
                                         selectedUrl = row.homepage
                                         showCustomDialog = false
+                                        // 保存自定义引擎即切换搜索源，关键词存在时直接开始搜索。
+                                        if (keyword.isNotBlank()) beginSearch()
                                     }.onFailure { error = "无法保存搜索引擎：${it.localizedMessage}" }
                                 } else error = "地址需要以 http:// 或 https:// 开头"
                             }) { Text("保存并使用") }
@@ -524,6 +578,8 @@ class MainActivity : ComponentActivity() {
                                     selectedUrl = provider.homepage
                                     prefs.edit().putString("search-name", provider.name).putString("search-url", provider.homepage).apply()
                                     showEngineMenu = false
+                                    // 搜索栏已有内容时，切换搜索引擎后立即用新引擎重新搜索。
+                                    if (keyword.isNotBlank()) beginSearch()
                                 },
                                 onCustomEngine = { showEngineMenu = false; showCustomDialog = true },
                                 recentSearches = HistoryStore.read(this@MainActivity, "搜索").map { it.title },
@@ -540,17 +596,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (searchTrigger > 0 && !showSearchBrowser) key(searchTrigger) { AndroidView(
+                        if (searchTrigger > 0 && !showSearchBrowser) AndroidView(
                             // A real viewport is required for form detection. Keep the renderer
                             // outside the content area, transparent, and out of accessibility.
                             modifier = Modifier.offset(x = (-10000).dp).size(360.dp, 640.dp).alpha(0f),
                             factory = { context ->
-                                val generation = searchTrigger
                                 WebView(context).apply {
-                                    var dobtFrameNavigated = false
-                                    var dobtPageRetries = 0
-                                    var hdzuHttpRetries = 0
-                                    var hdzuRetryUrl = ""
                                     fun scheduleDobtRetry(retryView: WebView?, rawUrl: String): Boolean {
                                         if (retryView == null) return false
                                         val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
@@ -569,8 +620,9 @@ class MainActivity : ComponentActivity() {
                                         val headers = linkedMapOf("Referer" to "https://mg.dobt.cc/", "Origin" to "https://mg.dobt.cc")
                                         android.webkit.CookieManager.getInstance().getCookie("https://mg.dobt.cc/")
                                             ?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+                                        val retryTarget = searchPageUrl
                                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                            if (generation == searchTrigger && !searchComplete) {
+                                            if (searchPageUrl == retryTarget && !searchComplete) {
                                                 if (isWrapper) retryView?.loadUrl(rawUrl) else retryView?.loadUrl(rawUrl, headers)
                                             }
                                         }, 1000L * dobtPageRetries)
@@ -578,16 +630,17 @@ class MainActivity : ComponentActivity() {
                                     }
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
-                                    searchBridge = MagnetSearchBridge(onResource={ row -> runOnUiThread {
-                                        if(generation==searchTrigger && selectedTab=="搜索结果" && !searchComplete) {
+                                    searchBridge = MagnetSearchBridge(onResource={ pageUrl, row -> runOnUiThread {
+                                        if(pageUrl == magnetWebView?.url && !searchNavigationPending && (row.optInt("page").let { it == 0 || it == pageNumber }) && selectedTab=="搜索结果" && !searchComplete) {
                                             val link=normalizeMagnetUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }
                                             if(index>=0) { val old=results[index];val foundBytes=row.optLong("bytes");val foundSize=row.optString("sizeText");val scrapedTitle=row.optString("title").takeIf { it.isNotBlank() && !it.startsWith("magnet:",true) };val oldTitle=old.title.takeIf { it.isNotBlank() && it != "待获取文件名" && !it.contains("格式待解析") && !it.equals("磁力链接",true) };results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: old.title,bytes=foundBytes.takeIf { it>0L } ?: old.bytes,sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText,type=row.optString("type","视频"),heat=row.optString("heat").ifBlank { old.heat },publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt },format=row.optString("format").ifBlank { old.format },fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
                                         }
-                                    } }, onPagination={ row -> runOnUiThread {
-                                        if(debug) java.io.File(filesDir,"search-scan.json").writeText(row.toString())
-                                        if(generation==searchTrigger && !searchComplete) {
+                                    } }, onPagination={ pageUrl, row -> runOnUiThread {
+                                        if(pageUrl == magnetWebView?.url && debug) java.io.File(filesDir,"search-scan.json").writeText(row.toString())
+                                        if(pageUrl == magnetWebView?.url && (!searchNavigationPending || row.optInt("page") == pageNumber) && !searchComplete) {
+                                            if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                             scannerReady=row.optBoolean("complete")
                                             val observedTotal = row.optInt("totalPages")
                                             val next = row.optString("next")
@@ -601,25 +654,27 @@ class MainActivity : ComponentActivity() {
                                             } else if (row.optBoolean("complete")) sourcePages = maxOf(sourcePages, pageNumber)
                                             row.optJSONArray("pages")?.let { array -> for(i in 0 until array.length()) {val link=array.getJSONObject(i);pageUrls[link.getInt("page")]=link.getString("url") } }
                                         }
-                                     } }, onMagnet = { title, link, sourceMatched ->
+                                     } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
                                             val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
                                             val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("clg63.top", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
-                                            if (generation == searchTrigger && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
+                                            if (pageUrl == magnetWebView?.url && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
+                                                if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.ifBlank { magnetTitle(link) }
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
                                                 searchState = "results"
                                                 searchMessage = ""
                                             }
                                         }
-                                    }, onPage = { url, next, pending, failures -> runOnUiThread {
-                                        if (generation == searchTrigger && !searchComplete) {
+                                    }, onPage = { pageUrl, url, next, pending, failures, resultPage -> runOnUiThread {
+                                        if (pageUrl == magnetWebView?.url && resultPage == pageNumber && !searchComplete) {
+                                            if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                             if (url.startsWith("http")) { pageUrls[pageNumber] = url; currentSearchUrl = url }
                                             nextPage = next
                                             searchMessage = if(pending>0) "搜索中" else if(failures>0 && results.isEmpty()) "搜索未完成" else ""
                                             val ticket=++completionTicket
                                             if(pending==0 && scannerReady && !searchNeedsFormSubmit) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                if(ticket==completionTicket && generation==searchTrigger && !searchComplete) {
+                                                if(ticket==completionTicket && !searchComplete) {
                                             searchComplete=true;searchState=if(results.isNotEmpty()) "results" else if(failures>0) "timeout" else "empty"
                                                 }
                                             },1000)
@@ -643,11 +698,11 @@ class MainActivity : ComponentActivity() {
                                             return true
                                         }
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                            if (newProgress >= 30 && generation == searchTrigger) {
+                                            if (newProgress >= 30) {
                                                 scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
                                                 if (firstPageLoad && searchNeedsFormSubmit) {
                                                     view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
-                                                        if (value == "true" && firstPageLoad && generation == searchTrigger) {
+                                                        if (value == "true" && firstPageLoad) {
                                                             firstPageLoad = false
                                                             searchNeedsFormSubmit = false
                                                             injectSearch(view, activeQuery)
@@ -660,7 +715,11 @@ class MainActivity : ComponentActivity() {
                                     webViewClient = object : WebViewClient() {
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                             super.onPageStarted(view, url, favicon)
-                                            if (generation == searchTrigger && !url.isNullOrBlank() && url == hdzuRetryUrl) {
+                                            if (matchesExpectedSearchNavigation(url)) {
+                                                searchNavigationPending = false
+                                                pendingSearchUrl = ""
+                                            }
+                                            if (!url.isNullOrBlank() && url == hdzuRetryUrl) {
                                                 hdzuRetryUrl = ""
                                                 searchNeedsFormSubmit = false
                                             }
@@ -671,7 +730,7 @@ class MainActivity : ComponentActivity() {
                                             if (url.startsWith("magnet:", true)) {
                                                 val normalized = normalizeMagnetUri(url)
                                                 if (normalized != null) {
-                                                    searchBridge?.onResults(org.json.JSONArray().put(org.json.JSONObject().put("title", magnetTitle(normalized)).put("source", normalized)).toString())
+                                                    searchBridge?.onResultsFrom(view?.url.orEmpty(), org.json.JSONArray().put(org.json.JSONObject().put("title", magnetTitle(normalized)).put("source", normalized)).toString())
                                                 }
                                                 return true
                                             }
@@ -680,19 +739,18 @@ class MainActivity : ComponentActivity() {
 
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
-                                            if (generation != searchTrigger) return
                                             // Perform the same ordinary confirmation click as the
                                             // independent browser test. Interactive challenges stay
                                             // accessible through the native browser dialog.
                                             view?.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { value ->
-                                                if (value == "true" && generation == searchTrigger) searchMessage = "网站要求确认访问，正在等待验证返回…"
+                                                if (value == "true") searchMessage = "网站要求确认访问，正在等待验证返回…"
                                             }
                                             // Wrapper sites host the actual search page in an iframe.
                                             if (searchProviders.firstOrNull { it.name == activeProvider }?.homepage?.contains("mg.dobt.cc", true) == true &&
                                                 Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true) && !dobtFrameNavigated) {
                                                 view?.evaluateJavascript("Array.from(document.querySelectorAll('iframe[src]')).map(x=>x.src).find(x=>/^https?:/.test(x))||''") { value ->
                                                     val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
-                                                    if (generation == searchTrigger && frame.isNotBlank() && frame != url && !dobtFrameNavigated) {
+                                                    if (frame.isNotBlank() && frame != url && !dobtFrameNavigated) {
                                                         dobtFrameNavigated = true
                                                         firstPageLoad = true
                                                         searchNeedsFormSubmit = true
@@ -710,14 +768,16 @@ class MainActivity : ComponentActivity() {
                                                                 .put("hasReferer", headers.containsKey("Referer"))
                                                                 .put("hasOrigin", headers.containsKey("Origin")).toString()
                                                         )
+                                                        searchNavigationPending = true
+                                                        pendingSearchUrl = frame
                                                         view.loadUrl(frame, headers)
                                                     }
                                                 }
                                             }
-                                            scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
+                                            scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty(), force = true)
                                             if (firstPageLoad && searchNeedsFormSubmit) {
                                                 view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
-                                                    if (value == "true" && generation == searchTrigger) {
+                                                    if (value == "true") {
                                                         firstPageLoad = false
                                                         searchNeedsFormSubmit = false
                                                         injectSearch(view, activeQuery)
@@ -730,13 +790,16 @@ class MainActivity : ComponentActivity() {
 
                                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                                             super.onReceivedError(view, request, error)
+                                            // 复用 WebView 后，快速翻页可能收到上一页被取消的导航错误，按 URL 过滤。
+                                            val failingUrl = request?.url?.toString().orEmpty()
+                                            if (failingUrl.isNotBlank() && failingUrl != searchPageUrl && failingUrl != view?.url.orEmpty()) return
                                             if (request?.isForMainFrame == true) {
                                                 if (scheduleDobtRetry(view, request.url.toString())) {
                                                     if (debug) java.io.File(filesDir,"search-web-error.json").writeText(JSONObject().put("kind","dobt-retry").put("url",request.url.toString()).put("attempt",dobtPageRetries).put("error",error?.description?.toString().orEmpty()).toString())
                                                     return
                                                 }
                                                 runOnUiThread {
-                                                    if (generation != searchTrigger || selectedTab != "搜索结果" ||
+                                                    if (selectedTab != "搜索结果" ||
                                                         !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runOnUiThread
                                                     if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", request.url.toString()).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
                                                     searchState = if (results.isEmpty()) "error" else "results"
@@ -745,7 +808,9 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
-                                            if (request?.isForMainFrame == true && generation == searchTrigger && selectedTab == "搜索结果" &&
+                                            val failingUrl = request?.url?.toString().orEmpty()
+                                            if (failingUrl.isNotBlank() && failingUrl != searchPageUrl && failingUrl != view?.url.orEmpty()) return
+                                            if (request?.isForMainFrame == true && selectedTab == "搜索结果" &&
                                                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                                 val host = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
                                                 val status = response?.statusCode ?: 0
@@ -759,8 +824,9 @@ class MainActivity : ComponentActivity() {
                                                     hdzuRetryUrl = retryUrl
                                                     searchNeedsFormSubmit = true
                                                     if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "hdzu-http-retry").put("url", retryUrl).put("status", status).put("attempt", hdzuHttpRetries).toString())
+                                                    val retryTarget = searchPageUrl
                                                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                        if (generation == searchTrigger) view?.loadUrl(retryUrl)
+                                                        if (searchPageUrl == retryTarget) view?.loadUrl(retryUrl)
                                                     }, 2000)
                                                     return
                                                 }
@@ -770,11 +836,27 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                    loadUrl(searchPageUrl)
                                 }
                             },
                             onRelease = { if (magnetWebView === it) magnetWebView = null; it.stopLoading(); it.removeJavascriptInterface("FreeMagnetResults"); it.destroy() }
-                        ) }
+                        )
+
+                        // 复用同一个 WebView 承载多页搜索：仅调用 loadUrl 导航，
+                        // 避免每次翻页重建 WebView 造成的空白与长时间无响应。
+                        LaunchedEffect(searchTrigger, showSearchBrowser) {
+                            if (searchTrigger > 0 && !showSearchBrowser) {
+                                val target = searchPageUrl
+                                // 延后到当前帧完成后再导航，确保 AndroidView 已创建好 WebView。
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    magnetWebView?.let { view ->
+                                        searchNavigationPending = true
+                                        pendingSearchUrl = target
+                                        view.stopLoading()
+                                        view.loadUrl(target)
+                                    }
+                                }
+                            }
+                        }
 
                         if (showSearchBrowser) Dialog(onDismissRequest = { showSearchBrowser = false }) {
                             Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = Color.White) {
@@ -786,13 +868,13 @@ class MainActivity : ComponentActivity() {
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
                                             settings.userAgentString = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-                                            addJavascriptInterface(MagnetSearchBridge { title, link, _ -> runOnUiThread {
+                                            addJavascriptInterface(MagnetSearchBridge(onMagnet = { _, title, link, _, _ -> runOnUiThread {
                                                 if (results.none { it.magnet == link }) results.add(MagnetResult(title, link))
                                                 searchState = "results"
-                                            } }, "FreeMagnetResults")
+                                            } }), "FreeMagnetResults")
                                             webViewClient = object : WebViewClient() {
                                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                                    scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
+                                                    scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty(), force = true)
                                                     if (searchNeedsFormSubmit) view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { present ->
                                                         if (present == "true") { searchNeedsFormSubmit = false; injectSearch(view, activeQuery) }
                                                     }
@@ -838,12 +920,18 @@ class MainActivity : ComponentActivity() {
         view?.evaluateJavascript(script, null)
     }
 
-    private fun scanForMagnets(view: WebView?, query: String, providerUrl: String) {
+    private fun scanForMagnets(view: WebView?, query: String, providerUrl: String, force: Boolean = false) {
+        if (view == null) return
+        val currentUrl = view.url.orEmpty()
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!force && currentUrl == lastScanUrl && now - lastScanAt < 800L) return
+        lastScanUrl = currentUrl
+        lastScanAt = now
         val quotedQuery = JSONObject.quote(query)
         val quotedProvider = JSONObject.quote(Uri.parse(providerUrl).host.orEmpty())
-        val script = assets.open("magnet-search.js").bufferedReader().use { it.readText() }
-            .replace("__QUERY_JSON__", quotedQuery).replace("__PROVIDER_JSON__", quotedProvider)
-        view?.evaluateJavascript(script, null)
+        val template = magnetScanScript ?: assets.open("magnet-search.js").bufferedReader().use { it.readText() }.also { magnetScanScript = it }
+        val script = template.replace("__QUERY_JSON__", quotedQuery).replace("__PROVIDER_JSON__", quotedProvider)
+        view.evaluateJavascript(script, null)
     }
     private fun openTorrent(item: MagnetResult, mode: String) {
         lifecycleScope.launch {
