@@ -484,6 +484,7 @@ internal object NetworkSiteSearchAdapters {
 
         val detailEpisodes = runCatching {
             val response = Jsoup.connect(endpoint)
+                .method(org.jsoup.Connection.Method.POST)
                 .userAgent(agent)
                 .header("Referer", video.url)
                 .header("Accept-Language", "zh-CN,zh;q=0.9")
