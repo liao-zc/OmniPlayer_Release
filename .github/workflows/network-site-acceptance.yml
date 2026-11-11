@@ -7,14 +7,25 @@ jobs:
   bilibili-episodes:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+        working-directory: ${{ github.workspace }}/release-work
     env:
       ANDROID_HOME: 'D:\Program Files\Android\Sdk'
       ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
       GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
+      - name: Verify locally seeded source matches the requested GitHub commit
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'release-work'
+          if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'app/build.gradle.kts'))) { throw 'The verified local release source is not seeded in the runner workspace.' }
+          $actual = (& git -C $sourceRoot rev-parse 'HEAD^{tree}' | Out-String).Trim()
+          $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree $actual does not match requested GitHub tree $expected." }
       - name: Check Android SDK and emulator
         shell: powershell
         run: |
