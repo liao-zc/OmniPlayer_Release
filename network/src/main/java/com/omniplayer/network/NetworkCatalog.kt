@@ -90,18 +90,20 @@ object NetworkCatalog {
         // A generic page crawl can follow neighboring-season tabs or recommendation
         // links. Native providers use their own collection IDs and URLs; only custom
         // sites use the generic expansion crawler.
-        val pages = if (nativeProvider) emptyList() else fetchEpisodePages(provider, video)
+        // Tencent's search payload caps the inline episode preview. Its official
+        // detail page and explicit "more episodes" links can supply the remainder.
+        val pages = if (!nativeProvider || provider.id == "tencent") fetchEpisodePages(provider, video) else emptyList()
         val pageDetail = pages.firstOrNull()
         if (provider.id == "youku") android.util.Log.i("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
         // A provider adapter's episode rows are tied to the selected provider
         // result/collection. Do not mix them with generic page links or search
         // previews, which can contain adjacent seasons and recommendations.
-        val allEpisodes = selectSeriesEpisodeCandidates(
-            providerEpisodes,
-            pages.flatMap { it.episodes },
-            video.episodes,
-            nativeProvider
-        )
+        val pageEpisodes = pages.flatMap { it.episodes }
+        val allEpisodes = if (provider.id == "tencent") {
+            providerEpisodes + pageEpisodes
+        } else {
+            selectSeriesEpisodeCandidates(providerEpisodes, pageEpisodes, video.episodes, nativeProvider)
+        }
         // Mango detail HTML contains season tabs and recommendations. Its episode API
         // identifies the selected series through clipId; do not merge neighboring seasons.
         val scopedEpisodes = if (provider.id == "mango" && video.episodeCollectionId.isNotBlank()) {

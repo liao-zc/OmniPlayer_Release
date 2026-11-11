@@ -269,6 +269,28 @@ class NetworkCatalogTest {
         assertTrue(detailPages.flatMap { it.episodes }.none { it.title in setOf("更多", "全部", "展开全部") })
     }
 
+    @Test fun tencentOfficialMoreEpisodesPageCompletesTheSearchPreview() {
+        val tencent = NetworkSite("tencent", "Tencent", "https://v.qq.com/", "https://v.qq.com/x/search/?q={query}")
+        val show = NetworkVideo("tencent:show", "少年包青天", "https://v.qq.com/x/cover/show.html", siteId = "tencent")
+        val pages = mapOf(
+            show.url to Jsoup.parse(
+                "<h1>少年包青天</h1><div class='episode_list'><a href='/x/cover/show/e1.html'>第1集</a></div><a href='/x/cover/show/all.html'>更多剧集</a>",
+                show.url
+            ),
+            "https://v.qq.com/x/cover/show/all.html" to Jsoup.parse(
+                "<h1>少年包青天</h1><div class='episode_list'><a href='/x/cover/show/e2.html'>第2集</a><a href='/x/cover/show/e3.html'>第3集</a></div>",
+                "https://v.qq.com/x/cover/show/all.html"
+            )
+        )
+
+        val detailPages = NetworkCatalog.collectEpisodePages(tencent, show) { pages[it] }
+        val combined = NetworkCatalog.mergeEpisodes(detailPages.flatMap { it.episodes })
+
+        assertEquals(2, detailPages.size)
+        assertEquals(listOf("第1集", "第2集", "第3集"), combined.map { it.title })
+        assertTrue(combined.all { NetworkCatalog.isOfficialSitePage(tencent, it.pageUrl) })
+    }
+
     @Test fun youkuDetailHydrationExtractsEveryEpisodeFromTheShowData() {
         val youku = NetworkSite("youku", "Youku", "https://www.youku.com/", "https://so.youku.com/search_video/q_{query}")
         val rows = org.json.JSONArray()
