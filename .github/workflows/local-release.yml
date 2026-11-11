@@ -18,7 +18,7 @@ jobs:
     defaults:
       run:
         shell: powershell
-        working-directory: ${{ github.workspace }}/release-work
+        working-directory: ${{ format('{0}/release-work-{1}-{2}', github.workspace, github.run_id, github.run_attempt) }}
     steps:
       - name: Seed the verified source tree from the local checkout
         shell: powershell
@@ -33,23 +33,10 @@ jobs:
           $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
           if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match requested release tree $expectedTree." }
           $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
-          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
+          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace "release-work-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
           if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
-          if (Test-Path -LiteralPath $destination) {
-            if (Test-Path -LiteralPath (Join-Path $destination '.git')) {
-              $sourceCommit = (git -C $source rev-parse HEAD).Trim()
-              & git -C $destination reset --hard $sourceCommit
-              if ($LASTEXITCODE -ne 0) { throw 'Could not update the release checkout while preserving its generated files.' }
-            } else {
-              Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue
-              if (Test-Path -LiteralPath $destination) { throw 'Could not clear the incomplete release-work folder.' }
-              & git clone --shared --branch omni-sync-main $source $destination
-              if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
-            }
-          } else {
-            & git clone --shared --branch omni-sync-main $source $destination
-            if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
-          }
+          & git clone --shared --branch omni-sync-main $source $destination
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
           if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded release source tree does not match the requested commit.' }
       - name: Verify local source matches this release commit
         env:
