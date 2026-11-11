@@ -27,8 +27,9 @@ object NetworkMediaResolver {
         parentTitle: String,
         onChoice: (suspend (List<CloudChoice>) -> CloudChoice?)? = null
     ): ResolvedMedia? = withContext(Dispatchers.IO) {
+        if (episode.vipRequired) return@withContext null
         val official = runCatching { NetworkCatalog.resolveEpisodeMedia(site, episode) }.getOrDefault("")
-        if (official.startsWith("https://", true)) {
+        if (NetworkCatalog.isPublicDirectMedia(official)) {
             return@withContext ResolvedMedia.Direct(
                 official,
                 mapOf("User-Agent" to AGENT, "Referer" to episode.pageUrl)

@@ -8,10 +8,13 @@ def read(path: str) -> str:
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
 fixtures = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 bilibili_acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
 requirements = read("scripts/build_requirements_workbook.ps1")
+workflow = read(".github/workflows/network-site-acceptance.yml")
 
 checks = {
     "official episode page script URLs are unescaped and media-extension filtered":
@@ -38,6 +41,16 @@ checks = {
         all(token in requirements for token in ("'N64'", "'CI-171'", "everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia")),
     "network player system-bar insets have a dedicated CI case":
         all(token in requirements for token in ("'N63'", "'CI-170'", "WindowInsets.systemBars")),
+    "web player only submits resources while the selected page video is actively rendering":
+        "!v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0" in web_player and 'payload.optBoolean("playing")' in web_player,
+    "native handoff rejects provider pages, blob URLs, and standalone transport segments":
+        "NetworkMediaCandidates.isPublicMedia(mediaUrl)" in web_player and "extension in manifestExtensions || extension in progressiveExtensions" in media_candidates,
+    "native handoff prioritizes active source and complete manifests over incidental resources":
+        "listOfNotNull(active) + resources" in media_candidates and "extension in manifestExtensions -> 0" in media_candidates,
+    "CI covers ad candidates, segment rejection, active-source precedence, and VIP blocking":
+        all(token in fixtures for token in ("webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments", "webPlayerKeepsActiveDirectVideoAheadOfPreloadedAdResources", "vipRequired = true")) and all(token in requirements for token in ("'N65'", "'CI-172'")),
+    "remote network acceptance runs all five-site and three-keyword playback checks":
+        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "timeout-minutes: 120" in workflow,
 }
 
 for name, passed in checks.items():

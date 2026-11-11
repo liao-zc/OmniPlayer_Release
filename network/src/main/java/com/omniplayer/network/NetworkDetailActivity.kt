@@ -180,6 +180,10 @@ class NetworkDetailActivity : ComponentActivity() {
     }
 
     private suspend fun playEpisode(episode: NetworkEpisode, allEpisodes: List<NetworkEpisode>, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
+        if (episode.vipRequired) {
+            onMessage("该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+            return
+        }
         val token = ++resolveToken
         onBusy(true)
         onMessage("")

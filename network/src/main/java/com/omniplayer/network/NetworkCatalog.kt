@@ -112,7 +112,7 @@ object NetworkCatalog {
         } else allEpisodes
         val episodes = mergeEpisodes(scopedEpisodes)
         val enrichedVideo = (pageDetail?.video ?: video).copy(
-            episodeCount = if (nativeProvider) episodes.size else maxOf(video.episodeCount, episodes.size),
+            episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0, episodes.size),
             episodes = episodes
         )
         // Standalone search hits (including member-only clips) still need a usable
@@ -273,7 +273,7 @@ object NetworkCatalog {
                 if (isEpisode && title.isNotBlank() && target.isNotBlank() && !isLoginOrDownload(title, target) &&
                     (isDirectMedia(target) || isSitePage(target, rootHost))) {
                     val key = target.substringBefore('?')
-                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, false))
+                    out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, isVipJson(value) || isVipRequired(title)))
                 }
                 value.keys().forEach { key ->
                     val child = value.opt(key)
@@ -292,6 +292,7 @@ object NetworkCatalog {
     }
 
     fun resolveEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): String {
+        if (episode.vipRequired || isVipRequired(episode.title)) return ""
         if (isDirectMedia(episode.pageUrl)) return episode.pageUrl
         if (!episode.pageUrl.startsWith("https://", true)) return ""
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return ""
@@ -300,8 +301,10 @@ object NetworkCatalog {
         val providerMedia = if (embedded.isBlank()) {
             NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)
         } else embedded
-        return providerMedia.takeIf { it.startsWith("https://", true) && !isRestricted("", it) }.orEmpty()
+        return providerMedia.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty()
     }
+
+    internal fun isPublicDirectMedia(url: String): Boolean = isDirectMedia(url) && !isRestricted("", url)
 
     internal fun extractPublicMedia(site: NetworkSite, document: org.jsoup.nodes.Document): String {
         val rules = NetworkSiteAdapters.forSite(site.id)
@@ -330,9 +333,12 @@ object NetworkCatalog {
             .replace("\\u003a", ":", ignoreCase = true)
             .replace("\\u002f", "/", ignoreCase = true)
             .replace("&amp;", "&", ignoreCase = true)
-        val urlPattern = Regex("https://[^\\s\\\"'<>\\\\]+", RegexOption.IGNORE_CASE)
-        return urlPattern.findAll(source).asSequence()
-            .map { it.value.trimEnd(',', ';', ')', ']', '}', '.') }
+        val mediaFieldPattern = Regex(
+            """[\"']?(?:src|contentUrl|content_url|videoUrl|video_url|playUrl|play_url|hlsUrl|hls_url|m3u8Url|m3u8_url|mpdUrl|mpd_url)[\"']?\s*[:=]\s*[\"'](https://[^\"'<>\s\\]+)[\"']""",
+            RegexOption.IGNORE_CASE
+        )
+        return mediaFieldPattern.findAll(source).asSequence()
+            .map { it.groupValues[1].trimEnd(',', ';', ')', ']', '}', '.') }
             .firstOrNull { candidate ->
                 isDirectMedia(candidate) && !isRestricted("", candidate) &&
                     runCatching { URI(candidate).host?.isNotBlank() == true }.getOrDefault(false)
@@ -467,12 +473,10 @@ object NetworkCatalog {
         ).any(combined::contains)
     }
     fun isVipRequired(value: String): Boolean {
-        val lower = value.lowercase()
-        return false
+        return NetworkAccessMetadata.requiresVip(value)
     }
     private fun isVipJson(value: JSONObject): Boolean {
-        val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "isPay", "payType", "pay_type", "paid", "prePaid", "chargeType")
-        return false
+        return NetworkAccessMetadata.requiresVip(value)
     }
     private fun isNavigationText(value: String): Boolean {
         val text = value.trim().lowercase()

@@ -195,8 +195,7 @@ internal object NetworkSiteSearchAdapters {
 
     /** Request the provider's anonymous, charge=0 play metadata for a non-VIP clip only. */
     internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String {
-        val videoId = Regex("/([A-Za-z0-9]{8,})\\.html(?:[?#]|$)").find(episode.pageUrl)?.groupValues?.getOrNull(1)
-            ?: return ""
+        val videoId = tencentVideoId(episode.pageUrl) ?: return ""
         if (!episode.pageUrl.startsWith("https://v.qq.com/")) return ""
         val response = runCatching {
             Jsoup.connect("https://vv.video.qq.com/getinfo?vids=${enc(videoId)}&platform=101001&charge=0&otype=json&defn=shd")
@@ -204,6 +203,14 @@ internal object NetworkSiteSearchAdapters {
                 .ignoreContentType(true).execute().body()
         }.getOrNull() ?: return ""
         return runCatching { parseTencentPublicMedia(response) }.getOrDefault("")
+    }
+
+    internal fun tencentVideoId(pageUrl: String): String? {
+        if (!pageUrl.startsWith("https://v.qq.com/")) return null
+        return Regex("[?&](?:vid|videoId)=([A-Za-z0-9]{8,})", RegexOption.IGNORE_CASE)
+            .find(pageUrl)?.groupValues?.getOrNull(1)
+            ?: Regex("/([A-Za-z0-9]{8,})\\.html(?:[?#]|$)")
+                .find(pageUrl)?.groupValues?.getOrNull(1)
     }
 
     internal fun parseTencentPublicMedia(response: String): String {
@@ -274,8 +281,7 @@ internal object NetworkSiteSearchAdapters {
 
 
     private fun isVipEpisode(value: JSONObject): Boolean {
-        val keys = listOf("payMark", "pay_mark", "vipMark", "isVip", "vip", "needPay", "need_pay", "payType", "pay_type", "chargeType")
-        return false
+        return NetworkAccessMetadata.requiresVip(value)
     }
 
     private fun balancedJson(text: String, start: Int): String? {
@@ -600,14 +606,18 @@ internal object NetworkSiteSearchAdapters {
                 }
             }
             seasonEpisodes = mergeBilibiliEpisodeLists(seasonPayloads.map { parseBilibiliEpisodes(it) })
-            if (seasonEpisodes.size >= video.episodeCount.coerceAtLeast(1)) return seasonEpisodes
+            if (seasonEpisodes.size >= video.episodeCount.coerceAtLeast(1)) {
+                return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
+            }
             if (seasonEpisodes.isEmpty()) {
                 android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId public API returned no usable payload")
             }
         }
         val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
         val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(video.url)?.groupValues?.getOrNull(1)
-        if (bvid == null && aid == null) return seasonEpisodes
+        if (bvid == null && aid == null) {
+            return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
+        }
 
         // Search can return an av collection without a BV id. The web view API
         // is intermittently unavailable for those older collection URLs, so
@@ -621,7 +631,9 @@ internal object NetworkSiteSearchAdapters {
             }
             .toList()
         val payload = payloads.maxByOrNull { it.second.size }
-        if (payload == null) return seasonEpisodes
+        if (payload == null) {
+            return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
+        }
         val response = payload.first
         val episodes = mergeBilibiliEpisodeLists(listOf(seasonEpisodes, payloads.flatMap { it.second }))
         val responseData = response.optJSONObject("data") ?: response.optJSONObject("result")
@@ -634,8 +646,77 @@ internal object NetworkSiteSearchAdapters {
             bilibiliViewCache[resolvedBvid] = canonical
             bvid?.let { bilibiliViewCache[it] = canonical }
         }
-        return episodes
+        return expandBilibiliEpisodeRanges(episodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
     }
+
+    private data class BilibiliEpisodeRange(val first: Int, val last: Int) {
+        val size: Int get() = last - first + 1
+    }
+
+    /** Expand grouped collection cards only when the official video exposes the exact matching page count. */
+    internal fun expandBilibiliEpisodeRanges(
+        episodes: List<NetworkEpisode>,
+        expectedCount: Int,
+        loadVideoView: (String) -> JSONObject?
+    ): List<NetworkEpisode> {
+        val ranges = episodes.map { episode -> episode to parseBilibiliEpisodeRange(episode.title) }
+        val groupedRows = ranges.mapNotNull { it.second }
+        val expectedPages = (1..expectedCount.coerceAtLeast(0)).toList()
+        if (groupedRows.isEmpty() || expectedCount <= 0 ||
+            groupedRows.sumOf(BilibiliEpisodeRange::size) != expectedCount) return episodes
+
+        val coveredNumbers = groupedRows.flatMap { it.first..it.last }
+        if (coveredNumbers.toSet() != expectedPages.toSet() || coveredNumbers.size != expectedCount) return episodes
+
+        val expanded = mutableListOf<NetworkEpisode>()
+        for ((group, range) in ranges) {
+            if (range == null) {
+                expanded += group
+                continue
+            }
+            val bvid = Regex("BV[0-9A-Za-z]+").find(group.pageUrl)?.value ?: return episodes
+            val payload = loadVideoView(bvid) ?: return episodes
+            val pages = parseBilibiliEpisodes(payload, bvid)
+            if (pages.size != range.size || pages.map { it.pageUrl }.distinct().size != range.size) return episodes
+            val pageNumbers = pages.map { page ->
+                Regex("[?&]p=(\\d+)").find(page.pageUrl)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: episodeNumber(page.title)
+            }
+            if (pageNumbers.any { it == null } || pageNumbers.filterNotNull() != (1..range.size).toList()) return episodes
+
+            val titlePrefix = group.title.replace(
+                Regex("\\s*\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}(?:\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71))?\\s*$"), ""
+            ).trim().trimEnd('-', '\uFF0D', '\u2013', '\u2014', ' ', '\u7B2C')
+            pages.forEachIndexed { index, page ->
+                val number = range.first + index
+                val listedNumber = episodeNumber(page.title)
+                if (listedNumber != null && listedNumber != number) return episodes
+                val title = if (listedNumber != null) page.title else {
+                    listOf(titlePrefix, "\u7B2C${number}\u96C6").filter(String::isNotBlank).joinToString(" ")
+                }
+                expanded += page.copy(
+                    id = "bilibili:${bvid}:$number",
+                    title = title,
+                    vipRequired = group.vipRequired || page.vipRequired
+                )
+            }
+        }
+        val result = expanded.distinctBy { it.pageUrl }
+        return result.takeIf { it.size == expectedCount } ?: episodes
+    }
+
+    private fun parseBilibiliEpisodeRange(title: String): BilibiliEpisodeRange? {
+        val match = Regex("(?<!\\d)(\\d{1,3})\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*(\\d{1,3})(?:\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71))?").find(title)
+            ?: return null
+        val first = match.groupValues[1].toIntOrNull() ?: return null
+        val last = match.groupValues[2].toIntOrNull() ?: return null
+        return BilibiliEpisodeRange(first, last).takeIf { first > 0 && last >= first && it.size <= 200 }
+    }
+
+    private fun fetchBilibiliEpisodeRangeView(bvid: String): JSONObject? = bilibiliViewRequestUrls(bvid, null)
+        .asSequence()
+        .mapNotNull { url -> runCatching { getJson(url, "https://www.bilibili.com/") }.getOrNull() }
+        .firstOrNull { parseBilibiliEpisodes(it, bvid).isNotEmpty() }
 
     internal fun mergeBilibiliEpisodeLists(lists: List<List<NetworkEpisode>>): List<NetworkEpisode> {
         val unique = linkedMapOf<String, NetworkEpisode>()

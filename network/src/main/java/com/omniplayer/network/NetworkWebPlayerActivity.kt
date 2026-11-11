@@ -22,7 +22,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 
 class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
@@ -72,7 +71,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
-                    if (isMediaUrl(target)) {
+                    if (NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
                     }
@@ -184,24 +183,20 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private inner class MediaCandidateBridge {
         @JavascriptInterface
         fun onCandidates(json: String) {
-            val candidates = runCatching { JSONArray(json) }.getOrNull() ?: return
-            val urls = (0 until candidates.length()).mapNotNull { candidates.optString(it).takeIf(::isMediaUrl) }
+            val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+            if (!payload.optBoolean("playing")) return
+            val resources = payload.optJSONArray("resources") ?: return
+            val urls = NetworkMediaCandidates.select(
+                payload.optString("activeVideo").takeIf(String::isNotBlank),
+                (0 until resources.length()).map { resources.optString(it) }
+            )
             if (urls.isEmpty()) return
             runOnUiThread { openNativePlayer(urls.first()) }
         }
     }
 
-    private fun isMediaUrl(raw: String): Boolean {
-        val uri = runCatching { android.net.Uri.parse(raw) }.getOrNull() ?: return false
-        val scheme = uri.scheme ?: return false
-        if (scheme != "http" && scheme != "https") return false
-        val path = uri.path.orEmpty().lowercase()
-        return listOf(".m3u8", ".mpd", ".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm", ".flv", ".ts")
-            .any { path.endsWith(it) }
-    }
-
     private fun openNativePlayer(mediaUrl: String) {
-        if (resolvedMediaUrl != null || isFinishing) return
+        if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
         scanHandler.removeCallbacks(scanRunnable)
         status.text = "已提取播放地址，正在打开内置播放器…"
@@ -263,16 +258,19 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                var urls=[];
+                var activeVideo=null;
                 document.querySelectorAll('video').forEach(function(v){
-                  if(v.currentSrc) urls.push(v.currentSrc);
-                  if(v.src) urls.push(v.src);
-                  v.querySelectorAll('source[src]').forEach(function(s){urls.push(s.src)});
+                  if(!activeVideo && !v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0)
+                    activeVideo=v.currentSrc || v.src || '';
                 });
-                performance.getEntriesByType('resource').forEach(function(r){urls.push(r.name)});
+                if(!activeVideo) return;
+                var urls=[];
+                performance.getEntriesByType('resource').forEach(function(r){
+                  if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(r.name)) urls.push(r.name);
+                });
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
-                if(urls.length && window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify(urls));
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({playing:true,activeVideo:activeVideo,resources:urls}));
               } catch(e) {}
             })();
         """
