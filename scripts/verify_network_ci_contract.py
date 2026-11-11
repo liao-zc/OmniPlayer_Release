@@ -14,6 +14,7 @@ gradle_properties = read("gradle.properties")
 
 checks = {
     "remote GitHub Actions verifies and seeds the exact source tree without relying on Git HTTPS": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "Seed the exact remote source tree" in workflow and "gh api \"repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA\"" in workflow and "git clone --shared --branch omni-sync-main" in workflow and "adb shell am instrument -w -r" in workflow,
+    "acceptance token has read-only access to prior Actions run evidence": "actions: read" in workflow,
     "acceptance avoids quota-bound artifacts and writes pass markers to shared workspace": "upload-artifact" not in workflow and "acceptance-results-$env:GITHUB_RUN_ID.txt" in workflow and "if ($env:GITHUB_STEP_SUMMARY -and" in workflow,
     "unchanged player controls require a verified prior pass and matching source fingerprints": all(token in workflow for token in ("reuse_verified_player_controls_from_run", "type: string", "OK \\(14 tests\\)", "priorHeadSha", "priorWorkflowId", "oldEntry.sha -ne $newEntry.sha", "reused unchanged player-control tests")),
     "previous APKs and unit-test pass are reused only when build source fingerprints are unchanged": "diff --name-only $oldCommit HEAD" in workflow and "buildChanges.Count -eq 0" in workflow and "Reusing verified APK and module test results" in workflow,

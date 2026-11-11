@@ -9,6 +9,7 @@ on:
         default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   five-site-episodes:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
