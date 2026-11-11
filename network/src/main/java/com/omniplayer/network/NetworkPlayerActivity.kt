@@ -13,11 +13,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -106,6 +112,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var tick by remember { mutableIntStateOf(0) }
                 var trackDialog by remember { mutableStateOf(false) }
                 var trackOptionsDialog by remember { mutableStateOf(false) }
+                var episodeListDialog by remember { mutableStateOf(false) }
                 var selectedTrackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
                 var speed by remember { mutableFloatStateOf(1f) }
                 var duration by remember { mutableLongStateOf(0L) }
@@ -118,6 +125,60 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var switchError by remember { mutableStateOf("") }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 val playerScope = rememberCoroutineScope()
+                fun selectEpisode(episode: NetworkEpisode) {
+                    if (episode.id == currentEpisodeId || episodeSwitching) return
+                    playerScope.launch {
+                        episodeSwitching = true
+                        switchError = ""
+                        try {
+                            val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
+                                ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+                            val resolved = selectedSite?.let {
+                                runCatching {
+                                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        NetworkMediaResolver.resolve(it, episode)
+                                    }
+                                }.getOrNull()
+                            }
+                            val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url ?: episode.pageUrl
+                            val scriptAvailable = pageUrl.startsWith("https://", true) &&
+                                runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }.getOrNull() != null
+                            if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
+                                startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, pageUrl)
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+                                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                            } else if (resolved == null) {
+                                vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                                vipPrompt = true
+                            } else if (resolved is ResolvedMedia.Direct) {
+                                val media = resolved.url
+                                val episodeTitle = "$title - ${episode.title}"
+                                player.setMediaItem(MediaItem.fromUri(media))
+                                player.prepare()
+                                player.playWhenReady = true
+                                currentEpisodeId = episode.id
+                                currentTitle = episodeTitle
+                                activeMediaUrl = media
+                                trackedMediaUrl = media
+                                intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
+                                position = 0L
+                                duration = 0L
+                                NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                            }
+                        } catch (error: Exception) {
+                            switchError = error.localizedMessage ?: "切换剧集失败，请重试"
+                        } finally {
+                            episodeSwitching = false
+                        }
+                    }
+                }
                 fun revealControls() {
                     controlsVisible = true
                     controlsInteraction++
@@ -190,8 +251,29 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     speed = speed,
                                     onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(player, it) },
                                     actionContent = {
+                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_VIDEO; trackDialog = true }) {
+                                            Icon(Icons.Default.HighQuality, "画质选择", tint = Color.White)
+                                        }
                                         IconButton(onClick = { revealControls(); trackOptionsDialog = true }) {
                                             Icon(Icons.Default.Subtitles, "音轨和字幕选择", tint = Color.White)
+                                        }
+                                    },
+                                    controlsContent = {
+                                        IconButton(onClick = { revealControls(); episodeListDialog = true }) {
+                                            Icon(Icons.Default.PlaylistPlay, "剧集列表", tint = Color.White)
+                                        }
+                                        var isFavorite by remember(activeMediaUrl) {
+                                            mutableStateOf(NetworkLibrary.favorites(this@NetworkPlayerActivity).any { it.url == activeMediaUrl })
+                                        }
+                                        val currentRecordId = currentEpisodeId.ifBlank { activeMediaUrl }
+                                        IconButton(onClick = {
+                                            revealControls()
+                                            if (isFavorite) NetworkLibrary.remove(this@NetworkPlayerActivity, NetworkLibrary.FAVORITES_KEY, currentRecordId)
+                                            else NetworkLibrary.addFavorite(this@NetworkPlayerActivity, NetworkRecord(currentRecordId, currentTitle, activeMediaUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration))
+                                            isFavorite = !isFavorite
+                                        }) {
+                                            Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                                if (isFavorite) "取消收藏" else "收藏", tint = Color.White)
                                         }
                                     }
                                 )
@@ -224,68 +306,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 else -> Color(0xFF282C30)
                                             },
                                             shape = MaterialTheme.shapes.small,
-                                            modifier = Modifier.clickable(enabled = !episodeSwitching) {
-                                                if (!selected) {
-                                                    playerScope.launch {
-                                                        episodeSwitching = true
-                                                        switchError = ""
-                                                        try {
-                                                            val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
-                                                                ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
-                                                            val resolved = selectedSite?.let {
-                                                                runCatching {
-                                                                    withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                                        NetworkMediaResolver.resolve(it, episode)
-                                                                    }
-                                                                }.getOrNull()
-                                                            }
-                                                            val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url
-                                                                ?: episode.pageUrl
-                                                            val scriptAvailable = pageUrl.startsWith("https://", true) &&
-                                                                runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }
-                                                                    .getOrNull() != null
-                                                            if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
-                                                                startActivity(android.content.Intent(
-                                                                    this@NetworkPlayerActivity,
-                                                                    NetworkWebPlayerActivity::class.java
-                                                                )
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, pageUrl)
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
-                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
-                                                            } else if (resolved is ResolvedMedia.WebPage) {
-                                                                switchError = "当前站点页面无法加载解析脚本，不能切换到所选集数。"
-                                                            } else if (resolved == null) {
-                                                                vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
-                                                                vipPrompt = true
-                                                            } else if (resolved is ResolvedMedia.Direct) {
-                                                                val media = resolved.url
-                                                                val episodeTitle = "$title - ${episode.title}"
-                                                                player.setMediaItem(MediaItem.fromUri(media))
-                                                                player.prepare()
-                                                                player.playWhenReady = true
-                                                                currentEpisodeId = episode.id
-                                                                currentTitle = episodeTitle
-                                                                activeMediaUrl = media
-                                                                trackedMediaUrl = media
-                                                                this@NetworkPlayerActivity.intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
-                                                                position = 0L
-                                                                duration = 0L
-                                                                NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                                                NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                                            }
-                                                        } catch (error: Exception) {
-                                                            switchError = error.localizedMessage ?: "切换剧集失败，请重试"
-                                                        } finally {
-                                                            episodeSwitching = false
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            modifier = Modifier.clickable(enabled = !episodeSwitching) { selectEpisode(episode) }
                                         ) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(episode.title, color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
@@ -313,11 +334,36 @@ class NetworkPlayerActivity : ComponentActivity() {
                     dismissButton = { TextButton(onClick = { trackOptionsDialog = false }) { Text("取消") } }
                 )
                 if (trackDialog) TrackPickerDialog(player.currentTracks, selectedTrackType, onDismiss = { trackDialog = false }, onSelect = { group, index, type ->
-                    if (index == null) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
-                    else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false)
-                        .setOverrideForType(TrackSelectionOverride(group!!, index)).build()
+                    val parameters = player.trackSelectionParameters.buildUpon()
+                    if (index == null && type == C.TRACK_TYPE_TEXT) {
+                        parameters.setTrackTypeDisabled(type, true)
+                    } else {
+                        parameters.setTrackTypeDisabled(type, false).clearOverridesOfType(type)
+                        if (index != null && group != null) parameters.setOverrideForType(TrackSelectionOverride(group, index))
+                    }
+                    player.trackSelectionParameters = parameters.build()
                     trackDialog = false
                 })
+                if (episodeListDialog) AlertDialog(
+                    onDismissRequest = { episodeListDialog = false },
+                    title = { Text("剧集列表") },
+                    text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        episodes.forEach { episode ->
+                            TextButton(
+                                onClick = {
+                                    episodeListDialog = false
+                                    selectEpisode(episode)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(episode.title + if (episode.vipRequired) "  VIP" else "",
+                                    color = if (episode.id == currentEpisodeId) Color(0xFF46D4C8) else Color.White,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } },
+                    confirmButton = { TextButton(onClick = { episodeListDialog = false }) { Text("关闭") } }
+                )
                 if (vipPrompt) AlertDialog(
                     onDismissRequest = { vipPrompt = false },
                     title = { Text(if (vipPromptIsVip) "需要会员" else "暂时无法内置播放") },
@@ -410,12 +456,14 @@ private fun TrackPickerDialog(tracks: Tracks, type: Int, onDismiss: () -> Unit, 
             if (group.type != type) return@forEach
             for (i in 0 until group.length) {
                 val format = group.getTrackFormat(i)
-                val label = format.label ?: format.language ?: if (type == C.TRACK_TYPE_AUDIO) "音轨 ${i + 1}" else "字幕 ${i + 1}"
+                val defaultLabel = when (type) { C.TRACK_TYPE_AUDIO -> "\u97f3\u8f68"; C.TRACK_TYPE_TEXT -> "\u5b57\u5e55"; else -> "\u753b\u8d28" }
+                val label = format.label ?: format.language ?: "$defaultLabel ${i + 1}"
                 add(Triple(group.mediaTrackGroup, i, label))
             }
         }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (type == C.TRACK_TYPE_AUDIO) "选择音轨" else "选择字幕") },
+    val title = when (type) { C.TRACK_TYPE_AUDIO -> "\u9009\u62e9\u97f3\u8f68"; C.TRACK_TYPE_TEXT -> "\u9009\u62e9\u5b57\u5e55"; else -> "\u9009\u62e9\u753b\u8d28" }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
         text = { Column {
             TextButton(onClick = { onSelect(null, null, type) }) { Text(if (type == C.TRACK_TYPE_TEXT) "关闭字幕" else "自动选择") }
             rows.forEach { (group, index, label) -> TextButton(onClick = { onSelect(group, index, type) }) { Text(label) } }

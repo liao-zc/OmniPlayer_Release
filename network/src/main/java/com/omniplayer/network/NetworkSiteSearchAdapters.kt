@@ -493,9 +493,31 @@ internal object NetworkSiteSearchAdapters {
         return output.values.toList()
     }
 
-    private fun youku(query: String): List<NetworkVideo> = parseYouku(
-        getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
-    )
+    private fun youku(query: String): List<NetworkVideo> {
+        val apiResults = parseYouku(
+            getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
+        )
+        if (apiResults.isNotEmpty()) return apiResults
+
+        // The official API sometimes returns only federated cards or an empty
+        // component list for music and variety queries. Fall back to Youku's
+        // own public search page and retain only Youku-hosted result links.
+        val searchUrl = "https://so.youku.com/search_video/q_${enc(query)}"
+        return runCatching {
+            val document = Jsoup.connect(searchUrl).userAgent(youkuPageAgent)
+                .header("Referer", "https://www.youku.com/").timeout(20_000).get()
+            parseYoukuSearchFallback(document, searchUrl)
+        }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed", it) }
+            .getOrDefault(emptyList())
+    }
+
+    internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {
+        val youku = NetworkSites.defaults.first { it.id == "youku" }
+        return NetworkCatalog.parse(youku, searchUrl, document)
+            .filter { isYoukuPage(it.url) }
+            .map { it.copy(id = "youku:${it.id}", siteId = "youku") }
+            .distinctBy { it.url }
+    }
     private fun iqiyi(query: String): List<NetworkVideo> = parseIqiyi(getJson("https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${enc(query)}"))
     private fun bilibili(query: String): List<NetworkVideo> {
         val referer = "https://www.bilibili.com/"

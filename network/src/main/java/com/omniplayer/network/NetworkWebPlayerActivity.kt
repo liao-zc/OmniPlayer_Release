@@ -226,6 +226,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             Log.i(TAG, "media-scan candidates=${urls.size} active=${payload.optString("activeVideo").isNotBlank()}")
             runOnUiThread { openNativePlayer(urls.first()) }
         }
+
+        @JavascriptInterface
+        fun onAccessRestricted(reason: String) {
+            runOnUiThread {
+                if (resolvedMediaUrl == null && !isFinishing) {
+                    status.text = reason.take(120)
+                    showDiagnostic(reason.take(240))
+                }
+            }
+        }
     }
 
     private fun openNativePlayer(mediaUrl: String) {
@@ -307,8 +317,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="login"],[class*="download"],[id*="modal"],[id*="popup"],[id*="login"],[id*="download"]');
+                var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
+                var loginRequired=false;
                 dialogs.forEach(function(dialog){
+                  var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
+                  var requiresLogin=/登录后观看|登录后继续|请先登录|需要登录|会员专享|vip only|sign in to watch|log in to watch|login required/i.test(dialogText);
+                  if(requiresLogin){
+                    loginRequired=true;
+                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('该内容需要登录或会员权限，无法提取为公开播放地址');
+                    return;
+                  }
                   var controls=dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]');
                   for(var i=0;i<controls.length;i++){
                     var control=controls[i];
@@ -322,9 +340,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     }
                   }
                 });
+                if(loginRequired) return;
                 var activeVideo=null;
                 document.querySelectorAll('video').forEach(function(v){
-                  if(!activeVideo && !v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0)
+                  var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
+                  if(!activeVideo && rect.width>0 && rect.height>0 && style.display!=='none' && style.visibility!=='hidden')
                     activeVideo=v.currentSrc || v.src || '';
                 });
                 if(!activeVideo) return;
@@ -344,7 +364,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             (function(){
               try {
                 var closeLabels=/^(close|dismiss|skip|later|maybe later|not now|no thanks|continue without login|\u5173\u95ed|\u53d6\u6d88|\u7a0d\u540e|\u8df3\u8fc7)$/i;
+                var loginRequired=false;
                 document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"]').forEach(function(dialog){
+                  var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
+                  if(/\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip only|sign in to watch|log in to watch|login required/i.test(dialogText)){
+                    loginRequired=true;
+                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
+                    return;
+                  }
                   dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]').forEach(function(control){
                     var rect=control.getBoundingClientRect(), style=getComputedStyle(control);
                     if(rect.width<=0||rect.height<=0||style.display==='none'||style.visibility==='hidden') return;
@@ -352,6 +379,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if(closeLabels.test(label)||/close|dismiss|popup-close|modal-close|dialog-close/i.test(String(control.className||''))) control.click();
                   });
                 });
+                if(loginRequired) return;
                 var videos=Array.prototype.slice.call(document.querySelectorAll('video')).filter(function(v){
                   var r=v.getBoundingClientRect(),s=window.getComputedStyle(v);
                   return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
@@ -360,13 +388,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var candidate=videos.find(function(v){return v.readyState>0;});
                 if(candidate){
+                  // A configured source can be handed to Media3 before the WebView
+                  // starts its own decoder. This avoids a duplicate web player and
+                  // lets the native player surface auth/DRM restrictions directly.
+                  if(candidate.currentSrc || candidate.src) return;
                   if(!candidate.paused && candidate.videoWidth>0 && candidate.videoHeight>0) return;
                   var result=candidate.play();
-                  if(result && typeof result.catch==='function') result.catch(function(){
-                    candidate.muted=true;
-                    var mutedResult=candidate.play();
-                    if(mutedResult && typeof mutedResult.catch==='function') mutedResult.catch(function(){});
-                  });
+                  if(result && typeof result.catch==='function') result.catch(function(){});
                   return;
                 }
                 var selectors=['button[aria-label*="play" i]','button[title*="play" i]','[role="button"][aria-label*="play" i]','.txp_btn_play','.iqp-btn-play','.bpx-player-ctrl-play','.mgtv-player-play','.play-btn','.player-play'];

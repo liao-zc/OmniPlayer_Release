@@ -10,6 +10,20 @@ import org.junit.Test
 class NetworkCatalogTest {
     private val site = NetworkSite("fixture", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
 
+    @Test fun youkuSearchHtmlFallbackKeepsOnlyOfficialYoukuResultLinks() {
+        val url = "https://so.youku.com/search_video/q_中国好声音"
+        val document = Jsoup.parse(
+            """<ul class="search-list"><li><a href="https://v.youku.com/v_show/id_Xa1b2c3d4.html" title="中国好声音精选"><img src="https://ykimg.example/poster.jpg"></a></li><li><a href="https://v.qq.com/x/cover/abc.html" title="中国好声音转播"></a></li></ul>""",
+            url
+        )
+
+        val results = NetworkSiteSearchAdapters.parseYoukuSearchFallback(document, url)
+
+        assertEquals(1, results.size)
+        assertEquals("youku", results.single().siteId)
+        assertTrue(results.single().url.startsWith("https://v.youku.com/"))
+    }
+
     @Test fun nativeProviderPipelineHasIndependentAdaptersForEachConfiguredPlatform() {
         assertEquals(setOf("youku", "iqiyi", "tencent", "mango", "bilibili"), NetworkSiteSearchAdapters.providerSiteIds())
         assertTrue("custom websites stay on the generic HTML pipeline", "fixture" !in NetworkSiteSearchAdapters.providerSiteIds())

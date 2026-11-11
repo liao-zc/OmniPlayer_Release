@@ -16,6 +16,7 @@ home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt
 detail = read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
 resolver = read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
 web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+network_player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 settings_screen = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
 ui_test = read("app/src/androidTest/java/com/omniplayer/MagnetSettingsEncodingTest.kt")
 network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
@@ -57,6 +58,10 @@ checks = {
 }
 checks["selected provider episode starts its own page media before native handoff"] = "START_SELECTED_EPISODE_SCRIPT" in web_player and "candidate.play()" in web_player and "onRenderedFirstFrame" in live
 checks["selected page iframe media requests can reach the native player"] = "shouldInterceptRequest" in web_player and "NetworkMediaCandidates.isPublicMedia(target)" in web_player and "sameProviderHost(page, url)" in web_player
+checks["network player exposes quality, audio/subtitles, speed, episode list, favorite, and fullscreen controls"] = all(token in network_player for token in ("Icons.Default.HighQuality", "Icons.Default.Subtitles", "onSpeedSelected", "Icons.Default.PlaylistPlay", "Icons.Default.FavoriteBorder", "onToggleFullscreen", "selectEpisode(episode)"))
+checks["network player track picker only disables captions and can restore automatic audio or quality"] = "index == null && type == C.TRACK_TYPE_TEXT" in network_player and "clearOverridesOfType(type)" in network_player and "parameters.setOverrideForType(TrackSelectionOverride(group, index))" in network_player
+checks["required login and membership gates remain visible instead of being bypassed"] = "onAccessRestricted" in web_player and "login required" in web_player and "candidate.muted=true" not in web_player
+checks["selected page retains explicit popup dismissal without submitting credentials"] = "requiresLogin" in web_player and "control.click()" in web_player and "submit()" not in web_player and "signIn" not in web_player
 for label, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + label)
 failed = [label for label, passed in checks.items() if not passed]

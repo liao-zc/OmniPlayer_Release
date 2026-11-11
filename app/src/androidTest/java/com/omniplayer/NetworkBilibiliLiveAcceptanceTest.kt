@@ -142,7 +142,7 @@ class NetworkBilibiliLiveAcceptanceTest {
             }
             val deadline = System.currentTimeMillis() + 45_000L
             while (System.currentTimeMillis() < deadline && renderedFrames.get() == 0 && failure.get().isBlank()) Thread.sleep(250L)
-            assertTrue("Built-in player failed to render '${episode.title}' from ${episode.pageUrl}; media=$mediaUrl; error=${failure.get()}", renderedFrames.get() > 0)
+            assertTrue("Built-in player failed to render '${episode.title}' from ${episode.pageUrl}; media=${safeMediaLabel(mediaUrl)}; error=${safeDiagnostic(failure.get())}", renderedFrames.get() > 0)
             val playbackDeadline = System.currentTimeMillis() + 8_000L
             var position = 0L
             while (System.currentTimeMillis() < playbackDeadline && position < 1_000L && failure.get().isBlank()) {
@@ -156,8 +156,8 @@ class NetworkBilibiliLiveAcceptanceTest {
             scenario.onActivity { activity ->
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                 val player = field.get(activity) as ExoPlayer
-                assertEquals("The player must load the resolved URL for '${episode.title}'", mediaUrl,
-                    player.currentMediaItem?.localConfiguration?.uri.toString())
+                assertTrue("The player must load the resolved media target for '${episode.title}' (${safeMediaLabel(mediaUrl)})",
+                    mediaUrl == player.currentMediaItem?.localConfiguration?.uri?.toString())
                 assertTrue("Video dimensions are missing for '${episode.title}': ${player.videoSize}", player.videoSize.width > 0 && player.videoSize.height > 0)
                 val playerView = activity.findViewById<PlayerView>(com.omniplayer.network.R.id.network_player_surface)
                 assertTrue("Playback must use the in-app rotation-aware TextureView", playerView?.videoSurfaceView is TextureView)
@@ -181,4 +181,13 @@ class NetworkBilibiliLiveAcceptanceTest {
             connection.disconnect()
         }
     }
+
+    private fun safeMediaLabel(raw: String): String = runCatching {
+        val uri = java.net.URI(raw)
+        val extension = uri.path.orEmpty().substringAfterLast('.', "stream").take(8)
+        "${uri.host.orEmpty()}/?.$extension"
+    }.getOrDefault("media stream")
+
+    private fun safeDiagnostic(message: String): String = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)
+        .replace(message) { safeMediaLabel(it.value.substringBefore('?')) }
 }

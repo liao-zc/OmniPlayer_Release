@@ -164,6 +164,9 @@ class NetworkSearchParityAcceptanceTest {
         listOf("纯声音", "听剧", "有声", "广播剧", "音频", "电台").any(video.title::contains)
 
 
+    private fun safeDiagnostic(message: String): String = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)
+        .replace(message) { runCatching { java.net.URI(it.value.substringBefore('?')).let { uri -> "${uri.host.orEmpty()}/?" } }.getOrDefault("media stream") }
+
     private fun assertBuiltInPlayback(
         instrumentation: android.app.Instrumentation,
         context: android.content.Context,
@@ -248,7 +251,7 @@ class NetworkSearchParityAcceptanceTest {
                     }
                 }
             }
-            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${playbackError.get()}", firstFrame.get())
+            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}", firstFrame.get())
             assertTrue("${site.name} / ${episode.title}: built-in player position did not advance", position.get() >= 500L)
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)

@@ -199,7 +199,11 @@ jobs:
               if ($LASTEXITCODE -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
                 $diagnostics = & $adb logcat -d -t 2500 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error'
                 if ($diagnostics) {
-                  $diagnostics | ForEach-Object { Write-Output $_.Line }
+                  $diagnostics | ForEach-Object { Write-Output ($_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>') }
+                }
+                $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I
+                if ($playerTrace) {
+                  $playerTrace | ForEach-Object { Write-Output ($_.ToString() -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>') }
                 }
                 throw "Android instrumentation failed or returned no passing summary: $testClasses"
               }
