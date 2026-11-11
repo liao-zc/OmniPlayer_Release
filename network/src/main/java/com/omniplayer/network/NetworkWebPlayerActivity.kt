@@ -28,6 +28,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
+    @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
     private lateinit var diagnostic: TextView
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -49,6 +50,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             finish()
             return
         }
+        activePageUrl = url
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -72,7 +74,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
-                    val page = view?.url.orEmpty()
+                    val page = activePageUrl
                     if (NetworkMediaCandidates.isPublicMedia(target) && sameProviderHost(page, url)) {
                         runOnUiThread {
                             if (!isFinishing && resolvedMediaUrl == null) openNativePlayer(target)
@@ -83,6 +85,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
+                    if (request.isForMainFrame && sameProviderHost(target, url)) activePageUrl = target
                     if (NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
@@ -92,6 +95,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    url?.takeIf { sameProviderHost(it, intent.getStringExtra(EXTRA_URL).orEmpty()) }?.let { activePageUrl = it }
                     runtime?.injectCurrentPage()
                     view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
