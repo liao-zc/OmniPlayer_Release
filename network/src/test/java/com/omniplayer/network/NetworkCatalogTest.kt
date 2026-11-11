@@ -397,14 +397,15 @@ class NetworkCatalogTest {
         val episodes = org.json.JSONArray()
             .put(org.json.JSONObject().put("id", "ep-1").put("title", "1").put("url", "https://v.qq.com/x/cover/series/ep-1.html"))
             .put(org.json.JSONObject().put("id", "ep-2").put("title", "2").put("url", "https://v.qq.com/x/cover/series/ep-2.html"))
-        val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("normalList", org.json.JSONObject().put("itemList",
-            org.json.JSONArray().put(org.json.JSONObject().put("videoInfo", org.json.JSONObject()
-                .put("title", "少年包青天")
-                .put("subjectDoc", org.json.JSONObject().put("videoNum", 2))
-                .put("coverDoc", org.json.JSONObject().put("episodeSites", org.json.JSONArray().put(
-                    org.json.JSONObject().put("episodeInfoList", episodes)
-                ))))
-            )))))
+        val videoInfo = org.json.JSONObject()
+            .put("title", "少年包青天")
+            .put("subjectDoc", org.json.JSONObject().put("videoNum", 2))
+            .put("coverDoc", org.json.JSONObject().put("episodeSites", org.json.JSONArray().put(
+                org.json.JSONObject().put("episodeInfoList", episodes)
+            )))
+        val itemList = org.json.JSONArray().put(org.json.JSONObject().put("videoInfo", videoInfo))
+        val payload = org.json.JSONObject().put("data", org.json.JSONObject()
+            .put("normalList", org.json.JSONObject().put("itemList", itemList)))
 
         val video = NetworkSiteSearchAdapters.parseTencent(payload).single()
 
