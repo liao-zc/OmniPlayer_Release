@@ -38,14 +38,14 @@ assert "WebView" not in home, "Search cards must remain app-native"
 assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
 assert "siteIdForSearchUrl" in search
-assert "sites.any { it.id == item.siteId }" in test
+assert "result.filter { it.siteId == site.id }" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no matching complete episode list" in test
-assert "detail.episodes.size >= candidate.episodeCount" in test
+assert "detail.episodes.size == candidate.episodeCount" in test and "candidate.episodeCount == 0 || detail.episodes.size == candidate.episodeCount" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
-assert "completed == 45" in test
+assert "completed == testSites.size * testQueries.size * 3" in test
 assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
 assert '"network":' in ci_plan and "scripts/verify_network_search_parity.py" in ci_plan

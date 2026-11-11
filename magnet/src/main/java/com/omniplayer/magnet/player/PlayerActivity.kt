@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.runtime.*
@@ -361,7 +362,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         if (player != null) {
-                            VideoSurface(Modifier.fillMaxWidth().height(inlineVideoHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                            VideoSurface(Modifier.fillMaxWidth().height(inlineVideoHeight + 92.dp), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         } else {
                             Card(Modifier.fillMaxWidth().height(240.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(if (current.cancelled) "任务已取消" else if (requested) "正在等待首个可读分片…" else "选择视频后播放或下载")
@@ -864,7 +865,9 @@ class PlayerActivity : ComponentActivity() {
         val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
         val active = player
 
-        Box(modifier.background(Color.Black)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Color.Black)) {
+            val videoSurfaceHeight = if (fullscreen || floating) maxHeight else (maxHeight - 92.dp).coerceAtLeast(120.dp)
+            val controlsOverlayHeight = if (fullscreen || floating) maxHeight else 92.dp
             if (active == null) {
                 AndroidView(factory = { context ->
                     (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
@@ -897,7 +900,7 @@ class PlayerActivity : ComponentActivity() {
                     }, update = { view ->
                         if (view.player !== player) view.player = player
                         if (player is VlcTorrentPlayer) view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
-                    }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxSize())
+                    }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
                     PlayerControlsOverlay(
                         player = active,
                         title = overlayTitle,
@@ -918,7 +921,7 @@ class PlayerActivity : ComponentActivity() {
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
                         actionContent = {
-                            TextButton(onClick = { showEmbeddedControls(); onQuality() }) { Text("画质", color = Color.White) }
+                            IconButton(onClick = { showEmbeddedControls(); onQuality() }) { Icon(Icons.Default.HighQuality, "画质选择", tint = Color.White) }
                             IconButton(onClick = { showEmbeddedControls(); showTrackMenu() }) { Icon(Icons.Default.VolumeUp, "音轨与字幕", tint = Color.White) }
                         },
                         controlsContent = {
@@ -935,7 +938,8 @@ class PlayerActivity : ComponentActivity() {
                             AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
                                 view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
                             }, modifier = Modifier.fillMaxSize())
-                        }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(controlsOverlayHeight).align(Alignment.BottomCenter)
                     )
                 }
             }

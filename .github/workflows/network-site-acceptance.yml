@@ -6,7 +6,7 @@ permissions:
 jobs:
   bilibili-episodes:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
-    timeout-minutes: 45
+    timeout-minutes: 120
     defaults:
       run:
         shell: powershell
@@ -57,8 +57,8 @@ jobs:
             & $adb shell settings put global window_animation_scale 0
             & $adb shell settings put global transition_animation_scale 0
             & $adb shell settings put global animator_duration_scale 0
-            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest" :app:connectedDebugAndroidTest
-            if ($LASTEXITCODE -ne 0) { throw 'Bilibili network playback acceptance failed.' }
+            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.NetworkSearchParityAcceptanceTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest" :app:connectedDebugAndroidTest
+            if ($LASTEXITCODE -ne 0) { throw 'Network site search, episode identity, or in-app playback acceptance failed.' }
           } finally {
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
           }

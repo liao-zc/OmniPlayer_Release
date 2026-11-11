@@ -105,6 +105,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var controlsInteraction by remember { mutableIntStateOf(0) }
                 var tick by remember { mutableIntStateOf(0) }
                 var trackDialog by remember { mutableStateOf(false) }
+                var trackOptionsDialog by remember { mutableStateOf(false) }
                 var selectedTrackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
                 var speed by remember { mutableFloatStateOf(1f) }
                 var duration by remember { mutableLongStateOf(0L) }
@@ -147,7 +148,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         Box(
                             Modifier.fillMaxWidth().then(
                                 if (fullScreen) Modifier.weight(1f)
-                                else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp)
+                                else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp + 92.dp)
                             )
                         ) {
                             PlayerGestureLayer(
@@ -170,7 +171,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         }
                                         this.player = player
                                     }
-                                }, update = { if (it.player !== player) it.player = player }, modifier = Modifier.fillMaxSize())
+                                }, update = { if (it.player !== player) it.player = player }, modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(if (fullScreen) LocalConfiguration.current.screenHeightDp.dp else (LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp)
+                                    .align(Alignment.TopCenter))
                                 PlayerControlsOverlay(
                                     player = player,
                                     title = currentTitle,
@@ -178,7 +182,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     fullscreen = fullScreen,
                                     onBack = if (!fullScreen) ({ finish() }) else null,
                                     onToggleFullscreen = { setFullScreen(!fullScreen); revealControls() },
-                                    onEnterFloating = { enterFloating() },
                                     onPrev = { playAdjacent(-1) },
                                     onNext = { playAdjacent(1) },
                                     onPlayPause = { PlaybackCommands.toggle(player); controlsVisible = true },
@@ -187,11 +190,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     speed = speed,
                                     onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(player, it) },
                                     actionContent = {
-                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_AUDIO; trackDialog = true }) {
-                                            Icon(Icons.Default.VolumeUp, "音轨", tint = Color.White)
-                                        }
-                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_TEXT; trackDialog = true }) {
-                                            Icon(Icons.Default.Subtitles, "字幕", tint = Color.White)
+                                        IconButton(onClick = { revealControls(); trackOptionsDialog = true }) {
+                                            Icon(Icons.Default.Subtitles, "音轨和字幕选择", tint = Color.White)
                                         }
                                     }
                                 )
@@ -235,30 +235,24 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                             val resolved = selectedSite?.let {
                                                                 runCatching {
                                                                     withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                                        NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
+                                                                        NetworkMediaResolver.resolve(it, episode)
                                                                     }
                                                                 }.getOrNull()
                                                             }
                                                             if (resolved is ResolvedMedia.WebPage) {
-                                                                vipPromptIsVip = false
-                                                                vipPrompt = true
+                                                                startActivity(NetworkWebPlayerActivity.playbackIntent(
+                                                                    context = this@NetworkPlayerActivity,
+                                                                    pageUrl = resolved.url,
+                                                                    title = "$title - ${episode.title}",
+                                                                    siteName = siteName,
+                                                                    siteId = siteId,
+                                                                    poster = this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty(),
+                                                                    episodes = NetworkEpisodeJson.encode(episodes),
+                                                                    currentEpisodeId = episode.id
+                                                                ))
                                                             } else if (resolved == null) {
-                                                                val script = if (episode.pageUrl.isNotBlank())
-                                                                    runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }.getOrNull() else null
-                                                                if (script != null) {
-                                                                    startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
-                                                                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
-                                                                } else {
-                                                                    vipPromptIsVip = false
-                                                                    vipPrompt = true
-                                                                }
+                                                                vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                                                                vipPrompt = true
                                                             } else if (resolved is ResolvedMedia.Direct) {
                                                                 val media = resolved.url
                                                                 val episodeTitle = "$title - ${episode.title}"
@@ -298,6 +292,17 @@ class NetworkPlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+                if (trackOptionsDialog) AlertDialog(
+                    onDismissRequest = { trackOptionsDialog = false },
+                    title = { Text("音轨和字幕") },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = { selectedTrackType = C.TRACK_TYPE_AUDIO; trackOptionsDialog = false; trackDialog = true }) { Text("音轨") }
+                            TextButton(onClick = { selectedTrackType = C.TRACK_TYPE_TEXT; trackOptionsDialog = false; trackDialog = true }) { Text("字幕") }
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { trackOptionsDialog = false }) { Text("取消") } }
+                )
                 if (trackDialog) TrackPickerDialog(player.currentTracks, selectedTrackType, onDismiss = { trackDialog = false }, onSelect = { group, index, type ->
                     if (index == null) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
                     else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, false)

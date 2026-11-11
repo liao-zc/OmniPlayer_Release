@@ -180,46 +180,42 @@ class NetworkDetailActivity : ComponentActivity() {
     }
 
     private suspend fun playEpisode(episode: NetworkEpisode, allEpisodes: List<NetworkEpisode>, download: Boolean, onBusy: (Boolean) -> Unit, onMessage: (String) -> Unit) {
+        if (episode.vipRequired) {
+            onMessage("该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+            return
+        }
         val token = ++resolveToken
         onBusy(true)
         onMessage("")
         try {
-            val resolved = withContext(Dispatchers.IO) {
-                NetworkMediaResolver.resolve(
-                    this@NetworkDetailActivity,
-                    siteForIntent(),
-                    episode,
-                    intent.getStringExtra(EXTRA_TITLE).orEmpty()
-                )
-            }
+            val resolved = withContext(Dispatchers.IO) { NetworkMediaResolver.resolve(siteForIntent(), episode) }
             if (token != resolveToken) return
-            if (resolved == null) {
-                if (!download && episode.pageUrl.isNotBlank()) {
-                    val script = runCatching { NetworkScriptLoader.load(this@NetworkDetailActivity) }.getOrNull()
-                    if (script != null) {
-                        startActivity(Intent(this@NetworkDetailActivity, NetworkWebPlayerActivity::class.java)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, episode.title)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteForIntent().name)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
-                            .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
-                        onMessage("正在提取播放地址，成功后将使用内置播放器")
-                        return
-                    }
-                }
-                onMessage("\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
-                return
-            }
-            if (resolved is ResolvedMedia.WebPage) {
-                if (download) {
-                    onMessage("\u8be5\u7ebf\u8def\u4ec5\u652f\u6301\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u652f\u6301\u4e0b\u8f7d\u3002")
+            when (resolved) {
+                null -> {
+                    val restricted = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                    onMessage(if (restricted) "\u8be5\u5267\u96c6\u53d7\u7ad9\u70b9\u4f1a\u5458\u6216\u7248\u6743\u9650\u5236\uff0c\u65e0\u6cd5\u4f5c\u4e3a\u516c\u5f00\u6d41\u5728\u5185\u7f6e\u64ad\u653e\u5668\u4e2d\u64ad\u653e\u3002" else "\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
                     return
                 }
-                onMessage("\u89e3\u6790\u9875\u672a\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u516c\u5f00\u89c6\u9891\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u64ad\u653e\u3002")
-                return
+                is ResolvedMedia.WebPage -> {
+                    if (download) {
+                        onMessage("\u8be5\u7ad9\u70b9\u672a\u63d0\u4f9b\u516c\u5f00\u76f4\u94fe\uff0c\u65e0\u6cd5\u4e0b\u8f7d\u6b64\u89c6\u9891\u3002")
+                        return
+                    }
+                    val site = siteForIntent()
+                    startActivity(NetworkWebPlayerActivity.playbackIntent(
+                        context = this,
+                        pageUrl = resolved.url,
+                        title = "${intent.getStringExtra(EXTRA_TITLE).orEmpty()} - ${episode.title}",
+                        siteName = site.name,
+                        siteId = site.id,
+                        poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
+                        episodes = NetworkEpisodeJson.encode(allEpisodes),
+                        currentEpisodeId = episode.id
+                    ))
+                    onMessage("\u6b63\u5728\u6253\u5f00\u5b98\u65b9\u5267\u96c6\u9875\uff0c\u5e76\u5c1d\u8bd5\u63d0\u53d6\u516c\u5f00\u89c6\u9891\u6d41\u3002")
+                    return
+                }
+                is ResolvedMedia.Direct -> Unit
             }
             val mediaUrl = (resolved as ResolvedMedia.Direct).url
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()

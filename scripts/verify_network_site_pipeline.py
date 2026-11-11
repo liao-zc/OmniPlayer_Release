@@ -76,5 +76,5 @@ assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "no public media URL for the in-app player" in acceptance
+assert "missing official playback route" in acceptance and "built-in player did not render a video frame" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

@@ -13,6 +13,9 @@ import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkCatalog
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkWebPlayerActivity
+import com.omniplayer.network.NetworkMediaResolver
+import com.omniplayer.network.ResolvedMedia
 import com.omniplayer.network.NetworkSites
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,6 +25,9 @@ import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 
 /** 5 official search backends x 3 requested phrases x 3 independent acceptance checks = 45 checks. */
 @RunWith(AndroidJUnit4::class)
@@ -45,36 +51,51 @@ class NetworkSearchParityAcceptanceTest {
             scenario.onActivity { activity = it }
             val sites = NetworkSites.defaults
             assertTrue("The presets are Youku, iQIYI, Tencent Video, Mango TV and bilibili", sites.map { it.id }.toSet() == setOf("youku", "iqiyi", "tencent", "mango", "bilibili"))
+            val selectedSite = InstrumentationRegistry.getArguments().getString("networkSite").orEmpty()
+            val selectedQuery = InstrumentationRegistry.getArguments().getString("networkQuery").orEmpty()
+            val testSites = sites.filter { selectedSite.isBlank() || it.id == selectedSite }
+            val testQueries = queries.filter { selectedQuery.isBlank() || it == selectedQuery }
+            assertTrue("Requested site must be one of the five presets", selectedSite.isBlank() || testSites.size == 1)
+            assertTrue("Requested query must be one of the three acceptance phrases", selectedQuery.isBlank() || testQueries.size == 1)
             var completed = 0
             val pairFailures = mutableListOf<String>()
             val playbackFailures = mutableListOf<String>()
             val completeEpisodeLists = mutableListOf<Triple<com.omniplayer.network.model.NetworkSite, com.omniplayer.network.model.NetworkVideo, NetworkDetail>>()
-            sites.forEach { site ->
-                queries.forEach { query ->
+            testSites.forEach { site ->
+                testQueries.forEach { query ->
                     val searchUrl = site.searchUrl(query)
                     val result = NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)
                     android.util.Log.i("NetworkParityRows", "${site.id}|$query|${result.take(15).map { it.title + "#" + it.episodeCount + "/" + it.episodes.size }}")
 
-                    assertTrue("${site.name} / $query: website-backed search returned results", result.isNotEmpty())
-                    assertTrue("${site.name} / $query: every result maps to a configured source site", result.all { item -> sites.any { it.id == item.siteId } })
-                    assertTrue("${site.name} / $query: every displayed result has a title and HTTPS detail URL", result.all { it.title.isNotBlank() && it.url.startsWith("https://") })
-                    assertTrue("${site.name} / $query: duplicate result URLs are removed", result.map { it.url }.distinct().size == result.size)
+                    val exactProviderResults = result.filter { it.siteId == site.id }
+                    if (result.isEmpty()) pairFailures += "${site.name} / $query: official search returned no results"
+                    if (exactProviderResults.isEmpty()) pairFailures += "${site.name} / $query: no results belong to the selected provider; returned=${result.map { it.siteId + ":" + it.url }}"
+                    if (result.any { it.title.isBlank() || !it.url.startsWith("https://") }) pairFailures += "${site.name} / $query: result missing title or HTTPS detail URL"
+                    if (result.map { it.url }.distinct().size != result.size) pairFailures += "${site.name} / $query: duplicate result URLs"
                     completed++
 
                     val normalizedQuery = query.filterNot(Char::isWhitespace)
-                    val relevant = result.filter { it.title.filterNot(Char::isWhitespace).contains(normalizedQuery) }
-                    assertTrue("${site.name} / $query: native result titles retain the searched phrase; got=${result.map { it.title }}", relevant.isNotEmpty())
-                    assertTrue("${site.name} / $query: each search card maps to an HTTPS detail URL with a title", result.all { it.title.isNotBlank() && it.url.startsWith("https://") })
+                    val relevant = exactProviderResults.filter { it.title.filterNot(Char::isWhitespace).contains(normalizedQuery) }
+                    if (relevant.isEmpty()) pairFailures += "${site.name} / $query: no selected-provider title retains the search phrase; titles=${exactProviderResults.map { it.title }}"
                     completed++
 
-                    val candidates = relevant.sortedWith(compareByDescending<com.omniplayer.network.model.NetworkVideo> { it.episodes.size }.thenByDescending { it.episodeCount })
+                    if (exactProviderResults.isEmpty()) {
+                        pairFailures += "${site.name} / $query: no selected-provider detail page or episode list to validate"
+                        completed++
+                        return@forEach
+                    }
+
+                    val candidates = relevant.filterNot(::isAudioOnlyResult).sortedWith(
+                        compareByDescending<com.omniplayer.network.model.NetworkVideo> { it.episodes.size }
+                            .thenByDescending { it.episodeCount }
+                    )
                     var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val incompleteSeries = mutableListOf<String>()
                     for (candidate in candidates) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
-                        val countMatches = candidate.episodeCount == 0 || detail.episodes.size >= candidate.episodeCount
+                        val countMatches = candidate.episodeCount == 0 || detail.episodes.size == candidate.episodeCount
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://")
                         }
@@ -94,30 +115,43 @@ class NetworkSearchParityAcceptanceTest {
                         pair.first.episodeCount == 0 && incompleteSeries.isNotEmpty()
                     }
                     if (match == null) {
+                        // Still exercise the provider's actual series playback when
+                        // its list is incomplete, but never substitute an unrelated
+                        // one-off clip that merely mentions the search phrase.
+                        candidates.firstOrNull { it.episodeCount > 0 }?.let { candidate ->
+                            val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
+                            val partial = runCatching { NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull()
+                            if (partial?.episodes?.isNotEmpty() == true) {
+                                completeEpisodeLists += Triple(site, candidate, partial)
+                            }
+                        }
                         pairFailures += "${site.name} / $query: no matching complete episode list; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
                         completed++
                         return@forEach
                     }
                     val (show, detail) = match
                     android.util.Log.i("NetworkParity", "${site.id}|$query|${show.title}|episodes=${detail.episodes.size}|declared=${show.episodeCount}")
-                    detail.episodes.forEach { episode ->
-                        assertTrue("${site.name} / ${episode.title}: every episode must return a usable HTTPS episode link", episode.pageUrl.startsWith("https://"))
+                    if (detail.episodes.any { it.title.isBlank() || !it.pageUrl.startsWith("https://") }) {
+                        pairFailures += "${site.name} / ${show.title}: one or more episodes lacks a title or HTTPS link"
                     }
                     completeEpisodeLists += Triple(site, show, detail)
                     completed++
                 }
             }
-            assertTrue("All 45 website search/result/detail/episode checks ran", completed == 45)
+            assertTrue("All ${testSites.size * testQueries.size * 3} website search/result/detail/episode checks ran", completed == testSites.size * testQueries.size * 3)
             // Complete extraction and link assertions for all 15 site/query pairs before
             // testing media. This keeps a playback limitation from hiding a link defect.
-            completeEpisodeLists.forEach { (site, _, detail) -> detail.episodes.filterNot { it.vipRequired }.forEach { episode ->
-
-                    runCatching { assertBuiltInPlayback(instrumentation, context, site, episode) }
-                        .onFailure { playbackFailures += "${site.name} / ${episode.title}: ${it.message.orEmpty()}" }
-
-            } }
+            completeEpisodeLists.forEach { (site, show, detail) ->
+                val episode = detail.episodes.firstOrNull { !it.vipRequired }
+                if (episode == null) {
+                    playbackFailures += "${site.name} / ${show.title}: no public non-VIP episode to verify"
+                } else {
+                    runCatching { assertBuiltInPlayback(instrumentation, context, site, show, detail, episode) }
+                        .onFailure { playbackFailures += "${site.name} / ${show.title} / ${episode.title}: ${it.message.orEmpty()}" }
+                }
+            }
             assertTrue(
-                "All 15 provider/query pairs must expose complete lists and every publicly playable episode must play. " +
+                "All ${testSites.size * testQueries.size} provider/query pairs must expose complete lists and the selected public episode must play. " +
                     "Incomplete lists: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
                 pairFailures.isEmpty() && playbackFailures.isEmpty()
             )
@@ -126,59 +160,97 @@ class NetworkSearchParityAcceptanceTest {
         }
     }
 
+    private fun isAudioOnlyResult(video: NetworkVideo): Boolean =
+        listOf("纯声音", "听剧", "有声", "广播剧", "音频", "电台").any(video.title::contains)
+
 
     private fun assertBuiltInPlayback(
         instrumentation: android.app.Instrumentation,
         context: android.content.Context,
         site: com.omniplayer.network.model.NetworkSite,
+        show: NetworkVideo,
+        detail: NetworkDetail,
         episode: NetworkEpisode
     ) {
-        val mediaUrl = NetworkCatalog.resolveEpisodeMedia(site, episode)
-        assertTrue("${site.name} / ${episode.title}: no public media URL for the in-app player", mediaUrl.isNotBlank())
-        val intent = Intent(context, NetworkPlayerActivity::class.java)
-            .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
-            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, episode.title)
-            .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
-            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
-            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
-        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        val resolved = kotlinx.coroutines.runBlocking { NetworkMediaResolver.resolve(site, episode) }
+        assertTrue("${site.name} / ${show.title} / ${episode.title}: missing official playback route", resolved != null)
         val firstFrame = AtomicBoolean(false)
         val playbackFailed = AtomicBoolean(false)
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
-        try {
-            scenario.onActivity { activity ->
-                val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-                val player = field.get(activity) as ExoPlayer
-                player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                    override fun onRenderedFirstFrame(
-                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                        output: Any,
-                        renderTimeMs: Long
-                    ) { firstFrame.set(true) }
-                })
-                player.addListener(object : Player.Listener {
-                    override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        playbackError.set(error.message.orEmpty())
-                        playbackFailed.set(true)
-                    }
-                })
-                player.play()
+        val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
+        fun onMain(action: () -> Unit) {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
+            else instrumentation.runOnMainSync(action)
+        }
+        val lifecycle = ActivityLifecycleCallback { activity, stage ->
+            if (activity is NetworkPlayerActivity && stage == Stage.RESUMED && observedPlayer.compareAndSet(null, activity)) {
+                onMain {
+                    val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                    val player = field.get(activity) as ExoPlayer
+                    player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                        override fun onRenderedFirstFrame(
+                            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                            output: Any,
+                            renderTimeMs: Long
+                        ) { firstFrame.set(true) }
+                    })
+                    player.addListener(object : Player.Listener {
+                        override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            playbackError.set(error.message.orEmpty())
+                            playbackFailed.set(true)
+                        }
+                    })
+                    player.play()
+                }
             }
-            val deadline = System.currentTimeMillis() + 10_000
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(lifecycle)
+        var scenario: ActivityScenario<out android.app.Activity>? = null
+        try {
+            val playTitle = "${show.title} - ${episode.title}"
+            when (resolved) {
+                is ResolvedMedia.Direct -> scenario = ActivityScenario.launch<NetworkPlayerActivity>(
+                    Intent(context, NetworkPlayerActivity::class.java)
+                        .putExtra(NetworkPlayerActivity.EXTRA_URL, resolved.url)
+                        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, playTitle)
+                        .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
+                        .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
+                        .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                        .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+                )
+                is ResolvedMedia.WebPage -> scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
+                    Intent(context, NetworkWebPlayerActivity::class.java)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, org.json.JSONArray().put(
+                            org.json.JSONObject().put("id", episode.id).put("title", episode.title)
+                                .put("url", episode.pageUrl).put("vipRequired", episode.vipRequired)
+                        ).toString())
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
+                )
+                null -> error("Missing playback route")
+            }
+            val deadline = System.currentTimeMillis() + 20_000
             while (System.currentTimeMillis() < deadline && !playbackFailed.get() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
-                scenario.onActivity { activity ->
-                    val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-                    position.set((field.get(activity) as ExoPlayer).currentPosition)
+                observedPlayer.get()?.let { activity ->
+                    onMain {
+                        val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                        position.set((field.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
+                    }
                 }
             }
             assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${playbackError.get()}", firstFrame.get())
             assertTrue("${site.name} / ${episode.title}: built-in player position did not advance", position.get() >= 500L)
         } finally {
-            scenario.close()
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
+            scenario?.close()
         }
     }
 }

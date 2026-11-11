@@ -10,6 +10,8 @@ def read(path: str) -> str:
 
 magnet = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
 live = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
+network = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
+local = read("app/src/main/java/com/omniplayer/LocalMediaActivity.kt")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 search = read("app/src/main/assets/magnet-search.js")
@@ -24,6 +26,18 @@ checks = {
     "one draggable player timeline shared by both features": player_ui.count("Slider(") == 1 and "onSeekTo?.invoke(preview)" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "CacheCoverageView(context)" in magnet,
     "no PiP buttons in either playback feature": all("player_pip" not in layout for layout in layouts) and "player_pip" not in magnet and "PictureInPictureAlt" not in live,
     "player icons have uniform size and rendering": bool(image_buttons) and all('android:layout_height="44dp"' in button and 'android:padding="10dp"' in button and 'android:scaleType="fitCenter"' in button for button in image_buttons),
+    "shared playback toolbar follows the requested action order": all(
+        player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(token) < player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(next_token)
+        for token, next_token in zip(
+            ("if (onPrev != null)", "Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "Icons.Default.Speed", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)"),
+            ("Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "Icons.Default.Speed", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)", "object FloatingPlayback"),
+        )
+    ) and "Icons.Default.HighQuality" in magnet and "showTrackMenu()" in magnet and "Icons.Default.PlaylistPlay" in magnet,
+    "all in-app video players put their common controls below the video image":
+        "height(videoHeight + 92.dp)" in local and "PlayerControlsOverlay(" in local
+        and "height(inlineVideoHeight + 92.dp)" in magnet and "maxHeight - 92.dp" in magnet
+        and "screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp + 92.dp" in network
+        and "height(videoHeight + 58.dp)" in live,
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "showEmbeddedControls()" in magnet.split("override fun onConfigurationChanged", 1)[1].split("private fun requestPlayback", 1)[0] and "formatPlaybackTime(duration)" in player_ui,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,

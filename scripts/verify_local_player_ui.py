@@ -25,6 +25,7 @@ main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 local = read("app/src/main/java/com/omniplayer/LocalMediaActivity.kt")
 magnet_player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
 live_player = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
+shared_controls = read("core/src/main/java/com/omniplayer/core/media/PlayerUi.kt")
 checks = {
     "every app activity allows resize and has no fixed orientation": all(
         node.get(ANDROID + "resizeableActivity") == "true"
@@ -37,11 +38,15 @@ checks = {
     "local player reads selected document URI directly":
         "MediaItem.fromUri(uri)" in local
         and "PlayerView(context)" in local
-        and "useController = true" in local,
+        and "useController = false" in local
+        and "PlayerControlsOverlay(" in local,
     "local player has seek, pause, speed and fullscreen controls":
         "AspectRatioFrameLayout.RESIZE_MODE_FIT" in local
         and "setPlaybackSpeed(speed)" in local
-        and "applyFullscreen(!fullscreen)" in local,
+        and "onToggleFullscreen = { applyFullscreen(!fullscreen) }" in local
+        and "PlaybackCommands.toggle(exo)" in local
+        and "onSeekTo" in shared_controls
+        and "Slider(" in shared_controls,
     "local player retains position across configuration recreation":
         'outState.putLong("position", savedPosition)' in local
         and 'savedInstanceState?.getLong("position")' in local

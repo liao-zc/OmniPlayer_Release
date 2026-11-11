@@ -8,11 +8,75 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test
+    fun selectedProviderSearchRejectsOtherSitesAndMismatchedSiteIds() {
+        val youku = NetworkVideo("youku:1", "Show", "https://v.youku.com/v_show/id_X1.html", siteId = "youku")
+        val iqiyiUrlWithYoukuId = NetworkVideo("youku:2", "Wrong host", "https://www.iqiyi.com/v_2.html", siteId = "youku")
+        val iqiyi = NetworkVideo("iqiyi:3", "Other provider", "https://www.iqiyi.com/v_3.html", siteId = "iqiyi")
+
+        assertEquals(
+            listOf(youku),
+            NetworkSiteSearchAdapters.filterToSelectedSite("youku", listOf(youku, iqiyiUrlWithYoukuId, iqiyi))
+        )
+    }
+
+    @Test
+    fun bilibiliSeasonLookupRequiresOfficialSeasonUrl() {
+        val userVideo = NetworkVideo(
+            id = "bilibili:av117369326274203",
+            title = "少年包青天 40集",
+            url = "https://www.bilibili.com/video/av117369326274203",
+            siteId = "bilibili",
+            episodeCollectionId = "987654"
+        )
+        val season = userVideo.copy(url = "https://www.bilibili.com/bangumi/play/ss987654")
+
+        assertEquals(null, NetworkSiteSearchAdapters.bilibiliSeasonId(userVideo))
+        assertEquals("987654", NetworkSiteSearchAdapters.bilibiliSeasonId(season))
+    }
+
     private val site = NetworkSite("fixture", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
 
     @Test fun nativeProviderPipelineHasIndependentAdaptersForEachConfiguredPlatform() {
         assertEquals(setOf("youku", "iqiyi", "tencent", "mango", "bilibili"), NetworkSiteSearchAdapters.providerSiteIds())
         assertTrue("custom websites stay on the generic HTML pipeline", "fixture" !in NetworkSiteSearchAdapters.providerSiteIds())
+    }
+
+    @Test fun accessMetadataKeepsMembershipRestrictionsSeparateFromFreeEpisodes() {
+        assertTrue(NetworkAccessMetadata.requiresVip("VIP 免费试看"))
+        assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 1)))
+        assertFalse(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 0)))
+        assertFalse(NetworkAccessMetadata.requiresVip("免费观看"))
+    }
+
+    @Test fun webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments() {
+        val selected = NetworkMediaCandidates.select(
+            activeVideoUrl = "blob:https://video.example/player/stream",
+            resourceUrls = listOf(
+                "https://cdn.example/chunk-0001.ts?token=public",
+                "https://cdn.example/episode.mp4?token=public",
+                "https://cdn.example/master.m3u8?token=public",
+                "https://video.example/episode/123",
+                "blob:https://video.example/player/stream"
+            )
+        )
+
+        assertEquals(
+            listOf("https://cdn.example/master.m3u8?token=public", "https://cdn.example/episode.mp4?token=public"),
+            selected
+        )
+        assertFalse(NetworkMediaCandidates.isPublicMedia("https://cdn.example/chunk-0001.ts?token=public"))
+        assertFalse(NetworkMediaCandidates.isPublicMedia("https://video.example/episode/123"))
+        assertFalse(NetworkMediaCandidates.isPublicMedia("blob:https://video.example/player/stream"))
+    }
+
+    @Test fun webPlayerKeepsActiveDirectVideoAheadOfPreloadedAdResources() {
+        val selected = NetworkMediaCandidates.select(
+            activeVideoUrl = "https://content.example/show-episode.m3u8?token=public",
+            resourceUrls = listOf("https://ads.example/spot.mp4", "https://content.example/show-episode.m3u8?token=public")
+        )
+
+        assertEquals("https://content.example/show-episode.m3u8?token=public", selected.first())
     }
 
     @Test fun extractsNativeVideoCardsWithTitlePosterAndCanonicalLink() {
@@ -38,6 +102,12 @@ class NetworkCatalogTest {
             """.trimIndent(), "https://video.example/watch/1"
         )
         assertEquals("", NetworkCatalog.findStructuredMedia(page))
+        assertEquals("", NetworkCatalog.findInlineMedia(page))
+        val selected = Jsoup.parse(
+            """<script>window.player = {playUrl:"https://cdn.example/episode.mp4"}; var ad = "https://ads.example/promo.mp4";</script>""",
+            "https://video.example/watch/1"
+        )
+        assertEquals("https://cdn.example/episode.mp4", NetworkCatalog.findInlineMedia(selected))
     }
 
     @Test fun everyBuiltInSiteHasIndependentDetailEpisodeRules() {
@@ -101,6 +171,12 @@ class NetworkCatalogTest {
                 """QZOutputJson={"code":"62.6","em":62,"msg":"not available"};"""
             )
         )
+    }
+
+    @Test fun tencentEpisodeIdIsReadFromTheSelectedOfficialPagePathOrQuery() {
+        assertEquals("Abcdef123456", NetworkSiteSearchAdapters.tencentVideoId("https://v.qq.com/x/cover/cover-id/Abcdef123456.html"))
+        assertEquals("XyZ123456789", NetworkSiteSearchAdapters.tencentVideoId("https://v.qq.com/x/cover/cover-id.html?vid=XyZ123456789"))
+        assertEquals(null, NetworkSiteSearchAdapters.tencentVideoId("https://example.com/x/cover/Abcdef123456.html"))
     }
 
     @Test fun youkuPlaybackResolverRejectsProviderDenialsAndMultiPartGuesses() {
@@ -361,6 +437,46 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", episodes.last().pageUrl)
     }
 
+    @Test fun bilibiliGroupedEpisodeRangesExpandIntoOneExactLinkPerEpisode() {
+        val groups = listOf(
+            NetworkEpisode("range-1", "少年包青天 1-5", "https://www.bilibili.com/video/BVrange00001"),
+            NetworkEpisode("range-2", "少年包青天 6-10", "https://www.bilibili.com/video/BVrange00002"),
+            NetworkEpisode("range-3", "少年包青天 11-40", "https://www.bilibili.com/video/BVrange00003")
+        )
+        val expanded = NetworkSiteSearchAdapters.expandBilibiliEpisodeRanges(groups, 40) { bvid ->
+            val groupIndex = bvid.last().digitToInt()
+            val size = listOf(5, 5, 30)[groupIndex - 1]
+            val pages = org.json.JSONArray()
+            for (number in 1..size) pages.put(org.json.JSONObject()
+                .put("cid", groupIndex * 100 + number).put("page", number).put("part", "P$number"))
+            org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject().put("bvid", bvid).put("pages", pages))
+        }
+
+        assertEquals(40, expanded.size)
+        assertEquals((1..40).toList(), expanded.mapNotNull { NetworkSiteSearchAdapters.episodeNumber(it.title) })
+        assertEquals(40, expanded.map { it.pageUrl }.distinct().size)
+        assertTrue(expanded.all { it.title.isNotBlank() && it.pageUrl.contains("?p=") })
+    }
+
+    @Test fun bilibiliGroupedRangesRemainGroupedWhenOfficialPagesDoNotMatchRange() {
+        val groups = listOf(
+            NetworkEpisode("range-1", "少年包青天 1-5", "https://www.bilibili.com/video/BVrange00001"),
+            NetworkEpisode("range-2", "少年包青天 6-10", "https://www.bilibili.com/video/BVrange00002"),
+            NetworkEpisode("range-3", "少年包青天 11-40", "https://www.bilibili.com/video/BVrange00003")
+        )
+        var requests = 0
+        val returned = NetworkSiteSearchAdapters.expandBilibiliEpisodeRanges(groups, 40) { bvid ->
+            requests++
+            val pages = org.json.JSONArray()
+            val count = if (bvid.endsWith("3")) 29 else 5
+            for (number in 1..count) pages.put(org.json.JSONObject().put("page", number).put("part", "P$number"))
+            org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject().put("bvid", bvid).put("pages", pages))
+        }
+
+        assertEquals(groups, returned)
+        assertEquals(3, requests)
+    }
+
     @Test fun bilibiliEpisodeIdIsNotMistakenForItsOrdinalWhenResolvingTheSelectedEpisode() {
         assertEquals(40, NetworkCloudLibrary.currentEpisodeNumber(
             "https://www.bilibili.com/bangumi/play/ep123456789",
@@ -492,7 +608,7 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1test123456/?p=40", episodes.last().pageUrl)
     }
 
-    @Test fun bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks() {
+    @Test fun bilibiliUgcSeasonDoesNotAssumeNestedRowsBelongToTheSelectedVideo() {
         val episodes = org.json.JSONArray()
         repeat(40) { index ->
             episodes.put(org.json.JSONObject().put("arc", org.json.JSONObject()
@@ -508,9 +624,45 @@ class NetworkCatalogTest {
 
         val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
 
-        assertEquals(40, parsed.size)
-        assertEquals(40, parsed.map { it.pageUrl }.distinct().size)
-        assertEquals("https://www.bilibili.com/video/BV1page0039X/?p=1", parsed.last().pageUrl)
+        assertEquals(1, parsed.size)
+        assertEquals("合集入口", parsed.single().title)
+        assertEquals("https://www.bilibili.com/video/BV1root123456/?p=1", parsed.single().pageUrl)
+    }
+
+    @Test fun bilibiliUgcRecommendationsAreNotTreatedAsEpisodesOfTheSelectedVideo() {
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1show123456").put("season_id", "9401277").put("pages", org.json.JSONArray().put(
+                org.json.JSONObject().put("cid", 1).put("page", 1).put("part", "少年包青天 第1集")
+            )).put("ugc_season", org.json.JSONObject().put("sections", org.json.JSONArray().put(
+                org.json.JSONObject().put("episodes", org.json.JSONArray().put(
+                    org.json.JSONObject().put("id", 9988).put("long_title", "黑冰 第1集")
+                        .put("share_url", "https://www.bilibili.com/bangumi/play/ep9988")
+                ))
+            ))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(1, parsed.size)
+        assertEquals("少年包青天 第1集", parsed.single().title)
+        assertEquals("https://www.bilibili.com/video/BV1show123456/?p=1", parsed.single().pageUrl)
+    }
+
+    @Test fun bilibiliUgcDetailDoesNotAttachRecommendedPgcShowsAsItsEpisodes() {
+        val video = NetworkVideo(
+            id = "bilibili:show",
+            title = "少年包青天（全40集）",
+            url = "https://www.bilibili.com/video/av123456",
+            siteId = "bilibili",
+            episodeCount = 40
+        )
+        val candidates = listOf(
+            NetworkEpisode("ugc-part", "P1", "https://www.bilibili.com/video/BV1part12345/?p=1"),
+            NetworkEpisode("recommendation", "黑冰 第1集", "https://www.bilibili.com/bangumi/play/ep9988")
+        )
+
+        val scoped = NetworkCatalog.constrainBilibiliEpisodes(video, candidates)
+
+        assertEquals(listOf(candidates.first()), scoped)
     }
 
     @Test fun bilibiliSearchReadsEpisodeCountFromAvCollectionTitle() {
@@ -552,7 +704,8 @@ class NetworkCatalogTest {
         val episodes = org.json.JSONArray()
             .put(org.json.JSONObject().put("id", 88001).put("long_title", "第1集").put("badge", "大会员"))
             .put(org.json.JSONObject().put("id", 88002).put("long_title", "第2集").put("badge", "独家"))
-        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject().put("episodes", episodes))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("season_id", "900").put("episodes", episodes))
 
         val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
         assertEquals(2, parsed.size)
@@ -565,7 +718,8 @@ class NetworkCatalogTest {
                 .put("share_url", "https://www.bilibili.com/bangumi/play/ss900"))
             .put(org.json.JSONObject().put("id", 140).put("long_title", "第40集")
                 .put("share_url", "https://www.bilibili.com/bangumi/play/ss900"))
-        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject().put("episodes", rows))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("season_id", "900").put("episodes", rows))
 
         val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
 
@@ -618,6 +772,7 @@ class NetworkCatalogTest {
             .put(org.json.JSONObject().put("id", 99002).put("long_title", "Special 1").put("badge", "大会员"))
             .put(org.json.JSONObject().put("title", "更多"))
         val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("season_id", "900")
             .put("episodes", main)
             .put("section", org.json.JSONArray().put(org.json.JSONObject().put("episodes", extras))))
 
@@ -642,6 +797,11 @@ class NetworkCatalogTest {
         assertEquals("https://cdn.example/episode.mpd", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("dash", "Episode", "https://cdn.example/episode.mpd")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("http", "Episode", "http://cdn.example/episode.mp4")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("login", "\u8bf7\u767b\u5f55\u540e\u89c2\u770b", "https://video.example/login/watch")))
+        assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("page", "Episode", "https://video.example/watch/episode")))
+        assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("vip", "VIP 第1集", "https://cdn.example/episode.mp4", vipRequired = true)))
+        assertFalse(NetworkCatalog.isPublicDirectMedia("https://video.example/watch/episode"))
+        assertTrue(NetworkCatalog.isPublicDirectMedia("https://cdn.example/episode.ts"))
+        assertTrue(NetworkCatalog.isPublicDirectMedia("https://cdn.example/episode.m3u8?token=public"))
     }
     @Test fun publicMediaEmbeddedInEscapedScriptUrlIsResolvedFromOfficialPage() {
         val page = Jsoup.parse(

@@ -22,13 +22,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 
 class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: WebView
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
+    private var accessLimitReported = false
+    private var webCustomView: View? = null
+    private var webCustomViewCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var status: TextView
     private lateinit var diagnostic: TextView
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -72,7 +74,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
-                    if (isMediaUrl(target)) {
+                    if (NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
                     }
@@ -81,8 +83,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    android.util.Log.i("NetworkWebPlayback", "official page loaded host=${runCatching { java.net.URI(url.orEmpty()).host.orEmpty() }.getOrDefault("")}")
                     runtime?.injectCurrentPage()
+                    view?.evaluateJavascript(START_PUBLIC_VIDEO_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    view?.evaluateJavascript(PAGE_PLAYBACK_DIAGNOSTIC) { result ->
+                        android.util.Log.i("NetworkWebPlayback", "page playback state=$result")
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -98,12 +105,31 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 }
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    callback?.onCustomViewHidden()
-                    status.text = "已拦截网页内播放器，正在提取地址并切换到内置播放器…"
-                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    if (view == null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    if (webCustomView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    webCustomView = view
+                    webCustomViewCallback = callback
+                    webView.visibility = View.GONE
+                    root.addView(
+                        view,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    status.text = "\u6b63\u5728\u8bfb\u53d6\u5b98\u65b9\u64ad\u653e\u5668\u7684\u516c\u5f00\u89c6\u9891\u6d41"
+                    webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
 
-                override fun onHideCustomView() = Unit
+                override fun onHideCustomView() {
+                    hideWebCustomView()
+                }
             }
         }
         root.addView(
@@ -118,7 +144,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             onMedia = ::openNativePlayer
         ).also { it.install() }
         status = TextView(this).apply {
-            text = "正在提取视频地址；成功后将使用 App 内置播放器播放"
+            text = "\u6b63\u5728\u8bfb\u53d6\u5b98\u65b9\u516c\u5f00\u89c6\u9891\u6d41\uff1b\u6210\u529f\u540e\u5c06\u5207\u6362\u5230 App \u5185\u7f6e\u64ad\u653e\u5668"
             textSize = 13f
             setTextColor(Color.WHITE)
             setBackgroundColor(0xAA000000.toInt())
@@ -153,22 +179,34 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         setContentView(root)
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
+        // Keep media discovery independent from the optional user script. The
+        // official player can begin loading only after its page has hydrated.
+        scanHandler.post(scanRunnable)
         lifecycleScope.launch {
             val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
             if (code != null) {
                 runtime?.start(code, scriptSource.displayValue.ifBlank { "default" })
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                scanHandler.post(scanRunnable)
             } else {
-                status.text = "脚本加载失败，无法提取播放地址；返回后可使用内置解析"
-                showDiagnostic("脚本加载失败，已回退到内置解析")
+                status.text = "\u811a\u672c\u52a0\u8f7d\u5931\u8d25\uff0c\u4ecd\u53ef\u4ece\u5b98\u65b9\u64ad\u653e\u5668\u8bfb\u53d6\u516c\u5f00\u89c6\u9891\u6d41"
+                showDiagnostic("\u811a\u672c\u52a0\u8f7d\u5931\u8d25\uff0c\u6b63\u5728\u4f7f\u7528\u5185\u7f6e\u5a92\u4f53\u68c0\u6d4b")
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                if (webCustomView != null) hideWebCustomView()
+                else if (webView.canGoBack()) webView.goBack() else finish()
             }
         })
+    }
+
+    private fun hideWebCustomView() {
+        val view = webCustomView ?: return
+        root.removeView(view)
+        webCustomView = null
+        webCustomViewCallback?.onCustomViewHidden()
+        webCustomViewCallback = null
+        webView.visibility = View.VISIBLE
     }
 
     private fun showDiagnostic(message: String) {
@@ -183,30 +221,40 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private inner class MediaCandidateBridge {
         @JavascriptInterface
+        fun onOfficialPlaybackRestricted() {
+            if (accessLimitReported) return
+            accessLimitReported = true
+            runOnUiThread {
+                if (!isFinishing) {
+        status.text = "\u5df2\u83b7\u53d6\u516c\u5f00\u64ad\u653e\u5730\u5740\uff0c\u6b63\u5728\u6253\u5f00 App \u5185\u7f6e\u64ad\u653e\u5668"
+                    showDiagnostic("未绕过站点的登录、会员或版权限制")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun onCandidates(json: String) {
-            val candidates = runCatching { JSONArray(json) }.getOrNull() ?: return
-            val urls = (0 until candidates.length()).mapNotNull { candidates.optString(it).takeIf(::isMediaUrl) }
+            val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+            if (!payload.optBoolean("playing")) return
+            val resources = payload.optJSONArray("resources") ?: return
+            val urls = NetworkMediaCandidates.select(
+                payload.optString("activeVideo").takeIf(String::isNotBlank),
+                (0 until resources.length()).map { resources.optString(it) }
+            )
+            android.util.Log.i("NetworkWebPlayback", "active public media candidates=${urls.size}")
             if (urls.isEmpty()) return
             runOnUiThread { openNativePlayer(urls.first()) }
         }
     }
 
-    private fun isMediaUrl(raw: String): Boolean {
-        val uri = runCatching { android.net.Uri.parse(raw) }.getOrNull() ?: return false
-        val scheme = uri.scheme ?: return false
-        if (scheme != "http" && scheme != "https") return false
-        val path = uri.path.orEmpty().lowercase()
-        return listOf(".m3u8", ".mpd", ".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm", ".flv", ".ts")
-            .any { path.endsWith(it) }
-    }
-
     private fun openNativePlayer(mediaUrl: String) {
-        if (resolvedMediaUrl != null || isFinishing) return
+        if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
+        android.util.Log.i("NetworkWebPlayback", "switching to built-in player with public media")
         resolvedMediaUrl = mediaUrl
         scanHandler.removeCallbacks(scanRunnable)
-        status.text = "已提取播放地址，正在打开内置播放器…"
+        status.text = "\u5df2\u83b7\u53d6\u516c\u5f00\u64ad\u653e\u5730\u5740\uff0c\u6b63\u5728\u6253\u5f00 App \u5185\u7f6e\u64ad\u653e\u5668"
         val pageUrl = webView.url.orEmpty().ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "\u7f51\u7edc\u89c6\u9891" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
         val poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
         val episodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty().ifBlank { mediaUrl }
@@ -218,6 +266,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteName)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
             .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
             .putExtra(NetworkPlayerActivity.EXTRA_REFERER, pageUrl)
             .putExtra(
@@ -236,6 +285,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         scanHandler.removeCallbacksAndMessages(null)
         diagnosticHandler.removeCallbacksAndMessages(null)
         runtime?.release()
+        hideWebCustomView()
         runCatching {
             root.removeView(webView)
             webView.stopLoading()
@@ -246,6 +296,25 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        fun playbackIntent(
+            context: android.content.Context,
+            pageUrl: String,
+            title: String,
+            siteName: String,
+            siteId: String,
+            poster: String,
+            episodes: String,
+            currentEpisodeId: String
+        ): android.content.Intent = android.content.Intent(context, NetworkWebPlayerActivity::class.java)
+            .putExtra(EXTRA_URL, pageUrl)
+            .putExtra(EXTRA_REFERER, pageUrl)
+            .putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_SITE, siteName)
+            .putExtra(EXTRA_SITE_ID, siteId)
+            .putExtra(EXTRA_POSTER, poster)
+            .putExtra(EXTRA_EPISODES, episodes)
+            .putExtra(EXTRA_CURRENT_EPISODE_ID, currentEpisodeId)
+
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
         const val EXTRA_REFERER = "network-web-referer"
@@ -254,6 +323,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         const val EXTRA_POSTER = "network-web-poster"
         const val EXTRA_EPISODES = "network-web-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-web-current-episode-id"
+        const val EXTRA_TEST_HOLD = NetworkPlayerActivity.EXTRA_TEST_HOLD
 
         private const val MOBILE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -263,17 +333,56 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                var urls=[];
-                document.querySelectorAll('video').forEach(function(v){
-                  if(v.currentSrc) urls.push(v.currentSrc);
-                  if(v.src) urls.push(v.src);
-                  v.querySelectorAll('source[src]').forEach(function(s){urls.push(s.src)});
+                var closeLabels=/^(?:×|✕|✖|close|dismiss|skip|cancel|later|not now|关闭|關閉|稍后|稍後|暂不|暫不)$/i;
+                document.querySelectorAll('[role=dialog],[aria-modal=true],[class*=modal],[class*=popup],[class*=dialog],[id*=modal],[id*=popup]').forEach(function(layer){
+                  var style=getComputedStyle(layer);
+                  if(style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0)return;
+                  layer.querySelectorAll('button,a,[role=button],[aria-label],[title]').forEach(function(button){
+                    var label=(button.innerText||button.getAttribute('aria-label')||button.title||'').trim();
+                    if(closeLabels.test(label))button.click();
+                  });
                 });
-                performance.getEntriesByType('resource').forEach(function(r){urls.push(r.name)});
+                var activeVideo=null;
+                var pageText=(document.body && document.body.innerText || '').replace(/\s+/g,'');
+                if(/\u6253\u5f00app.{0,12}\u5b8c\u6574\u89c6\u9891|\u6253\u5f00app.{0,12}\u89c2\u770b|\u8bf7\u767b\u5f55\u540e\u89c2\u770b|\u5f00\u901a\u4f1a\u5458\u540e\u89c2\u770b|openapp.{0,12}fullvideo|login.{0,12}towatch/i.test(pageText) && window.OmniMediaResolver) window.OmniMediaResolver.onOfficialPlaybackRestricted();
+                document.querySelectorAll('video').forEach(function(v){
+                  if(!activeVideo && !v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0)
+                    activeVideo=v.currentSrc || v.src || '';
+                });
+                if(!activeVideo) return;
+                var urls=[];
+                performance.getEntriesByType('resource').forEach(function(r){
+                  if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(r.name)) urls.push(r.name);
+                });
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
-                if(urls.length && window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify(urls));
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({playing:true,activeVideo:activeVideo,resources:urls}));
               } catch(e) {}
+            })();
+        """
+
+        private const val START_PUBLIC_VIDEO_SCRIPT = """
+            (function(){
+              try {
+                document.querySelectorAll('video').forEach(function(video){
+                  if (video.readyState < 2 && video.paused) {
+                    var result = video.play();
+                    if (result && typeof result.catch === 'function') result.catch(function(){});
+                  }
+                });
+              } catch(e) {}
+            })();
+        """
+
+        private const val PAGE_PLAYBACK_DIAGNOSTIC = """
+            (function(){
+              try {
+                return JSON.stringify({
+                  title:document.title,
+                  videos:Array.from(document.querySelectorAll('video')).slice(0,4).map(function(v){return {src:(v.currentSrc||v.src||'').slice(0,40),paused:v.paused,ready:v.readyState,width:v.videoWidth,height:v.videoHeight}}),
+                  buttons:Array.from(document.querySelectorAll('button,[role=button]')).slice(0,8).map(function(b){return (b.innerText||b.getAttribute('aria-label')||b.title||'').trim().slice(0,30)})
+                });
+              } catch(e) { return String(e); }
             })();
         """
     }

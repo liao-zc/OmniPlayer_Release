@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,10 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +48,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlayerControlsOverlay
 import android.view.View
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -92,10 +91,6 @@ class LocalMediaActivity : ComponentActivity() {
                         ) {
                             IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                             Text(displayName, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { applyFullscreen(!fullscreen) }) {
-                                Icon(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    if (fullscreen) "退出全屏" else "全屏播放", tint = Color.White)
-                            }
                         }
 
                         val videoHeight = if (landscape) {
@@ -103,16 +98,15 @@ class LocalMediaActivity : ComponentActivity() {
                         } else (configuration.screenWidthDp * 9 / 16).coerceAtLeast(160).dp
                         Box(
                             if (fullscreen) Modifier.fillMaxWidth().weight(1f)
-                            else Modifier.fillMaxWidth().height(videoHeight),
+                            else Modifier.fillMaxWidth().height(videoHeight + 92.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             AndroidView(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxWidth().then(if (fullscreen) Modifier.fillMaxHeight() else Modifier.height(videoHeight)).align(Alignment.TopCenter),
                                 factory = { context ->
                                     PlayerView(context).apply {
                                         player = exo
-                                        useController = true
-                                        controllerAutoShow = true
+                                        useController = false
                                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                                         contentDescription = "本地视频播放器，双击画面显示播放控制"
@@ -120,29 +114,17 @@ class LocalMediaActivity : ComponentActivity() {
                                 },
                                 update = { view -> if (view.player !== exo) view.player = exo }
                             )
-                        }
-
-                        if (fullscreen) Row(
-                            Modifier.align(Alignment.End).background(Color(0x99000000)),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { applyFullscreen(false) }) {
-                                Icon(Icons.Default.Close, "退出全屏", tint = Color.White)
-                            }
-                            Icon(Icons.Default.Speed, "播放倍速", tint = Color.White)
-                            TextButton(onClick = { cycleSpeed(exo) }) { Text("${speed}×", color = Color.White) }
-                        }
-
-                        if (!fullscreen) Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF15191D)).padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Icon(Icons.Default.Speed, "播放倍速", tint = Color.White)
-                            Spacer(Modifier.width(4.dp))
-                            TextButton(onClick = { cycleSpeed(exo) }) {
-                                Text("${speed}×", color = Color.White)
-                            }
+                            PlayerControlsOverlay(
+                                player = exo,
+                                title = if (fullscreen) displayName else "",
+                                visible = true,
+                                fullscreen = fullscreen,
+                                onToggleFullscreen = { applyFullscreen(!fullscreen) },
+                                onPlayPause = { PlaybackCommands.toggle(exo) },
+                                speed = speed,
+                                onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(exo, it) },
+                                modifier = Modifier.fillMaxWidth().then(if (fullscreen) Modifier.fillMaxHeight() else Modifier.height(92.dp)).align(Alignment.BottomCenter)
+                            )
                         }
 
                         if (!fullscreen && !landscape) Spacer(Modifier.weight(1f))
@@ -163,12 +145,6 @@ class LocalMediaActivity : ComponentActivity() {
             contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "本地视频"
-    }
-
-    private fun cycleSpeed(exo: ExoPlayer) {
-        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-        speed = speeds[(speeds.indexOf(speed) + 1).mod(speeds.size)]
-        exo.setPlaybackSpeed(speed)
     }
 
     private fun applyFullscreen(enabled: Boolean) {

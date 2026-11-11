@@ -1,13 +1,15 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 交付规则</title></head>
-<body><h1>OmniPlayer 交付规则</h1>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 交付规则</title></head>
+<body>
+<h1>OmniPlayer 交付规则</h1>
 <ol>
-<li>每次任务默认检查所改代码的可读性，包括命名、函数职责、重复实现、错误处理和模块边界；发现本次引入或暴露的问题时一并修复。</li>
-<li>根据改动范围选择 CI。只改一个功能时运行该功能测试及必要共享检查；共享代码、构建逻辑、CI 计划规则或模块边界变化时扩大回归范围。</li>
-<li>只有当已通过用例的源码与测试指纹均未变化时，才可复用该通过记录；变化的用例必须重跑。</li>
-<li>逐集验收必须确认站点、剧目和集数对应，并由应用内播放器实际渲染视频首帧且播放进度增加。VIP、登录限制和 DRM 内容保留真实限制提示，不绕过限制。</li>
-<li>每次任务默认将验证通过的代码同步到 GitHub，并在 OmniPlayer 与 OmniPlayer_Release 发布同版本 Release。两个仓库发布相同的 APK 文件、校验和及中文说明。</li>
-<li>发布前检查 UTF-8 文本、主仓与发布仓 README 的功能说明、APK 签名与校验和，以及中文 Release 说明。必需验收失败或结果未知时不得宣称通过。</li>
+<li>每次任务检查所改代码的可读性，包括命名、函数职责、重复实现、错误处理和模块边界；修复本次引入或暴露的问题。</li>
+<li>按改动范围选择 CI。复用通过记录前，必须确认源码和测试指纹均未变化；共享代码、构建逻辑、CI 规划或模块边界变更时，运行受影响的完整回归。</li>
+<li>如果本地因内存、模拟器、网络、磁盘或其他环境限制无法完成验证，改用对应的远程 GitHub Actions CI 并等待结果。本地中断不算通过；区分环境故障与产品测试失败，必需结果失败或未知时不得发布。</li>
+<li>网播验收必须核对站点、剧集和集数身份；公开媒体须由 App 内置播放器渲染首帧并推进播放进度。VIP、登录和 DRM 限制须如实提示，不得绕过。</li>
+<li>除非用户明确缩小交付范围，验证通过后同步 GitHub，并在 OmniPlayer 与 OmniPlayer_Release 发布对应 Release；两个仓库的 APK 字节和中文更新说明必须一致。</li>
+<li>发布前检查文本编码、README 功能说明、APK 签名和哈希，以及中文更新说明。任何必需验收失败或结果未知时，不得发布。</li>
 </ol>
-<p>自动化入口：<code>scripts/ci_plan.py</code> 根据文件变化选择功能组并复用指纹未变的通过记录；<code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 执行本地验证、同步和双仓发布流程。</p>
+<p>CI 入口：<code>scripts/ci_plan.py</code> 按改动范围选取测试并按指纹复用通过记录；<code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 用于本地验证和发布。若本地验证因环境原因无法完成，先将待验证提交同步到 GitHub，再通过 <code>library.yml</code> 运行相同的受影响 CI。</p>
 </body></html>

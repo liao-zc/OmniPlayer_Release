@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -218,10 +220,7 @@ fun PlayerGestureLayer(
     }
 }
 
-/**
- * 统一的播放控制条：顶部标题/返回/悬浮/全屏，中部播放操作，底部进度条。
- * 磁力与网络的专属按钮通过 [actionContent]、[controlsContent] 注入。
- */
+/** Shared playback controls, ordered as episode navigation, seeking, playback, feature actions, speed and fullscreen. */
 @Composable
 fun PlayerControlsOverlay(
     player: Player,
@@ -231,7 +230,6 @@ fun PlayerControlsOverlay(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
-    onEnterFloating: (() -> Unit)? = null,
     onPrev: (() -> Unit)? = null,
     onNext: (() -> Unit)? = null,
     onPlayPause: (() -> Unit)? = null,
@@ -254,146 +252,57 @@ fun PlayerControlsOverlay(
     var speedMenu by remember { mutableStateOf(false) }
     val position = if (scrubbing) preview else snapshot.positionMs
     val duration = snapshot.durationMs
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(Color(0x99000000))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+    Box(modifier.fillMaxSize()) {
+        if (onBack != null || title.isNotBlank()) androidx.compose.foundation.layout.Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!fullscreen && onBack != null) {
-                IconButton(onClick = onBack) {
-                    onUserInteraction?.invoke()
-                    Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
-                }
+            if (onBack != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onBack() }) {
+                Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
             }
-            Text(
-                title,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-            )
-            actionContent?.invoke(this)
-            Box {
-                TextButton(onClick = { onUserInteraction?.invoke(); speedMenu = true }) {
-                    Text("${"%.2f".format(speed)}×", color = Color.White)
-                }
-                DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate ->
-                        DropdownMenuItem(
-                            text = { Text("${rate}×") },
-                            onClick = { onUserInteraction?.invoke(); onSpeedSelected?.invoke(rate); speedMenu = false }
-                        )
-                    }
-                }
-            }
-            if (onEnterFloating != null) {
-                IconButton(onClick = { onUserInteraction?.invoke(); onEnterFloating() }) {
-                    Icon(Icons.Default.PictureInPictureAlt, "悬浮播放", tint = Color.White)
-                }
-            }
-            if (onToggleFullscreen != null) {
-                IconButton(onClick = { onUserInteraction?.invoke(); onToggleFullscreen() }) {
-                    Icon(
-                        if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                        if (fullscreen) "退出全屏" else "全屏播放",
-                        tint = Color.White
-                    )
-                }
-            }
+            Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         }
-
-        Row(
-            Modifier.align(Alignment.Center),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (onPrev != null) {
-                IconButton(onClick = { onUserInteraction?.invoke(); onPrev() }) {
-                    Icon(Icons.Default.SkipPrevious, "上一个", tint = Color.White, modifier = Modifier.size(30.dp))
-                }
-            }
-            IconButton(onClick = { onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }) {
-                Icon(Icons.Default.FastRewind, "快退", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-            IconButton(onClick = { onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }, modifier = Modifier.size(64.dp)) {
-                Icon(
-                    if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    "播放暂停",
-                    tint = Color.White,
-                    modifier = Modifier.size(52.dp)
-                )
-            }
-            IconButton(onClick = { onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }) {
-                Icon(Icons.Default.FastForward, "快进", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-            if (onNext != null) {
-                IconButton(onClick = { onUserInteraction?.invoke(); onNext() }) {
-                    Icon(Icons.Default.SkipNext, "下一个", tint = Color.White, modifier = Modifier.size(30.dp))
-                }
-            }
-        }
-
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color(0xB8000000))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            if (infoText.isNotBlank()) {
-                Text(
-                    infoText,
-                    color = Color(0xFFE6E9ED),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = infoTextStyle,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB8000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
+            if (infoText.isNotBlank()) Text(infoText, color = Color(0xFFE6E9ED), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = infoTextStyle, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatPlaybackTime(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                Box(Modifier.weight(1f).height(40.dp).padding(horizontal = 4.dp)) {
+                Box(Modifier.weight(1f).height(34.dp).padding(horizontal = 4.dp)) {
                     timelineOverlay?.invoke(this)
-                    Slider(
-                        value = if (duration > 0L) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
-                        onValueChange = {
-                            if (!scrubbing) onUserInteraction?.invoke()
-                            scrubbing = true
-                            preview = it.toLong()
-                        },
-                        onValueChangeFinished = {
-                            scrubbing = false
-                            onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview)
-                            onUserInteraction?.invoke()
-                        },
-                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                        enabled = duration > 0L,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color(0xFF29CEC0),
-                            inactiveTrackColor = Color(0x55FFFFFF)
-                        ),
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Slider(value = if (duration > 0L) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                        onValueChange = { if (!scrubbing) onUserInteraction?.invoke(); scrubbing = true; preview = it.toLong() },
+                        onValueChangeFinished = { scrubbing = false; onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview); onUserInteraction?.invoke() },
+                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0L,
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF29CEC0), inactiveTrackColor = Color(0x55FFFFFF)),
+                        modifier = Modifier.fillMaxSize())
                 }
                 Text(formatPlaybackTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
-            if (controlsContent != null) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) { controlsContent() }
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                if (onPrev != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPrev() }) { Icon(Icons.Default.SkipPrevious, "上一集", tint = Color.White) }
+                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }) { Icon(Icons.Default.FastRewind, "快退", tint = Color.White) }
+                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }) { Icon(if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", tint = Color.White) }
+                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }) { Icon(Icons.Default.FastForward, "快进", tint = Color.White) }
+                if (onNext != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onNext() }) { Icon(Icons.Default.SkipNext, "下一集", tint = Color.White) }
+                actionContent?.invoke(this)
+                androidx.compose.foundation.layout.Box {
+                    androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); speedMenu = true }) {
+                        Icon(Icons.Default.Speed, "倍速 ${"%.2f".format(speed)}×", tint = Color.White)
+                    }
+                    DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { onUserInteraction?.invoke(); onSpeedSelected?.invoke(rate); speedMenu = false }) }
+                    }
+                }
+                controlsContent?.invoke(this)
+                if (onToggleFullscreen != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onToggleFullscreen() }) {
+                    Icon(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullscreen) "退出全屏" else "全屏", tint = Color.White)
+                }
             }
         }
     }
 }
-
 /** 系统画中画（悬浮窗）能力封装，两个播放器共用。 */
 object FloatingPlayback {
     fun isSupported(activity: Activity): Boolean =
