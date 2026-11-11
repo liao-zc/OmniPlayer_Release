@@ -5,11 +5,19 @@ permissions:
 jobs:
   documentation:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    defaults:
+      run:
+        shell: powershell
     steps:
-      - uses: actions/checkout@v4
+      - name: Verify the exact remote tree against the local source checkout
+        run: |
+          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
       - name: Reject encrypted Git objects
-        shell: powershell
-        run: python scripts/check_repository.py
+        run: python (Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer\scripts\check_repository.py')
       - name: Validate UTF-8 HTML and local links
-        shell: powershell
-        run: python scripts/check_docs.py
+        run: python (Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer\scripts\check_docs.py')

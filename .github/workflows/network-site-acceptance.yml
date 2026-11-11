@@ -34,14 +34,6 @@ jobs:
           & git clone --shared --branch omni-sync-main $source $destination
           if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
           if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
-      - name: Initialize acceptance evidence
-        if: always()
-        shell: powershell
-        working-directory: ${{ github.workspace }}
-        run: |
-          $evidence = Join-Path $env:GITHUB_WORKSPACE 'acceptance-evidence'
-          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
-          "Run: $env:GITHUB_RUN_ID`nCommit: $env:GITHUB_SHA`n" | Set-Content -LiteralPath (Join-Path $evidence 'run.txt') -Encoding utf8
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
@@ -50,6 +42,9 @@ jobs:
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
           if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
+          $resultFile = Join-Path $env:RUNNER_TEMP "network-acceptance-$env:GITHUB_RUN_ID.txt"
+          Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType File -Path $resultFile -Force | Out-Null
           python scripts/check_repository.py
           python scripts/verify_current_turn.py
           python scripts/verify_current_network_playback.py
@@ -108,21 +103,16 @@ jobs:
             )
             foreach ($testClasses in $testGroups) {
               $instrumentationOutput = & $adb shell am instrument -w -r -e class $testClasses -e networkProxyPort 18888 com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner 2>&1
-              $safeName = ($testClasses -replace '[^A-Za-z0-9._-]', '_')
-              $groupEvidence = Join-Path $env:GITHUB_WORKSPACE "acceptance-evidence\$safeName.txt"
-              $instrumentationOutput | Set-Content -LiteralPath $groupEvidence -Encoding utf8
-              $instrumentationOutput | ForEach-Object { Write-Output $_; $_ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
+              $instrumentationOutput | ForEach-Object { Write-Output $_ }
               $instrumentationText = $instrumentationOutput -join "`n"
               if ($LASTEXITCODE -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
                 $diagnostics = & $adb logcat -d -t 2500 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error'
                 if ($diagnostics) {
-                  $diagnostics | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
                   $diagnostics | ForEach-Object { Write-Output $_.Line }
-                  $diagnostics | ForEach-Object { $_.Line } | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "acceptance-evidence\$safeName-logcat.txt") -Encoding utf8
                 }
                 throw "Android instrumentation failed or returned no passing summary: $testClasses"
               }
-              "Android acceptance group passed: $testClasses" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+              "Android acceptance group passed: $testClasses" | Add-Content -LiteralPath $resultFile -Encoding utf8
             }
           } finally {
             try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
@@ -133,14 +123,12 @@ jobs:
         if: always()
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          $summary = Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Raw
+          $resultFile = Join-Path $env:RUNNER_TEMP "network-acceptance-$env:GITHUB_RUN_ID.txt"
+          if (-not (Test-Path -LiteralPath $resultFile)) { throw 'Android acceptance result file is missing.' }
+          $summary = Get-Content -LiteralPath $resultFile -Raw
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
           if ($passedGroups -ne 3) { throw "Expected 3 passing Android acceptance groups; found $passedGroups." }
+          if ($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY)) {
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
           Write-Output 'All 3 Android acceptance groups reported passing instrumentation results.'
-      - name: Upload Android acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: network-site-acceptance-${{ github.run_id }}
-          path: ${{ github.workspace }}/acceptance-evidence
-          if-no-files-found: warn
