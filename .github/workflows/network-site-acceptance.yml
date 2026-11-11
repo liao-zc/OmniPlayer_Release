@@ -142,7 +142,7 @@ jobs:
             $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
             if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
               $priorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" | ConvertFrom-Json
-              if ($priorRun.name -ne 'Network site episode playback acceptance') { throw 'The selected prior run is not the network acceptance workflow.' }
+              if ($priorRun.path -ne '.github/workflows/network-site-acceptance.yml') { throw 'The selected prior run is not the network acceptance workflow.' }
               $priorLog = gh run view $priorRunId --log 2>&1 | Out-String
               if ($priorLog -notmatch 'OK \(14 tests\)') { throw 'The selected prior run has no complete passing player-control group.' }
               $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$($priorRun.head_sha)" --jq '.tree.sha').Trim()
@@ -185,6 +185,7 @@ jobs:
           $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
           if (-not (Test-Path -LiteralPath $resultFile)) { Write-Output 'No device acceptance groups ran because source setup or preflight failed.'; exit 0 }
           $summary = Get-Content -LiteralPath $resultFile -Raw
+          if ($null -eq $summary) { $summary = '' }
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
           if ($passedGroups -ne 3) { throw "Expected 3 passing Android acceptance groups; found $passedGroups." }
           if ($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY)) {
