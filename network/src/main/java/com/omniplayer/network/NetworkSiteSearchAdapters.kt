@@ -249,12 +249,17 @@ internal object NetworkSiteSearchAdapters {
             when (value) {
                 is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
                 is JSONObject -> {
+                    val rowShowId = firstText(value, "realShowId", "showId")
+                    if (showId.isNotBlank() && rowShowId.isNotBlank() && rowShowId != showId) return
                     val videoId = sequenceOf(value.optString("videoId"), value.optString("action_value"), value.optJSONObject("action")?.optString("value").orEmpty())
                         .firstOrNull { it.startsWith("X") }.orEmpty()
                     val title = clean(value.optString("title").ifBlank { value.optString("displayName") })
                     val normalized = title.filterNot(Char::isWhitespace)
+                    val standaloneEpisodeLabel = Regex("^(?:\\u7b2c)?\\d{1,3}(?:\\u96c6|\\u671f|\\u8bdd|\\u8a71)$", RegexOption.IGNORE_CASE)
+                        .matches(normalized) || Regex("^(?:EP|Episode)\\s*\\d{1,3}$", RegexOption.IGNORE_CASE).matches(normalized)
                     val numberedEpisode = (normalized.startsWith(expected) || normalized.startsWith(showBase) ||
-                        (exactDetailShow && value.optInt("stage", 0) > 0)) && Regex(".*\\d+.*").matches(normalized)
+                        (exactDetailShow && (value.optInt("stage", 0) > 0 || standaloneEpisodeLabel))) &&
+                        (standaloneEpisodeLabel || Regex(".*\\d+.*").matches(normalized))
                     if (videoId.isNotBlank() && numberedEpisode) {
                         val url = "https://v.youku.com/v_show/id_$videoId.html"
                         results.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url, isVipEpisode(value)))
@@ -790,7 +795,7 @@ internal object NetworkSiteSearchAdapters {
         return current
     }
 
-    /** Season APIs split some episodes into extra sections. Include those section rows as well as the main list. */
+    /** Prefer the selected season's official episode array; recommendation sections can contain other shows. */
     private fun bilibiliSeasonEpisodeRows(data: JSONObject): List<JSONObject> {
         val rows = linkedMapOf<String, JSONObject>()
         fun addEpisodes(array: JSONArray?) {
@@ -808,6 +813,8 @@ internal object NetworkSiteSearchAdapters {
             }
         }
         addEpisodes(data.optJSONArray("episodes"))
+        val hasSeasonIdentity = firstText(data, "season_id", "seasonId", "media_id", "mediaId").isNotBlank()
+        if (hasSeasonIdentity && rows.isNotEmpty()) return rows.values.toList()
         fun visitSections(value: Any?) {
             when (value) {
                 is JSONArray -> for (index in 0 until value.length()) visitSections(value.opt(index))

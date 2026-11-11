@@ -35,6 +35,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
+            webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
@@ -81,6 +82,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     runtime?.injectCurrentPage()
+                    view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
             }
@@ -98,7 +100,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                     callback?.onCustomViewHidden()
-                    status.text = "已拦截网页内播放器，正在提取地址并切换到内置播放器…"
+                    status.text = "正在启动所选剧集并提取公开播放地址"
+                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     this@NetworkWebPlayerActivity.webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
 
@@ -117,12 +120,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             onMedia = ::openNativePlayer
         ).also { it.install() }
         status = TextView(this).apply {
-            text = "正在提取视频地址；成功后将使用 App 内置播放器播放"
+            text = "正在提取公开播放地址；点击此处重试播放"
             textSize = 13f
             setTextColor(Color.WHITE)
             setBackgroundColor(0xAA000000.toInt())
             setPadding(14, 10, 14, 10)
-            setOnClickListener { finish() }
+            setOnClickListener {
+                webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                text = "正在启动所选剧集"
+            }
         }
         root.addView(
             status,
@@ -152,15 +159,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         setContentView(root)
         val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
+        scanHandler.post(scanRunnable)
         lifecycleScope.launch {
             val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
             if (code != null) {
                 runtime?.start(code, scriptSource.displayValue.ifBlank { "default" })
+                webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                scanHandler.post(scanRunnable)
             } else {
-                status.text = "脚本加载失败，无法提取播放地址；返回后可使用内置解析"
-                showDiagnostic("脚本加载失败，已回退到内置解析")
+                status.text = "播放脚本加载失败；点击此处重试"
+                showDiagnostic("播放脚本加载失败，仍会尝试提取页面中的公开媒体地址")
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -199,7 +207,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
         scanHandler.removeCallbacks(scanRunnable)
-        status.text = "已提取播放地址，正在打开内置播放器…"
+        status.text = "已提取播放地址，正在打开内置播放器"
         val pageUrl = webView.url.orEmpty().ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
@@ -288,6 +296,21 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({playing:true,activeVideo:activeVideo,resources:urls}));
+              } catch(e) {}
+            })();
+        """
+
+        /** Starts only the selected page's native media element; provider access controls and browser autoplay policy remain in effect. */
+        private const val START_SELECTED_EPISODE_SCRIPT = """
+            (function(){
+              try {
+                var videos=Array.prototype.slice.call(document.querySelectorAll('video'));
+                var candidate=videos.find(function(v){return v.readyState>0 && v.videoWidth>0 && v.videoHeight>0;}) ||
+                              videos.find(function(v){return v.readyState>0;});
+                if(candidate && candidate.paused){
+                  var result=candidate.play();
+                  if(result && typeof result.catch==='function') result.catch(function(){});
+                }
               } catch(e) {}
             })();
         """

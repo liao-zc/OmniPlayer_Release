@@ -55,6 +55,7 @@ checks = {
     "live acceptance asks Media3 to render a publicly playable episode": "onRenderedFirstFrame" in live and "val resolved = publicEpisodes.map" in live,
     "remote site workflow includes settings UI and selected-episode playback acceptance": "com.omniplayer.NetworkPlaybackUiTest" in site_workflow and "everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia" in live and "position >= 1_000L" in live and "EXTRA_CURRENT_EPISODE_ID" in live,
 }
+checks["selected provider episode starts its own page media before native handoff"] = "START_SELECTED_EPISODE_SCRIPT" in web_player and "candidate.play()" in web_player and "onRenderedFirstFrame" in live
 for label, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + label)
 failed = [label for label, passed in checks.items() if not passed]

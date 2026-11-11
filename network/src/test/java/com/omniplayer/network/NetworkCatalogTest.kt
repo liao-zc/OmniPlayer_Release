@@ -707,6 +707,19 @@ class NetworkCatalogTest {
         assertEquals("https://v.youku.com/v_show/id_Xpart1-23.html", episodes.single().pageUrl)
     }
 
+    @Test fun youkuHydrationAcceptsNumberedLabelsOnlyForTheExactDetailShow() {
+        val root = org.json.JSONObject().put("pageMap", org.json.JSONObject().put("extra", org.json.JSONObject().put("showId", "show-a")))
+            .put("data", org.json.JSONObject().put("nodes", org.json.JSONArray()
+                .put(org.json.JSONObject().put("videoId", "Xshowa-1").put("title", "第1期"))
+                .put(org.json.JSONObject().put("videoId", "Xshowa-2").put("title", "Episode 2"))
+                .put(org.json.JSONObject().put("videoId", "Xshowb-1").put("title", "第1期").put("showId", "show-b"))))
+
+        val episodes = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "我是歌手", "show-a")
+
+        assertEquals(listOf("第1期", "Episode 2"), episodes.map { it.title })
+        assertTrue(episodes.all { it.pageUrl.contains("Xshowa-") })
+    }
+
     @Test fun bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows() {
         val main = org.json.JSONArray().put(org.json.JSONObject()
             .put("id", 99001).put("long_title", "Episode 1").put("badge", ""))
@@ -720,6 +733,23 @@ class NetworkCatalogTest {
         val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
         assertEquals(listOf("Episode 1", "Special 1"), parsed.map { it.title })
         assertEquals(2, parsed.map { it.pageUrl }.distinct().size)
+    }
+
+    @Test fun bilibiliSeasonDoesNotMergeUnrelatedRecommendationSectionEpisodes() {
+        val seasonEpisodes = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 1).put("long_title", "第1集"))
+            .put(org.json.JSONObject().put("id", 2).put("long_title", "第2集"))
+        val recommendations = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 90).put("long_title", "推荐剧集 第1集"))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("season_id", 1234)
+            .put("episodes", seasonEpisodes)
+            .put("section", org.json.JSONArray().put(org.json.JSONObject().put("episodes", recommendations))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(listOf("第1集", "第2集"), parsed.map { it.title })
+        assertEquals(listOf("https://www.bilibili.com/bangumi/play/ep1", "https://www.bilibili.com/bangumi/play/ep2"), parsed.map { it.pageUrl })
     }
 
     @Test fun customSiteUsesGenericEpisodeRules() {
