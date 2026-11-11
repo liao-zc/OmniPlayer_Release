@@ -84,6 +84,8 @@ jobs:
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
+          $verificationTranscript = Join-Path $env:GITHUB_WORKSPACE "acceptance-preflight-$env:GITHUB_RUN_ID.txt"
+          Start-Transcript -LiteralPath $verificationTranscript -Force | Out-Null
           $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
           if ($LASTEXITCODE -ne 0 -or (git rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'The tested source tree does not match the dispatched GitHub commit.' }
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
@@ -122,6 +124,7 @@ jobs:
             }
           }
           Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt') -Value $moduleTestsReusable -NoNewline
+          Stop-Transcript | Out-Null
       - name: Compile app and run module unit tests
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
@@ -265,6 +268,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: network-acceptance-${{ github.run_id }}
-          path: acceptance-results-${{ github.run_id }}.txt
+          path: |
+            acceptance-results-${{ github.run_id }}.txt
+            acceptance-preflight-${{ github.run_id }}.txt
           if-no-files-found: warn
           retention-days: 7
