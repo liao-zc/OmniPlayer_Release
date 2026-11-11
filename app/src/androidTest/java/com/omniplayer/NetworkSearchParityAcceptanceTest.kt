@@ -95,15 +95,18 @@ class NetworkSearchParityAcceptanceTest {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
-                        val countMatches = candidate.episodeCount == 0 || detail.episodes.size == candidate.episodeCount
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://")
                         }
-                        if (candidate.episodeCount > 0 && (!countMatches || !validEpisodes)) {
-                            incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${candidate.episodeCount}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
+                        val claimedCount = Regex("(?:全|共)\\s*(\\d{1,3})\\s*(?:集|期)")
+                            .find("${candidate.title} ${candidate.description}")?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                        val expectedCount = maxOf(candidate.episodeCount, claimedCount)
+                        val effectiveCountMatches = expectedCount == 0 || detail.episodes.size == expectedCount
+                        if ((candidate.episodeCount > 0 || claimedCount > 0) && (!effectiveCountMatches || !validEpisodes)) {
+                            incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${expectedCount}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
                         }
                         if (detail.video.siteId == candidate.siteId.ifBlank { site.id } && detail.video.title.isNotBlank() &&
-                            detail.video.url == candidate.url && countMatches && validEpisodes &&
+                            detail.video.url == candidate.url && effectiveCountMatches && validEpisodes &&
                             (candidate.episodeCount > 0 || detail.episodes.isNotEmpty())) {
                             verified = candidate to detail
                             break
@@ -144,7 +147,8 @@ class NetworkSearchParityAcceptanceTest {
             completeEpisodeLists.forEach { (site, show, detail) ->
                 val episode = detail.episodes.firstOrNull { !it.vipRequired }
                 if (episode == null) {
-                    playbackFailures += "${site.name} / ${show.title}: no public non-VIP episode to verify"
+                    val allExplicitlyVip = detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }
+                    if (!allExplicitlyVip) playbackFailures += "${site.name} / ${show.title}: no public non-VIP episode to verify"
                 } else {
                     runCatching { assertBuiltInPlayback(instrumentation, context, site, show, detail, episode) }
                         .onFailure { playbackFailures += "${site.name} / ${show.title} / ${episode.title}: ${it.message.orEmpty()}" }

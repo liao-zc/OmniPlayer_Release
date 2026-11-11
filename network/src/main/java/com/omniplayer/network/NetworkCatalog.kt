@@ -112,10 +112,13 @@ object NetworkCatalog {
                 episodeCollection == null || episodeCollection == video.episodeCollectionId
             }
         } else allEpisodes
-        val episodes = mergeEpisodes(scopedEpisodes)
+        val episodes = mergeEpisodes(scopedEpisodes.map { episode ->
+            if (video.vipRequired) episode.copy(vipRequired = true) else episode
+        })
         val enrichedVideo = (pageDetail?.video ?: video).copy(
             episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0, episodes.size),
-            episodes = episodes
+            episodes = episodes,
+            vipRequired = video.vipRequired || pageDetail?.video?.vipRequired == true
         )
         // Standalone search hits (including member-only clips) still need a usable
         // official page link in the app when the provider exposes no episode API.

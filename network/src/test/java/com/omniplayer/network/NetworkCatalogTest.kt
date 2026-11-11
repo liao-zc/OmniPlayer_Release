@@ -14,7 +14,7 @@ class NetworkCatalogTest {
         assertEquals(null, networkMediaMimeType("https://cdn.example/movie.mp4?token=hidden"))
     }
 
-    @Test fun bilibiliUgcSearchResultKeepsItsVideoRouteEvenWhenItHasSeasonMetadata() {
+    @Test fun bilibiliSearchDoesNotTreatEpisodeCountInTheTitleAsOfficialEpisodeMetadata() {
         val item = org.json.JSONObject()
             .put("title", "少年包青天 全40集")
             .put("bvid", "BV1Test")
@@ -27,8 +27,20 @@ class NetworkCatalogTest {
         val result = NetworkSiteSearchAdapters.parseBilibili(payload).single()
 
         assertEquals("https://www.bilibili.com/video/BV1Test", result.url)
-        assertEquals(40, result.episodeCount)
+        assertEquals("A promotional title is not a verified episode list", 0, result.episodeCount)
         assertEquals("", result.episodeCollectionId)
+    }
+
+    @Test fun youkuNativeShowCardUsesItsOfficialShowIdentityWhenPlayActionIsNativeOnly() {
+        val payload = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"3b626c0abdc711e2a19e","realShowId":"3b626c0abdc711e2a19e","episodeTotal":12,"isYouku":1,"titleDTO":{"displayName":"中国好声音 2013"},"posterDTO":{"iconCorner":{"tagText":"VIP"}},"action":{"value":"youku://play?showid=3b626c0abdc711e2a19e"},"leftButtonDTO":{"action":{"value":null}}}}]}""")
+
+        val result = NetworkSiteSearchAdapters.parseYouku(payload).single()
+
+        assertEquals("https://www.youku.com/show_page/id_3b626c0abdc711e2a19e.html", result.url)
+        assertEquals(12, result.episodeCount)
+        assertEquals("youku", result.siteId)
+        assertTrue("VIP requirement from the official card must remain explicit", result.vipRequired)
+        assertTrue("Search summaries must not fabricate episode URLs", result.episodes.isEmpty())
     }
 
     private val site = NetworkSite("fixture", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
@@ -443,7 +455,7 @@ class NetworkCatalogTest {
         val biliResult = NetworkSiteSearchAdapters.parseBilibili(bili).single()
         assertEquals("《少年包青天》共40集", biliResult.title)
         assertEquals("https://www.bilibili.com/video/BV1abc", biliResult.url)
-        assertEquals(40, biliResult.episodeCount)
+        assertEquals("Count-like text in a video title must not fabricate 40 episode links", 0, biliResult.episodeCount)
     }
 
     @Test fun youkuFederatedCardsNeverChangeProviderOrRouteToMango() {

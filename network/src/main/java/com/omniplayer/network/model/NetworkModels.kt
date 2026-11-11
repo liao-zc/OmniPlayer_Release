@@ -12,7 +12,9 @@ data class NetworkVideo(
     val episodeCount: Int = 0,
     val siteId: String = "",
     val episodes: List<NetworkEpisode> = emptyList(),
-    val episodeCollectionId: String = ""
+    val episodeCollectionId: String = "",
+    /** The provider's search card marks this whole title as member-only. */
+    val vipRequired: Boolean = false
 )
 
 data class NetworkSite(
