@@ -155,7 +155,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                             val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url ?: episode.pageUrl
                             val scriptAvailable = pageUrl.startsWith("https://", true) &&
                                 runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }.getOrNull() != null
-                            if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
+                            if (resolved is ResolvedMedia.Restricted) {
+                                switchError = resolved.reason
+                            } else if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
                                 startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")

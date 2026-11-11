@@ -220,6 +220,15 @@ class NetworkCatalogTest {
         assertEquals("", NetworkSiteSearchAdapters.parseYoukuUpsMedia(segmented))
     }
 
+    @Test fun youkuAccountPlaybackDenialIsReportedInsteadOfTreatedAsAPlayablePage() {
+        val result = NetworkSiteSearchAdapters.parseYoukuUpsResolution(
+            org.json.JSONObject().put("data", org.json.JSONObject().put("error", org.json.JSONObject().put("code", -6004)))
+        )
+
+        assertEquals("", result.mediaUrl)
+        assertTrue("The official provider denial must be visible to the user", result.accessRestriction.contains("限制播放"))
+    }
+
     @Test fun bilibiliPublicPlaybackAcceptsOnlyCompleteSingleFileResponses() {
         val media = "https://upos-hz-mirrorakam.akamaized.net/archive/tf/example.mp4?token=public"
         val oneFile = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()

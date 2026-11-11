@@ -10,6 +10,10 @@ import java.net.URLEncoder
 
 /** Native site adapters use public search/detail data and never request member or playback signatures. */
 internal object NetworkSiteSearchAdapters {
+    internal data class PublicMediaResolution(
+        val mediaUrl: String = "",
+        val accessRestriction: String = ""
+    )
     /**
      * Native provider pipeline. Each site owns its public search, episode-list,
      * and public-media rules; custom sites continue through NetworkCatalog's
@@ -161,14 +165,18 @@ internal object NetworkSiteSearchAdapters {
     /** Resolve only URLs explicitly returned by Youku's public UPS endpoint. If Youku
      * denies playback or returns encrypted/segmented metadata, leave it unresolved. */
     internal fun resolveYoukuPublicMedia(pageUrl: String, document: org.jsoup.nodes.Document): String {
-        if (!pageUrl.startsWith("https://v.youku.com/v_show/")) return ""
+        return resolveYoukuPublicMediaResult(pageUrl, document).mediaUrl
+    }
+
+    internal fun resolveYoukuPublicMediaResult(pageUrl: String, document: org.jsoup.nodes.Document): PublicMediaResolution {
+        if (!pageUrl.startsWith("https://v.youku.com/v_show/")) return PublicMediaResolution()
         val html = document.html()
         val ckey = Regex("\\\"defaultCkey\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(html)?.groupValues?.getOrNull(1).orEmpty()
         val videoId = Regex("\\\"videoId\\\"\\s*:\\s*\\\"(X[A-Za-z0-9+/=]+)\\\"").find(html)?.groupValues?.getOrNull(1)
             ?: Regex("[?&]vid=(X[A-Za-z0-9+/=]+)").find(pageUrl)?.groupValues?.getOrNull(1)
             ?: Regex("/v_show/id_(X[A-Za-z0-9+/=]+)\\.html").find(pageUrl)?.groupValues?.getOrNull(1)
-            ?: return ""
-        if (ckey.isBlank()) return ""
+            ?: return PublicMediaResolution()
+        if (ckey.isBlank()) return PublicMediaResolution()
         val utid = Regex("\\\"utdid\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(html)?.groupValues?.getOrNull(1).orEmpty()
         val parameters = listOf(
             "vid" to videoId,
@@ -184,8 +192,17 @@ internal object NetworkSiteSearchAdapters {
             Jsoup.connect("https://ups.youku.com/ups/get.json?$parameters")
                 .userAgent(youkuPageAgent).header("Referer", pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
-        }.getOrNull() ?: return ""
-        return runCatching { parseYoukuUpsMedia(JSONObject(response)) }.getOrDefault("")
+        }.getOrNull() ?: return PublicMediaResolution()
+        val payload = runCatching { JSONObject(response) }.getOrNull() ?: return PublicMediaResolution()
+        return parseYoukuUpsResolution(payload)
+    }
+
+    internal fun parseYoukuUpsResolution(payload: JSONObject): PublicMediaResolution {
+        val error = payload.optJSONObject("data")?.optJSONObject("error")
+        if (error != null && error.optInt("code", 0) == -6004) {
+            return PublicMediaResolution(accessRestriction = "\u8be5\u89c6\u9891\u88ab\u89c6\u9891\u7f51\u7ad9\u9650\u5236\u64ad\u653e")
+        }
+        return PublicMediaResolution(mediaUrl = parseYoukuUpsMedia(payload))
     }
 
     internal fun parseYoukuUpsMedia(payload: JSONObject): String {

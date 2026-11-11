@@ -188,6 +188,10 @@ class NetworkSearchParityAcceptanceTest {
             NetworkMediaResolver.resolve(site, episode)
         }
         assertTrue("${site.name} / ${show.title} / ${episode.title}: missing official playback route", resolved != null)
+        if (resolved is ResolvedMedia.Restricted) {
+            assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", resolved.reason.isNotBlank())
+            return
+        }
         val firstFrame = AtomicBoolean(false)
         val playbackFailed = AtomicBoolean(false)
         val position = AtomicLong(0L)
@@ -253,6 +257,7 @@ class NetworkSearchParityAcceptanceTest {
                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
                 )
+                is ResolvedMedia.Restricted -> error("The explicit provider restriction was handled before player launch")
                 null -> error("Missing playback route")
             }
             val deadline = System.currentTimeMillis() + 20_000

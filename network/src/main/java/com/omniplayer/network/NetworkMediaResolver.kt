@@ -19,6 +19,7 @@ internal fun networkMediaMimeType(url: String): String? {
 sealed interface ResolvedMedia {
     data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
     data class WebPage(val url: String) : ResolvedMedia
+    data class Restricted(val reason: String) : ResolvedMedia
 }
 
 /** Resolves only the selected provider's selected episode and public media. */
@@ -32,8 +33,12 @@ object NetworkMediaResolver {
                 return@withContext null
             }
 
-            val mediaUrl = runCatching { NetworkCatalog.resolveEpisodeMedia(site, episode) }
-                .getOrDefault("")
+            val resolution = runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
+                .getOrDefault(EpisodeMediaResolution())
+            if (resolution.accessRestriction.isNotBlank()) {
+                return@withContext ResolvedMedia.Restricted(resolution.accessRestriction)
+            }
+            val mediaUrl = resolution.mediaUrl
             if (NetworkCatalog.isPublicDirectMedia(mediaUrl)) {
                 return@withContext ResolvedMedia.Direct(
                     url = mediaUrl,

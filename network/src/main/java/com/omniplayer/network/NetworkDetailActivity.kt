@@ -196,6 +196,10 @@ class NetworkDetailActivity : ComponentActivity() {
                 onMessage("\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u64ad\u653e\u3002")
                 return
             }
+            if (resolved is ResolvedMedia.Restricted) {
+                onMessage(resolved.reason)
+                return
+            }
             if (resolved is ResolvedMedia.WebPage) {
                 if (download) {
                     onMessage("\u5f53\u524d\u7ad9\u70b9\u53ea\u80fd\u901a\u8fc7\u5b98\u65b9\u5267\u96c6\u9875\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u80fd\u4e0b\u8f7d\u3002")

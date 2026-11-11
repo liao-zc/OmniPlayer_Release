@@ -7,6 +7,11 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.net.URI
 
+internal data class EpisodeMediaResolution(
+    val mediaUrl: String = "",
+    val accessRestriction: String = ""
+)
+
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
 object NetworkCatalog {
     private val browserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -312,16 +317,28 @@ object NetworkCatalog {
     }
 
     fun resolveEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): String {
-        if (episode.vipRequired || isVipRequired(episode.title)) return ""
-        if (isDirectMedia(episode.pageUrl)) return episode.pageUrl
-        if (!episode.pageUrl.startsWith("https://", true)) return ""
-        val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return ""
-        if (isRestricted("", document.location())) return ""
+        return resolveEpisodeMediaResult(site, episode).mediaUrl
+    }
+
+    internal fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution {
+        if (episode.vipRequired || isVipRequired(episode.title)) return EpisodeMediaResolution()
+        if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
+        if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
+        val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
+        if (isRestricted("", document.location())) return EpisodeMediaResolution()
         val embedded = extractPublicMedia(site, document)
-        val providerMedia = if (embedded.isBlank()) {
-            NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)
-        } else embedded
-        return providerMedia.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty()
+        if (embedded.isNotBlank()) {
+            return EpisodeMediaResolution(mediaUrl = embedded.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty())
+        }
+        if (site.id == "youku") {
+            val result = NetworkSiteSearchAdapters.resolveYoukuPublicMediaResult(episode.pageUrl, document)
+            return EpisodeMediaResolution(
+                mediaUrl = result.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
+                accessRestriction = result.accessRestriction
+            )
+        }
+        val providerMedia = NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)
+        return EpisodeMediaResolution(mediaUrl = providerMedia.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty())
     }
 
     internal fun isPublicDirectMedia(url: String): Boolean = isDirectMedia(url) && !isRestricted("", url)
