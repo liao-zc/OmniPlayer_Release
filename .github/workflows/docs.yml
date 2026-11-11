@@ -7,7 +7,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     defaults:
       run:
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
     steps:
       - name: Verify the exact remote tree against the local source checkout
         run: |

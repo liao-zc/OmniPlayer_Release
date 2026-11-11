@@ -78,6 +78,7 @@ jobs:
         run: '& "$env:GRADLE_EXE" --no-daemon :network:testDebugUnitTest :app:assembleDebug'
       - name: Preserve network adapter CI diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: network-adapter-${{ github.run_id }}
