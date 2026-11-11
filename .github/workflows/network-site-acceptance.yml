@@ -141,12 +141,13 @@ jobs:
             $reuseControls = $false
             $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
             if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
-              $priorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" | ConvertFrom-Json
+              $priorHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.head_sha').Trim()
+              $priorWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.workflow_id').Trim()
               $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
-              if ([string]$priorRun.workflow_id -ne $workflowId) { throw 'The selected prior run is not the network acceptance workflow.' }
+              if ($priorWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorWorkflowId / $workflowId." }
               $priorLog = gh run view $priorRunId --log 2>&1 | Out-String
               if ($priorLog -notmatch 'OK \(14 tests\)') { throw 'The selected prior run has no complete passing player-control group.' }
-              $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$($priorRun.head_sha)" --jq '.tree.sha').Trim()
+              $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$priorHeadSha" --jq '.tree.sha').Trim()
               $currentTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
               $priorRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$priorTreeSha" | ConvertFrom-Json
               $currentRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$currentTreeSha" | ConvertFrom-Json
