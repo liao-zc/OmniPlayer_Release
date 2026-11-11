@@ -37,32 +37,24 @@ jobs:
           $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
           if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
           $reuseBuild = $false
-          $cache = Join-Path $workspace 'acceptance-build-cache'
           if (Test-Path -LiteralPath $destination) {
+            if (-not (Test-Path -LiteralPath (Join-Path $destination '.git'))) { throw 'The existing release-work path is not a Git checkout; refusing recursive cleanup.' }
             $oldCommit = (git -C $destination rev-parse HEAD).Trim()
             $changed = @(git -C $source diff --name-only $oldCommit HEAD)
-            $buildChanges = @($changed | Where-Object { $_ -match '^(app|core|magnet|live|network)/' -or $_ -match '^(build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|gradlew(\.bat)?)$' })
+            $buildChanges = @($changed | Where-Object { $_ -match '^(app|core|magnet|live|network)/' -or $_ -match '^(build.gradle.kts|settings.gradle.kts|gradle.properties|gradlew(\.bat)?|gradle/.*)$' })
             $mainApk = Join-Path $destination 'app\build\outputs\apk\debug\app-debug.apk'
             $testApk = Join-Path $destination 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
             if ($buildChanges.Count -eq 0 -and (Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
-              if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
-              New-Item -ItemType Directory -Path $cache -Force | Out-Null
-              Copy-Item -LiteralPath $mainApk -Destination (Join-Path $cache 'app-debug.apk')
-              Copy-Item -LiteralPath $testApk -Destination (Join-Path $cache 'app-debug-androidTest.apk')
               $reuseBuild = $true
             }
+            $sourceCommit = (git -C $source rev-parse HEAD).Trim()
+            & git -C $destination reset --hard $sourceCommit
+            if ($LASTEXITCODE -ne 0) { throw 'Could not update the existing acceptance checkout without deleting generated APKs.' }
+          } else {
+            & git clone --shared --branch omni-sync-main $source $destination
+            if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
           }
-          if (Test-Path $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
-          & git clone --shared --branch omni-sync-main $source $destination
-          if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
           if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
-          if ($reuseBuild) {
-            $mainOutput = Join-Path $destination 'app\build\outputs\apk\debug'
-            $testOutput = Join-Path $destination 'app\build\outputs\apk\androidTest\debug'
-            New-Item -ItemType Directory -Path $mainOutput,$testOutput -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $cache 'app-debug.apk') -Destination (Join-Path $mainOutput 'app-debug.apk')
-            Copy-Item -LiteralPath (Join-Path $cache 'app-debug-androidTest.apk') -Destination (Join-Path $testOutput 'app-debug-androidTest.apk')
-          }
           Set-Content -LiteralPath (Join-Path $workspace 'acceptance-build-reusable.txt') -Value $reuseBuild -NoNewline
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
