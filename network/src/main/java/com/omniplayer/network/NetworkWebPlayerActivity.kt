@@ -328,7 +328,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 var loginRequired=false;
                 var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
-                if(/[\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|playback restricted|content unavailable in your region]/i.test(pageText)){
+                if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|playback restricted|content unavailable in your region)/i.test(pageText)){
                   if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u89c6\u9891\u88ab\u89c6\u9891\u7f51\u7ad9\u9650\u5236\u64ad\u653e');
                   return;
                 }
