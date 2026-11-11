@@ -36,10 +36,16 @@ jobs:
           $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
           if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
           if (Test-Path -LiteralPath $destination) {
-            if (-not (Test-Path -LiteralPath (Join-Path $destination '.git'))) { throw 'The existing release-work path is not a Git checkout; refusing recursive cleanup.' }
-            $sourceCommit = (git -C $source rev-parse HEAD).Trim()
-            & git -C $destination reset --hard $sourceCommit
-            if ($LASTEXITCODE -ne 0) { throw 'Could not update the release checkout while preserving its generated files.' }
+            if (Test-Path -LiteralPath (Join-Path $destination '.git')) {
+              $sourceCommit = (git -C $source rev-parse HEAD).Trim()
+              & git -C $destination reset --hard $sourceCommit
+              if ($LASTEXITCODE -ne 0) { throw 'Could not update the release checkout while preserving its generated files.' }
+            } else {
+              Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction SilentlyContinue
+              if (Test-Path -LiteralPath $destination) { throw 'Could not clear the incomplete release-work folder.' }
+              & git clone --shared --branch omni-sync-main $source $destination
+              if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
+            }
           } else {
             & git clone --shared --branch omni-sync-main $source $destination
             if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
