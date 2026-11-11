@@ -461,13 +461,75 @@ internal object NetworkSiteSearchAdapters {
         }.distinctBy { it.url }
     }
 
-    /** Fill search API episode previews by asking Tencent's public search endpoint for missing numbered entries. */
+    /** Load the selected Tencent series' public detail cards, which expose more than search previews. */
     internal fun fetchTencentEpisodes(video: NetworkVideo): List<NetworkEpisode> {
-        // Re-searching every missing episode by a shortened title can select a
-        // different season with the same show name. Keep only rows returned as
-        // part of this exact Tencent series result; missing episodes remain
-        // unavailable until Tencent exposes their identity-scoped links.
-        return video.episodes.distinctBy { it.pageUrl.substringBefore('?') }
+        val collectionId = video.episodeCollectionId.ifBlank {
+            Regex("/x/cover/([^/?#]+)").find(video.url)?.groupValues?.getOrNull(1).orEmpty()
+        }
+        if (collectionId.isBlank()) return video.episodes.distinctBy { it.pageUrl.substringBefore('?') }
+
+        val endpoint = "https://pbaccess.video.qq.com/trpc.vector_layout.page_view.PageService/getPage" +
+            "?video_appid=3000010&vversion_platform=2&vversion_name=8.5.96&vdevice_guid=omniplayer-public"
+        val request = JSONObject()
+            .put("page_params", JSONObject()
+                .put("cid", collectionId)
+                .put("req_from", "web_vsite")
+                .put("new_mark_label_enabled", "1"))
+            .put("page_bypass_params", JSONObject()
+                .put("params", JSONObject().put("caller_id", "3000010").put("platform_id", "2"))
+                .put("scene", "desk_detail")
+                .put("app_version", "")
+                .put("abtest_bypass_id", ""))
+            .put("page_context", JSONObject())
+
+        val detailEpisodes = runCatching {
+            val response = Jsoup.connect(endpoint)
+                .userAgent(agent)
+                .header("Referer", video.url)
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .header("Content-Type", "application/json")
+                .requestBody(request.toString())
+                .ignoreContentType(true)
+                .timeout(20_000)
+                .post()
+                .body()
+            parseTencentDetailEpisodes(JSONObject(response), collectionId)
+        }.onFailure { android.util.Log.w("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
+            .getOrDefault(emptyList())
+
+        // The detail API is identity scoped to the selected cid. Keep search rows
+        // only as a fallback for official episode cards that the detail response omits.
+        return (detailEpisodes + video.episodes)
+            .distinctBy { it.pageUrl.substringBefore('?') }
+            .sortedWith(compareBy<NetworkEpisode> { episodeNumber(it.title) ?: Int.MAX_VALUE }.thenBy { it.title })
+    }
+
+    internal fun parseTencentDetailEpisodes(payload: JSONObject, expectedCollectionId: String): List<NetworkEpisode> {
+        if (payload.optInt("ret", 0) != 0) return emptyList()
+        val root = payload.optJSONObject("data") ?: return emptyList()
+        val output = linkedMapOf<String, NetworkEpisode>()
+
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+                is JSONObject -> {
+                    val params = value.optJSONObject("params")
+                    if (value.optString("type") == "pc_web_episode_list" && params != null) {
+                        val cid = params.optString("cid")
+                        val vid = params.optString("vid")
+                        val title = clean(params.optString("play_title").ifBlank { params.optString("title") })
+                        if (cid == expectedCollectionId && vid.matches(Regex("[A-Za-z0-9]{6,}")) && title.isNotBlank()) {
+                            val url = "https://v.qq.com/x/cover/$cid/$vid.html"
+                            output.putIfAbsent(url, NetworkEpisode("tencent:$cid:$vid", title.take(120), url, isVipEpisode(params)))
+                        }
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) visit(value.opt(keys.next()))
+                }
+            }
+        }
+        visit(root.opt("CardList"))
+        return output.values.toList()
     }
 
     private fun isYoukuPage(raw: String): Boolean = runCatching {

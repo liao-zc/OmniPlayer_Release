@@ -472,6 +472,29 @@ class NetworkCatalogTest {
         assertEquals(listOf("1", "2"), video.episodes.map { it.title })
     }
 
+    @Test fun tencentPublicDetailCardsReturnOnlyEpisodesFromTheSelectedCollection() {
+        fun card(cid: String, vid: String, title: String) = org.json.JSONObject()
+            .put("type", "pc_web_episode_list")
+            .put("params", org.json.JSONObject().put("cid", cid).put("vid", vid).put("title", title))
+        val episodeCards = org.json.JSONObject()
+            .put("0", org.json.JSONObject().put("cards", org.json.JSONArray().put(card("series-1", "video001", "1"))))
+            .put("1", org.json.JSONObject().put("cards", org.json.JSONArray().put(card("series-1", "video002", "2"))))
+            .put("2", org.json.JSONObject().put("cards", org.json.JSONArray().put(card("neighbor-series", "video003", "3"))))
+        val payload = org.json.JSONObject().put("ret", 0).put("data", org.json.JSONObject().put(
+            "CardList", org.json.JSONArray().put(org.json.JSONObject()
+                .put("type", "pc_web_episode_list")
+                .put("children_list", episodeCards))
+        ))
+
+        val episodes = NetworkSiteSearchAdapters.parseTencentDetailEpisodes(payload, "series-1")
+
+        assertEquals(listOf("1", "2"), episodes.map { it.title })
+        assertEquals(listOf(
+            "https://v.qq.com/x/cover/series-1/video001.html",
+            "https://v.qq.com/x/cover/series-1/video002.html"
+        ), episodes.map { it.pageUrl })
+    }
+
     @Test fun mangoInitialStateReturnsEveryEpisodePage() {
         val rows = org.json.JSONArray()
             .put(org.json.JSONObject().put("partId", "episode-1").put("clipId", "show-1").put("videoIndex", 1).put("title", "Episode 1").put("chargeType", "1"))
