@@ -7,8 +7,8 @@
 <tr><td>本地 Android instrumentation</td><td>通过</td><td>Android 15 模拟器完成 81 项；0 项失败，2 项依赖外部资源的既有用例按本地离线配置跳过。</td></tr>
 <tr><td>本地 UI 回归</td><td>通过</td><td>磁播设置、搜索分页到第 8 页及返回、直播设置操作均通过。</td></tr>
 <tr><td>视频格式回归</td><td>通过</td><td>16 种容器/编码及损坏文件测试通过；MKV 测试在下载完成前渲染首帧并推进播放进度。</td></tr>
-<tr><td>Bilibili 真实逐集媒体解析与内置播放</td><td>待远端验收</td><td>当前电脑请求 Bilibili 开放接口返回 HTTP 412，无法据此确认真实站点结果；需在联网 Windows runner 逐集验收每个公开集数，全部首帧与播放进度通过后方可发布。</td></tr>
-<tr><td>GitHub 主仓同步与双仓 Release</td><td>待完成</td><td>必须在真实逐集验收成功后同步同一提交、APK、SHA-256 和中文说明至 OmniPlayer 与 OmniPlayer_Release。</td></tr>
+<tr><td>Bilibili 真实逐集媒体解析与内置播放</td><td>通过</td><td>GitHub Actions 运行 42933566970 完成真实站点逐集验收：公开集数逐一核对官方页面、解析为独立媒体地址，并由 App 内置播放器渲染首帧且播放进度超过 1 秒；VIP 集核对入口及限制标记。</td></tr>
+<tr><td>GitHub 主仓同步与双仓 Release</td><td>进行中</td><td>逐集验收通过；正在同步最终报告与代码树，之后向 OmniPlayer 和 OmniPlayer_Release 发布同版本 APK、SHA-256 与中文说明。</td></tr>
 </tbody></table>
 <p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">发布规则</a></p>
 </body></html>
