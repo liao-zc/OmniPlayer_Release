@@ -34,25 +34,10 @@ object NetworkMediaResolver {
                 mapOf("User-Agent" to AGENT, "Referer" to episode.pageUrl)
             )
         }
-        val selected = NetworkParseSources.selected(context)
-        val sources = NetworkParseSources.enabled(context)
-            .sortedWith(compareByDescending<NetworkParseSource> { it.id == selected }.thenBy { it.kind.ordinal })
-        for (source in sources) {
-            when (source.kind) {
-                ParseKind.CLOUD -> resolveCloud(context, source, parentTitle, episode, onChoice)
-                    ?.let { return@withContext it }
-
-                ParseKind.JSON_API -> runCatching { resolveApi(context, source, parentTitle, episode) }.getOrNull()
-                    ?.let { return@withContext it }
-
-                ParseKind.WEB_PAGE -> {
-                    val url = source.pageUrl(episode.pageUrl)
-                    if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-                        extractPublicMedia(url, episode.pageUrl)?.let { return@withContext it }
-                    }
-                }
-            }
-        }
+        // Never replace an official site's selected episode with a result from a
+        // third-party parser. Those APIs cannot prove that the returned stream
+        // belongs to the selected site, series and episode. A failed exact match
+        // is safer than silently playing another season or episode.
         null
     }
 

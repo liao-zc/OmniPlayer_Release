@@ -1,19 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OmniPlayer 0.5.24 发布流程</title>
-</head>
-<body>
-  <h1>OmniPlayer 0.5.24 发布流程</h1>
-  <ol>
-    <li>本地运行源码编码、需求映射、分页和播放器回归，以及 Android 视频格式测试。</li>
-    <li>提交并推送当前代码后，运行 GitHub Actions 全量 Android 审计和分页回归。</li>
-    <li>远程 CI 通过后，由发布工作流构建并校验分 ABI APK、校验和与中文发布说明。</li>
-    <li>将同一版本的 APK 发布到 OmniPlayer 主仓和 OmniPlayer_Release。</li>
-  </ol>
-  <p>当前版本：0.5.24。分页回归及 16 种视频格式测试已在本地通过。远程全量 CI 尚未对本次修复后的提交完成验收；两个仓库的 v0.5.24 Release 将在远程 CI 通过后发布。</p>
-  <p><a href="report.html">功能点检报告</a></p>
-</body>
-</html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 发布流程</title></head><body>
+<h1>OmniPlayer 发布流程</h1>
+<ol>
+<li>检查变更代码可读性、UTF-8 编码、需求与 CI 映射，并由 CI 计划器选择受影响的功能测试。</li>
+<li>运行本地 Android 单元、静态和模拟器测试。网播公开剧集还需在真实站点逐集解析并由内置播放器验证首帧及播放进度。</li>
+<li>测试通过后，在本地构建签名 APK，生成 SHA256 校验文件和中文版本说明。</li>
+<li>将同一提交同步到主仓，将相同 APK、校验和与说明发布到 OmniPlayer 和 OmniPlayer_Release 两个 Release。</li>
+<li>发布后核对两个 Release 的标签、说明、APK 名称及 SHA256 完全一致。</li>
+</ol>
+<p>当前应用版本：0.5.25。VIP、登录限制及 DRM 内容遵循站点权限，不绕过限制；此类内容不作为公开媒体可播放验收。</p>
+</body></html>

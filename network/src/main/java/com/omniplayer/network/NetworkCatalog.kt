@@ -82,14 +82,26 @@ object NetworkCatalog {
     }
 
     fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
-        // Search endpoints may return only an episode preview. Always inspect the
-        // detail page, public "more/all episodes" pages, and provider episode APIs.
+        // Native adapters retain provider and collection identity; custom sites
+        // fall back to the bounded same-site detail and expansion-page crawler.
         val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
-        val pages = fetchEpisodePages(provider, video)
-        val pageDetail = pages.firstOrNull()
+        val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
         val providerEpisodes = NetworkSiteSearchAdapters.fetchEpisodes(provider, video)
+        // A generic page crawl can follow neighboring-season tabs or recommendation
+        // links. Native providers use their own collection IDs and URLs; only custom
+        // sites use the generic expansion crawler.
+        val pages = if (nativeProvider) emptyList() else fetchEpisodePages(provider, video)
+        val pageDetail = pages.firstOrNull()
         if (provider.id == "youku") android.util.Log.i("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
-        val allEpisodes = providerEpisodes + pages.flatMap { it.episodes } + video.episodes
+        // A provider adapter's episode rows are tied to the selected provider
+        // result/collection. Do not mix them with generic page links or search
+        // previews, which can contain adjacent seasons and recommendations.
+        val allEpisodes = selectSeriesEpisodeCandidates(
+            providerEpisodes,
+            pages.flatMap { it.episodes },
+            video.episodes,
+            nativeProvider
+        )
         // Mango detail HTML contains season tabs and recommendations. Its episode API
         // identifies the selected series through clipId; do not merge neighboring seasons.
         val scopedEpisodes = if (provider.id == "mango" && video.episodeCollectionId.isNotBlank()) {
@@ -100,7 +112,7 @@ object NetworkCatalog {
         } else allEpisodes
         val episodes = mergeEpisodes(scopedEpisodes)
         val enrichedVideo = (pageDetail?.video ?: video).copy(
-            episodeCount = maxOf(video.episodeCount, episodes.size),
+            episodeCount = if (nativeProvider) episodes.size else maxOf(video.episodeCount, episodes.size),
             episodes = episodes
         )
         // Standalone search hits (including member-only clips) still need a usable
@@ -113,6 +125,19 @@ object NetworkCatalog {
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
         if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
         return listOf(NetworkEpisode(video.id, video.title, video.url, isVipRequired(video.title + " " + video.description)))
+    }
+
+    internal fun selectSeriesEpisodeCandidates(
+        providerEpisodes: List<NetworkEpisode>,
+        detailPageEpisodes: List<NetworkEpisode>,
+        searchPreviewEpisodes: List<NetworkEpisode>,
+        nativeProvider: Boolean
+    ): List<NetworkEpisode> = if (providerEpisodes.isNotEmpty()) {
+        providerEpisodes
+    } else if (nativeProvider) {
+        searchPreviewEpisodes
+    } else {
+        detailPageEpisodes + searchPreviewEpisodes
     }
 
     private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {

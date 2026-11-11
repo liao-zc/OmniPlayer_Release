@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer CI 选择与复用规则</title>
+<style>body{font:16px/1.65 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#202124}h1,h2{line-height:1.25}code{background:#f1f3f4;padding:.12rem .3rem;border-radius:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd0d5;padding:.55rem;text-align:left}</style></head><body>
+<h1>CI 选择与复用规则</h1>
+<p><code>scripts/ci_plan.py</code> 根据变更路径选择受影响的功能组。只有源码和测试指纹均与上次成功时一致，才复用既有通过记录；任一依赖变更都会使对应检查重跑。</p>
+<table><thead><tr><th>变更范围</th><th>运行范围</th></tr></thead><tbody>
+<tr><td><code>magnet/</code></td><td>磁播静态检查、单元测试、播放器和下载回归</td></tr>
+<tr><td><code>live/</code></td><td>直播源、频道、播放器和历史记录相关检查</td></tr>
+<tr><td><code>network/</code></td><td>网播搜索、站点适配、详情、逐集映射和内置播放器验收</td></tr>
+<tr><td>共享模块、应用壳、构建配置或 CI 规则</td><td>运行受影响的全部功能回归与共享检查</td></tr>
+</tbody></table>
+<h2>逐集播放验收</h2>
+<p>剧集信息或 HTTPS 页面地址本身不算通过。公开剧集必须核对站点、剧目和集数身份，解析媒体后由应用内播放器实际显示首帧并使播放进度增加。VIP、登录或 DRM 限制内容只核对其正确入口与限制提示。</p>
+<h2>本地记录</h2>
+<p>本地通过记录默认保存在用户 OmniPlayer CI 状态目录中，可通过 <code>OMNI_CI_STATE_DIR</code> 指定位置。GitHub Actions 使用缓存保存成功指纹。缓存丢失后，未验证的检查自动重跑。</p>
+<h2>预览与自测</h2>
+<p>使用 <code>python scripts/ci_plan.py plan --base &lt;基线&gt;</code> 预览范围；使用 <code>python scripts/ci_plan.py test</code> 检查分类、指纹复用和失败重跑逻辑。</p>
+</body></html>

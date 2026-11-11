@@ -58,48 +58,27 @@ jobs:
           $actual = (git rev-parse 'HEAD^{tree}').Trim()
           $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree $actual does not match requested release tree $expected." }
+      - name: Restore successful feature CI fingerprints
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        uses: actions/cache/restore@v4
+        with:
+          path: release-work/.ci-state/passes.json
+          key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            omniplayer-ci-pass-${{ github.ref_name }}-
+      - name: Plan affected feature CI
+        id: ci_plan
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ github.event.before }}
+        run: python3 scripts/ci_plan.py workflow --base "${OMNI_CI_BASE:-HEAD}" --state "$OMNI_CI_STATE_DIR/passes.json"
       - name: Check component boundaries and repository text
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
-        run: |
-          python3 scripts/architecture-smoke-check.py
-          python3 scripts/verify_shared_action_ui.py
-          python3 scripts/check_repository.py
-          python3 scripts/check_docs.py
-          python3 scripts/verify_v0437.py
-          python3 scripts/verify_v0438.py
-          python3 scripts/verify_v0434.py
-          python3 scripts/verify_v0435.py
-          python3 -m py_compile scripts/architecture-smoke-check.py scripts/verify_shared_action_ui.py scripts/check_repository.py scripts/verify_apk_abi.py scripts/verify_library_revision.py scripts/verify_preferences_revision.py scripts/verify_home_rotation_and_magnet_settings.py scripts/verify_search_pages.py scripts/search_page_fixture.py scripts/verify_search_adapters.py scripts/verify_dobt_subtitle_search.py scripts/browser_dobt_subtitle.py scripts/verify_live_search_metadata.py scripts/verify_recent_requirements.py scripts/verify_current_turn.py scripts/verify_current_network_playback.py scripts/verify_network_userscript_runtime.py scripts/verify_torrent_speed_config.py scripts/verify_avi_stream_playback.py scripts/verify_streaming_tracks.py scripts/verify_torrent_tuning.py scripts/verify_current_revision.py scripts/verify_current_iptv_settings.py scripts/verify_live_settings_ui.py scripts/verify_player_ui.py scripts/verify_cache_replay_rotation.py scripts/verify_local_player_ui.py scripts/verify_task_replay_controls.py scripts/verify_update_flow.py scripts/verify_update_fallback.py scripts/verify_user_data_retention.py scripts/verify_requirements_workbook.py scripts/verify_requested_updates.py scripts/verify_v0429.py scripts/verify_v0430.py scripts/verify_v0434.py scripts/verify_v0435.py scripts/verify_v0437.py scripts/verify_v0438.py scripts/verify_network_feature.py scripts/verify_network_provider_architecture.py scripts/verify_network_site_pipeline.py scripts/verify_episode_public_media.py scripts/verify_network_search_parity.py scripts/verify_video_decoder.py scripts/video_format_fixture.py scripts/verify_video_formats.py scripts/search_test_proxy.py scripts/summarize_ci_results.py scripts/check_docs.py scripts/build_offline_report.py scripts/verify_published_docs.py scripts/verify_release_notes.py scripts/write_release_notes.py
-          python3 scripts/verify_requirements_workbook.py
-          python3 scripts/verify_v0429.py
-          python3 scripts/verify_search_adapters.py
-          python3 scripts/verify_current_turn.py
-          python3 scripts/verify_current_network_playback.py
-          python3 -m py_compile scripts/verify_bilibili_turn.py
-          python3 scripts/verify_bilibili_turn.py
-          python3 scripts/verify_network_userscript_runtime.py
-          python3 scripts/verify_torrent_speed_config.py
-          python3 scripts/verify_avi_stream_playback.py
-          python3 scripts/verify_torrent_tuning.py
-          python3 scripts/verify_network_feature.py
-          python3 scripts/verify_network_provider_architecture.py
-          python3 scripts/verify_network_site_pipeline.py
-          python3 scripts/verify_episode_public_media.py
-          python3 scripts/verify_network_search_parity.py
-          python3 scripts/verify_video_decoder.py
-          python3 scripts/verify_current_iptv_settings.py
-          python3 scripts/verify_requested_updates.py
-          python3 scripts/verify_current_revision.py
-          python3 scripts/verify_v0430.py
-          python3 scripts/verify_cache_replay_rotation.py
-          python3 scripts/verify_local_player_ui.py
-          python3 scripts/verify_task_replay_controls.py
-          python3 scripts/verify_update_flow.py
-          python3 scripts/verify_update_fallback.py
-          python3 scripts/verify_release_pipeline.py
-          python3 scripts/verify_release_notes.py
-          python3 scripts/verify_user_data_retention.py
-          python3 scripts/verify_v0437.py
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ github.event.before }}
+        run: python3 scripts/ci_plan.py checks --base "${OMNI_CI_BASE:-HEAD}" --state "$OMNI_CI_STATE_DIR/passes.json"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@v3
@@ -139,7 +118,7 @@ jobs:
           "FMP_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Start local Android 15 emulator on Windows runner
-        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
@@ -163,22 +142,32 @@ jobs:
           if ($boot -ne '1') { throw 'Android 15 emulator did not finish booting.' }
       - name: Build APK and Android instrumentation APK on hosted Linux
         id: build_apk
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
+        env:
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+        run: |
+          TARGETS=(assembleDebug assembleDebugAndroidTest)
+          IFS=',' read -ra GROUPS <<< "$OMNI_CI_GROUPS"
+          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
+          ./gradlew --no-daemon "${TARGETS[@]}"
       - name: Run full Android CI on the local Windows runner
         id: build_local
-        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ github.event.before }}
         run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         run: |
           mkdir -p ci-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/OmniPlayer-debug-universal.apk
       - name: Prepare controlled multi-file BitTorrent fixture
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && contains(steps.ci_plan.outputs.run_groups, 'magnet') }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y python3-libtorrent python3-pil ffmpeg
@@ -186,32 +175,36 @@ jobs:
           for i in $(seq 1 180); do test -f optimization-fixture.json && break; sleep 1; done
           test -f optimization-fixture.json
       - name: Prepare controlled search pagination fixture
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && contains(steps.ci_plan.outputs.run_groups, 'magnet') }}
         run: |
           python3 scripts/search_page_fixture.py > search-fixture.log 2>&1 &
           for i in $(seq 1 30); do test -f search-pages-expected.json && break; sleep 1; done
           test -f search-pages-expected.json
       - name: Prepare real video format fixtures
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && contains(steps.ci_plan.outputs.run_groups, 'magnet') }}
         run: |
           /usr/bin/python3 scripts/video_format_fixture.py > video-format-fixture.log 2>&1 &
           for i in $(seq 1 240); do test -f format-fixtures.json && break; sleep 1; done
           test -f format-fixtures.json || (tail -100 video-format-fixture.log; exit 1)
       - name: Enable KVM
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Free runner disk for Android emulator userdata
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: reactivecircus/android-emulator-runner@v2
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         id: emulator_regression
-        env: {FMP_FAST_UI: '1'}
+        env:
+          FMP_FAST_UI: '1'
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
         with:
           api-level: 35
           target: default
@@ -220,24 +213,47 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           emulator-boot-timeout: 600
           disable-animations: true
-          script: bash scripts/run_android_regressions.sh && /usr/bin/python3 scripts/verify_video_formats.py
+          script: |
+            bash scripts/run_android_regressions.sh
+            if [[ ",$OMNI_CI_GROUPS," == *,magnet,* ]]; then /usr/bin/python3 scripts/verify_video_formats.py; fi
       - name: Write report to workflow summary
         if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
           OMNI_BUILD_OUTCOME: ${{ inputs.local_build && steps.build_local.outcome || steps.build_apk.outcome }}
           OMNI_EMULATOR_OUTCOME: ${{ steps.emulator_regression.outcome }}
+          OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_REUSED_GROUPS: ${{ steps.ci_plan.outputs.reused_groups }}
         run: |
           python3 scripts/summarize_ci_results.py
           echo '## Emulator regression suites' >> "$GITHUB_STEP_SUMMARY"
           cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
       - name: Stop local Android emulator after Windows regression tests
-        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $devices = (& $adb devices | Out-String)
           $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
           if ($serial) { & $adb -s $serial emu kill }
+      - name: Record passed feature CI fingerprints
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ github.event.before }}
+          OMNI_CI_PASSED_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
+        run: |
+          PASSED_GROUPS="$OMNI_CI_PASSED_GROUPS"
+          if [[ "$OMNI_SKIP_LIVE_SITE_ACCEPTANCE" == "1" ]]; then
+            PASSED_GROUPS="$(python3 -c 'import sys; print(",".join(g for g in sys.argv[1].split(",") if g and g != "network"))' "$PASSED_GROUPS")"
+          fi
+          python3 scripts/ci_plan.py record --base "${OMNI_CI_BASE:-HEAD}" --groups "$PASSED_GROUPS" --state "$OMNI_CI_STATE_DIR/passes.json"
+      - name: Save successful feature CI fingerprints
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        uses: actions/cache/save@v4
+        with:
+          path: release-work/.ci-state/passes.json
+          key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}
         run: echo 'Local full CI passed; this job only builds signed ABI packages and publishes releases.' >> "$GITHUB_STEP_SUMMARY"

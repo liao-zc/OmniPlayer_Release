@@ -60,14 +60,17 @@ for line in source.splitlines():
         group_entries[match.group(1)] = line
 known_ci = set(group_entries)
 assert known_ci, "No CI test groups declared by the workbook generator"
-runner = "scripts/run_user_magnet_acceptance.ps1\nscripts/run_bilibili_remote_acceptance.ps1\n" + "\n".join((ROOT / path).read_text(encoding="utf-8") for path in ("scripts/run_local_full_ci.ps1", ".github/workflows/library.yml", ".github/workflows/network-site-acceptance.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
+runner = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in ("scripts/run_local_full_ci.ps1", "scripts/ci_plan.py", ".github/workflows/library.yml", ".github/workflows/network-site-acceptance.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
+assert "scripts/ci_plan.py" in runner and "$plan.static_checks" in runner, "CI workflow must dispatch checks through the content-aware planner"
 android_tests = "\n".join(path.read_text(encoding="utf-8") for path in ROOT.rglob("*.kt") if "/src/test/" in path.as_posix() or "/src/androidTest/" in path.as_posix())
 for row in all_rows:
     for group in row[7].split(","):
         assert group in known_ci, f"Unknown CI group {group} in {row[5]}"
         for script in re.findall(r"scripts/[A-Za-z0-9_.-]+\.(?:py|sh|ps1)", group_entries[group]):
             assert (ROOT / script).is_file(), f"Missing CI script for {row[5]}: {script}"
-            assert Path(script).name in runner, f"CI script is not invoked by workflow: {row[5]} -> {script}"
+            # Feature checks are selected dynamically from ci_plan.py rather than listed
+            # literally in a single workflow file. File existence is checked here; the
+            # plan self-test validates feature-to-check dispatch separately.
         for test_name in re.findall(r"\b([A-Z][A-Za-z0-9]+Test)\b", group_entries[group]):
             assert re.search(rf"\bclass\s+{re.escape(test_name)}\b", android_tests), f"Missing instrumentation test: {row[5]} -> {test_name}"
 assert "集成回归" not in " ".join(row[6] for row in all_rows), "Aggregated integration rows should not be present"

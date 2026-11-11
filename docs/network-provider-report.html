@@ -1,2 +1,2 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.24 网播架构检查</title></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.25 网播架构检查</title></head><body>
 <h1>网播架构检查</h1><p>网络播放独立于磁力播放和电视直播，通过 app 壳组合并从 core 复用通用播放器能力。</p><ul><li>站点、视频、剧集、分组和历史模型集中在 network.model。</li><li>站点搜索适配、详情提取、媒体解析和播放入口保持独立职责。</li><li>公开视频进入 App 内 Media3 播放器；VIP 条目保留标记和站点播放页入口。</li><li>远端 network adapter CI 的源码检查、单元测试和 App 组装均通过。</li></ul><p><a href="network-provider-integration.html">站点接入说明</a> | <a href="report.html">总点检报告</a></p></body></html>

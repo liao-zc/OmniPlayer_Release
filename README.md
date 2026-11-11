@@ -1,10 +1,36 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.24</title></head><body>
-<h1>OmniPlayer 0.5.24</h1>
-<p>最新版本：0.5.24。网播设置独立管理，剧集直播打开所选分集，Bilibili 40 集入口和网播内置播放验收已纳入 CI。</p>
-<p>OmniPlayer 是一款 Android 媒体播放器，包含磁力播放、电视直播和网络播放三个相互独立的功能模块。</p>
-<ul><li>磁力播放：磁力资源搜索、任务调度、下载和内置播放。</li><li>电视直播：M3U 直播源管理、频道列表、播放和观看历史。</li><li>网络播放：视频网站搜索、详情与剧集提取、脚本解析配置和应用内播放。</li><li>core：保存跨功能共享的播放器、设置、文件选择和媒体工具。</li></ul>
-<p>VIP 或 DRM 限制的内容遵循站点权限要求；不绕过会员或 DRM 校验。</p>
-<p>APK 下载：<a href="https://github.com/liao-zc/OmniPlayer_Release/releases">OmniPlayer_Release</a></p>
-<p><a href="https://github.com/liao-zc/OmniPlayer/releases/tag/v0.5.24">0.5.24 版本说明</a></p>
-<p><a href="docs/architecture.html">软件架构</a> | <a href="docs/report.html">点检报告</a> | <a href="docs/requirements-checklist.html">需求与 CI</a> | <a href="docs/usage-zh.html">使用说明</a></p>
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.25</title></head>
+<body>
+<h1>OmniPlayer 0.5.25</h1>
+<p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
+<h2>主要功能</h2>
+<h3>磁力播放</h3>
+<ul>
+<li>搜索多个磁力资源站点，支持分页、排序、去重、历史和收藏管理。</li>
+<li>添加磁力下载任务，支持播放、暂停、继续、排序和删除。</li>
+<li>使用应用内播放器播放视频，提供进度拖动、倍速、音轨与字幕、全屏和播放记忆等控制。</li>
+</ul>
+<h3>电视直播</h3>
+<ul>
+<li>导入、保存、刷新和管理 M3U 直播源及频道列表。</li>
+<li>使用应用内播放器播放频道，并管理频道收藏与观看历史。</li>
+</ul>
+<h3>网络播放</h3>
+<ul>
+<li>搜索优酷、爱奇艺、腾讯视频、芒果 TV 和 bilibili 的公开视频内容。</li>
+<li>查看站点详情和逐集列表；每集保留所属站点、剧目和集数身份。</li>
+<li>将站点公开提供的视频地址交给应用内播放器；公开剧集验收会逐集检查首帧和播放进度。</li>
+<li>网播设置包含网站管理、下载位置、脚本配置和解析源设置。</li>
+<li>VIP、登录或 DRM 限制内容按站点权限提示，不绕过访问限制。</li>
+</ul>
+<h3>通用功能</h3>
+<ul>
+<li>独立的磁播、直播、网播设置以及统一的通用设置。</li>
+<li>应用内文件和文件夹选择、主题与字体设置、软件更新。</li>
+<li>下载、收藏、设置和历史保存在应用数据目录；同一应用身份升级时保留用户数据。</li>
+</ul>
+<h2>下载与项目资料</h2>
+<p>最新 APK、SHA-256 校验文件和中文版本说明：<a href="https://github.com/liao-zc/OmniPlayer_Release/releases">OmniPlayer_Release Releases</a>。发布包包含 arm64-v8a、armeabi-v7a、x86 和 x86_64 架构。</p>
+<p><a href="docs/architecture.html">软件架构</a> | <a href="docs/usage-zh.html">使用说明</a> | <a href="docs/requirements-checklist.html">需求与 CI 点检表</a> | <a href="docs/report.html">点检报告</a> | <a href="docs/delivery-rules.html">交付规则</a></p>
 </body></html>

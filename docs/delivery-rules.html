@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 交付规则</title></head>
+<body><h1>OmniPlayer 交付规则</h1>
+<ol>
+<li>每次任务默认检查所改代码的可读性，包括命名、函数职责、重复实现、错误处理和模块边界；发现本次引入或暴露的问题时一并修复。</li>
+<li>根据改动范围选择 CI。只改一个功能时运行该功能测试及必要共享检查；共享代码、构建逻辑、CI 计划规则或模块边界变化时扩大回归范围。</li>
+<li>只有当已通过用例的源码与测试指纹均未变化时，才可复用该通过记录；变化的用例必须重跑。</li>
+<li>逐集验收必须确认站点、剧目和集数对应，并由应用内播放器实际渲染视频首帧且播放进度增加。VIP、登录限制和 DRM 内容保留真实限制提示，不绕过限制。</li>
+<li>每次任务默认将验证通过的代码同步到 GitHub，并在 OmniPlayer 与 OmniPlayer_Release 发布同版本 Release。两个仓库发布相同的 APK 文件、校验和及中文说明。</li>
+<li>发布前检查 UTF-8 文本、主仓与发布仓 README 的功能说明、APK 签名与校验和，以及中文 Release 说明。必需验收失败或结果未知时不得宣称通过。</li>
+</ol>
+<p>自动化入口：<code>scripts/ci_plan.py</code> 根据文件变化选择功能组并复用指纹未变的通过记录；<code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 执行本地验证、同步和双仓发布流程。</p>
+</body></html>

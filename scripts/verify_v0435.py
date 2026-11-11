@@ -19,6 +19,7 @@ stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.k
 instrumentation = read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt")
 matrix = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/library.yml")
+ci_plan = read("scripts/ci_plan.py")
 
 checks = {
     "large imported-file restore and root migration run on a background storage worker": "omni-storage-maintenance" in application and "backgroundScope.launch" in application and "awaitStorageBootstrap" in application,
@@ -30,7 +31,7 @@ checks = {
     "task deletion removes rows immediately and blocks polling from restoring deleting files": "removeTaskDownloads(context, task.id)" in tasks and "deletingFiles = task.deletingFiles + deleting" in tasks and "it.index !in task.deletingFiles" in stored,
     "deleting-file failure clears the pending marker so the task can recover": "task.deletingFiles = task.deletingFiles - deleting" in tasks and "删除失败" in tasks,
     "instrumentation covers repeated player exits, activity recreation, and immediate task row refresh": "repeatedPlayerExitAndHomeRecreationRemainInteractive" in instrumentation and "deletedDownloadIsRemovedBeforeTaskCleanupAndCannotBeRestoredByRefresh" in instrumentation,
-    "requirements and CI map the lifecycle and deletion regressions": "CI-36" in matrix and "CI-37" in matrix and "CI-38" in matrix and "CI-39" in matrix and "scripts/verify_v0435.py" in workflow,
+    "requirements and scoped CI plan map the lifecycle and deletion regressions": "CI-36" in matrix and "CI-37" in matrix and "CI-38" in matrix and "CI-39" in matrix and "scripts/verify_v0435.py" in ci_plan and "LifecycleAndTaskDeletionTest" in ci_plan,
     "release version advances": int(__import__("re").search(r"versionCode\s*=\s*(\d+)", read("app/build.gradle.kts")).group(1)) >= 78 and tuple(map(int, __import__("re").search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', read("app/build.gradle.kts")).group(1).split("."))) >= (0, 4, 37),
 }
 

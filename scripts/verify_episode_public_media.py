@@ -10,6 +10,7 @@ adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchA
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 fixtures = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+bilibili_acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
 requirements = read("scripts/build_requirements_workbook.ps1")
 
 checks = {
@@ -27,6 +28,16 @@ checks = {
         "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance and "assertBuiltInPlayback" in acceptance,
     "new resolver requirement and CI case are recorded":
         "'N45'" in requirements and "'CI-141'" in requirements,
+    "strict site-series-episode matching has a dedicated atomic requirement and test":
+        all(token in requirements for token in ("'N61'", "'CI-168'", "selectSeriesEpisodeCandidates", "selectExactEpisode")),
+    "Bilibili episode 1 and 40 mapping has a live acceptance case":
+        all(token in requirements for token in ("'N62'", "'CI-169'", "NetworkBilibiliLiveAcceptanceTest")),
+    "real-site acceptance verifies every public episode in the in-app player":
+        all(token in bilibili_acceptance for token in ("everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia", "forEach { (episode, mediaUrl)", "renderedFrames.get() > 0", "position >= 1_000L", "distinct episode media target")),
+    "every-public-episode playback acceptance is recorded in the workbook":
+        all(token in requirements for token in ("'N64'", "'CI-171'", "everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia")),
+    "network player system-bar insets have a dedicated CI case":
+        all(token in requirements for token in ("'N63'", "'CI-170'", "WindowInsets.systemBars")),
 }
 
 for name, passed in checks.items():

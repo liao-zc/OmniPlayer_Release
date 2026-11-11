@@ -6,84 +6,116 @@ Set-Location $root
 $python = (Get-Command python -ErrorAction Stop).Source
 $gradle = (Get-Command gradle -ErrorAction Stop).Source
 $bash = 'C:\Program Files\Git\bin\bash.exe'
-if (-not (Test-Path -LiteralPath $bash)) { throw 'Git Bash is required for the shared Android regression runner.' }
-$checks = @(
-  'scripts/architecture-smoke-check.py','scripts/verify_shared_action_ui.py','scripts/check_repository.py','scripts/check_docs.py','scripts/verify_release_notes.py','scripts/verify_current_network_playback.py','scripts/verify_bilibili_turn.py','scripts/verify_network_userscript_runtime.py',
-  'scripts/verify_v0437.py','scripts/verify_v0438.py','scripts/verify_v0434.py','scripts/verify_v0435.py','scripts/verify_v0430.py',
-  'scripts/verify_requirements_workbook.py','scripts/verify_v0429.py','scripts/verify_search_adapters.py','scripts/verify_current_turn.py','scripts/verify_network_site_pipeline.py','scripts/verify_episode_public_media.py','scripts/verify_network_search_parity.py','scripts/verify_network_provider_architecture.py',
-  'scripts/verify_torrent_speed_config.py','scripts/verify_avi_stream_playback.py','scripts/verify_streaming_tracks.py','scripts/verify_torrent_tuning.py','scripts/verify_network_feature.py',
-  'scripts/verify_current_iptv_settings.py','scripts/verify_current_revision.py','scripts/verify_cache_replay_rotation.py',
-  'scripts/verify_requested_updates.py',
-  'scripts/verify_user_magnet_workflow.py','scripts/verify_video_decoder.py',
-  'scripts/verify_local_player_ui.py','scripts/verify_task_replay_controls.py','scripts/verify_update_flow.py',
-  'scripts/verify_update_fallback.py','scripts/verify_user_data_retention.py',
-  'scripts/verify_release_pipeline.py'
-)
+$stateDirectory = if ($env:OMNI_CI_STATE_DIR) { $env:OMNI_CI_STATE_DIR } else { Join-Path $env:LOCALAPPDATA 'OmniPlayer\ci-state' }
+$baseRef = if ($env:OMNI_CI_BASE) { $env:OMNI_CI_BASE } else { 'HEAD' }
+$planPath = Join-Path $env:TEMP 'omniplayer-ci-plan.json'
+& $python scripts/ci_plan.py plan --base $baseRef --state (Join-Path $stateDirectory 'passes.json') | Set-Content -LiteralPath $planPath -Encoding utf8
+if ($LASTEXITCODE -ne 0) { throw 'CI plan calculation failed.' }
+$plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+if ($plan.full_suite) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_requirements_workbook.ps1
+    if ($LASTEXITCODE -ne 0) { throw 'Requirement workbook generation failed.' }
+    & $python scripts/ci_plan.py plan --base $baseRef --state (Join-Path $stateDirectory 'passes.json') | Set-Content -LiteralPath $planPath -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'CI plan recalculation after workbook generation failed.' }
+    $plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+}
+Write-Host ("CI scope: {0}; full suite: {1}; reused suites: {2}; reused checks: {3}" -f ($plan.run_groups -join ','), $plan.full_suite, ($plan.reused_groups -join ','), ($plan.reused_checks.Count))
+$checks = @($plan.static_checks)
+if ($plan.run_groups.Count -eq 0) { Write-Host 'All affected feature suites have an unchanged successful fingerprint; feature checks will be reused.' }
+& $python scripts/ci_plan.py test
+if ($LASTEXITCODE -ne 0) { throw 'CI plan self-test failed.' }
 foreach ($check in $checks) {
     Write-Host "LOCAL CHECK $check"
     & $python $check
     if ($LASTEXITCODE -ne 0) { throw "Local static check failed: $check" }
 }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build_requirements_workbook.ps1
-if ($LASTEXITCODE -ne 0) { throw 'Requirement workbook generation failed.' }
-$deviceText = (& adb devices) -join "`n"
-if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator before local full CI.' }
-Write-Host 'Building app, Android instrumentation tests, and UI inspector locally.'
-& $gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' assembleDebug assembleDebugAndroidTest testDebugUnitTest :ui-inspector:assembleDebug
-if ($LASTEXITCODE -ne 0) { throw 'Local Gradle build failed.' }
+& $python scripts/ci_plan.py record --base $baseRef --groups= --state (Join-Path $stateDirectory 'passes.json')
+if ($LASTEXITCODE -ne 0) { throw 'Could not save successful static check fingerprints.' }
+if ($plan.run_groups.Count -gt 0) {
+    if (-not (Test-Path -LiteralPath $bash)) { throw 'Git Bash is required for feature Android regressions.' }
+    $deviceText = (& adb devices) -join "`n"
+    if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator before running invalidated feature tests.' }
+}
+if ($plan.run_groups.Count -gt 0) {
+    Write-Host 'Building the app and the selected feature regression targets locally.'
+    $gradleTargets = @('assembleDebug')
+    $gradleTargets += @('assembleDebugAndroidTest')
+    if ($plan.full_suite) { $gradleTargets += @('testDebugUnitTest') }
+    else { foreach ($group in $plan.run_groups) { $gradleTargets += ":$group:testDebugUnitTest" } }
+    $gradleTargets += ':ui-inspector:assembleDebug'
+    & $gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' @gradleTargets
+    if ($LASTEXITCODE -ne 0) { throw 'Local Gradle build failed.' }
+} else {
+    Write-Host 'No invalidated Android suites; Gradle compilation and emulator startup are skipped.'
+}
 $temporaryFixtures = @('optimization-fixture.json', 'search-pages-expected.json', 'format-fixtures.json')
 # These files are generated by the local CI fixture servers. Remove stale runs
 # before starting so the Android tests cannot race against old fixture data.
 foreach ($fixture in $temporaryFixtures) { if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Force } }
+if ($plan.run_groups.Count -gt 0) {
 $oldFastUi = $env:FMP_FAST_UI
 $oldSkipLiveSiteAcceptance = $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE
 $fixtureProcesses = @()
 try {
-    $networkProxyPort = 18888
-    $proxy = Start-Process -FilePath $python -ArgumentList @('scripts/search_test_proxy.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-search-proxy.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-search-proxy.err.log')
-    $fixtureProcesses += $proxy
-    $proxyReady = $false
-    for ($attempt = 0; $attempt -lt 30 -and -not $proxyReady; $attempt++) {
-        try { $client = [Net.Sockets.TcpClient]::new(); $client.Connect('127.0.0.1', $networkProxyPort); $client.Dispose(); $proxyReady = $true } catch { Start-Sleep -Milliseconds 250 }
+    if ($plan.run_groups -contains 'network') {
+        $networkProxyPort = 18888
+        $proxy = Start-Process -FilePath $python -ArgumentList @('scripts/search_test_proxy.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-search-proxy.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-search-proxy.err.log')
+        $fixtureProcesses += $proxy
+        $proxyReady = $false
+        for ($attempt = 0; $attempt -lt 30 -and -not $proxyReady; $attempt++) {
+            try { $client = [Net.Sockets.TcpClient]::new(); $client.Connect('127.0.0.1', $networkProxyPort); $client.Dispose(); $proxyReady = $true } catch { Start-Sleep -Milliseconds 250 }
+        }
+        if (-not $proxyReady) { throw 'Live-search test proxy did not start; see %TEMP%\omni-search-proxy.err.log.' }
+        & adb reverse "tcp:$networkProxyPort" "tcp:$networkProxyPort"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not forward the local live-search proxy to the Android emulator.' }
+        $env:OMNI_NETWORK_TEST_PROXY_PORT = "$networkProxyPort"
     }
-    if (-not $proxyReady) { throw 'Live-search test proxy did not start; see %TEMP%\omni-search-proxy.err.log.' }
-    & adb reverse "tcp:$networkProxyPort" "tcp:$networkProxyPort"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not forward the local live-search proxy to the Android emulator.' }
-    $env:OMNI_NETWORK_TEST_PROXY_PORT = "$networkProxyPort"
-    $torrent = Start-Process -FilePath $python -ArgumentList @('scripts/library_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-library-fixture.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-library-fixture.err.log')
-    $fixtureProcesses += $torrent
-    $search = Start-Process -FilePath $python -ArgumentList @('scripts/search_page_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-search-fixture.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-search-fixture.err.log')
-    $fixtureProcesses += $search
-    $formats = Start-Process -FilePath $python -ArgumentList @('scripts/video_format_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-video-formats.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-video-formats.err.log')
-    $fixtureProcesses += $formats
-    $deadline = [DateTime]::UtcNow.AddMinutes(3)
-    while ([DateTime]::UtcNow -lt $deadline -and (-not (Test-Path 'optimization-fixture.json') -or -not (Test-Path 'search-pages-expected.json') -or -not (Test-Path 'format-fixtures.json'))) { Start-Sleep -Seconds 1 }
-    if (-not (Test-Path 'optimization-fixture.json')) { throw 'Controlled torrent fixture did not become ready; see %TEMP%\omni-library-fixture.err.log.' }
-    if (-not (Test-Path 'search-pages-expected.json')) { throw 'Controlled search fixture did not become ready; see %TEMP%\omni-search-fixture.err.log.' }
-    if (-not (Test-Path 'format-fixtures.json')) { throw 'Video codec fixtures did not become ready; see %TEMP%\omni-video-formats.err.log.' }
-    # The search fixture writes its expected-data file before opening the socket.
-    # Do not let the emulator race that short startup window and report an empty response.
-    $searchReady = $false
-    for ($attempt = 0; $attempt -lt 40 -and -not $searchReady; $attempt++) {
-        try { $client = [Net.Sockets.TcpClient]::new(); $client.Connect('127.0.0.1', 8899); $client.Dispose(); $searchReady = $true }
-        catch { Start-Sleep -Milliseconds 250 }
+    if ($plan.run_groups -contains 'magnet') {
+        $torrent = Start-Process -FilePath $python -ArgumentList @('scripts/library_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-library-fixture.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-library-fixture.err.log')
+        $fixtureProcesses += $torrent
+        $search = Start-Process -FilePath $python -ArgumentList @('scripts/search_page_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-search-fixture.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-search-fixture.err.log')
+        $fixtureProcesses += $search
+        $formats = Start-Process -FilePath $python -ArgumentList @('scripts/video_format_fixture.py') -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $env:TEMP 'omni-video-formats.log') -RedirectStandardError (Join-Path $env:TEMP 'omni-video-formats.err.log')
+        $fixtureProcesses += $formats
+        $deadline = [DateTime]::UtcNow.AddMinutes(3)
+        while ([DateTime]::UtcNow -lt $deadline -and (-not (Test-Path 'optimization-fixture.json') -or -not (Test-Path 'search-pages-expected.json') -or -not (Test-Path 'format-fixtures.json'))) { Start-Sleep -Seconds 1 }
+        if (-not (Test-Path 'optimization-fixture.json')) { throw 'Controlled torrent fixture did not become ready; see %TEMP%\omni-library-fixture.err.log.' }
+        if (-not (Test-Path 'search-pages-expected.json')) { throw 'Controlled search fixture did not become ready; see %TEMP%\omni-search-fixture.err.log.' }
+        if (-not (Test-Path 'format-fixtures.json')) { throw 'Video codec fixtures did not become ready; see %TEMP%\omni-video-formats.err.log.' }
+        $searchReady = $false
+        for ($attempt = 0; $attempt -lt 40 -and -not $searchReady; $attempt++) {
+            try { $client = [Net.Sockets.TcpClient]::new(); $client.Connect('127.0.0.1', 8899); $client.Dispose(); $searchReady = $true }
+            catch { Start-Sleep -Milliseconds 250 }
+        }
+        if (-not $searchReady) { throw 'Controlled search fixture did not listen on port 8899; see %TEMP%\omni-search-fixture.err.log.' }
     }
-    if (-not $searchReady) { throw 'Controlled search fixture did not listen on port 8899; see %TEMP%\omni-search-fixture.err.log.' }
     $env:FMP_FAST_UI = '1'
+    $env:OMNI_CI_GROUPS = ($plan.run_groups -join ',')
+    $env:OMNI_CI_ANDROID_CLASSES = ($plan.android_classes -join ',')
     if ($SkipLiveSiteAcceptance) {
         $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = '1'
         Write-Host 'External provider checks are unavailable; those cases remain pending while local tests run.'
-    }
+    } else { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = '0' }
     Write-Host 'Running the same Android 15 instrumented and UI regressions as CI, on the local emulator.'
     & $bash scripts/run_android_regressions.sh
     if ($LASTEXITCODE -ne 0) { throw 'Local Android instrumentation or UI regression failed.' }
-    Write-Host 'Checking real playback for 16 container/codec combinations plus invalid media recovery.'
-    & $python scripts/verify_video_formats.py
-    if ($LASTEXITCODE -ne 0) { throw 'Video container/codec playback acceptance failed.' }
+    if (($plan.run_groups -contains 'magnet') -or $plan.full_suite) {
+        Write-Host 'Checking real playback for 16 container/codec combinations plus invalid media recovery.'
+        & $python scripts/verify_video_formats.py
+        if ($LASTEXITCODE -ne 0) { throw 'Video container/codec playback acceptance failed.' }
+    }
+    if ($plan.run_groups.Count -gt 0) {
+        $passedGroups = @($plan.run_groups)
+        if ($SkipLiveSiteAcceptance) { $passedGroups = @($passedGroups | Where-Object { $_ -ne 'network' }) }
+        & $python scripts/ci_plan.py record --base $baseRef --groups ($passedGroups -join ',') --state (Join-Path $stateDirectory 'passes.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not save successful CI fingerprints.' }
+    }
 } finally {
     if ($oldFastUi) { $env:FMP_FAST_UI = $oldFastUi } else { Remove-Item Env:FMP_FAST_UI -ErrorAction SilentlyContinue }
     if ($oldSkipLiveSiteAcceptance) { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = $oldSkipLiveSiteAcceptance } else { Remove-Item Env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE -ErrorAction SilentlyContinue }
     Remove-Item Env:OMNI_NETWORK_TEST_PROXY_PORT -ErrorAction SilentlyContinue
+    Remove-Item Env:OMNI_CI_GROUPS -ErrorAction SilentlyContinue
+    Remove-Item Env:OMNI_CI_ANDROID_CLASSES -ErrorAction SilentlyContinue
     try { & adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
     # The rule is optional and may already be absent; keep that cleanup result
     # from leaking as the PowerShell script's final native exit code.
@@ -95,7 +127,12 @@ try {
         Remove-Item -LiteralPath $generatedFormatData -Recurse -Force
     }
 }
-Write-Host 'LOCAL FULL CI PASSED.'
+} else {
+    Write-Host 'No feature tests changed; emulator fixtures and Android regressions are skipped.'
+    & $python scripts/ci_plan.py record --base $baseRef --groups= --state (Join-Path $stateDirectory 'passes.json')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not save successful static check fingerprints.' }
+}
+Write-Host 'LOCAL SELECTED CI PASSED.'
 if (-not $PublishRelease) { exit 0 }
 $versionLine = Select-String -Path app/build.gradle.kts -Pattern 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
 if (-not $versionLine) { throw 'Could not determine the app version.' }
@@ -107,9 +144,13 @@ foreach ($target in @('main','omni-sync-main')) {
     & git -c http.version=HTTP/1.1 push origin "HEAD:$target"
     if ($LASTEXITCODE -ne 0) { throw "Could not synchronize origin/$target." }
 }
-Write-Host 'Running hosted Bilibili episode and public playback acceptance before publishing.'
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_bilibili_remote_acceptance.ps1') -Repository 'liao-zc/OmniPlayer' -Ref 'main'
-if ($LASTEXITCODE -ne 0) { throw 'Hosted Bilibili episode acceptance failed; release was not published.' }
+if (($plan.run_groups -contains 'network') -and -not $SkipLiveSiteAcceptance) {
+    Write-Host 'Running hosted Bilibili episode and public playback acceptance before publishing.'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_bilibili_remote_acceptance.ps1') -Repository 'liao-zc/OmniPlayer' -Ref 'main'
+    if ($LASTEXITCODE -ne 0) { throw 'Hosted Bilibili episode acceptance failed; release was not published.' }
+} else {
+    Write-Host 'No network playback code changed; external website acceptance is reused and not dispatched.'
+}
 if ($RemoteBuild) {
     $localBuild = 'false'
     Write-Host 'Using the compatible remote package build mode.'

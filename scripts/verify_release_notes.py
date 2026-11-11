@@ -21,7 +21,7 @@ def main() -> None:
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as temp_dir:
             generated = Path(temp_dir) / "release-notes.txt"
-            subprocess.check_call([sys.executable, "scripts/write_release_notes.py", "0.5.24", str(generated)])
+            subprocess.check_call([sys.executable, "scripts/write_release_notes.py", "0.5.25", str(generated)])
             validate(generated.read_bytes().decode("utf-8", errors="strict"), "generated notes")
             unknown = subprocess.run([sys.executable, "scripts/write_release_notes.py", "0.0.0", str(generated)], capture_output=True)
             if unknown.returncode == 0:

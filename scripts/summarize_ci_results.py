@@ -1,6 +1,7 @@
 '''Create an evidence-based HTML report from the current emulator run.'''
 import html
 import json
+import os
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -21,7 +22,8 @@ for filename in ('pagination-verification.json', 'recent-requirements-verificati
     elif isinstance(data, dict) and 'passed' in data:
         checks.append((filename, bool(data['passed']), data.get('reason', '')))
 
-result_files = sorted(Path('app/build/outputs/androidTest-results/connected').rglob('*.xml'))
+scheduled_groups = [group for group in os.environ.get('OMNI_CI_RUN_GROUPS', '').split(',') if group]
+result_files = sorted(Path('app/build/outputs/androidTest-results/connected').rglob('*.xml')) if scheduled_groups else []
 if result_files:
     for result_file in result_files:
         suite = ET.parse(result_file).getroot()
@@ -36,10 +38,15 @@ if result_files:
             if failure is not None:
                 checks.append((f"{case.attrib.get('classname', '')}.{case.attrib.get('name', '')}", False, (failure.text or 'Assertion failed')[:1200]))
 else:
-    checks.append(('Android instrumentation', False, 'No connected-test XML result was found.'))
+    run_groups = scheduled_groups
+    reused_groups = [group for group in os.environ.get('OMNI_CI_REUSED_GROUPS', '').split(',') if group]
+    if not run_groups and reused_groups:
+        checks.extend((f'{group} Android instrumentation', True, 'Unchanged successful fingerprint reused.') for group in reused_groups)
+    elif run_groups:
+        checks.append(('Android instrumentation', False, 'No connected-test XML result was found for: ' + ', '.join(run_groups)))
 
 status_rows = []
-for filename in ('android-stage-status.tsv', 'ui-regression-status.tsv'):
+for filename in (('android-stage-status.tsv', 'ui-regression-status.tsv') if scheduled_groups else ()):
     path = root / filename
     if path.exists():
         for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
