@@ -11,7 +11,7 @@ web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayer
 search_test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 
 checks = {
-    "remote acceptance uses GitHub-hosted Android emulator": "runs-on: ubuntu-latest" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow,
+    "remote GitHub Actions acceptance checks out and runs the Android emulator suite": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "actions/checkout@v4" in workflow and "path: release-work" in workflow and "connectedDebugAndroidTest" in workflow,
     "acceptance avoids quota-bound artifact upload": "upload-artifact" not in workflow,
     "hosted run includes five-site, selected-episode playback and shared player controls": all(name in workflow for name in ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest")),
     "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
