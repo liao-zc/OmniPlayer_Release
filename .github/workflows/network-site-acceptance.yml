@@ -15,15 +15,30 @@ jobs:
       ANDROID_HOME: 'D:\Program Files\Android\Sdk'
       ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
       GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: release-work
-          clean: true
+      - name: Seed the exact remote source tree from the local checkout
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
+          $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
+          if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
+          if (Test-Path $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+          & git clone --shared --branch omni-sync-main $source $destination
+          if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
+          if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'The tested checkout does not match the dispatched source commit.' }
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'The tested source tree does not match the dispatched GitHub commit.' }
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
           if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
