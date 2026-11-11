@@ -5,8 +5,8 @@ on:
       reuse_verified_player_controls_from_run:
         description: Prior Actions run ID whose player-control group passed and whose app/test fingerprints can be verified unchanged
         required: false
-        type: boolean
-        default: false
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
