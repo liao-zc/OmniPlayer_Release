@@ -20,10 +20,25 @@ jobs:
         shell: powershell
         working-directory: ${{ github.workspace }}/release-work
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: release-work
+      - name: Seed the verified source tree from the local checkout
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the requested release source tree.' }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match requested release tree $expectedTree." }
+          $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
+          if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
+          if (Test-Path $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+          & git clone --shared --branch omni-sync-main $source $destination
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release checkout.' }
+          if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded release source tree does not match the requested commit.' }
       - name: Verify local source matches this release commit
         env:
           GH_TOKEN: ${{ github.token }}

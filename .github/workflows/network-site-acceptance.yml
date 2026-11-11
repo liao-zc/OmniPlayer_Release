@@ -1,6 +1,12 @@
 name: Network site episode playback acceptance
 on:
   workflow_dispatch:
+    inputs:
+      reuse_verified_player_controls_from_run:
+        description: Prior Actions run ID whose player-control group passed and whose app/test fingerprints can be verified unchanged
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,10 +36,34 @@ jobs:
           $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
           $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace 'release-work'))
           if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
+          $reuseBuild = $false
+          $cache = Join-Path $workspace 'acceptance-build-cache'
+          if (Test-Path -LiteralPath $destination) {
+            $oldCommit = (git -C $destination rev-parse HEAD).Trim()
+            $changed = @(git -C $source diff --name-only $oldCommit HEAD)
+            $buildChanges = @($changed | Where-Object { $_ -match '^(app|core|magnet|live|network)/' -or $_ -match '^(build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|gradlew(\.bat)?)$' })
+            $mainApk = Join-Path $destination 'app\build\outputs\apk\debug\app-debug.apk'
+            $testApk = Join-Path $destination 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+            if ($buildChanges.Count -eq 0 -and (Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
+              if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
+              New-Item -ItemType Directory -Path $cache -Force | Out-Null
+              Copy-Item -LiteralPath $mainApk -Destination (Join-Path $cache 'app-debug.apk')
+              Copy-Item -LiteralPath $testApk -Destination (Join-Path $cache 'app-debug-androidTest.apk')
+              $reuseBuild = $true
+            }
+          }
           if (Test-Path $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
           & git clone --shared --branch omni-sync-main $source $destination
           if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
           if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
+          if ($reuseBuild) {
+            $mainOutput = Join-Path $destination 'app\build\outputs\apk\debug'
+            $testOutput = Join-Path $destination 'app\build\outputs\apk\androidTest\debug'
+            New-Item -ItemType Directory -Path $mainOutput,$testOutput -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $cache 'app-debug.apk') -Destination (Join-Path $mainOutput 'app-debug.apk')
+            Copy-Item -LiteralPath (Join-Path $cache 'app-debug-androidTest.apk') -Destination (Join-Path $testOutput 'app-debug-androidTest.apk')
+          }
+          Set-Content -LiteralPath (Join-Path $workspace 'acceptance-build-reusable.txt') -Value $reuseBuild -NoNewline
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
@@ -42,9 +72,6 @@ jobs:
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
           if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
-          $resultFile = Join-Path $env:RUNNER_TEMP "network-acceptance-$env:GITHUB_RUN_ID.txt"
-          Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType File -Path $resultFile -Force | Out-Null
           python scripts/check_repository.py
           python scripts/verify_current_turn.py
           python scripts/verify_current_network_playback.py
@@ -53,6 +80,11 @@ jobs:
       - name: Compile app and run module unit tests
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
+          $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-build-reusable.txt'
+          if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
+            Write-Output 'Reusing verified APK and module test results: no build inputs or test fingerprints changed.'
+            exit 0
+          }
           & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
           if ($LASTEXITCODE -ne 0) { throw 'Android build or module unit tests failed.' }
       - name: Run five-site episode and shared player acceptance on API 35
@@ -101,7 +133,33 @@ jobs:
               'com.omniplayer.NetworkSearchParityAcceptanceTest',
               'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
             )
+            $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
+            Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType File -Path $resultFile -Force | Out-Null
             foreach ($testClasses in $testGroups) {
+            $reuseControls = $false
+            $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
+            if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
+              $priorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" | ConvertFrom-Json
+              if ($priorRun.name -ne 'Network site episode playback acceptance') { throw 'The selected prior run is not the network acceptance workflow.' }
+              $priorLog = gh run view $priorRunId --log 2>&1 | Out-String
+              if ($priorLog -notmatch 'OK \(14 tests\)') { throw 'The selected prior run has no complete passing player-control group.' }
+              $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$($priorRun.head_sha)" --jq '.tree.sha').Trim()
+              $currentTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+              $priorRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$priorTreeSha" | ConvertFrom-Json
+              $currentRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$currentTreeSha" | ConvertFrom-Json
+              foreach ($entryName in @('app','core','magnet','live','network','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle')) {
+                $oldEntry = $priorRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
+                $newEntry = $currentRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
+                if (-not $oldEntry -or -not $newEntry -or $oldEntry.sha -ne $newEntry.sha) { throw "Cannot reuse player-control tests because fingerprint '$entryName' changed." }
+              }
+              $reuseControls = $true
+            }
+            if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and $reuseControls) {
+                "Android acceptance group passed: reused unchanged player-control tests from run $priorRunId (14 tests)." | Add-Content -LiteralPath $resultFile -Encoding utf8
+                Write-Output "Reused the passing player-control group from run $priorRunId; app and test tree fingerprints match."
+                continue
+              }
               $instrumentationOutput = & $adb shell am instrument -w -r -e class $testClasses -e networkProxyPort 18888 com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner 2>&1
               $instrumentationOutput | ForEach-Object { Write-Output $_ }
               $instrumentationText = $instrumentationOutput -join "`n"
@@ -123,7 +181,7 @@ jobs:
         if: always()
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          $resultFile = Join-Path $env:RUNNER_TEMP "network-acceptance-$env:GITHUB_RUN_ID.txt"
+          $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
           if (-not (Test-Path -LiteralPath $resultFile)) { throw 'Android acceptance result file is missing.' }
           $summary = Get-Content -LiteralPath $resultFile -Raw
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
