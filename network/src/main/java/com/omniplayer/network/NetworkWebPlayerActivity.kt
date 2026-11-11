@@ -120,7 +120,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     super.onReceivedError(view, request, error)
                     if (resolvedMediaUrl == null && request?.isForMainFrame == true && !isFinishing) {
                         val code = error?.errorCode ?: 0
-                        reportAccessRestriction("视频网站页面加载失败（$code），无法获取公开播放地址")
+                        val message = "视频网站页面加载失败（$code），无法获取公开播放地址"
+                        if (::status.isInitialized) status.text = message
+                        showDiagnostic(message)
                     }
                 }
 

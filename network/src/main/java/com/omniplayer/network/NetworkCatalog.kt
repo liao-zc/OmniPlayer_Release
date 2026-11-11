@@ -151,7 +151,7 @@ object NetworkCatalog {
     }
 
     internal fun isGroupedEpisodeLabel(title: String): Boolean = Regex(
-        "(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}(?:\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71))?"
+        "(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71)"
     ).containsMatchIn(title)
 
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {

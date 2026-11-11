@@ -91,6 +91,7 @@ class NetworkCatalogTest {
         assertTrue(NetworkCatalog.isGroupedEpisodeLabel("少年包青天 1-5集"))
         assertTrue(NetworkCatalog.isGroupedEpisodeLabel("第6—10集"))
         assertFalse(NetworkCatalog.isGroupedEpisodeLabel("第6集"))
+        assertFalse("Season spans are not episode ranges", NetworkCatalog.isGroupedEpisodeLabel("中国好声音1-5季 经典歌曲合集"))
     }
 
     @Test fun nativeProviderPipelineHasIndependentAdaptersForEachConfiguredPlatform() {
