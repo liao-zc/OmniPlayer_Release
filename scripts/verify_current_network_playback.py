@@ -34,7 +34,8 @@ checks = {
     "episode URL resolver feeds Media3 inside the app": (
         "NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)" in catalog
         and "NetworkMediaResolver.resolve(" in read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
-        and "player.setMediaItem(MediaItem.fromUri(uri))" in player
+        and "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))" in player
+        and "networkMediaMimeType(sourceUrl)?.let(::setMimeType)" in player
     ),
     "Media3 player uses rotation-aware TextureView": 'app:surface_type="texture_view"' in layout and "RESIZE_MODE_FIT" in player,
     "network home settings opens the network settings feature": "NetworkSettingsActivity::class.java" in home and '"section", "magnet"' not in home,
@@ -48,7 +49,7 @@ checks = {
     "Bilibili detail uses identity-scoped episodes without adjacent seasons": "selectSeriesEpisodeCandidates" in catalog and "val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()" in catalog and "adjacent seasons" in catalog,
     "cloud episode lookup rejects absent and ambiguous episode numbers": "selectExactEpisode" in read("network/src/main/java/com/omniplayer/network/NetworkCloudLibrary.kt") and "cloudEpisodeSelectionNeverFallsBackToFirst" in tests,
     "network player explicitly applies system-bar insets outside fullscreen": "WindowInsets.systemBars" in player and "if (fullScreen) Modifier else Modifier.windowInsetsPadding" in player,
-    "native player uses Media3 inside the app": "player.setMediaItem(MediaItem.fromUri(uri))" in player,
+    "native player uses Media3 inside the app": "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))" in player,
     "network player corrects the Bilibili inverted frame": 'siteId == "bilibili"' in player and "videoSurfaceView?.rotation = 180f" in player,
     "Bilibili detail hydration merges provider endpoint episode lists": "mergeBilibiliEpisodeLists" in adapter and "bilibiliHydrationCombinesPreviewAndCompletePublicEndpointLists" in tests,
     "network player retains shared native playback controls": all(token in player for token in ("PlaybackCommands.toggle", "PlaybackCommands.seekTo", "TrackPickerDialog", "PlayerControlsOverlay(", "LazyRow(")),
