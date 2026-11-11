@@ -40,11 +40,12 @@ jobs:
       - name: Run five-site episode and shared player acceptance on API 35
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
+          & "$env:GRADLE_EXE" --stop
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
           $avd = (& $emulator -list-avds | Select-Object -First 1).Trim()
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
-          $arguments = "-avd $avd -memory 2048 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $arguments = "-avd $avd -memory 1536 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
           try {
             & $adb wait-for-device
@@ -68,7 +69,7 @@ jobs:
               'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
             )
             foreach ($testClasses in $testGroups) {
-              & "$env:GRADLE_EXE" --no-daemon --stacktrace "-Pandroid.testInstrumentationRunnerArguments.class=$testClasses" :app:connectedDebugAndroidTest
+              & "$env:GRADLE_EXE" --no-daemon --max-workers=1 --stacktrace "-Dorg.gradle.jvmargs=-Xmx768m -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8" "-Pandroid.testInstrumentationRunnerArguments.class=$testClasses" :app:connectedDebugAndroidTest
               if ($LASTEXITCODE -ne 0) {
                 $diagnostics = & $adb logcat -d -t 2500 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error'
                 if ($diagnostics) { $diagnostics | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
