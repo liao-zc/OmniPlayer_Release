@@ -216,8 +216,8 @@ jobs:
               $priorUiWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.workflow_id').Trim()
               if ($priorUiWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorUiWorkflowId / $workflowId." }
               $priorUiLog = gh run view $priorUiRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
-              $uiGroup = [regex]::Match($priorUiLog, '(?s)NetworkPlaybackUiTest:\s*(.*?)(?:INSTRUMENTATION_RESULT:|Android acceptance group failed:)')
-              if (-not $uiGroup.Success -or $uiGroup.Groups[1].Value -notmatch 'OK \(3 tests\)') { throw 'The selected prior run has no complete passing network-player UI group.' }
+              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*INSTRUMENTATION_RESULT: stream=.*?OK \(3 tests\)')
+              if (-not $uiGroup.Success) { throw 'The selected prior run has no complete passing network-player UI group.' }
               $uiChangedPaths = @(Get-GitHubChangedPaths $priorUiHeadSha $env:GITHUB_SHA)
               $uiSourceChanges = @($uiChangedPaths | Where-Object {
                 $_ -eq 'network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt' -or
