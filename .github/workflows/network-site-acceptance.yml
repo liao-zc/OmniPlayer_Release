@@ -216,7 +216,7 @@ jobs:
               $priorUiWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.workflow_id').Trim()
               if ($priorUiWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorUiWorkflowId / $workflowId." }
               $priorUiLog = gh run view $priorUiRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
-              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*INSTRUMENTATION_RESULT: stream=.*?OK \(3 tests\)')
+              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*.*?INSTRUMENTATION_RESULT: stream=.*?OK \(3 tests\).*?INSTRUMENTATION_CODE: -1')
               if (-not $uiGroup.Success) { throw 'The selected prior run has no complete passing network-player UI group.' }
               $uiChangedPaths = @(Get-GitHubChangedPaths $priorUiHeadSha $env:GITHUB_SHA)
               $uiSourceChanges = @($uiChangedPaths | Where-Object {
