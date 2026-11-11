@@ -657,7 +657,7 @@ internal object NetworkSiteSearchAdapters {
         val ownedCardCount = (0 until (cards?.length() ?: 0)).count { index ->
             cards?.optJSONObject(index)?.optJSONObject("commonData")?.optInt("isYouku", 0) == 1
         }
-        val apiResults = parseYouku(searchPayload)
+        val apiResults = parseYouku(searchPayload).filter { matchesSearchPhrase(it, query) }
         android.util.Log.i("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         if (apiResults.isNotEmpty()) return apiResults
 
@@ -676,7 +676,14 @@ internal object NetworkSiteSearchAdapters {
             }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it) }
                 .getOrNull()?.takeIf(List<NetworkVideo>::isNotEmpty)
         }.firstOrNull().orEmpty()
-        return (apiResults + htmlResults).distinctBy { it.url }
+        return (apiResults + htmlResults.filter { matchesSearchPhrase(it, query) }).distinctBy { it.url }
+    }
+
+    internal fun matchesSearchPhrase(video: NetworkVideo, query: String): Boolean {
+        val needle = query.filterNot(Char::isWhitespace).lowercase()
+        if (needle.isBlank()) return true
+        val haystack = (video.title + video.description).filterNot(Char::isWhitespace).lowercase()
+        return haystack.contains(needle)
     }
 
     internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {

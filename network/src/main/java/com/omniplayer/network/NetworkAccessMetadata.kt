@@ -20,6 +20,12 @@ internal object NetworkAccessMetadata {
         return false
     }
 
+    fun restrictionForHttpStatus(responseCode: Int): String = when (responseCode) {
+        401, 403 -> "视频网站要求登录或站点授权，当前无法获取公开播放地址"
+        451 -> "该内容受到视频网站版权或地区限制，当前无法公开播放"
+        else -> ""
+    }
+
     /** Recognizes explicit provider gates without treating a generic VIP badge as a denial. */
     fun restriction(document: Document): String {
         val gateText = document.select(

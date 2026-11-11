@@ -80,6 +80,19 @@ class NetworkCatalogTest {
         assertTrue(results.single().url.startsWith("https://v.youku.com/"))
     }
 
+    @Test fun youkuSearchRejectsGenericNavigationCardsThatDoNotMatchTheQuery() {
+        val unrelated = NetworkVideo("youku:category", "电视剧", "https://www.youku.com/show_page/id_category.html", siteId = "youku")
+        val matching = NetworkVideo("youku:show", "少年包青天", "https://www.youku.com/show_page/id_show.html", siteId = "youku")
+        assertFalse(NetworkSiteSearchAdapters.matchesSearchPhrase(unrelated, "少年包青天"))
+        assertTrue(NetworkSiteSearchAdapters.matchesSearchPhrase(matching, "少年包青天"))
+    }
+
+    @Test fun groupedBilibiliEpisodeLabelsAreNotExposedAsSingleEpisodeLinks() {
+        assertTrue(NetworkCatalog.isGroupedEpisodeLabel("少年包青天 1-5集"))
+        assertTrue(NetworkCatalog.isGroupedEpisodeLabel("第6—10集"))
+        assertFalse(NetworkCatalog.isGroupedEpisodeLabel("第6集"))
+    }
+
     @Test fun nativeProviderPipelineHasIndependentAdaptersForEachConfiguredPlatform() {
         assertEquals(setOf("youku", "iqiyi", "tencent", "mango", "bilibili"), NetworkSiteSearchAdapters.providerSiteIds())
         assertTrue("custom websites stay on the generic HTML pipeline", "fixture" !in NetworkSiteSearchAdapters.providerSiteIds())
@@ -90,6 +103,13 @@ class NetworkCatalogTest {
         assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 1)))
         assertFalse(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 0)))
         assertFalse(NetworkAccessMetadata.requiresVip("免费观看"))
+    }
+
+    @Test fun publicPlaybackReportsAuthenticationAndCopyrightHttpGates() {
+        assertTrue(NetworkAccessMetadata.restrictionForHttpStatus(401).contains("登录"))
+        assertTrue(NetworkAccessMetadata.restrictionForHttpStatus(403).contains("授权"))
+        assertTrue(NetworkAccessMetadata.restrictionForHttpStatus(451).contains("版权"))
+        assertEquals("", NetworkAccessMetadata.restrictionForHttpStatus(404))
     }
 
     @Test fun webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments() {

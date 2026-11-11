@@ -97,6 +97,33 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     return !(target.startsWith("http://", true) || target.startsWith("https://", true))
                 }
 
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: android.webkit.WebResourceResponse?
+                ) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    val target = request?.url?.toString().orEmpty()
+                    val selectedPage = intent.getStringExtra(EXTRA_URL).orEmpty()
+                    val statusCode = errorResponse?.statusCode ?: return
+                    if (resolvedMediaUrl == null && request?.isForMainFrame == true && sameProviderHost(target, selectedPage)) {
+                        NetworkAccessMetadata.restrictionForHttpStatus(statusCode)
+                            .takeIf(String::isNotBlank)?.let(::reportAccessRestriction)
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (resolvedMediaUrl == null && request?.isForMainFrame == true && !isFinishing) {
+                        val code = error?.errorCode ?: 0
+                        reportAccessRestriction("视频网站页面加载失败（$code），无法获取公开播放地址")
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     url?.takeIf { sameProviderHost(it, intent.getStringExtra(EXTRA_URL).orEmpty()) }?.let { activePageUrl = it }

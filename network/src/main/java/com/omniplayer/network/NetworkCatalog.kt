@@ -132,7 +132,10 @@ object NetworkCatalog {
                 episodeCollection == null || episodeCollection == video.episodeCollectionId
             }
         } else allEpisodes
-        val episodes = mergeEpisodes(scopedEpisodes.map { episode ->
+        val providerSafeEpisodes = if (provider.id == "bilibili") {
+            scopedEpisodes.filterNot { isGroupedEpisodeLabel(it.title) }
+        } else scopedEpisodes
+        val episodes = mergeEpisodes(providerSafeEpisodes.map { episode ->
             if (video.vipRequired) episode.copy(vipRequired = true) else episode
         })
         val enrichedVideo = (pageDetail?.video ?: video).copy(
@@ -146,6 +149,10 @@ object NetworkCatalog {
         val groups = if (selectableEpisodes.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("剧集", selectableEpisodes))
         return NetworkDetail(enrichedVideo, pageDetail?.description.orEmpty().ifBlank { video.description }, groups)
     }
+
+    internal fun isGroupedEpisodeLabel(title: String): Boolean = Regex(
+        "(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}(?:\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71))?"
+    ).containsMatchIn(title)
 
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
         if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
