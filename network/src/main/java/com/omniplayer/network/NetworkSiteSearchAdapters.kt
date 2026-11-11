@@ -491,7 +491,7 @@ internal object NetworkSiteSearchAdapters {
                 .requestBody(request.toString())
                 .ignoreContentType(true)
                 .timeout(20_000)
-                .post()
+                .execute()
                 .body()
             parseTencentDetailEpisodes(JSONObject(response), collectionId)
         }.onFailure { android.util.Log.w("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
