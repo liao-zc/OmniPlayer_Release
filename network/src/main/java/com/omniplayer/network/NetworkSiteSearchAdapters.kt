@@ -421,13 +421,10 @@ internal object NetworkSiteSearchAdapters {
         val itemList = json.optJSONObject("data")?.optJSONObject("normalList")?.optJSONArray("itemList") ?: return emptyList()
         return buildList {
             for (index in 0 until itemList.length()) {
-                val info = itemList.optJSONObject(index)?.optJSONObject("videoInfo") ?: continue
+                val item = itemList.optJSONObject(index) ?: continue
+                val info = item.optJSONObject("videoInfo") ?: continue
                 val subject = info.optJSONObject("subjectDoc")
                 val title = clean(firstText(info, "title", "name").ifBlank { firstText(subject, "title", "name") })
-                val id = firstText(info, "id", "vid", "videoId").ifBlank { itemList.optJSONObject(index)?.optJSONObject("doc")?.optString("id").orEmpty() }
-                if (title.isBlank() || id.isBlank()) continue
-                val target = firstText(info, "url", "link", "vUrl").let(::https)
-                    .ifBlank { "https://v.qq.com/x/cover/$id.html" }
                 val count = subject?.optInt("videoNum") ?: info.optInt("videoNum")
                 val poster = https(firstText(info, "cover", "image", "pic").ifBlank { firstText(info.optJSONObject("coverDoc"), "imgUrl", "cover") })
                 val episodeGroups = listOfNotNull(
@@ -447,7 +444,16 @@ internal object NetworkSiteSearchAdapters {
                         }
                     }
                 }.distinctBy { it.pageUrl }
-                add(NetworkVideo("tencent:$id", title, target, poster, firstText(subject, "description", "desc"), episodeCount = count.coerceAtLeast(episodes.size), siteId = "tencent", episodes = episodes))
+                val firstEpisode = episodes.firstOrNull()
+                val id = firstText(info, "id", "vid", "videoId")
+                    .ifBlank { firstText(item.optJSONObject("doc"), "id", "coverId") }
+                    .ifBlank { firstText(subject, "id", "coverId") }
+                    .ifBlank { firstEpisode?.id?.removePrefix("tencent:").orEmpty() }
+                if (title.isBlank() || id.isBlank()) continue
+                val target = firstText(info, "url", "link", "vUrl").let(::https)
+                    .ifBlank { firstEpisode?.pageUrl.orEmpty() }
+                    .ifBlank { "https://v.qq.com/x/cover/$id.html" }
+                add(NetworkVideo("tencent:$id", title, target, poster, firstText(subject, "description", "desc"), episodeCount = count.coerceAtLeast(episodes.size), siteId = "tencent", episodes = episodes, episodeCollectionId = firstText(subject, "id", "coverId").ifBlank { id }))
             }
         }.distinctBy { it.url }
     }
@@ -849,8 +855,6 @@ internal object NetworkSiteSearchAdapters {
                     .ifBlank { firstText(arc, "bvid", "cid", "aid") }
                 val title = firstText(row, "long_title", "index_title", "title", "name", "share_copy")
                     .ifBlank { firstText(arc, "title") }
-                val isStandaloneNumber = Regex("^(?:\\u7b2c)?\\d{1,3}(?:\\u96c6|\\u671f|\\u8bdd|\\u8a71|\\u7ae0)?$", RegexOption.IGNORE_CASE)
-                    .matches(title.trim().filterNot(Char::isWhitespace))
                 val archiveTitle = clean(firstText(arc, "title", "tname"))
                 val normalizedArchiveTitle = archiveTitle.filter(Char::isLetterOrDigit)
                 // Episode labels normally contain only an ordinal ("第1集"). Comparing
@@ -858,7 +862,7 @@ internal object NetworkSiteSearchAdapters {
                 // empty/partial season. Recommendations carry an archive title; filter
                 // only those rows when that title clearly belongs to a different series.
                 val sameSeries = !enforceSeriesTitle || normalizedSeriesTitle.isBlank() ||
-                    isStandaloneNumber || normalizedArchiveTitle.isBlank() ||
+                    normalizedArchiveTitle.isBlank() ||
                     normalizedArchiveTitle.contains(normalizedSeriesTitle) ||
                     normalizedSeriesTitle.contains(normalizedArchiveTitle)
                 val url = firstText(row, "share_url", "url", "link")

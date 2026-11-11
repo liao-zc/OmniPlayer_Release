@@ -60,10 +60,3 @@ jobs:
           python scripts/verify_requirements_workbook.py
       - name: Run network unit tests and assemble app
         run: '& "$env:GRADLE_EXE" --no-daemon :network:testDebugUnitTest :app:assembleDebug'
-      - name: Upload network test results
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: network-provider-ci
-          path: ${{ github.workspace }}/network-ci-${{ github.run_id }}-${{ github.run_attempt }}/network/build/test-results/testDebugUnitTest/
