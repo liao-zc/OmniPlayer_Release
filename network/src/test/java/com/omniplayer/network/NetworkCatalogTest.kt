@@ -729,7 +729,7 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1page0039X/?p=1", parsed.last().pageUrl)
     }
 
-    @Test fun bilibiliSearchReadsEpisodeCountFromAvCollectionTitle() {
+    @Test fun bilibiliSearchDoesNotInferEpisodeCountFromAvTitle() {
         val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
             org.json.JSONObject().put("result_type", "video").put("data", org.json.JSONArray().put(
                 org.json.JSONObject().put("title", "少年包青天 第一部【全40集】")
@@ -739,7 +739,7 @@ class NetworkCatalogTest {
 
         val video = NetworkSiteSearchAdapters.parseBilibili(payload).single()
 
-        assertEquals(40, video.episodeCount)
+        assertEquals("The title is not a verified episode list", 0, video.episodeCount)
         assertTrue(video.url.contains("/video/av"))
     }
 

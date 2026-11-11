@@ -28,7 +28,7 @@ checks = {
     "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in adapter and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
     "Bilibili AV collection expands all page URLs": 'it.url.contains("/video/av", true)' in live and "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in tests,
     "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in adapter and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
-    "Bilibili search exposes av collection episode count from title": "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in tests and "$title" in adapter,
+    "Bilibili search never infers a complete episode list from a title claim": "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in tests and "?: previewEpisodes.size" in adapter,
     "Bilibili navigation labels are filtered": all(s in adapter for s in (r"\u66f4\u591a", r"\u5168\u90e8", r"\u5c55\u5f00", r"\u67e5\u770b\u5168\u90e8", r"\u4e0b\u4e00\u9875", r"\u4e0a\u4e00\u9875")) and "bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes" in tests,
     "season parser includes nested episode sections": "bilibiliSeasonEpisodeRows" in adapter and "bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows" in tests,
     "episode URL resolver feeds Media3 inside the app": (

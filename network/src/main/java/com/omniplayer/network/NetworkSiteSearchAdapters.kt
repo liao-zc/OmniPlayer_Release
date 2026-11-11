@@ -305,6 +305,10 @@ internal object NetworkSiteSearchAdapters {
         return NetworkAccessMetadata.requiresVip(value)
     }
 
+    /** Only structured episode-count metadata is trusted; titles and promo copy are not. */
+    private fun officialEpisodeCount(value: String): Int = Regex("(?:\\x{5168}|\\x{5171})?\\s*(\\d{1,3})\\s*(?:\\x{96c6}|\\x{671f})(?:\\x{5168}|\\x{5b8c})?")
+        .find(value)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
     private fun balancedJson(text: String, start: Int): String? {
         val open = text[start]
         val close = if (open == '{') '}' else if (open == '[') ']' else return null
@@ -376,7 +380,11 @@ internal object NetworkSiteSearchAdapters {
                     val declaredCount = sequenceOf(item, media).filterNotNull()
                         .flatMap { source -> sequenceOf("episode_count", "episodeCount", "episodes_count", "videos", "video_count", "total_count").map { source.optInt(it, 0) } }
                         .firstOrNull { it > 0 }
-                        ?: 0
+                        ?: if (resultType != "video") {
+                            sequenceOf(item, media).filterNotNull()
+                                .mapNotNull { source -> source.optString("index_show").takeIf(String::isNotBlank)?.let(::officialEpisodeCount) }
+                                .firstOrNull { it > 0 } ?: 0
+                        } else 0
                     add(NetworkVideo(
                         "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
                         episodeCount = maxOf(declaredCount, episodes.size), siteId = "bilibili", episodes = episodes,
@@ -627,6 +635,9 @@ internal object NetworkSiteSearchAdapters {
                 val episodeCount = sequenceOf(row, media).filterNotNull()
                     .flatMap { source -> sequenceOf("episode_count", "episodeCount", "eps_count", "ep_size", "total_count").map { source.optInt(it, 0) } }
                     .firstOrNull { it > 0 }
+                    ?: sequenceOf(row, media).filterNotNull()
+                        .mapNotNull { source -> source.optString("index_show").takeIf(String::isNotBlank)?.let(::officialEpisodeCount) }
+                        .firstOrNull { it > 0 }
                     ?: previewEpisodes.size
                 val id = firstText(row, "season_id", "media_id", "id").ifBlank { seasonId }
                 val posterRaw = firstText(row, "cover", "pic").ifBlank { firstText(media, "cover", "pic") }

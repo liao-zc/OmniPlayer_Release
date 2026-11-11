@@ -106,7 +106,7 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "任务")
             assertNotNull("Task list opens without leaving the network feature", awaitNode(ui, "下载任务"))
             clickNode(ui, "播放")
-            assertNotNull("Playlist list opens", awaitNode(ui, "暂无记录"))
+            assertNotNull("Playlist list opens even when retained records exist", awaitNode(ui, "\u64ad\u653e\u5217\u8868"))
             clickNode(ui, "收藏")
             assertNotNull("Favorites list opens", awaitNode(ui, "我的收藏"))
 
