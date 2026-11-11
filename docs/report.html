@@ -1,14 +1,13 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.25 功能点检报告</title></head><body>
-<h1>OmniPlayer 0.5.25 功能点检报告</h1>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.26 功能点检报告</title></head><body>
+<h1>OmniPlayer 0.5.26 功能点检报告</h1>
+<p>本报告只记录本次实际运行的结果。真实站点播放验收和设备控制条回归尚未完成，因此暂不发布。</p>
 <table border="1"><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
-<tr><td>需求与 CI 对应</td><td>通过</td><td>200 项需求、661 个原子测试点、21 个模块工作表；新增 N64 / CI-171 逐集实播验收。</td></tr>
-<tr><td>代码可读性与模块边界</td><td>通过</td><td>架构 smoke check、共享组件边界、UTF-8 和 HTML 链接检查通过；修复 Android instrumentation 仅对 App 模块运行的任务路由。</td></tr>
-<tr><td>本地 Android instrumentation</td><td>通过</td><td>Android 15 模拟器完成 81 项；0 项失败，2 项依赖外部资源的既有用例按本地离线配置跳过。</td></tr>
-<tr><td>本地 UI 回归</td><td>通过</td><td>磁播设置、搜索分页到第 8 页及返回、直播设置操作均通过。</td></tr>
-<tr><td>视频格式回归</td><td>通过</td><td>16 种容器/编码及损坏文件测试通过；MKV 测试在下载完成前渲染首帧并推进播放进度。</td></tr>
-<tr><td>Bilibili 真实逐集媒体解析与内置播放</td><td>通过</td><td>GitHub Actions 运行 42933566970 完成真实站点逐集验收：公开集数逐一核对官方页面、解析为独立媒体地址，并由 App 内置播放器渲染首帧且播放进度超过 1 秒；VIP 集核对入口及限制标记。</td></tr>
-<tr><td>&#71;&#105;&#116;&#72;&#117;&#98;&#32;&#20027;&#20179;&#21516;&#27493;&#19982;&#21452;&#20179;&#32;&#82;&#101;&#108;&#101;&#97;&#115;&#101;</td><td>&#36890;&#36807;</td><td>&#118;&#48;&#46;&#53;&#46;&#50;&#53;&#32;&#24050;&#21457;&#24067;&#33267;&#32;&#79;&#109;&#110;&#105;&#80;&#108;&#97;&#121;&#101;&#114;&#32;&#19982;&#32;&#79;&#109;&#110;&#105;&#80;&#108;&#97;&#121;&#101;&#114;&#95;&#82;&#101;&#108;&#101;&#97;&#115;&#101;&#65307;&#22235;&#31181;&#32;&#65;&#66;&#73;&#32;&#65;&#80;&#75;&#12289;&#83;&#72;&#65;&#45;&#50;&#53;&#54;&#12289;&#65;&#80;&#75;&#32;&#22823;&#23567;&#28165;&#21333;&#21450;&#20013;&#25991;&#26356;&#26032;&#35828;&#26126;&#22343;&#24050;&#26680;&#39564;&#65292;&#20004;&#20179;&#32;&#65;&#80;&#75;&#32;&#83;&#72;&#65;&#45;&#50;&#53;&#54;&#32;&#19968;&#33268;&#12290;</td></tr>
+<tr><td>需求与 CI 映射</td><td>通过</td><td>需求 Excel 含 202 条需求、667 个原子测试点和 21 个模块表；CI-173 覆盖网播弹窗关闭和内播交接。</td></tr>
+<tr><td>代码可读性、架构与 UTF-8</td><td>通过</td><td>架构 smoke check、仓库 UTF-8 检查、五站适配器检查和网播静态回归通过。</td></tr>
+<tr><td>本地 Gradle 单测与构建</td><td>通过</td><td>core、live、magnet、network、app 单测，APK 与 Android instrumentation APK 构建通过。</td></tr>
+<tr><td>播放控制条静态验收</td><td>通过</td><td>通用控制条位置、图标顺序、拖动进度、全屏时间和旋转恢复的静态检查通过；设备实测待远程 CI。</td></tr>
+<tr><td>五站 × 三关键词真实搜索与逐集播放</td><td>待远程 CI</td><td>本地模拟器上一轮在 81 项中只收到 63 项结果就掉线；不计为通过。远程 Android 15 模拟器需完成真实站点搜索、分集身份、内置播放首帧和播放进度验收。</td></tr>
+<tr><td>GitHub 同步和双仓 Release</td><td>待验收</td><td>远程验收通过后再发布一致的 APK 和中文更新说明；目前未发布。</td></tr>
 </tbody></table>
-<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">发布规则</a></p>
+<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">交付规则</a></p>
 </body></html>

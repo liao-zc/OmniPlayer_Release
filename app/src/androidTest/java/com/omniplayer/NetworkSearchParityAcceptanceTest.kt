@@ -172,7 +172,9 @@ class NetworkSearchParityAcceptanceTest {
         detail: NetworkDetail,
         episode: NetworkEpisode
     ) {
-        val resolved = kotlinx.coroutines.runBlocking { NetworkMediaResolver.resolve(site, episode) }
+        val resolved = kotlinx.coroutines.runBlocking {
+            NetworkMediaResolver.resolve(site, episode)
+        }
         assertTrue("${site.name} / ${show.title} / ${episode.title}: missing official playback route", resolved != null)
         val firstFrame = AtomicBoolean(false)
         val playbackFailed = AtomicBoolean(false)

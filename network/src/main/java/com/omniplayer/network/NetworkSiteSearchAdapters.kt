@@ -39,29 +39,8 @@ internal object NetworkSiteSearchAdapters {
     }
 
     fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = runCatching {
-        filterToSelectedSite(site.id, providers[site.id.lowercase()]?.search?.invoke(query).orEmpty())
+        providers[site.id.lowercase()]?.search?.invoke(query).orEmpty()
     }.onFailure { android.util.Log.w("NetworkSearch", "${site.id} search failed", it) }.getOrDefault(emptyList())
-
-    internal fun filterToSelectedSite(siteId: String, videos: List<NetworkVideo>): List<NetworkVideo> {
-        val selectedSiteId = siteId.lowercase()
-        return videos.filter { video ->
-            video.siteId.equals(selectedSiteId, ignoreCase = true) && belongsToSite(video.url, selectedSiteId)
-        }
-    }
-
-    private fun belongsToSite(url: String, siteId: String): Boolean {
-        val host = runCatching { java.net.URI(url).host.orEmpty().lowercase().removePrefix("www.") }
-            .getOrDefault("")
-        val domains = when (siteId) {
-            "youku" -> setOf("youku.com")
-            "iqiyi" -> setOf("iqiyi.com", "iq.com")
-            "tencent" -> setOf("qq.com", "v.qq.com")
-            "mango" -> setOf("mgtv.com")
-            "bilibili" -> setOf("bilibili.com", "bilibili.tv")
-            else -> emptySet()
-        }
-        return domains.any { host == it || host.endsWith(".$it") }
-    }
 
     fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> = runCatching {
         providers[site.id.lowercase()]?.episodes?.invoke(video).orEmpty()
@@ -601,7 +580,9 @@ internal object NetworkSiteSearchAdapters {
     /** Public Bilibili view metadata exposes every part of a multipart video. */
     internal fun fetchBilibiliEpisodes(video: NetworkVideo): List<NetworkEpisode> {
         var seasonEpisodes = emptyList<NetworkEpisode>()
-        val seasonId = bilibiliSeasonId(video)
+        val seasonId = Regex("(?:/bangumi/play/ss|/media/md|season_id=|media_id=)(\\d+)", RegexOption.IGNORE_CASE)
+            .find(video.url)?.groupValues?.getOrNull(1)
+            ?: video.episodeCollectionId.filter(Char::isDigit).takeIf(String::isNotBlank)
         if (seasonId != null) {
             val seasonPayloads = sequenceOf(
                 "https://api.bilibili.com/pgc/view/web/season?season_id=${enc(seasonId)}",
@@ -667,11 +648,6 @@ internal object NetworkSiteSearchAdapters {
         }
         return expandBilibiliEpisodeRanges(episodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
     }
-
-    /** UGC search payloads may carry an unrelated numeric collection id; only official PGC URLs identify seasons. */
-    internal fun bilibiliSeasonId(video: NetworkVideo): String? =
-        Regex("(?:/bangumi/play/ss|/media/md|season_id=|media_id=)(\\d+)", RegexOption.IGNORE_CASE)
-            .find(video.url)?.groupValues?.getOrNull(1)
 
     private data class BilibiliEpisodeRange(val first: Int, val last: Int) {
         val size: Int get() = last - first + 1
@@ -761,10 +737,7 @@ internal object NetworkSiteSearchAdapters {
         if (payload.optInt("code", -1) != 0) return emptyList()
         val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return emptyList()
         val viewData = unwrapBilibiliViewData(data)
-        val isMultipartVideoView = viewData.optJSONArray("pages") != null
-        val hasSeasonIdentity = !isMultipartVideoView &&
-            firstText(viewData, "season_id", "seasonId", "season_id_str").isNotBlank()
-        val seasonRows = bilibiliSeasonEpisodeRows(viewData, allowPgcEpisodes = hasSeasonIdentity)
+        val seasonRows = bilibiliSeasonEpisodeRows(viewData)
         if (seasonRows.isNotEmpty()) {
             val seasonVip = isVipEpisode(data)
             return buildList {
@@ -818,7 +791,7 @@ internal object NetworkSiteSearchAdapters {
     }
 
     /** Season APIs split some episodes into extra sections. Include those section rows as well as the main list. */
-    private fun bilibiliSeasonEpisodeRows(data: JSONObject, allowPgcEpisodes: Boolean): List<JSONObject> {
+    private fun bilibiliSeasonEpisodeRows(data: JSONObject): List<JSONObject> {
         val rows = linkedMapOf<String, JSONObject>()
         fun addEpisodes(array: JSONArray?) {
             if (array == null) return
@@ -827,13 +800,9 @@ internal object NetworkSiteSearchAdapters {
                 val arc = row.optJSONObject("arc")
                 val id = firstText(row, "id", "ep_id", "epid", "bvid", "cid", "aid")
                     .ifBlank { firstText(arc, "bvid", "cid", "aid") }
-                val directVideoId = firstText(row, "bvid", "aid").ifBlank {
-                    firstText(arc, "bvid", "aid")
-                }
                 val title = firstText(row, "long_title", "index_title", "title", "name", "share_copy")
                     .ifBlank { firstText(arc, "title") }
                 val url = firstText(row, "share_url", "url", "link")
-                if (!allowPgcEpisodes && directVideoId.isBlank()) continue
                 if (id.isNotBlank() && title.isNotBlank() && !isBilibiliNavigationTitle(title) &&
                     (url.isBlank() || url.startsWith("https://"))) rows.putIfAbsent(id, row)
             }
@@ -855,9 +824,7 @@ internal object NetworkSiteSearchAdapters {
             }
         }
         listOf("section", "sections", "main_section", "sectionList").forEach { visitSections(data.opt(it)) }
-        // `ugc_season` may contain uploader playlists and cross-series recommendations.
-        // They are not identity-bound parts of this selected video, so episode links
-        // must come from its own `pages` or an explicit PGC season response.
+        visitSections(data.opt("ugc_season"))
         return rows.values.toList()
     }
 

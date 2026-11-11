@@ -239,17 +239,26 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                                     }
                                                                 }.getOrNull()
                                                             }
-                                                            if (resolved is ResolvedMedia.WebPage) {
-                                                                startActivity(NetworkWebPlayerActivity.playbackIntent(
-                                                                    context = this@NetworkPlayerActivity,
-                                                                    pageUrl = resolved.url,
-                                                                    title = "$title - ${episode.title}",
-                                                                    siteName = siteName,
-                                                                    siteId = siteId,
-                                                                    poster = this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty(),
-                                                                    episodes = NetworkEpisodeJson.encode(episodes),
-                                                                    currentEpisodeId = episode.id
-                                                                ))
+                                                            val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url
+                                                                ?: episode.pageUrl
+                                                            val scriptAvailable = pageUrl.startsWith("https://", true) &&
+                                                                runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }
+                                                                    .getOrNull() != null
+                                                            if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
+                                                                startActivity(android.content.Intent(
+                                                                    this@NetworkPlayerActivity,
+                                                                    NetworkWebPlayerActivity::class.java
+                                                                )
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, pageUrl)
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, this@NetworkPlayerActivity.intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+                                                                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                                                            } else if (resolved is ResolvedMedia.WebPage) {
+                                                                switchError = "当前站点页面无法加载解析脚本，不能切换到所选集数。"
                                                             } else if (resolved == null) {
                                                                 vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
                                                                 vipPrompt = true

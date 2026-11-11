@@ -188,34 +188,36 @@ class NetworkDetailActivity : ComponentActivity() {
         onBusy(true)
         onMessage("")
         try {
-            val resolved = withContext(Dispatchers.IO) { NetworkMediaResolver.resolve(siteForIntent(), episode) }
+            val resolved = withContext(Dispatchers.IO) {
+                NetworkMediaResolver.resolve(siteForIntent(), episode)
+            }
             if (token != resolveToken) return
-            when (resolved) {
-                null -> {
-                    val restricted = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
-                    onMessage(if (restricted) "\u8be5\u5267\u96c6\u53d7\u7ad9\u70b9\u4f1a\u5458\u6216\u7248\u6743\u9650\u5236\uff0c\u65e0\u6cd5\u4f5c\u4e3a\u516c\u5f00\u6d41\u5728\u5185\u7f6e\u64ad\u653e\u5668\u4e2d\u64ad\u653e\u3002" else "\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u5728\u5e94\u7528\u5185\u64ad\u653e\u3002")
+            if (resolved == null) {
+                onMessage("\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u64ad\u653e\u3002")
+                return
+            }
+            if (resolved is ResolvedMedia.WebPage) {
+                if (download) {
+                    onMessage("\u5f53\u524d\u7ad9\u70b9\u53ea\u80fd\u901a\u8fc7\u5b98\u65b9\u5267\u96c6\u9875\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u80fd\u4e0b\u8f7d\u3002")
                     return
                 }
-                is ResolvedMedia.WebPage -> {
-                    if (download) {
-                        onMessage("\u8be5\u7ad9\u70b9\u672a\u63d0\u4f9b\u516c\u5f00\u76f4\u94fe\uff0c\u65e0\u6cd5\u4e0b\u8f7d\u6b64\u89c6\u9891\u3002")
-                        return
-                    }
-                    val site = siteForIntent()
-                    startActivity(NetworkWebPlayerActivity.playbackIntent(
-                        context = this,
-                        pageUrl = resolved.url,
-                        title = "${intent.getStringExtra(EXTRA_TITLE).orEmpty()} - ${episode.title}",
-                        siteName = site.name,
-                        siteId = site.id,
-                        poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
-                        episodes = NetworkEpisodeJson.encode(allEpisodes),
-                        currentEpisodeId = episode.id
-                    ))
-                    onMessage("\u6b63\u5728\u6253\u5f00\u5b98\u65b9\u5267\u96c6\u9875\uff0c\u5e76\u5c1d\u8bd5\u63d0\u53d6\u516c\u5f00\u89c6\u9891\u6d41\u3002")
+                if (runCatching { NetworkScriptLoader.load(this@NetworkDetailActivity) }.getOrNull() == null) {
+                    onMessage("\u6ca1\u6709\u53ef\u7528\u89e3\u6790\u811a\u672c\uff0c\u65e0\u6cd5\u4ece\u5f53\u524d\u516c\u5f00\u5267\u96c6\u9875\u63d0\u53d6\u89c6\u9891\u3002")
                     return
                 }
-                is ResolvedMedia.Direct -> Unit
+                val site = siteForIntent()
+                val title = "${intent.getStringExtra(EXTRA_TITLE).orEmpty()} - ${episode.title}"
+                startActivity(Intent(this@NetworkDetailActivity, NetworkWebPlayerActivity::class.java)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, title)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, resolved.url)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                onMessage("\u5df2\u6253\u5f00\u5f53\u524d\u7ad9\u70b9\u5267\u96c6\u9875\uff1b\u68c0\u6d4b\u5230\u516c\u5f00\u5a92\u4f53\u6d41\u540e\u5c06\u5207\u6362\u5230\u5185\u7f6e\u64ad\u653e\u5668\u3002")
+                return
             }
             val mediaUrl = (resolved as ResolvedMedia.Direct).url
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()

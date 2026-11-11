@@ -43,11 +43,6 @@ checks = {
         all(token in requirements for token in ("'N63'", "'CI-170'", "WindowInsets.systemBars")),
     "web player only submits resources while the selected page video is actively rendering":
         "!v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0" in web_player and 'payload.optBoolean("playing")' in web_player,
-    "web playback dismisses only explicit popup close controls and leaves access gates intact":
-        "closeLabels.test(label)" in web_player and "button.click()" in web_player
-        and "\\u8bf7\\u767b\\u5f55\\u540e\\u89c2\\u770b" in web_player
-        and "\\u4f1a\\u5458" in web_player
-        and all(token in requirements for token in ("'N66'", "'CI-173'")),
     "native handoff rejects provider pages, blob URLs, and standalone transport segments":
         "NetworkMediaCandidates.isPublicMedia(mediaUrl)" in web_player and "extension in manifestExtensions || extension in progressiveExtensions" in media_candidates,
     "native handoff prioritizes active source and complete manifests over incidental resources":

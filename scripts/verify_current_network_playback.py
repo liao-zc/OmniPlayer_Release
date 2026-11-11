@@ -15,6 +15,7 @@ site_workflow = read(".github/workflows/network-site-acceptance.yml")
 home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
 detail = read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
 resolver = read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
 settings_screen = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
 ui_test = read("app/src/androidTest/java/com/omniplayer/MagnetSettingsEncodingTest.kt")
 network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
@@ -25,7 +26,7 @@ checks = {
     "magnet engine labels and actions are readable": all(s in settings for s in ("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce", "\u7f16\u8f91\u641c\u7d22\u5f15\u64ce", "\u7f51\u7ad9\u5730\u5740", "\u641c\u7d22\u5730\u5740\u6a21\u677f", "\u4fdd\u5b58", "\u53d6\u6d88")) and all(s in ui_test for s in ("\u540d\u79f0", "\u7f51\u7ad9\u5730\u5740", "\u4fdd\u5b58", "\u53d6\u6d88")),
     "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in adapter and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
     "Bilibili AV collection expands all page URLs": 'it.url.contains("/video/av", true)' in live and "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in tests,
-    "Bilibili UGC recommendation sections are excluded from selected-video episodes": "They are not identity-bound parts of this selected video" in adapter and "bilibiliUgcSeasonDoesNotAssumeNestedRowsBelongToTheSelectedVideo" in tests,
+    "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in adapter and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
     "Bilibili search exposes av collection episode count from title": "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in tests and "$title" in adapter,
     "Bilibili navigation labels are filtered": all(s in adapter for s in (r"\u66f4\u591a", r"\u5168\u90e8", r"\u5c55\u5f00", r"\u67e5\u770b\u5168\u90e8", r"\u4e0b\u4e00\u9875", r"\u4e0a\u4e00\u9875")) and "bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes" in tests,
     "season parser includes nested episode sections": "bilibiliSeasonEpisodeRows" in adapter and "bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows" in tests,
@@ -38,14 +39,10 @@ checks = {
     "network home settings opens the network settings feature": "NetworkSettingsActivity::class.java" in home and '"section", "magnet"' not in home,
     "script and parser preferences live behind a network settings subpage": all(token in settings_screen for token in ("showScriptParseSettings", "parse-actions", "if (!showScriptParseSettings) Text(folderPath", "\\u6253\\u5f00\\u811a\\u672c\\u914d\\u7f6e")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
     "episode playback retains the exact selected episode and complete hydrated list": "NetworkEpisodeJson.encode(allEpisodes)" in detail and "EXTRA_CURRENT_EPISODE_ID, episode.id" in detail and "EXTRA_EPISODES, episodesPayload" in live and "EXTRA_CURRENT_EPISODE_ID, episode.id" in live,
-    "episode playback resolves the exact episode with its selected provider":
-        "NetworkMediaResolver.resolve(siteForIntent(), episode)" in detail
-        and "EXTRA_CURRENT_EPISODE_ID, episode.id" in detail,
-    "episode resolver uses official public media and keeps site restrictions":
-        "NetworkCatalog.resolveEpisodeMedia(site, episode)" in resolver
-        and "episode.vipRequired" in resolver
-        and "episode.pageUrl" in resolver
-        and "NetworkParseSources" not in resolver,
+    "episode playback resolves from the selected site and episode": "NetworkMediaResolver.resolve(siteForIntent(), episode)" in detail and "NetworkParseSources.enabled(context)" not in resolver,
+    "episode fallback stays on the selected provider page": "episode.pageUrl.takeIf { isSelectedProviderPage(site, it) }" in resolver and "ResolvedMedia::WebPage" in resolver and "NetworkParseSources.enabled(context)" not in resolver,
+    "provider page uses the in-app player handoff": "NetworkWebPlayerActivity.EXTRA_URL, resolved.url" in detail and "NetworkPlayerActivity.EXTRA_URL" in detail and "Intent.ACTION_VIEW" not in detail,
+    "visible ad and login popups are dismissed without submitting credentials": all(token in web_player for token in ('[role="dialog"]', "aria-modal", "closeGlyph", "no thanks", "\u7a0d\u540e", "control.click()")) and "submit()" not in web_player and "signIn" not in web_player,
     "Bilibili season links are built from each episode id": 'epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"' in adapter and "bilibiliSeasonRowsAlwaysUseTheirOwnEpisodeUrl" in tests,
     "Bilibili detail uses identity-scoped episodes without adjacent seasons": "selectSeriesEpisodeCandidates" in catalog and "val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()" in catalog and "adjacent seasons" in catalog,
     "cloud episode lookup rejects absent and ambiguous episode numbers": "selectExactEpisode" in read("network/src/main/java/com/omniplayer/network/NetworkCloudLibrary.kt") and "cloudEpisodeSelectionNeverFallsBackToFirst" in tests,

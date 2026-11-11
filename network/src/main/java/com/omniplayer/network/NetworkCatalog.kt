@@ -104,13 +104,12 @@ object NetworkCatalog {
         )
         // Mango detail HTML contains season tabs and recommendations. Its episode API
         // identifies the selected series through clipId; do not merge neighboring seasons.
-        val providerScopedEpisodes = constrainBilibiliEpisodes(video, allEpisodes)
         val scopedEpisodes = if (provider.id == "mango" && video.episodeCollectionId.isNotBlank()) {
-            providerScopedEpisodes.filter { episode ->
+            allEpisodes.filter { episode ->
                 val episodeCollection = Regex("mgtv\\.com/b/(\\d+)/").find(episode.pageUrl)?.groupValues?.getOrNull(1)
                 episodeCollection == null || episodeCollection == video.episodeCollectionId
             }
-        } else providerScopedEpisodes
+        } else allEpisodes
         val episodes = mergeEpisodes(scopedEpisodes)
         val enrichedVideo = (pageDetail?.video ?: video).copy(
             episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0, episodes.size),
@@ -126,14 +125,6 @@ object NetworkCatalog {
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
         if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
         return listOf(NetworkEpisode(video.id, video.title, video.url, isVipRequired(video.title + " " + video.description)))
-    }
-
-    /** PGC episodes nested in an ordinary UGC video's uploader collection are recommendations, not its parts. */
-    internal fun constrainBilibiliEpisodes(video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
-        if (video.siteId != "bilibili" || !video.url.contains("/video/", ignoreCase = true)) return episodes
-        return episodes.filterNot { episode ->
-            episode.pageUrl.contains("/bangumi/play/ep", ignoreCase = true)
-        }
     }
 
     internal fun selectSeriesEpisodeCandidates(

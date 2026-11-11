@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard the build-once, publish-twice release path."""
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 workflow = (ROOT / ".github/workflows/library.yml").read_text(encoding="utf-8")
@@ -11,12 +12,14 @@ local_release = (ROOT / ".github/workflows/local-release.yml").read_text(encodin
 tag_release = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
 configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(encoding="utf-8")
 notes_writer = (ROOT / "scripts/write_release_notes.py").read_text(encoding="utf-8")
+app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+app_version = re.search(r'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"', app_gradle).group(1)
 
 checks = {
     "release workflow writes notes with a dedicated UTF-8 writer": 'scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt' in workflow and 'write_bytes(encoded)' in notes_writer and 'notes.encode("utf-8", errors="strict")' in notes_writer,
     "local release retains writer-generated notes rather than overwriting them with an undefined value": "write_release_notes.py $version" in local_release and "$notes" not in local_release,
     "tag-triggered release uses the validated version-specific UTF-8 notes": 'scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt' in tag_release and '--notes-file release-assets/release-notes.txt' in tag_release,
-    "v0.5.25 release notes cover the requested network settings and CI changes in Chinese": '0.5.25' in notes_writer and r'\u4fee\u590d\u7f51\u64ad' in notes_writer and 'versionName = "0.5.25"' in (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"),
+    "current release notes match the app version and contain a Chinese feature summary": f'"{app_version}"' in notes_writer and r'\u4f18\u5316\u4e94\u4e2a\u89c6\u9891\u7ad9' in notes_writer and f'versionName = "{app_version}"' in app_gradle,
     "known live-site playback failure can be published without claiming the full CI passed": "publish_after_site_acceptance_failure" in workflow and "112 non-VIP episodes without public media URLs" in workflow and "1 resolved URL failed first-frame playback" in workflow and "does not mark per-episode playback as passed" in workflow,
     "network-restricted runners can run offline CI while reporting provider acceptance as pending": "skip_live_site_acceptance" in workflow and "OMNI_SKIP_LIVE_SITE_ACCEPTANCE" in workflow and "45 website search/detail/episode comparisons and Bilibili live-season acceptance remain pending" in workflow and "External provider checks are unavailable" in runner,
     "offline-action local release workflow builds and mirrors all signed ABI packages": (ROOT / ".github/workflows/local-release.yml").exists() and "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8") and "OMNIPLAYER_RELEASE_TOKEN" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8") and "verify_apk_abi.py" in (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8"),
