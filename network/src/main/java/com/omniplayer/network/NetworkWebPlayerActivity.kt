@@ -76,14 +76,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             addJavascriptInterface(MediaCandidateBridge(), "OmniMediaResolver")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
-                    val target = request?.url?.toString().orEmpty()
-                    val page = activePageUrl
-                    if (NetworkMediaCandidates.isPublicMedia(target) && sameProviderHost(page, url)) {
-                        logPlaybackRoute("media-request", target)
-                        runOnUiThread {
-                            if (!isFinishing && resolvedMediaUrl == null) openNativePlayer(target)
-                        }
-                    }
+                    // Do not promote the first media-shaped request: provider pages can
+                    // load trailers and ad streams beside the selected episode. The
+                    // page script hands off only after finding its visible video element.
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -387,11 +382,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   }
                 });
                 if(loginRequired) return;
-                var activeVideo=null;
+                var activeVideo=null,activeArea=0;
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
-                  if(!activeVideo && rect.width>0 && rect.height>0 && style.display!=='none' && style.visibility!=='hidden')
+                  var area=rect.width*rect.height;
+                  if(area>activeArea && style.display!=='none' && style.visibility!=='hidden'){
                     activeVideo=v.currentSrc || v.src || '';
+                    activeArea=area;
+                  }
                 });
                 if(!activeVideo) return;
                 var urls=[];

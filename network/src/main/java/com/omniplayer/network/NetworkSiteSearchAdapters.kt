@@ -760,7 +760,30 @@ internal object NetworkSiteSearchAdapters {
 
     private fun mango(query: String): List<NetworkVideo> {
         val url = "https://mobileso.bz.mgtv.com/pc/search/v1?q=${enc(query)}&pn=1&pc=10&uid=&corr=0"
-        return parseMango(getJson(url, "https://so.mgtv.com/so?k=${enc(query)}"))
+        val searchPage = "https://so.mgtv.com/so?k=${enc(query)}"
+        val apiResults = runCatching { parseMango(getJson(url, searchPage)) }
+            .onFailure { android.util.Log.w("NetworkSearchMango", "public search API unavailable; trying the official search page", it) }
+            .getOrDefault(emptyList())
+            .filter { it.siteId == "mango" && matchesSearchPhrase(it, query) }
+        if (apiResults.isNotEmpty()) return apiResults
+
+        // Keep a first-party HTML fallback for regions or networks where the
+        // public JSON endpoint rejects anonymous clients. Never mix results from
+        // another provider or unrelated recommendation cards into the search.
+        val site = NetworkSites.defaults.first { it.id == "mango" }
+        return runCatching {
+            val document = Jsoup.connect(searchPage)
+                .userAgent(agent)
+                .header("Referer", "https://www.mgtv.com/")
+                .header("Accept-Language", "zh-CN,zh;q=0.9")
+                .timeout(20_000)
+                .followRedirects(true)
+                .get()
+            NetworkCatalog.parse(site, searchPage, document)
+                .filter { it.siteId == "mango" && matchesSearchPhrase(it, query) }
+                .distinctBy { it.url }
+        }.onFailure { android.util.Log.w("NetworkSearchMango", "official HTML search fallback failed", it) }
+            .getOrDefault(emptyList())
     }
 
     /** Reads the public episode list used by the official Mango detail page. */

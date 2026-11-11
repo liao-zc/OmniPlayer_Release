@@ -207,34 +207,36 @@ class NetworkSearchParityAcceptanceTest {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
             else instrumentation.runOnMainSync(action)
         }
+        fun observePlayer(activity: NetworkPlayerActivity) {
+            if (!observedPlayer.compareAndSet(null, activity)) return
+            onMain {
+                val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                val player = field.get(activity) as ExoPlayer
+                player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                    override fun onRenderedFirstFrame(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        output: Any,
+                        renderTimeMs: Long
+                    ) { firstFrame.set(true) }
+                })
+                player.addListener(object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        val cause = generateSequence(error.cause) { it.cause }
+                            .map { it.javaClass.simpleName + ":" + it.message.orEmpty() }
+                            .take(4).joinToString(" <- ")
+                        playbackError.set("${error.errorCodeName}: ${error.message.orEmpty()} $cause")
+                        playbackFailed.set(true)
+                    }
+                })
+                player.play()
+            }
+        }
         val lifecycle = ActivityLifecycleCallback { activity, stage ->
             if (activity is NetworkWebPlayerActivity && stage == Stage.RESUMED) {
                 observedWebPlayer.compareAndSet(null, activity)
             }
-            if (activity is NetworkPlayerActivity && stage == Stage.RESUMED && observedPlayer.compareAndSet(null, activity)) {
-                onMain {
-                    val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-                    val player = field.get(activity) as ExoPlayer
-                    player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                        override fun onRenderedFirstFrame(
-                            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                            output: Any,
-                            renderTimeMs: Long
-                        ) { firstFrame.set(true) }
-                    })
-                    player.addListener(object : Player.Listener {
-                        override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
-                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            val cause = generateSequence(error.cause) { it.cause }
-                                .map { it.javaClass.simpleName + ":" + it.message.orEmpty() }
-                                .take(4).joinToString(" <- ")
-                            playbackError.set("${error.errorCodeName}: ${error.message.orEmpty()} $cause")
-                            playbackFailed.set(true)
-                        }
-                    })
-                    player.play()
-                }
-            }
+            if (activity is NetworkPlayerActivity && stage == Stage.RESUMED) observePlayer(activity)
         }
         ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(lifecycle)
         var scenario: ActivityScenario<out android.app.Activity>? = null
@@ -270,6 +272,14 @@ class NetworkSearchParityAcceptanceTest {
             val deadline = System.currentTimeMillis() + 20_000
             while (System.currentTimeMillis() < deadline && !playbackFailed.get() && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
+                if (observedPlayer.get() == null) {
+                    onMain {
+                        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .filterIsInstance<NetworkPlayerActivity>()
+                            .firstOrNull()
+                            ?.let(::observePlayer)
+                    }
+                }
                 observedWebPlayer.get()?.let { activity ->
                     onMain {
                         val field = NetworkWebPlayerActivity::class.java.getDeclaredField("accessRestrictionReason").apply { isAccessible = true }
