@@ -89,12 +89,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Public media routing check failed.' }
           python scripts/verify_network_ci_contract.py
           if ($LASTEXITCODE -ne 0) { throw 'Network CI contract check failed.' }
+          function Get-GitHubChangedPaths([string]$baseCommit, [string]$headCommit) {
+            $comparison = gh api "repos/$env:GITHUB_REPOSITORY/compare/$baseCommit...$headCommit" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or -not $comparison.status) { throw "GitHub could not compare source fingerprints $baseCommit and $headCommit." }
+            return @($comparison.files | ForEach-Object filename)
+          }
           $moduleTestsReusable = $false
           $adapterPass = $null
           $adapterRuns = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-adapters.yml/runs?per_page=50" | ConvertFrom-Json
           $adapterSourcePaths = @('network','app/src/main','app/build.gradle.kts','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml','.github/workflows/network-adapters.yml','scripts/check_repository.py','scripts/verify_network_provider_architecture.py','scripts/verify_network_feature.py','scripts/verify_requirements_workbook.py')
           foreach ($candidateRun in ($adapterRuns.workflow_runs | Where-Object { $_.conclusion -eq 'success' })) {
-            $adapterSourceChanges = @(git diff --name-only $candidateRun.head_sha $env:GITHUB_SHA -- $adapterSourcePaths)
+            $candidateChangedPaths = @(Get-GitHubChangedPaths $candidateRun.head_sha $env:GITHUB_SHA)
+            $adapterSourceChanges = @($candidateChangedPaths | Where-Object { $_ -in $adapterSourcePaths })
             if ($adapterSourceChanges.Count -eq 0) { $adapterPass = $candidateRun; break }
           }
           $priorUnitRunId = '${{ inputs.reuse_verified_module_tests_from_run }}'
@@ -104,7 +110,8 @@ jobs:
             $priorUnitStep = $priorJobs.jobs | ForEach-Object { $_.steps } | Where-Object { $_.name -eq 'Compile app and run module unit tests' -and $_.conclusion -eq 'success' } | Select-Object -First 1
             if ($priorRun.conclusion -in @('success','failure') -and $priorUnitStep) {
               $moduleTestPaths = @('app/src/main','app/src/test','core/src/main','core/src/test','magnet/src/main','magnet/src/test','live/src/main','live/src/test','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml')
-              $moduleSourceChanges = @(git diff --name-only $priorRun.head_sha $env:GITHUB_SHA -- $moduleTestPaths)
+              $priorChangedPaths = @(Get-GitHubChangedPaths $priorRun.head_sha $env:GITHUB_SHA)
+              $moduleSourceChanges = @($priorChangedPaths | Where-Object { $_ -in $moduleTestPaths })
               $moduleTestsReusable = $moduleSourceChanges.Count -eq 0
             }
           }
@@ -182,7 +189,8 @@ jobs:
               $passedTestSummary = [regex]::Match($priorLog, 'OK \((\d+) tests\)')
               if (-not $passedTestSummary.Success -or [int]$passedTestSummary.Groups[1].Value -lt 1) { throw 'The selected prior run has no complete passing player-control group.' }
               $controlSourcePaths = @('core/src/main/java/com/omniplayer/core/media','magnet/src/main/java/com/omniplayer/magnet/player','app/src/androidTest/java/com/omniplayer/FullscreenPlaybackControlsTest.kt','app/src/androidTest/java/com/omniplayer/FullscreenPlaybackGestureTest.kt')
-              $controlSourceChanges = @(git diff --name-only $priorHeadSha $env:GITHUB_SHA -- $controlSourcePaths)
+              $controlChangedPaths = @(Get-GitHubChangedPaths $priorHeadSha $env:GITHUB_SHA)
+              $controlSourceChanges = @($controlChangedPaths | Where-Object { $_ -in $controlSourcePaths })
               if ($controlSourceChanges.Count -gt 0) { throw "Cannot reuse player-control tests; changed fingerprints: $($controlSourceChanges -join ', ')." }
               $reuseControls = $true
             }
