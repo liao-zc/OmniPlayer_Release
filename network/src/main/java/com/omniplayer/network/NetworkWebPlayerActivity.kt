@@ -32,6 +32,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
     private lateinit var diagnostic: TextView
+    @Volatile internal var accessRestrictionReason: String = ""
+        private set
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scanRunnable = object : Runnable {
@@ -206,6 +208,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }, 8000L)
     }
 
+    private fun reportAccessRestriction(reason: String) {
+        accessRestrictionReason = reason
+        if (::status.isInitialized) status.text = reason
+        Log.i(TAG, "access-restricted")
+        showDiagnostic(reason)
+    }
+
     private fun sameProviderHost(pageUrl: String, selectedEpisodeUrl: String): Boolean = runCatching {
         val pageHost = java.net.URI(pageUrl).host?.lowercase()?.removePrefix("www.")
         val selectedHost = java.net.URI(selectedEpisodeUrl).host?.lowercase()?.removePrefix("www.")
@@ -231,8 +240,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fun onAccessRestricted(reason: String) {
             runOnUiThread {
                 if (resolvedMediaUrl == null && !isFinishing) {
-                    status.text = reason.take(120)
-                    showDiagnostic(reason.take(240))
+                    reportAccessRestriction(reason.take(240))
                 }
             }
         }
@@ -319,6 +327,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
               try {
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 var loginRequired=false;
+                var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
+                if(/[\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|playback restricted|content unavailable in your region]/i.test(pageText)){
+                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u89c6\u9891\u88ab\u89c6\u9891\u7f51\u7ad9\u9650\u5236\u64ad\u653e');
+                  return;
+                }
                 dialogs.forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
                   var requiresLogin=/登录后观看|登录后继续|请先登录|需要登录|会员专享|vip only|sign in to watch|log in to watch|login required/i.test(dialogText);

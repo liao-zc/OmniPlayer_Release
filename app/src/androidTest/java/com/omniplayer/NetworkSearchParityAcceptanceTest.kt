@@ -193,11 +193,16 @@ class NetworkSearchParityAcceptanceTest {
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
+        val observedWebPlayer = java.util.concurrent.atomic.AtomicReference<NetworkWebPlayerActivity?>()
+        val accessRestriction = java.util.concurrent.atomic.AtomicReference("")
         fun onMain(action: () -> Unit) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
             else instrumentation.runOnMainSync(action)
         }
         val lifecycle = ActivityLifecycleCallback { activity, stage ->
+            if (activity is NetworkWebPlayerActivity && stage == Stage.RESUMED) {
+                observedWebPlayer.compareAndSet(null, activity)
+            }
             if (activity is NetworkPlayerActivity && stage == Stage.RESUMED && observedPlayer.compareAndSet(null, activity)) {
                 onMain {
                     val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
@@ -251,14 +256,24 @@ class NetworkSearchParityAcceptanceTest {
                 null -> error("Missing playback route")
             }
             val deadline = System.currentTimeMillis() + 20_000
-            while (System.currentTimeMillis() < deadline && !playbackFailed.get() && (!firstFrame.get() || position.get() < 500L)) {
+            while (System.currentTimeMillis() < deadline && !playbackFailed.get() && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
+                observedWebPlayer.get()?.let { activity ->
+                    onMain {
+                        val field = NetworkWebPlayerActivity::class.java.getDeclaredField("accessRestrictionReason").apply { isAccessible = true }
+                        accessRestriction.set(field.get(activity) as? String ?: "")
+                    }
+                }
                 observedPlayer.get()?.let { activity ->
                     onMain {
                         val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                         position.set((field.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
                     }
                 }
+            }
+            if (accessRestriction.get().isNotBlank()) {
+                assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", accessRestriction.get().contains("限制播放"))
+                return
             }
             val playbackState = java.util.concurrent.atomic.AtomicReference("")
             observedPlayer.get()?.let { activity ->
