@@ -105,7 +105,7 @@ class NetworkSearchParityAcceptanceTest {
                             NetworkCatalog.isOfficialSitePage(site, it.pageUrl)
                         }
                         val groupedEpisodeRows = if (site.id == "bilibili") detail.episodes.filter {
-                            Regex("(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}").containsMatchIn(it.title)
+                            NetworkCatalog.isGroupedEpisodeLabel(it.title)
                         } else emptyList()
                         val claimedCount = Regex("(?:全|共)\\s*(\\d{1,3})\\s*(?:集|期)")
                             .find("${candidate.title} ${candidate.description}")?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
