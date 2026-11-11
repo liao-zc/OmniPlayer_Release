@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang=zh-CN><head><meta charset=utf-8><meta name=viewport content=width=device-width,initial-scale=1><title>OmniPlayer 0.5.25 功能点检报告</title></head><body>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.25 功能点检报告</title></head><body>
 <h1>OmniPlayer 0.5.25 功能点检报告</h1>
-<table border=1><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
+<table border="1"><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
 <tr><td>需求与 CI 对应</td><td>通过</td><td>200 项需求、661 个原子测试点、21 个模块工作表；新增 N64 / CI-171 逐集实播验收。</td></tr>
 <tr><td>代码可读性与模块边界</td><td>通过</td><td>架构 smoke check、共享组件边界、UTF-8 和 HTML 链接检查通过；修复 Android instrumentation 仅对 App 模块运行的任务路由。</td></tr>
 <tr><td>本地 Android instrumentation</td><td>通过</td><td>Android 15 模拟器完成 81 项；0 项失败，2 项依赖外部资源的既有用例按本地离线配置跳过。</td></tr>
@@ -10,5 +10,5 @@
 <tr><td>Bilibili 真实逐集媒体解析与内置播放</td><td>通过</td><td>GitHub Actions 运行 42933566970 完成真实站点逐集验收：公开集数逐一核对官方页面、解析为独立媒体地址，并由 App 内置播放器渲染首帧且播放进度超过 1 秒；VIP 集核对入口及限制标记。</td></tr>
 <tr><td>GitHub 主仓同步与双仓 Release</td><td>进行中</td><td>逐集验收通过；正在同步最终报告与代码树，之后向 OmniPlayer 和 OmniPlayer_Release 发布同版本 APK、SHA-256 与中文说明。</td></tr>
 </tbody></table>
-<p><a href=requirements-checklist.html>需求与 CI 清单</a> | <a href=delivery-rules.html>发布规则</a></p>
+<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">发布规则</a></p>
 </body></html>
