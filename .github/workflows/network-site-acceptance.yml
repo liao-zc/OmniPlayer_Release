@@ -94,7 +94,7 @@ jobs:
           $adapterRuns = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-adapters.yml/runs?per_page=50" | ConvertFrom-Json
           $adapterSourcePaths = @('network','app/src/main','app/build.gradle.kts','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml','.github/workflows/network-adapters.yml','scripts/check_repository.py','scripts/verify_network_provider_architecture.py','scripts/verify_network_feature.py','scripts/verify_requirements_workbook.py')
           foreach ($candidateRun in ($adapterRuns.workflow_runs | Where-Object { $_.conclusion -eq 'success' })) {
-            $adapterSourceChanges = @(git -C $source diff --name-only $candidateRun.head_sha $env:GITHUB_SHA -- $adapterSourcePaths)
+            $adapterSourceChanges = @(git diff --name-only $candidateRun.head_sha $env:GITHUB_SHA -- $adapterSourcePaths)
             if ($adapterSourceChanges.Count -eq 0) { $adapterPass = $candidateRun; break }
           }
           $priorUnitRunId = '${{ inputs.reuse_verified_module_tests_from_run }}'
@@ -104,7 +104,7 @@ jobs:
             $priorUnitStep = $priorJobs.jobs | ForEach-Object { $_.steps } | Where-Object { $_.name -eq 'Compile app and run module unit tests' -and $_.conclusion -eq 'success' } | Select-Object -First 1
             if ($priorRun.conclusion -in @('success','failure') -and $priorUnitStep) {
               $moduleTestPaths = @('app/src/main','app/src/test','core/src/main','core/src/test','magnet/src/main','magnet/src/test','live/src/main','live/src/test','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml')
-              $moduleSourceChanges = @(git -C $source diff --name-only $priorRun.head_sha $env:GITHUB_SHA -- $moduleTestPaths)
+              $moduleSourceChanges = @(git diff --name-only $priorRun.head_sha $env:GITHUB_SHA -- $moduleTestPaths)
               $moduleTestsReusable = $moduleSourceChanges.Count -eq 0
             }
           }
