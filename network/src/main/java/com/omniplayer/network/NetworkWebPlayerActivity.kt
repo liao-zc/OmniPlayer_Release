@@ -216,7 +216,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onCandidates(json: String) {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
-            if (!payload.optBoolean("playing")) return
+            if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return
             val urls = NetworkMediaCandidates.select(
                 payload.optString("activeVideo").takeIf(String::isNotBlank),
@@ -354,7 +354,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
-                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({playing:true,activeVideo:activeVideo,resources:urls}));
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:!!activeVideo,activeVideo:activeVideo,resources:urls}));
               } catch(e) {}
             })();
         """

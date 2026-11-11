@@ -41,8 +41,8 @@ checks = {
         all(token in requirements for token in ("'N64'", "'CI-171'", "everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia")),
     "network player system-bar insets have a dedicated CI case":
         all(token in requirements for token in ("'N63'", "'CI-170'", "WindowInsets.systemBars")),
-    "web player only submits resources while the selected page video is actively rendering":
-        "!v.paused && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0" in web_player and 'payload.optBoolean("playing")' in web_player,
+    "web player scans media only while a visible video belongs to the selected provider page":
+        "var rect=v.getBoundingClientRect(),style=getComputedStyle(v)" in web_player and "activeVideo=v.currentSrc || v.src || ''" in web_player and "if(!activeVideo) return" in web_player and 'payload.optBoolean("selectedPageVideo")' in web_player,
     "native handoff rejects provider pages, blob URLs, and standalone transport segments":
         "NetworkMediaCandidates.isPublicMedia(mediaUrl)" in web_player and "extension in manifestExtensions || extension in progressiveExtensions" in media_candidates,
     "native handoff prioritizes active source and complete manifests over incidental resources":
