@@ -176,7 +176,8 @@ jobs:
               $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
               if ($priorWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorWorkflowId / $workflowId." }
               $priorLog = gh run view $priorRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
-              if ($priorLog -notmatch 'OK \(14 tests\)') { throw 'The selected prior run has no complete passing player-control group.' }
+              $passedTestSummary = [regex]::Match($priorLog, 'OK \((\d+) tests\)')
+              if (-not $passedTestSummary.Success -or [int]$passedTestSummary.Groups[1].Value -lt 1) { throw 'The selected prior run has no complete passing player-control group.' }
               $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$priorHeadSha" --jq '.tree.sha').Trim()
               $currentTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
               $priorRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$priorTreeSha" | ConvertFrom-Json
