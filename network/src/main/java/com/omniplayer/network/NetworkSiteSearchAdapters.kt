@@ -499,9 +499,14 @@ internal object NetworkSiteSearchAdapters {
 
         // The detail API is identity scoped to the selected cid. Keep search rows
         // only as a fallback for official episode cards that the detail response omits.
-        return (detailEpisodes + video.episodes)
+        val merged = (detailEpisodes + video.episodes)
             .distinctBy { it.pageUrl.substringBefore('?') }
             .sortedWith(compareBy<NetworkEpisode> { episodeNumber(it.title) ?: Int.MAX_VALUE }.thenBy { it.title })
+        android.util.Log.i(
+            "NetworkEpisodeTencent",
+            "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} merged=${merged.size} declared=${video.episodeCount}"
+        )
+        return merged
     }
 
     internal fun parseTencentDetailEpisodes(payload: JSONObject, expectedCollectionId: String): List<NetworkEpisode> {
