@@ -348,15 +348,18 @@ internal object NetworkSiteSearchAdapters {
                         .ifBlank { firstText(media, "season_id", "seasonId", "media_id", "mediaId", "ssid") }
                     // Bilibili media_bangumi search cards commonly expose goto_url rather than
                     // arcurl/url. Keep a canonical public detail URL if only an ID is returned.
-                    val target = https(firstText(item, "arcurl", "url", "goto_url", "share_url")
+                    val resultType = group.optString("result_type")
+                    val resultUrl = https(firstText(item, "arcurl", "url", "goto_url", "share_url")
                         .ifBlank { firstText(media, "arcurl", "url", "link", "goto_url", "share_url") })
-                        .ifBlank {
-                            when {
-                                seasonId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ss$seasonId"
-                                bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid"
-                                else -> ""
-                            }
-                        }
+                    // A regular multi-part video may also carry an unrelated season id.
+                    // The result type must decide which official detail route owns it.
+                    val target = when {
+                        resultType == "video" && bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid"
+                        resultUrl.isNotBlank() -> resultUrl
+                        seasonId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ss$seasonId"
+                        bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid"
+                        else -> ""
+                    }
                     if (title.isBlank() || !target.startsWith("https://")) continue
                     val id = bvid.ifBlank { seasonId }.ifBlank { target.substringAfterLast('/') }
                     val posterRaw = firstText(item, "pic", "cover").ifBlank { firstText(media, "pic", "cover") }
@@ -368,13 +371,13 @@ internal object NetworkSiteSearchAdapters {
                         .firstOrNull { it > 0 }
                         ?: sequenceOf(item, media).filterNotNull()
                             .map { source -> "${firstText(source, "index_show", "feature", "desc", "description")} $title" }
-                            .mapNotNull { Regex("(?:共\\s*)?(\\d{1,3})\\s*(?:集|话|話)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
+                            .mapNotNull { Regex("(\\d{1,3})\\s*(?:集|话|話|期)").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
                             .firstOrNull { it > 0 }
                         ?: 0
                     add(NetworkVideo(
                         "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
                         episodeCount = maxOf(declaredCount, episodes.size), siteId = "bilibili", episodes = episodes,
-                        episodeCollectionId = seasonId
+                        episodeCollectionId = seasonId.takeIf { resultType != "video" }.orEmpty()
                     ))
                 }
             }

@@ -161,7 +161,7 @@ class NetworkSearchParityAcceptanceTest {
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =
-        listOf("纯声音", "听剧", "有声", "广播剧", "音频", "电台").any(video.title::contains)
+        listOf("纯音频", "纯声音", "听剧", "有声", "广播剧", "音频", "电台").any(video.title::contains)
 
 
     private fun safeDiagnostic(message: String): String = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)

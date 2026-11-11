@@ -6,6 +6,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
 
+/** Infer adaptive-stream MIME from the path, even when a signed URL has a query string. */
+internal fun networkMediaMimeType(url: String): String? {
+    val path = runCatching { URI(url).path.orEmpty() }.getOrDefault("").lowercase()
+    return when {
+        path.endsWith(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+        path.endsWith(".mpd") -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+        else -> null
+    }
+}
+
 sealed interface ResolvedMedia {
     data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
     data class WebPage(val url: String) : ResolvedMedia

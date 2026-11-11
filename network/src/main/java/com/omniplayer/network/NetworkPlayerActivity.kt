@@ -53,6 +53,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URL
 
+private fun buildNetworkMediaItem(uri: Uri, sourceUrl: String): MediaItem =
+    MediaItem.Builder().setUri(uri).apply {
+        networkMediaMimeType(sourceUrl)?.let(::setMimeType)
+    }.build()
+
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
@@ -88,10 +93,17 @@ class NetworkPlayerActivity : ComponentActivity() {
                     .getOrNull()?.let { origin -> put("Origin", origin) }
             }
         }
-        val dataSource = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(DefaultDataSource.Factory(this, dataSource))).build()
+        val requestHeaders = headers.toMutableMap()
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(requestHeaders)
+        val player = ExoPlayer.Builder(this).setMediaSourceFactory(
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                DefaultDataSource.Factory(this, httpDataSourceFactory)
+            )
+        ).build()
         exoPlayer = player
-        player.setMediaItem(MediaItem.fromUri(uri))
+        player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))
         player.prepare()
         com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
         player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
@@ -159,7 +171,15 @@ class NetworkPlayerActivity : ComponentActivity() {
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
                                 val episodeTitle = "$title - ${episode.title}"
-                                player.setMediaItem(MediaItem.fromUri(media))
+                                val mediaHeaders = resolved.headers
+                                requestHeaders.putAll(mediaHeaders)
+                                runCatching {
+                                    val origin = URL(episode.pageUrl).let { "${it.protocol}://${it.host}" }
+                                    requestHeaders["Origin"] = origin
+                                }
+                                // Keep provider request context tied to the selected episode.
+                                httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                                player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))
                                 player.prepare()
                                 player.playWhenReady = true
                                 currentEpisodeId = episode.id

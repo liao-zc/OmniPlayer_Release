@@ -8,6 +8,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun adaptiveMediaTypeIsDetectedFromSignedUrlPath() {
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_M3U8, networkMediaMimeType("https://cdn.example/master.m3u8?token=hidden"))
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_MPD, networkMediaMimeType("https://cdn.example/manifest.mpd?token=hidden"))
+        assertEquals(null, networkMediaMimeType("https://cdn.example/movie.mp4?token=hidden"))
+    }
+
+    @Test fun bilibiliUgcSearchResultKeepsItsVideoRouteEvenWhenItHasSeasonMetadata() {
+        val item = org.json.JSONObject()
+            .put("title", "少年包青天 全40集")
+            .put("bvid", "BV1Test")
+            .put("season_id", "998877")
+            .put("index_show", "全40集")
+        val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "video").put("data", org.json.JSONArray().put(item))
+        )))
+
+        val result = NetworkSiteSearchAdapters.parseBilibili(payload).single()
+
+        assertEquals("https://www.bilibili.com/video/BV1Test", result.url)
+        assertEquals(40, result.episodeCount)
+        assertEquals("", result.episodeCollectionId)
+    }
+
     private val site = NetworkSite("fixture", "Fixture", "https://video.example/", "https://video.example/search?q={query}")
 
     @Test fun youkuSearchHtmlFallbackKeepsOnlyOfficialYoukuResultLinks() {
