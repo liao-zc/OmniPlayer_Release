@@ -89,11 +89,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Public media routing check failed.' }
           python scripts/verify_network_ci_contract.py
           if ($LASTEXITCODE -ne 0) { throw 'Network CI contract check failed.' }
-          function Get-GitHubChangedPaths([string]$baseCommit, [string]$headCommit) {
-            $comparison = gh api "repos/$env:GITHUB_REPOSITORY/compare/$baseCommit...$headCommit" | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or -not $comparison.status) { throw "GitHub could not compare source fingerprints $baseCommit and $headCommit." }
-            return @($comparison.files | ForEach-Object filename)
-          }
+          . scripts/github_fingerprints.ps1
           $moduleTestsReusable = $false
           $adapterPass = $null
           $adapterRuns = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-adapters.yml/runs?per_page=50" | ConvertFrom-Json
@@ -175,6 +171,7 @@ jobs:
               'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
             )
             $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
+            . scripts/github_fingerprints.ps1
             Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
             New-Item -ItemType File -Path $resultFile -Force | Out-Null
             foreach ($testClasses in $testGroups) {

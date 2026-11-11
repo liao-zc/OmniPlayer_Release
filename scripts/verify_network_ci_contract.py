@@ -11,6 +11,7 @@ ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt
 web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
 search_test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 gradle_properties = read("gradle.properties")
+fingerprint_helper = read("scripts/github_fingerprints.ps1")
 
 checks = {
     "remote GitHub Actions verifies and seeds the exact source tree without relying on Git HTTPS": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "Seed the exact remote source tree" in workflow and "gh api \"repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA\"" in workflow and "git clone --shared --branch omni-sync-main" in workflow and "adb shell am instrument -w -r" in workflow,
@@ -22,7 +23,7 @@ checks = {
     "hosted run includes five-site, selected-episode playback and shared player controls": all(name in workflow for name in ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest")),
     "instrumentation installs both APKs, isolates suites, and uses the repository's verified Gradle heap": "app-debug-androidTest.apk" in workflow and workflow.count("Android acceptance group passed:") >= 1 and "adb logcat -d" in workflow and '"$env:GRADLE_EXE" --stop' in workflow and "-memory 1280" in workflow and "org.gradle.jvmargs=-Xmx1024m" in gradle_properties and "-Xmx512m" not in workflow and "Write-Output $_" in workflow and "Expected 4 passing Android acceptance groups" in workflow,
     "unchanged module and player-control tests are reused using feature-source fingerprints": all(token in workflow for token in ("reuse_verified_module_tests_from_run", "adapterSourcePaths", "adapterSourceChanges.Count -eq 0", "acceptance-module-tests-reusable.txt", "assembleDebugAndroidTest", "moduleTestPaths", "moduleSourceChanges.Count -eq 0", "controlSourcePaths", "controlSourceChanges.Count -gt 0")),
-    "fingerprint comparisons use GitHub object metadata for API-created commits": "function Get-GitHubChangedPaths" in workflow and workflow.count("Get-GitHubChangedPaths $") == 3,
+    "fingerprint comparisons use GitHub object metadata for API-created commits": "scripts/github_fingerprints.ps1" in workflow and workflow.count(". scripts/github_fingerprints.ps1") == 2 and "repos/$env:GITHUB_REPOSITORY/compare/$BaseCommit...$HeadCommit" in fingerprint_helper,
     "live-site emulator networking uses the checked-in CONNECT proxy": "scripts/search_test_proxy.py" in workflow and "adb reverse tcp:18888 tcp:18888" in workflow and "-e networkProxyPort 18888" in workflow,
     "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
     "site-query acceptance verifies search, detail, complete episodes and in-app playback": "testSites.size * testQueries.size * 3" in search_test and "assertBuiltInPlayback" in search_test and "onRenderedFirstFrame" in search_test,
