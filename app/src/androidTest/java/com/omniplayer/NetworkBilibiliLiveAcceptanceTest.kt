@@ -64,9 +64,12 @@ class NetworkBilibiliLiveAcceptanceTest {
         assertEquals("Episode identity keys must be unique", episodes.size, episodes.map { it.id }.distinct().size)
 
         val numberedEpisodes = episodes.mapNotNull { episode ->
-            val match = Regex("(?:\\u7b2c\\s*)?(\\d{1,3})\\s*(?:\\u96c6|\\u671f|\\u8bdd)|episode\\s*(\\d{1,3})", RegexOption.IGNORE_CASE)
-                .find(episode.title) ?: return@mapNotNull null
-            match.groupValues[1].ifBlank { match.groupValues[2] }.toIntOrNull()?.let { it to episode }
+            val number = episode.title.trim().toIntOrNull() ?: run {
+                val match = Regex("(?:\\u7b2c\\s*)?(\\d{1,3})\\s*(?:\\u96c6|\\u671f|\\u8bdd)|episode\\s*(\\d{1,3})", RegexOption.IGNORE_CASE)
+                    .find(episode.title) ?: return@mapNotNull null
+                match.groupValues[1].ifBlank { match.groupValues[2] }.toIntOrNull()
+            }
+            number?.let { it to episode }
         }.groupBy({ it.first }, { it.second })
         for (number in 1..40) {
             val matches = numberedEpisodes[number].orEmpty()
