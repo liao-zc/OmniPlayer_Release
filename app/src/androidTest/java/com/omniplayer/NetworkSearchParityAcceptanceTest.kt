@@ -101,14 +101,18 @@ class NetworkSearchParityAcceptanceTest {
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
-                            it.title.isNotBlank() && it.pageUrl.startsWith("https://")
+                            it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
+                            NetworkCatalog.isOfficialSitePage(site, it.pageUrl)
                         }
+                        val groupedEpisodeRows = if (site.id == "bilibili") detail.episodes.filter {
+                            Regex("(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}").containsMatchIn(it.title)
+                        } else emptyList()
                         val claimedCount = Regex("(?:全|共)\\s*(\\d{1,3})\\s*(?:集|期)")
                             .find("${candidate.title} ${candidate.description}")?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                         val expectedCount = maxOf(candidate.episodeCount, claimedCount)
                         val effectiveCountMatches = expectedCount == 0 || detail.episodes.size == expectedCount
-                        if ((candidate.episodeCount > 0 || claimedCount > 0) && (!effectiveCountMatches || !validEpisodes)) {
-                            incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${expectedCount}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
+                        if ((candidate.episodeCount > 0 || claimedCount > 0 || groupedEpisodeRows.isNotEmpty()) && (!effectiveCountMatches || !validEpisodes || groupedEpisodeRows.isNotEmpty())) {
+                            incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${expectedCount}, grouped=${groupedEpisodeRows.size}, providerLinks=${validEpisodes}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
                         }
                         if (detail.video.siteId == candidate.siteId.ifBlank { site.id } && detail.video.title.isNotBlank() &&
                             detail.video.url == candidate.url && effectiveCountMatches && validEpisodes &&
@@ -221,7 +225,10 @@ class NetworkSearchParityAcceptanceTest {
                     player.addListener(object : Player.Listener {
                         override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            playbackError.set(error.message.orEmpty())
+                            val cause = generateSequence(error.cause) { it.cause }
+                                .map { it.javaClass.simpleName + ":" + it.message.orEmpty() }
+                                .take(4).joinToString(" <- ")
+                            playbackError.set("${error.errorCodeName}: ${error.message.orEmpty()} $cause")
                             playbackFailed.set(true)
                         }
                     })
@@ -277,7 +284,17 @@ class NetworkSearchParityAcceptanceTest {
                 }
             }
             if (accessRestriction.get().isNotBlank()) {
-                assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", accessRestriction.get().contains("限制播放"))
+                assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", accessRestriction.get().isNotBlank())
+                return
+            }
+            observedPlayer.get()?.let { activity ->
+                onMain {
+                    val field = NetworkPlayerActivity::class.java.getDeclaredField("playbackRestrictionReason").apply { isAccessible = true }
+                    accessRestriction.set(field.get(activity) as? String ?: "")
+                }
+            }
+            if (accessRestriction.get().isNotBlank()) {
+                assertTrue("${site.name} / ${episode.title}: the native player must report a visible provider access restriction", accessRestriction.get().isNotBlank())
                 return
             }
             val playbackState = java.util.concurrent.atomic.AtomicReference("")

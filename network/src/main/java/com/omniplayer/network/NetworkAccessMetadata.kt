@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import org.json.JSONObject
+import org.jsoup.nodes.Document
 
 /** Shared access-label parsing for provider search and episode payloads. */
 internal object NetworkAccessMetadata {
@@ -17,6 +18,26 @@ internal object NetworkAccessMetadata {
         if (vipTerms.any(normalized::contains)) return true
         if (freeTerms.any(normalized::contains)) return false
         return false
+    }
+
+    /** Recognizes explicit provider gates without treating a generic VIP badge as a denial. */
+    fun restriction(document: Document): String {
+        val gateText = document.select(
+            "[role=dialog], [aria-modal=true], [class*=vip], [class*=pay], [class*=login], [class*=trial], [class*=restrict], [class*=copyright]"
+        ).asSequence().map { element ->
+            listOf(element.text(), element.attr("aria-label"), element.attr("title")).joinToString(" ")
+        }.joinToString(" ").lowercase()
+        val membershipGate = listOf(
+            "登录后观看", "登录后继续", "请先登录", "需要登录", "登录即可观看", "会员专享",
+            "vip专享", "vip会员观看", "开通会员观看", "开通vip观看", "付费观看", "会员抢先看"
+        ).any(gateText::contains)
+        if (membershipGate) return "该内容需要登录或会员权限，无法获取公开播放地址"
+        val rightsGate = listOf(
+            "版权原因无法播放", "因版权无法播放", "播放受限", "已限制播放", "内容不可在当前地区播放",
+            "地区限制", "content unavailable in your region", "playback restricted"
+        ).any(gateText::contains)
+        if (rightsGate) return "该内容受到视频站点版权或地区限制，无法获取公开播放地址"
+        return ""
     }
 
     fun requiresVip(value: JSONObject): Boolean {

@@ -40,6 +40,7 @@ import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -61,6 +62,8 @@ private fun buildNetworkMediaItem(uri: Uri, sourceUrl: String): MediaItem =
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
+    @Volatile internal var playbackRestrictionReason: String = ""
+        private set
     private var trackedMediaUrl: String = ""
     private var fullScreen = false
     private var floating by mutableStateOf(false)
@@ -103,6 +106,12 @@ class NetworkPlayerActivity : ComponentActivity() {
             )
         ).build()
         exoPlayer = player
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val restriction = classifyPublicAccessFailure(error)
+                if (restriction.isNotBlank()) playbackRestrictionReason = restriction
+            }
+        })
         player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))
         player.prepare()
         com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
@@ -134,8 +143,24 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 var vipPrompt by remember { mutableStateOf(false) }
                 var vipPromptIsVip by remember { mutableStateOf(false) }
+                var playbackGateMessage by remember { mutableStateOf("") }
                 var switchError by remember { mutableStateOf("") }
                 var episodeSwitching by remember { mutableStateOf(false) }
+                DisposableEffect(player) {
+                    val listener = object : Player.Listener {
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            val restriction = classifyPublicAccessFailure(error)
+                            if (restriction.isNotBlank()) {
+                                playbackRestrictionReason = restriction
+                                playbackGateMessage = restriction
+                                vipPromptIsVip = restriction.contains("会员")
+                                vipPrompt = true
+                            }
+                        }
+                    }
+                    player.addListener(listener)
+                    onDispose { player.removeListener(listener) }
+                }
                 val playerScope = rememberCoroutineScope()
                 fun selectEpisode(episode: NetworkEpisode) {
                     if (episode.id == currentEpisodeId || episodeSwitching) return
@@ -390,8 +415,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                     onDismissRequest = { vipPrompt = false },
                     title = { Text(if (vipPromptIsVip) "需要会员" else "暂时无法内置播放") },
                     text = {
-                        Text(if (vipPromptIsVip) "该剧集需要视频网站会员权限，当前不能通过内置播放器播放。"
-                        else "站点未公开提供可供内置播放器使用的媒体地址，暂时无法播放。")
+                        Text(playbackGateMessage.ifBlank {
+                            if (vipPromptIsVip) "该剧集需要视频网站会员权限，当前不能通过内置播放器播放。"
+                            else "站点未公开提供可供内置播放器使用的媒体地址，暂时无法播放。"
+                        })
                     },
                     confirmButton = { TextButton(onClick = { vipPrompt = false }) { Text("知道了") } }
                 )
@@ -468,6 +495,22 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_SITE_ID = "network-media-site-id"
         const val EXTRA_EPISODES = "network-media-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"
+    }
+
+    private fun classifyPublicAccessFailure(error: androidx.media3.common.PlaybackException): String {
+        val responseCode = generateSequence(error.cause) { it.cause }
+            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+        if (responseCode == 401 || responseCode == 403) {
+            return "视频站点拒绝了公开播放请求（HTTP $responseCode），该内容可能需要登录、会员或站点授权。"
+        }
+        return when (error.errorCode) {
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
+                "视频站点要求 DRM 授权，当前无法通过公开媒体地址播放。"
+            else -> ""
+        }
     }
 }
 

@@ -17,6 +17,18 @@ class NetworkCatalogTest {
         assertEquals("少年包青天", NetworkCatalog.extractSearchQuery("https://example.test/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9"))
     }
 
+    @Test fun providerMembershipGateIsRecognizedWithoutTreatingGenericVipCopyAsABlock() {
+        val membership = Jsoup.parse("<div class='vip-dialog'>会员专享，登录后观看</div>")
+        val promotional = Jsoup.parse("<footer>开通VIP享受更多服务</footer>")
+        assertTrue(NetworkAccessMetadata.restriction(membership).contains("会员权限"))
+        assertEquals("", NetworkAccessMetadata.restriction(promotional))
+    }
+
+    @Test fun explicitProviderPlaybackRestrictionIsReported() {
+        val page = Jsoup.parse("<div class='play-restrict'>该内容不可在当前地区播放</div>")
+        assertTrue(NetworkAccessMetadata.restriction(page).contains("地区限制"))
+    }
+
     @Test fun adaptiveMediaTypeIsDetectedFromSignedUrlPath() {
         assertEquals(androidx.media3.common.MimeTypes.APPLICATION_M3U8, networkMediaMimeType("https://cdn.example/master.m3u8?token=hidden"))
         assertEquals(androidx.media3.common.MimeTypes.APPLICATION_MPD, networkMediaMimeType("https://cdn.example/manifest.mpd?token=hidden"))
@@ -576,6 +588,23 @@ class NetworkCatalogTest {
         assertTrue(expanded.all { it.title.isNotBlank() && it.pageUrl.contains("?p=") })
     }
 
+    @Test fun bilibiliGroupedRangeExpandsAlongsideAlreadyIndividualEpisodes() {
+        val rows = listOf(
+            NetworkEpisode("range", "少年包青天 1-2", "https://www.bilibili.com/video/BVrange00001"),
+            NetworkEpisode("e3", "第3集", "https://www.bilibili.com/bangumi/play/ep103"),
+            NetworkEpisode("e4", "第4集", "https://www.bilibili.com/bangumi/play/ep104"),
+            NetworkEpisode("e5", "第5集", "https://www.bilibili.com/bangumi/play/ep105")
+        )
+        val expanded = NetworkSiteSearchAdapters.expandBilibiliEpisodeRanges(rows, 5) {
+            val pages = org.json.JSONArray().put(org.json.JSONObject().put("page", 1).put("part", "P1"))
+                .put(org.json.JSONObject().put("page", 2).put("part", "P2"))
+            org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject().put("bvid", "BVrange00001").put("pages", pages))
+        }
+        assertEquals(5, expanded.size)
+        assertEquals((1..5).toList(), expanded.mapNotNull { NetworkSiteSearchAdapters.episodeNumber(it.title) }.sorted())
+        assertEquals(5, expanded.map { it.pageUrl }.distinct().size)
+    }
+
     @Test fun bilibiliGroupedRangesRemainGroupedWhenOfficialPagesDoNotMatchRange() {
         val groups = listOf(
             NetworkEpisode("range-1", "少年包青天 1-5", "https://www.bilibili.com/video/BVrange00001"),
@@ -856,6 +885,19 @@ class NetworkCatalogTest {
 
         assertEquals(listOf("第1期", "Episode 2"), episodes.map { it.title })
         assertTrue(episodes.all { it.pageUrl.contains("Xshowa-") })
+    }
+
+    @Test fun youkuPageFallbackCompletesTheDeclaredCollectionWithoutAppendingDuplicateRows() {
+        val hydration = listOf(
+            NetworkEpisode("youku:1", "第1期", "https://v.youku.com/v_show/id_Xepisode1.html")
+        )
+        val page = listOf(
+            NetworkEpisode("youku:1", "第1期", "https://v.youku.com/v_show/id_Xepisode1.html"),
+            NetworkEpisode("youku:2", "第2期", "https://v.youku.com/v_show/id_Xepisode2.html")
+        )
+        val episodes = NetworkSiteSearchAdapters.mergeYoukuEpisodeLists(hydration, page, expectedCount = 2)
+        assertEquals(2, episodes.size)
+        assertEquals(listOf("第1期", "第2期"), episodes.map { it.title })
     }
 
     @Test fun bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows() {

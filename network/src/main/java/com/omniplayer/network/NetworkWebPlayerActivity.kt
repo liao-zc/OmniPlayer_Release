@@ -328,8 +328,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 var loginRequired=false;
                 var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
-                if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|playback restricted|content unavailable in your region)/i.test(pageText)){
+                if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|\u5185\u5bb9\u4e0d\u53ef\u5728\u5f53\u524d\u5730\u533a\u64ad\u653e|playback restricted|content unavailable in your region)/i.test(pageText)){
                   if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u89c6\u9891\u88ab\u89c6\u9891\u7f51\u7ad9\u9650\u5236\u64ad\u653e');
+                  return;
+                }
+                if(/(?:\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u5f00\u901a(?:vip|\u4f1a\u5458).{0,8}(?:\u89c2\u770b|\u64ad\u653e|\u89e3\u9501)|\u4ed8\u8d39\u89c2\u770b|vip only|sign in to watch|log in to watch|login required)/i.test(pageText)){
+                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
                   return;
                 }
                 dialogs.forEach(function(dialog){
@@ -378,6 +382,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
               try {
                 var closeLabels=/^(close|dismiss|skip|later|maybe later|not now|no thanks|continue without login|\u5173\u95ed|\u53d6\u6d88|\u7a0d\u540e|\u8df3\u8fc7)$/i;
                 var loginRequired=false;
+                var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
+                if(/(?:\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u5f00\u901a(?:vip|\u4f1a\u5458).{0,8}(?:\u89c2\u770b|\u64ad\u653e|\u89e3\u9501)|\u4ed8\u8d39\u89c2\u770b|vip only|sign in to watch|log in to watch|login required)/i.test(pageText)){
+                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
+                  return;
+                }
                 document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"]').forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
                   if(/\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip only|sign in to watch|log in to watch|login required/i.test(dialogText)){

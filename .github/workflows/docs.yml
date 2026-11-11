@@ -1,5 +1,12 @@
 name: Check HTML documentation
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - 'README*'
+      - 'scripts/check_docs.py'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -326,6 +326,9 @@ object NetworkCatalog {
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
         if (isRestricted("", document.location())) return EpisodeMediaResolution()
+        NetworkAccessMetadata.restriction(document).takeIf(String::isNotBlank)?.let {
+            return EpisodeMediaResolution(accessRestriction = it)
+        }
         val embedded = extractPublicMedia(site, document)
         if (embedded.isNotBlank()) {
             return EpisodeMediaResolution(mediaUrl = embedded.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty())

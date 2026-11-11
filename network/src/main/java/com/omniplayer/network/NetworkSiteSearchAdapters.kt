@@ -64,10 +64,11 @@ internal object NetworkSiteSearchAdapters {
             for (index in 0 until items.length()) {
                 val common = items.optJSONObject(index)?.optJSONObject("commonData") ?: continue
                 val component = items.optJSONObject(index)
-                val showId = common.optString("showId")
+                val showId = firstText(common, "showId", "realShowId")
+                val videoId = firstText(common, "videoId", "video_id", "vid")
                 val title = firstText(common.optJSONObject("titleDTO"), "displayName", "title", "text", "name")
                     .ifBlank { firstText(common, "title", "showName", "name") }
-                if (title.isBlank() || showId.isBlank()) continue
+                if (title.isBlank() || (showId.isBlank() && videoId.isBlank())) continue
                 val poster = common.optJSONObject("posterDTO")?.optString("vThumbUrl").orEmpty()
                     .ifBlank { common.optString("sourceImg") }
                 val episodes = youkuEpisodes(component)
@@ -82,12 +83,17 @@ internal object NetworkSiteSearchAdapters {
                 // a browser URL. Resolve that ID through Youku's public show page.
                 val isYoukuOwned = common.optInt("isYouku", 0) == 1
                 val officialYoukuUrl = detailUrl ?: youkuEpisodes.firstOrNull()?.pageUrl
-                    ?: (if (isYoukuOwned && showId.isNotBlank()) "https://www.youku.com/show_page/id_$showId.html" else null)
+                    ?: when {
+                        isYoukuOwned && showId.isNotBlank() -> "https://www.youku.com/show_page/id_$showId.html"
+                        isYoukuOwned && videoId.isNotBlank() -> "https://v.youku.com/v_show/id_${videoId}.html"
+                        else -> null
+                    }
                     ?: continue
                 val vipOnly = common.optJSONObject("posterDTO")?.optJSONObject("iconCorner")
                     ?.optString("tagText").orEmpty().contains("VIP", ignoreCase = true)
                 val ownedEpisodes = if (vipOnly) youkuEpisodes.map { it.copy(vipRequired = true) } else youkuEpisodes
-                add(NetworkVideo("youku:$showId", clean(title), officialYoukuUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = ownedEpisodes, episodeCollectionId = common.optString("realShowId").ifBlank { showId }, vipRequired = vipOnly))
+                val id = showId.ifBlank { videoId }
+                add(NetworkVideo("youku:$id", clean(title), officialYoukuUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = ownedEpisodes, episodeCollectionId = common.optString("realShowId").ifBlank { showId.ifBlank { id } }, vipRequired = vipOnly))
             }
         }.distinctBy { it.url }
     }
@@ -152,14 +158,37 @@ internal object NetworkSiteSearchAdapters {
         val script = document.select("script").firstOrNull {
             it.data().contains("__INITIAL_DATA__") || it.html().contains("__INITIAL_DATA__")
         }
-        if (script == null) {
-            android.util.Log.w("NetworkEpisodeYoukuPage", "no hydration url=${document.location()} title=${document.title()} bytes=${document.html().length}")
-            return emptyList()
-        }
-        val parsed = parseYoukuEpisodeScript(script.data().ifBlank { script.html() }, video.title, video.episodeCollectionId)
-        android.util.Log.i("NetworkEpisodeYoukuPage", "url=${document.location()} bytes=${document.html().length} episodes=${parsed.size}")
+        val hydrationEpisodes = script?.let {
+            parseYoukuEpisodeScript(it.data().ifBlank { it.html() }, video.title, video.episodeCollectionId)
+        }.orEmpty()
+        // Some official show pages render the requested show's episode anchors but
+        // omit the old __INITIAL_DATA__ blob. Parse those same-page links and only
+        // accept a complete declared collection, so adjacent seasons cannot leak in.
+        val pageEpisodes = runCatching {
+            NetworkCatalog.parseDetail(NetworkSites.defaults.first { it.id == "youku" }, video, document).episodes
+                .filter { isYoukuPage(it.pageUrl) }
+        }.getOrDefault(emptyList())
+        val parsed = mergeYoukuEpisodeLists(hydrationEpisodes, pageEpisodes, video.episodeCount)
+        android.util.Log.i(
+            "NetworkEpisodeYoukuPage",
+            "url=${document.location()} title=${video.title} declared=${video.episodeCount} hydration=${hydrationEpisodes.size} page=${pageEpisodes.size} merged=${parsed.size}"
+        )
         val searchMarksVip = video.vipRequired || (video.episodes.isNotEmpty() && video.episodes.all(NetworkEpisode::vipRequired))
         return if (searchMarksVip) parsed.map { it.copy(vipRequired = true) } else parsed
+    }
+
+    internal fun mergeYoukuEpisodeLists(
+        hydrationEpisodes: List<NetworkEpisode>,
+        pageEpisodes: List<NetworkEpisode>,
+        expectedCount: Int
+    ): List<NetworkEpisode> {
+        val hydrated = hydrationEpisodes.distinctBy { it.pageUrl.substringBefore('?') }
+        val page = pageEpisodes.distinctBy { it.pageUrl.substringBefore('?') }
+        if (expectedCount > 0) {
+            hydrated.takeIf { it.size == expectedCount }?.let { return it }
+            page.takeIf { it.size == expectedCount }?.let { return it }
+        }
+        return (hydrated + page).distinctBy { it.pageUrl.substringBefore('?') }
     }
 
     /** Resolve only URLs explicitly returned by Youku's public UPS endpoint. If Youku
@@ -522,7 +551,9 @@ internal object NetworkSiteSearchAdapters {
                 .timeout(20_000)
                 .execute()
                 .body()
-            parseTencentDetailEpisodes(JSONObject(response), collectionId)
+            val payload = JSONObject(response)
+            android.util.Log.i("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length()} shape=${tencentEpisodeShape(payload)}")
+            parseTencentDetailEpisodes(payload, collectionId)
         }.onFailure { android.util.Log.w("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
             .getOrDefault(emptyList())
 
@@ -536,6 +567,31 @@ internal object NetworkSiteSearchAdapters {
             "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} merged=${merged.size} declared=${video.episodeCount}"
         )
         return merged
+    }
+
+    private fun tencentEpisodeShape(payload: JSONObject): String {
+        val pageSizes = mutableListOf<Int>()
+        var episodeLists = 0
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONArray -> {
+                    pageSizes += value.length()
+                    for (index in 0 until value.length()) visit(value.opt(index))
+                }
+                is JSONObject -> {
+                    if (value.optString("type") == "pc_web_episode_list") {
+                        episodeLists++
+                        val params = value.optJSONObject("params")
+                        params?.optJSONArray("episodeInfoList")?.let { pageSizes += it.length() }
+                        params?.optJSONArray("episodes")?.let { pageSizes += it.length() }
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) visit(value.opt(keys.next()))
+                }
+            }
+        }
+        visit(payload.optJSONObject("data")?.opt("CardList"))
+        return "episodeCards=$episodeLists arraySizes=${pageSizes.distinct().sorted().takeLast(12)}"
     }
 
     internal fun parseTencentDetailEpisodes(payload: JSONObject, expectedCollectionId: String): List<NetworkEpisode> {
@@ -593,7 +649,10 @@ internal object NetworkSiteSearchAdapters {
     }
 
     private fun youku(query: String): List<NetworkVideo> {
-        val searchPayload = getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
+        val encoded = enc(query)
+        val searchUrl = "https://so.youku.com/search_video/q_$encoded"
+        val apiUrl = "https://search.youku.com/api/search?keyword=$encoded&pg=1&pz=30&site=1&appScene=show&appCaller=pc&sc=1&fu=0"
+        val searchPayload = getJson(apiUrl, searchUrl)
         val cards = searchPayload.optJSONArray("pageComponentList")
         val ownedCardCount = (0 until (cards?.length() ?: 0)).count { index ->
             cards?.optJSONObject(index)?.optJSONObject("commonData")?.optInt("isYouku", 0) == 1
@@ -602,16 +661,22 @@ internal object NetworkSiteSearchAdapters {
         android.util.Log.i("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         if (apiResults.isNotEmpty()) return apiResults
 
-        // The official API sometimes returns only federated cards or an empty
-        // component list for music and variety queries. Fall back to Youku's
-        // own public search page and retain only Youku-hosted result links.
-        val searchUrl = "https://so.youku.com/search_video/q_${enc(query)}"
-        return runCatching {
-            val document = Jsoup.connect(searchUrl).userAgent(youkuPageAgent)
-                .header("Referer", "https://www.youku.com/").timeout(20_000).get()
-            parseYoukuSearchFallback(document, searchUrl)
-        }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed", it) }
-            .getOrDefault(emptyList())
+        // The official API can return federated-only cards for variety/music terms.
+        // Try both public Youku search hosts and keep only links owned by Youku.
+        val htmlResults = sequenceOf(
+            searchUrl,
+            "https://www.youku.com/search_video/q_$encoded"
+        ).mapNotNull { url ->
+            runCatching {
+                val document = Jsoup.connect(url).userAgent(youkuPageAgent)
+                    .header("Referer", "https://www.youku.com/")
+                    .header("Accept-Language", "zh-CN,zh;q=0.9")
+                    .timeout(20_000).followRedirects(true).get()
+                parseYoukuSearchFallback(document, url)
+            }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it) }
+                .getOrNull()?.takeIf(List<NetworkVideo>::isNotEmpty)
+        }.firstOrNull().orEmpty()
+        return (apiResults + htmlResults).distinctBy { it.url }
     }
 
     internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {
@@ -756,6 +821,10 @@ internal object NetworkSiteSearchAdapters {
                 }
             }
             seasonEpisodes = mergeBilibiliEpisodeLists(seasonPayloads.map { parseBilibiliEpisodes(it) })
+            android.util.Log.i(
+                "NetworkSearchBilibili",
+                "series title=${video.title} url=${video.url.substringBefore('?')} declared=${video.episodeCount} season=$seasonId seasonResponses=${seasonPayloads.size} seasonEpisodes=${seasonEpisodes.size}"
+            )
             if (seasonEpisodes.size >= video.episodeCount.coerceAtLeast(1)) {
                 return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
             }
@@ -780,6 +849,10 @@ internal object NetworkSiteSearchAdapters {
                 parsed.takeIf { it.isNotEmpty() }?.let { response to it }
             }
             .toList()
+        android.util.Log.i(
+            "NetworkSearchBilibili",
+            "ugc title=${video.title} url=${video.url.substringBefore('?')} declared=${video.episodeCount} bvid=${bvid.orEmpty()} aid=${aid.orEmpty()} responses=${payloads.map { it.second.size }}"
+        )
         val payload = payloads.maxByOrNull { it.second.size }
         if (payload == null) {
             return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
@@ -817,12 +890,11 @@ internal object NetworkSiteSearchAdapters {
     ): List<NetworkEpisode> {
         val ranges = episodes.map { episode -> episode to parseBilibiliEpisodeRange(episode.title) }
         val groupedRows = ranges.mapNotNull { it.second }
-        val expectedPages = (1..expectedCount.coerceAtLeast(0)).toList()
         if (groupedRows.isEmpty() || expectedCount <= 0 ||
-            groupedRows.sumOf(BilibiliEpisodeRange::size) != expectedCount) return episodes
-
+            groupedRows.sumOf(BilibiliEpisodeRange::size) + (ranges.size - groupedRows.size) != expectedCount) return episodes
         val coveredNumbers = groupedRows.flatMap { it.first..it.last }
-        if (coveredNumbers.toSet() != expectedPages.toSet() || coveredNumbers.size != expectedCount) return episodes
+        if (coveredNumbers.distinct().size != coveredNumbers.size ||
+            coveredNumbers.any { it !in 1..expectedCount }) return episodes
 
         val expanded = mutableListOf<NetworkEpisode>()
         for ((group, range) in ranges) {
@@ -857,8 +929,12 @@ internal object NetworkSiteSearchAdapters {
                 )
             }
         }
-        val result = expanded.distinctBy { it.pageUrl }
-        return result.takeIf { it.size == expectedCount } ?: episodes
+        val standalone = ranges.filter { it.second == null }.map { it.first }
+        val result = (expanded + standalone).distinctBy { it.pageUrl }
+        val resultNumbers = result.mapNotNull { episodeNumber(it.title) }
+        val allOrdinalsPresent = resultNumbers.size == result.size && resultNumbers.distinct().size == expectedCount &&
+            resultNumbers.toSet() == (1..expectedCount).toSet()
+        return result.takeIf { it.size == expectedCount && allOrdinalsPresent } ?: episodes
     }
 
     private fun parseBilibiliEpisodeRange(title: String): BilibiliEpisodeRange? {
