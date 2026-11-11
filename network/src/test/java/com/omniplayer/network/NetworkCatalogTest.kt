@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun searchQueryExtractionRemovesYoukuRoutePrefixBeforeDecoding() {
+        assertEquals("我是歌手", NetworkCatalog.extractSearchQuery("https://so.youku.com/search_video/q_%E6%88%91%E6%98%AF%E6%AD%8C%E6%89%8B"))
+        assertEquals("中国好声音", NetworkCatalog.extractSearchQuery("https://so.youku.com/search_video/q_%E4%B8%AD%E5%9B%BD%E5%A5%BD%E5%A3%B0%E9%9F%B3"))
+    }
+
+    @Test fun queryParametersAreDecodedWithoutChangingTheirText() {
+        assertEquals("少年包青天", NetworkCatalog.extractSearchQuery("https://example.test/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9"))
+    }
+
     @Test fun adaptiveMediaTypeIsDetectedFromSignedUrlPath() {
         assertEquals(androidx.media3.common.MimeTypes.APPLICATION_M3U8, networkMediaMimeType("https://cdn.example/master.m3u8?token=hidden"))
         assertEquals(androidx.media3.common.MimeTypes.APPLICATION_MPD, networkMediaMimeType("https://cdn.example/manifest.mpd?token=hidden"))

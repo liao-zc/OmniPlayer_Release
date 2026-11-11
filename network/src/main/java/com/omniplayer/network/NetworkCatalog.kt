@@ -12,13 +12,7 @@ object NetworkCatalog {
     private val browserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
     fun fetch(site: NetworkSite, pageUrl: String): List<NetworkVideo> {
-        val query = runCatching {
-            val uri = URI(pageUrl)
-            val fromQuery = uri.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("q=") || it.startsWith("key=") || it.startsWith("keyword=") || it.startsWith("k=") }
-                ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.orEmpty()
-            if (fromQuery.isNotBlank()) fromQuery else Regex("(?:q_|/)([^/?&]+)$").find(uri.rawPath.orEmpty())?.groupValues?.getOrNull(1)
-                ?.replace('_', ' ')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.orEmpty()
-        }.getOrNull().orEmpty()
+        val query = extractSearchQuery(pageUrl)
         if (site.id in NetworkSiteAdapters.builtInSiteIds() && query.isNotBlank()) {
             val native = NetworkSiteSearchAdapters.fetch(site, query)
             return native.map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
@@ -26,6 +20,27 @@ object NetworkCatalog {
         val document = fetchDocument(pageUrl)
         return parse(site, pageUrl, document)
     }
+
+    internal fun extractSearchQuery(pageUrl: String): String = runCatching {
+        val uri = URI(pageUrl)
+        val queryValue = uri.rawQuery.orEmpty().split('&')
+            .firstOrNull { it.substringBefore('=').lowercase() in setOf("q", "key", "keyword", "k") }
+            ?.substringAfter('=', "")
+        if (!queryValue.isNullOrBlank()) {
+            return@runCatching java.net.URLDecoder.decode(queryValue, Charsets.UTF_8.name())
+        }
+
+        val path = uri.rawPath.orEmpty()
+        val youkuQuery = Regex("(?:^|/)search_video/q_(.+)$").find(path)?.groupValues?.getOrNull(1)
+        if (!youkuQuery.isNullOrBlank()) {
+            return@runCatching java.net.URLDecoder.decode(youkuQuery, Charsets.UTF_8.name())
+        }
+
+        Regex("(?:q_|/)([^/?&]+)$").find(path)?.groupValues?.getOrNull(1)
+            ?.replace('_', ' ')
+            ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }
+            .orEmpty()
+    }.getOrDefault("")
 
     private fun fetchDocument(pageUrl: String): org.jsoup.nodes.Document = Jsoup.connect(pageUrl)
         .userAgent(browserAgent).timeout(20_000).followRedirects(true)
