@@ -34,6 +34,14 @@ jobs:
           & git clone --shared --branch omni-sync-main $source $destination
           if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
           if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
+      - name: Initialize acceptance evidence
+        if: always()
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'acceptance-evidence'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          "Run: $env:GITHUB_RUN_ID`nCommit: $env:GITHUB_SHA`n" | Set-Content -LiteralPath (Join-Path $evidence 'run.txt') -Encoding utf8
       - name: Verify source and acceptance contracts
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
@@ -100,6 +108,9 @@ jobs:
             )
             foreach ($testClasses in $testGroups) {
               $instrumentationOutput = & $adb shell am instrument -w -r -e class $testClasses -e networkProxyPort 18888 com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner 2>&1
+              $safeName = ($testClasses -replace '[^A-Za-z0-9._-]', '_')
+              $groupEvidence = Join-Path $env:GITHUB_WORKSPACE "acceptance-evidence\$safeName.txt"
+              $instrumentationOutput | Set-Content -LiteralPath $groupEvidence -Encoding utf8
               $instrumentationOutput | ForEach-Object { Write-Output $_; $_ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
               $instrumentationText = $instrumentationOutput -join "`n"
               if ($LASTEXITCODE -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
@@ -107,6 +118,7 @@ jobs:
                 if ($diagnostics) {
                   $diagnostics | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
                   $diagnostics | ForEach-Object { Write-Output $_.Line }
+                  $diagnostics | ForEach-Object { $_.Line } | Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "acceptance-evidence\$safeName-logcat.txt") -Encoding utf8
                 }
                 throw "Android instrumentation failed or returned no passing summary: $testClasses"
               }
@@ -125,3 +137,10 @@ jobs:
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
           if ($passedGroups -ne 3) { throw "Expected 3 passing Android acceptance groups; found $passedGroups." }
           Write-Output 'All 3 Android acceptance groups reported passing instrumentation results.'
+      - name: Upload Android acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-site-acceptance-${{ github.run_id }}
+          path: ${{ github.workspace }}/acceptance-evidence
+          if-no-files-found: warn
