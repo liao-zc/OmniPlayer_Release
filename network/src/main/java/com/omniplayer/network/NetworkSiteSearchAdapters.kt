@@ -639,6 +639,12 @@ internal object NetworkSiteSearchAdapters {
         if (payload == null) {
             return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
         }
+        if (video.episodeCount > 0) {
+            val exactVideoPages = payloads.asSequence()
+                .map { (response, _) -> parseBilibiliVideoPages(response, bvid) }
+                .firstOrNull { pages -> pages.size == video.episodeCount && pages.map { it.pageUrl }.distinct().size == video.episodeCount }
+            if (exactVideoPages != null) return exactVideoPages
+        }
         val response = payload.first
         val episodes = mergeBilibiliEpisodeLists(listOf(seasonEpisodes, payloads.flatMap { it.second }))
         val responseData = response.optJSONObject("data") ?: response.optJSONObject("result")
@@ -779,6 +785,25 @@ internal object NetworkSiteSearchAdapters {
                 val number = page.optInt("page", index + 1)
                 val title = page.optString("part").ifBlank { "P$number" }
                 add(NetworkEpisode("bilibili:$bvid:$number", title, "https://www.bilibili.com/video/$bvid/?p=$number", videoVip || isVipEpisode(page)))
+            }
+        }.distinctBy { it.pageUrl }
+    }
+
+    /** Read a UGC collection's own page list without merging recommendation sections. */
+    internal fun parseBilibiliVideoPages(payload: JSONObject, bvidHint: String? = null): List<NetworkEpisode> {
+        if (payload.optInt("code", -1) != 0) return emptyList()
+        val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return emptyList()
+        val view = unwrapBilibiliViewData(data)
+        val bvid = view.optString("bvid").ifBlank { bvidHint.orEmpty() }
+        if (bvid.isBlank()) return emptyList()
+        val pages = view.optJSONArray("pages") ?: return emptyList()
+        val videoVip = isVipEpisode(view) || (view.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
+        return buildList {
+            for (index in 0 until pages.length()) {
+                val row = pages.optJSONObject(index) ?: continue
+                val number = row.optInt("page", index + 1).coerceAtLeast(1)
+                val title = clean(row.optString("part")).ifBlank { "P$number" }
+                add(NetworkEpisode("bilibili:$bvid:$number", title, "https://www.bilibili.com/video/$bvid/?p=$number", videoVip || isVipEpisode(row)))
             }
         }.distinctBy { it.pageUrl }
     }

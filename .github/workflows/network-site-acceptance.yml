@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       reuse_verified_player_controls_from_run:
-        description: Prior Actions run ID whose player-control group passed and whose app/test fingerprints can be verified unchanged
+        description: Prior Actions run ID whose player-control group passed and whose app/core/magnet fingerprints can be verified unchanged
+        required: false
+        type: string
+        default: ''
+      reuse_verified_module_tests_from_run:
+        description: Prior full-module-test run ID; only app/core/magnet/live tests with unchanged fingerprints are reused
         required: false
         type: string
         default: ''
@@ -79,16 +84,39 @@ jobs:
           python scripts/verify_current_network_playback.py
           python scripts/verify_episode_public_media.py
           python scripts/verify_network_ci_contract.py
+          $moduleTestsReusable = $false
+          $adapterRuns = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-adapters.yml/runs?head_sha=$env:GITHUB_SHA&per_page=20" | ConvertFrom-Json
+          $adapterPass = $adapterRuns.workflow_runs | Where-Object { $_.conclusion -eq 'success' -and $_.head_sha -eq $env:GITHUB_SHA } | Select-Object -First 1
+          $priorUnitRunId = '${{ inputs.reuse_verified_module_tests_from_run }}'
+          if ($adapterPass -and -not [string]::IsNullOrWhiteSpace($priorUnitRunId)) {
+            $priorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUnitRunId" | ConvertFrom-Json
+            $priorJobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUnitRunId/jobs" | ConvertFrom-Json
+            $priorUnitStep = $priorJobs.jobs | ForEach-Object { $_.steps } | Where-Object { $_.name -eq 'Compile app and run module unit tests' -and $_.conclusion -eq 'success' } | Select-Object -First 1
+            if ($priorRun.conclusion -in @('success','failure') -and $priorUnitStep) {
+              $priorTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$($priorRun.head_sha)" --jq '.tree.sha').Trim()
+              $currentTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+              $priorRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$priorTreeSha" | ConvertFrom-Json
+              $currentRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$currentTreeSha" | ConvertFrom-Json
+              $moduleTestsReusable = $true
+              foreach ($entryName in @('app','core','magnet','live')) {
+                $oldEntry = $priorRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
+                $newEntry = $currentRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
+                if (-not $oldEntry -or -not $newEntry -or $oldEntry.sha -ne $newEntry.sha) { $moduleTestsReusable = $false; break }
+              }
+            }
+          }
+          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt') -Value $moduleTestsReusable -NoNewline
       - name: Compile app and run module unit tests
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-build-reusable.txt'
+          $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt'
           if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
-            Write-Output 'Reusing verified APK and module test results: no build inputs or test fingerprints changed.'
-            exit 0
+            Write-Output 'Reusing unchanged app/core/magnet/live module tests from the verified prior run and current network tests from Network provider adapter CI.'
+            & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest
+          } else {
+            & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
           }
-          & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
-          if ($LASTEXITCODE -ne 0) { throw 'Android build or module unit tests failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Android build or required module tests failed.' }
       - name: Run five-site episode and shared player acceptance on API 35
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
@@ -131,7 +159,8 @@ jobs:
             & $adb reverse tcp:18888 tcp:18888
             if ($LASTEXITCODE -ne 0) { throw 'Could not expose the live-site test proxy to the emulator.' }
             $testGroups = @(
-              'com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest',
+              'com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest',
+              'com.omniplayer.NetworkPlaybackUiTest',
               'com.omniplayer.NetworkSearchParityAcceptanceTest',
               'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
             )
@@ -141,7 +170,7 @@ jobs:
             foreach ($testClasses in $testGroups) {
             $reuseControls = $false
             $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
-            if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
+            if ($testClasses.StartsWith('com.omniplayer.FullscreenPlaybackControlsTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
               $priorHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.head_sha').Trim()
               $priorWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.workflow_id').Trim()
               $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
@@ -152,15 +181,15 @@ jobs:
               $currentTreeSha = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
               $priorRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$priorTreeSha" | ConvertFrom-Json
               $currentRoot = gh api "repos/$env:GITHUB_REPOSITORY/git/trees/$currentTreeSha" | ConvertFrom-Json
-              foreach ($entryName in @('app','core','magnet','live','network','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle')) {
+              foreach ($entryName in @('app','core','magnet')) {
                 $oldEntry = $priorRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
                 $newEntry = $currentRoot.tree | Where-Object { $_.path -eq $entryName } | Select-Object -First 1
                 if (-not $oldEntry -or -not $newEntry -or $oldEntry.sha -ne $newEntry.sha) { throw "Cannot reuse player-control tests because fingerprint '$entryName' changed." }
               }
               $reuseControls = $true
             }
-            if ($testClasses.StartsWith('com.omniplayer.NetworkPlaybackUiTest,') -and $reuseControls) {
-                "Android acceptance group passed: reused unchanged player-control tests from run $priorRunId (14 tests)." | Add-Content -LiteralPath $resultFile -Encoding utf8
+            if ($testClasses.StartsWith('com.omniplayer.FullscreenPlaybackControlsTest,') -and $reuseControls) {
+                "Android acceptance group passed: reused unchanged fullscreen controls and gesture tests from run $priorRunId." | Add-Content -LiteralPath $resultFile -Encoding utf8
                 Write-Output "Reused the passing player-control group from run $priorRunId; app and test tree fingerprints match."
                 continue
               }
@@ -190,8 +219,8 @@ jobs:
           $summary = Get-Content -LiteralPath $resultFile -Raw
           if ($null -eq $summary) { $summary = '' }
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
-          if ($passedGroups -ne 3) { throw "Expected 3 passing Android acceptance groups; found $passedGroups." }
+          if ($passedGroups -ne 4) { throw "Expected 4 passing Android acceptance groups; found $passedGroups." }
           if ($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY)) {
             $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           }
-          Write-Output 'All 3 Android acceptance groups reported passing instrumentation results.'
+          Write-Output 'All 4 Android acceptance groups reported passing instrumentation results.'

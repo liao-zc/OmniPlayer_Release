@@ -752,6 +752,27 @@ class NetworkCatalogTest {
         assertEquals(listOf("https://www.bilibili.com/bangumi/play/ep1", "https://www.bilibili.com/bangumi/play/ep2"), parsed.map { it.pageUrl })
     }
 
+    @Test fun bilibiliUgcCollectionUsesItsDeclaredPageListInsteadOfRecommendedRows() {
+        val pages = org.json.JSONArray()
+        repeat(40) { index ->
+            pages.put(org.json.JSONObject().put("page", index + 1).put("cid", 50_000 + index).put("part", "第" + (index + 1) + "集"))
+        }
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1targetSeries")
+            .put("pages", pages)
+            .put("ugc_season", org.json.JSONObject().put("sections", org.json.JSONArray().put(
+                org.json.JSONObject().put("episodes", org.json.JSONArray().put(
+                    org.json.JSONObject().put("bvid", "BVotherSeries").put("title", "推荐剧集 第1集")
+                ))
+            ))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliVideoPages(payload)
+
+        assertEquals(40, parsed.size)
+        assertEquals("第40集", parsed.last().title)
+        assertEquals("https://www.bilibili.com/video/BV1targetSeries/?p=40", parsed.last().pageUrl)
+    }
+
     @Test fun customSiteUsesGenericEpisodeRules() {
         val site = NetworkSite("custom-site", "Custom", "https://custom.example/", "https://custom.example/search?q={query}")
         val page = Jsoup.parse(

@@ -70,6 +70,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(MediaCandidateBridge(), "OmniMediaResolver")
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                    val target = request?.url?.toString().orEmpty()
+                    val page = view?.url.orEmpty()
+                    if (NetworkMediaCandidates.isPublicMedia(target) && sameProviderHost(page, url)) {
+                        runOnUiThread {
+                            if (!isFinishing && resolvedMediaUrl == null) openNativePlayer(target)
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
                     if (NetworkMediaCandidates.isPublicMedia(target)) {
@@ -188,6 +199,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }, 8000L)
     }
 
+    private fun sameProviderHost(pageUrl: String, selectedEpisodeUrl: String): Boolean = runCatching {
+        val pageHost = java.net.URI(pageUrl).host?.lowercase()?.removePrefix("www.")
+        val selectedHost = java.net.URI(selectedEpisodeUrl).host?.lowercase()?.removePrefix("www.")
+        pageHost != null && selectedHost != null && pageHost == selectedHost
+    }.getOrDefault(false)
+
     private inner class MediaCandidateBridge {
         @JavascriptInterface
         fun onCandidates(json: String) {
@@ -304,10 +321,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val START_SELECTED_EPISODE_SCRIPT = """
             (function(){
               try {
-                var videos=Array.prototype.slice.call(document.querySelectorAll('video'));
-                var candidate=videos.find(function(v){return v.readyState>0 && v.videoWidth>0 && v.videoHeight>0;}) ||
-                              videos.find(function(v){return v.readyState>0;});
-                if(candidate && candidate.paused){
+                if(window.__omniAutoPlayRequested) return;
+                var videos=Array.prototype.slice.call(document.querySelectorAll('video')).filter(function(v){
+                  var r=v.getBoundingClientRect(),s=window.getComputedStyle(v);
+                  return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
+                }).sort(function(a,b){
+                  return (b.clientWidth*b.clientHeight)-(a.clientWidth*a.clientHeight);
+                });
+                var candidate=videos.find(function(v){return v.readyState>0;});
+                if(candidate){
+                  window.__omniAutoPlayRequested=true;
                   var result=candidate.play();
                   if(result && typeof result.catch==='function') result.catch(function(){});
                 }
