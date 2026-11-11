@@ -35,7 +35,7 @@ jobs:
       - name: Compile app and run module unit tests
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          & "$env:GRADLE_EXE" --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx512m -XX:ActiveProcessorCount=1 -Dfile.encoding=UTF-8" assembleDebug assembleDebugAndroidTest testDebugUnitTest
+          & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
           if ($LASTEXITCODE -ne 0) { throw 'Android build or module unit tests failed.' }
       - name: Run five-site episode and shared player acceptance on API 35
         shell: powershell -ExecutionPolicy Bypass -File {0}

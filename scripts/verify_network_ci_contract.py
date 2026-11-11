@@ -9,12 +9,13 @@ workflow = read(".github/workflows/network-site-acceptance.yml")
 ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
 web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
 search_test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+gradle_properties = read("gradle.properties")
 
 checks = {
     "remote GitHub Actions acceptance checks out and runs the Android emulator suite directly": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "actions/checkout@v4" in workflow and "path: release-work" in workflow and "adb shell am instrument -w -r" in workflow,
     "acceptance avoids quota-bound artifact upload": "upload-artifact" not in workflow,
     "hosted run includes five-site, selected-episode playback and shared player controls": all(name in workflow for name in ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest")),
-    "instrumentation installs both APKs, isolates suites, and constrains emulator/build memory": "app-debug-androidTest.apk" in workflow and workflow.count("Android acceptance group passed:") >= 1 and "adb logcat -d" in workflow and '"$env:GRADLE_EXE" --stop' in workflow and "-memory 1280" in workflow and "-Xmx512m" in workflow and "Write-Output $_" in workflow and "Expected 3 passing Android acceptance groups" in workflow,
+    "instrumentation installs both APKs, isolates suites, and uses the repository's verified Gradle heap": "app-debug-androidTest.apk" in workflow and workflow.count("Android acceptance group passed:") >= 1 and "adb logcat -d" in workflow and '"$env:GRADLE_EXE" --stop' in workflow and "-memory 1280" in workflow and "org.gradle.jvmargs=-Xmx1024m" in gradle_properties and "-Xmx512m" not in workflow and "Write-Output $_" in workflow and "Expected 3 passing Android acceptance groups" in workflow,
     "live-site emulator networking uses the checked-in CONNECT proxy": "scripts/search_test_proxy.py" in workflow and "adb reverse tcp:18888 tcp:18888" in workflow and "-e networkProxyPort 18888" in workflow,
     "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
     "site-query acceptance verifies search, detail, complete episodes and in-app playback": "testSites.size * testQueries.size * 3" in search_test and "assertBuiltInPlayback" in search_test and "onRenderedFirstFrame" in search_test,
