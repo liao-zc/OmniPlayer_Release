@@ -94,7 +94,7 @@ class NetworkPlaybackUiTest {
             assertNull("Network settings are not duplicated in the website selector", findTextNode(ui.rootInActiveWindow, "\u7f51\u64ad\u8bbe\u7f6e"))
             val selectedSiteLabel = "✓ ${NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name}"
             assertNotNull("Website selector exposes configured websites", awaitNode(ui, selectedSiteLabel))
-            clickNode(ui, "\u817e\u8baf\u89c6\u9891")
+            clickNode(ui, "腾讯视频")
             assertTrue("Selected website is persisted", NetworkSites.selected(context) == "tencent")
             assertNotNull("Play navigation is visible", awaitNode(ui, "播放"))
             assertNotNull("Task navigation is visible", awaitNode(ui, "任务"))
@@ -151,7 +151,7 @@ class NetworkPlaybackUiTest {
         if (node == null) return null
         fun matches(value: CharSequence?): Boolean {
             val normalized = value?.toString()?.substringBefore(",")?.trim()
-            return normalized == label
+            return normalized == label || normalized?.removePrefix("\u2713 ") == label
         }
         if (matches(node.text) || matches(node.contentDescription)) return node
         for (index in 0 until node.childCount) findNode(node.getChild(index), label)?.let { return it }

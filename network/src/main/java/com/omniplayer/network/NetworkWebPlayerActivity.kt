@@ -260,16 +260,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[id*="modal"],[id*="popup"]');
+                var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="login"],[class*="download"],[id*="modal"],[id*="popup"],[id*="login"],[id*="download"]');
                 dialogs.forEach(function(dialog){
-                  var controls=dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss]');
+                  var controls=dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]');
                   for(var i=0;i<controls.length;i++){
                     var control=controls[i];
                     var style=window.getComputedStyle(control), rect=control.getBoundingClientRect();
                     if(style.display==='none'||style.visibility==='hidden'||rect.width===0||rect.height===0) continue;
                     var label=(control.getAttribute('aria-label')||control.getAttribute('title')||control.getAttribute('data-dismiss')||control.innerText||control.textContent||'').trim().toLowerCase();
                     var closeGlyph=/close|dismiss|popup-close|modal-close|dialog-close/i.test(control.className||'');
-                    if(closeGlyph||/^(close|dismiss|关闭|取消|稍后|以后再说|暂不|不再提醒|not now|no thanks)$/.test(label)){
+                    if(closeGlyph||/^(close|dismiss|关闭|取消|稍后|以后再说|暂不|不再提醒|跳过|稍后登录|以后登录|skip|later|maybe later|continue without login|not now|no thanks)$/.test(label)){
                       control.click();
                       break;
                     }

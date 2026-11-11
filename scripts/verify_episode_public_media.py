@@ -50,7 +50,7 @@ checks = {
     "CI covers ad candidates, segment rejection, active-source precedence, and VIP blocking":
         all(token in fixtures for token in ("webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments", "webPlayerKeepsActiveDirectVideoAheadOfPreloadedAdResources", "vipRequired = true")) and all(token in requirements for token in ("'N65'", "'CI-172'")),
     "remote network acceptance runs all five-site and three-keyword playback checks":
-        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "timeout-minutes: 120" in workflow,
+        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "testSites.size * testQueries.size * 3" in acceptance and "timeout-minutes: 180" in workflow and "runs-on: ubuntu-latest" in workflow,
 }
 
 for name, passed in checks.items():

@@ -136,7 +136,7 @@ class IptvPlayerActivity : ComponentActivity() {
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val videoTop = if (landscape) 8.dp else 90.dp
                 val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
-                val channelListTop = videoTop + videoHeight + 66.dp
+                val channelListTop = videoTop + videoHeight + 8.dp
                 val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }.distinctBy { it.id }
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
@@ -209,8 +209,8 @@ class IptvPlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity)).then(
                     if (fullScreen) Modifier.pointerInput(fullScreen) { detectTapGestures(onTap = { fullScreenControls = !fullScreenControls }) } else Modifier
                 )) {
-                    BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight + 58.dp).align(Alignment.TopCenter)) {
-                        val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, (maxHeight - if (fullScreen) 0.dp else 58.dp).value, videoAspectRatio)
+                    BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter)) {
+                        val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, maxHeight.value, videoAspectRatio)
                         val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).width(fitted.width.dp).height(fitted.height.dp)
                         Box(videoBounds) {
                         AndroidView(factory = { context ->

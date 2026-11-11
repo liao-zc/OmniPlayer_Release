@@ -1,0 +1,26 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8", errors="strict")
+
+workflow = read(".github/workflows/network-site-acceptance.yml")
+ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+search_test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+
+checks = {
+    "remote acceptance uses GitHub-hosted Android emulator": "runs-on: ubuntu-latest" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow,
+    "acceptance avoids quota-bound artifact upload": "upload-artifact" not in workflow,
+    "hosted run includes five-site, selected-episode playback and shared player controls": all(name in workflow for name in ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest")),
+    "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
+    "site-query acceptance verifies search, detail, complete episodes and in-app playback": "testSites.size * testQueries.size * 3" in search_test and "assertBuiltInPlayback" in search_test and "onRenderedFirstFrame" in search_test,
+    "visible ad, download-app and login dialogs are dismissed without submitting credentials": all(token in web_player for token in ('[class*="login"]', '[class*="download"]', "closeGlyph", "continue without login", "no thanks", "control.click()")) and "submit()" not in web_player,
+}
+
+for name, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + name)
+failed = [name for name, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Network CI contract failed: " + "; ".join(failed))
