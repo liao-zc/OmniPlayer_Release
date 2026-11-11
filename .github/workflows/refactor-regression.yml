@@ -42,14 +42,14 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Check Android SDK and runner tools
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\build-tools\35.0.0\aapt.exe")) { throw 'Android build-tools 35.0.0 are missing.' }
           if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
           python scripts/check_repository.py
       - name: Verify component package mapping
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           python scripts/check_docs.py
           python scripts/architecture-smoke-check.py
@@ -57,10 +57,10 @@ jobs:
           python scripts/verify_cache_replay_rotation.py
           python scripts/verify_local_player_ui.py
       - name: Compile app and instrumentation tests
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: '& "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest'
       - name: Run Android regression on API 35 emulator
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
@@ -84,7 +84,7 @@ jobs:
           }
       - name: Summarize Android instrumentation results
         if: always()
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $files = Get-ChildItem 'app/build/outputs/androidTest-results' -Recurse -Filter '*.xml' -ErrorAction SilentlyContinue
           if (-not $files) { throw 'Android instrumentation XML results were not generated.' }
