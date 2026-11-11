@@ -5,6 +5,7 @@ import com.omniplayer.network.model.NetworkRecord
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
