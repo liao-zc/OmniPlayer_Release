@@ -14,6 +14,7 @@ checks = {
     "remote GitHub Actions acceptance checks out and runs the Android emulator suite": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "actions/checkout@v4" in workflow and "path: release-work" in workflow and "connectedDebugAndroidTest" in workflow,
     "acceptance avoids quota-bound artifact upload": "upload-artifact" not in workflow,
     "hosted run includes five-site, selected-episode playback and shared player controls": all(name in workflow for name in ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest")),
+    "instrumentation installs both APKs and isolates UI, five-site, and Bilibili suites": "app-debug-androidTest.apk" in workflow and workflow.count(":app:connectedDebugAndroidTest") >= 1 and "Android acceptance group passed:" in workflow and "adb logcat -d" in workflow,
     "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
     "site-query acceptance verifies search, detail, complete episodes and in-app playback": "testSites.size * testQueries.size * 3" in search_test and "assertBuiltInPlayback" in search_test and "onRenderedFirstFrame" in search_test,
     "visible ad, download-app and login dialogs are dismissed without submitting credentials": all(token in web_player for token in ('[class*="login"]', '[class*="download"]', "closeGlyph", "continue without login", "no thanks", "control.click()")) and "submit()" not in web_player,

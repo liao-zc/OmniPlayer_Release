@@ -57,8 +57,25 @@ jobs:
             & $adb shell settings put global window_animation_scale 0
             & $adb shell settings put global transition_animation_scale 0
             & $adb shell settings put global animator_duration_scale 0
-            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.NetworkSearchParityAcceptanceTest,com.omniplayer.NetworkBilibiliLiveAcceptanceTest,com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest" :app:connectedDebugAndroidTest
-            if ($LASTEXITCODE -ne 0) { throw 'Five-site episode, in-app playback, or control-bar acceptance failed.' }
+            & $adb install -r app/build/outputs/apk/debug/app-debug.apk
+            if ($LASTEXITCODE -ne 0) { throw 'The app APK could not be installed on the acceptance emulator.' }
+            & $adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            if ($LASTEXITCODE -ne 0) { throw 'The Android instrumentation APK could not be installed on the acceptance emulator.' }
+            & $adb shell pm clear com.OmniPlayer | Out-Null
+            $testGroups = @(
+              'com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest',
+              'com.omniplayer.NetworkSearchParityAcceptanceTest',
+              'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
+            )
+            foreach ($testClasses in $testGroups) {
+              & "$env:GRADLE_EXE" --no-daemon --stacktrace "-Pandroid.testInstrumentationRunnerArguments.class=$testClasses" :app:connectedDebugAndroidTest
+              if ($LASTEXITCODE -ne 0) {
+                $diagnostics = & $adb logcat -d -t 2500 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error'
+                if ($diagnostics) { $diagnostics | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
+                throw "Android acceptance group failed: $testClasses"
+              }
+              "Android acceptance group passed: $testClasses" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            }
           } finally {
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
           }
