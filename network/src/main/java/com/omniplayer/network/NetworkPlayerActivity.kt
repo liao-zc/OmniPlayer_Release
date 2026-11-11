@@ -92,6 +92,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         originalOrientation = requestedOrientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Compose receives explicit system-bar insets below; edge-to-edge lets
+        // the fullscreen player reclaim the entire display when bars are hidden.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
@@ -137,7 +139,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Column(
+                        Modifier.fillMaxSize().then(
+                            if (fullScreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBars)
+                        )
+                    ) {
                         Box(
                             Modifier.fillMaxWidth().then(
                                 if (fullScreen) Modifier.weight(1f)

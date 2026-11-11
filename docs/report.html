@@ -1,25 +1,14 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OmniPlayer 0.5.24 功能点检报告</title>
-</head>
-<body>
-  <h1>OmniPlayer 0.5.24 功能点检报告</h1>
-  <table border="1">
-    <thead><tr><th>点检项</th><th>结果</th><th>验收记录</th></tr></thead>
-    <tbody>
-      <tr><td>网播设置入口和脚本设置卡片</td><td>通过</td><td>本次改动将卡片固定在下载位置之前，不随视频网站列表滚动；相关静态检查通过。</td></tr>
-      <tr><td>VIP 测试清理</td><td>通过</td><td>CI 用例不再将 VIP 视频播放作为通过条件；公开剧集地址和应用内播放检查保留。</td></tr>
-      <tr><td>搜索分页</td><td>通过</td><td>Android 受控网页回归覆盖空结果页后的下一页、超过来源预估页数后继续翻页，以及返回前页；逐页结果未串页。</td></tr>
-      <tr><td>视频格式播放</td><td>通过</td><td>16 种容器与编码的 Android 模拟器样本均显示测试画面且播放位置前进；校验下载样本哈希。损坏文件被安全拒绝。</td></tr>
-      <tr><td>Android 仪器回归</td><td>通过</td><td>最近一次完整仪器运行报告 99 项通过、0 项失败；2 项外部资源验收因环境不可用而跳过。</td></tr>
-      <tr><td>真实视频网站逐集验收</td><td>待外网复测</td><td>此运行环境无法稳定访问部分视频网站接口。CI 不把不可访问的真实站点验收记作通过。</td></tr>
-      <tr><td>远程全量 CI</td><td>待当前提交验收</td><td>上次运行失败的分页字节断言及播放器旧结构断言已修正；当前提交需由全量工作流复跑。</td></tr>
-      <tr><td>Release</td><td>待 CI 通过</td><td>主仓和 OmniPlayer_Release 均须在当前提交全量 CI 通过后发布 v0.5.24。</td></tr>
-    </tbody>
-  </table>
-  <p><a href="network-provider-integration.html">网播接入说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p>
-</body>
-</html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.25 功能点检报告</title></head><body>
+<h1>OmniPlayer 0.5.25 功能点检报告</h1>
+<table border="1"><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
+<tr><td>需求与 CI 对应</td><td>通过</td><td>200 项需求、661 个原子测试点、21 个模块工作表；新增 N64 / CI-171 逐集实播验收。</td></tr>
+<tr><td>代码可读性与模块边界</td><td>通过</td><td>架构 smoke check、共享组件边界、UTF-8 和 HTML 链接检查通过；修复 Android instrumentation 仅对 App 模块运行的任务路由。</td></tr>
+<tr><td>本地 Android instrumentation</td><td>通过</td><td>Android 15 模拟器完成 81 项；0 项失败，2 项依赖外部资源的既有用例按本地离线配置跳过。</td></tr>
+<tr><td>本地 UI 回归</td><td>通过</td><td>磁播设置、搜索分页到第 8 页及返回、直播设置操作均通过。</td></tr>
+<tr><td>视频格式回归</td><td>通过</td><td>16 种容器/编码及损坏文件测试通过；MKV 测试在下载完成前渲染首帧并推进播放进度。</td></tr>
+<tr><td>Bilibili 真实逐集媒体解析与内置播放</td><td>待远端验收</td><td>当前电脑请求 Bilibili 开放接口返回 HTTP 412，无法据此确认真实站点结果；需在联网 Windows runner 逐集验收每个公开集数，全部首帧与播放进度通过后方可发布。</td></tr>
+<tr><td>GitHub 主仓同步与双仓 Release</td><td>待完成</td><td>必须在真实逐集验收成功后同步同一提交、APK、SHA-256 和中文说明至 OmniPlayer 与 OmniPlayer_Release。</td></tr>
+</tbody></table>
+<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">发布规则</a></p>
+</body></html>

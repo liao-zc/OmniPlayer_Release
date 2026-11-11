@@ -230,7 +230,9 @@ internal object NetworkSiteSearchAdapters {
 
     internal fun parseYoukuEpisodeHydration(root: JSONObject, showTitle: String, showId: String = ""): List<NetworkEpisode> {
         val expected = clean(showTitle).filterNot(Char::isWhitespace)
-        val showBase = expected.substringBefore('(').substringBefore(0xff08.toChar()).substringBefore(0x7b2c.toChar()).ifBlank { expected }
+        // Keep season/part words (e.g. 第一部 / 第三部) in the identity.
+        // Trimming at "第" made all parts of the same show interchangeable.
+        val showBase = expected
         if (expected.isBlank()) return emptyList()
         val detailShowId = root.optJSONObject("pageMap")?.optJSONObject("extra")?.optString("showId").orEmpty()
         if (showId.isNotBlank() && detailShowId.isNotBlank() && detailShowId != showId) return emptyList()
@@ -431,25 +433,11 @@ internal object NetworkSiteSearchAdapters {
 
     /** Fill search API episode previews by asking Tencent's public search endpoint for missing numbered entries. */
     internal fun fetchTencentEpisodes(video: NetworkVideo): List<NetworkEpisode> {
-        val expectedCount = video.episodeCount.coerceIn(0, 300)
-        if (expectedCount == 0) return video.episodes
-        val found = linkedMapOf<String, NetworkEpisode>()
-        video.episodes.forEach { found.putIfAbsent(it.pageUrl, it) }
-        val numbers = video.episodes.mapNotNull { episodeNumber(it.title) }.toMutableSet()
-        for (number in 1..expectedCount) {
-            if (number in numbers) continue
-            val candidates = runCatching { tencent("${video.title} \u7b2c${number}\u96c6") }.getOrDefault(emptyList())
-            val exact = candidates.asSequence().flatMap { candidate ->
-                candidate.episodes.asSequence().plus(sequenceOf(NetworkEpisode(candidate.id, candidate.title, candidate.url)))
-            }.firstOrNull { episode ->
-                episode.pageUrl.startsWith("https://v.qq.com/") && episodeNumber(episode.title) == number &&
-                    episode.title.contains(video.title.filterNot(Char::isWhitespace).take(5), ignoreCase = true)
-            } ?: continue
-            val row = exact.copy(id = "tencent:${video.id}:$number", vipRequired = exact.vipRequired || isVipEpisode(JSONObject().put("title", exact.title)))
-            found.putIfAbsent(row.pageUrl, row)
-            numbers += number
-        }
-        return found.values.toList()
+        // Re-searching every missing episode by a shortened title can select a
+        // different season with the same show name. Keep only rows returned as
+        // part of this exact Tencent series result; missing episodes remain
+        // unavailable until Tencent exposes their identity-scoped links.
+        return video.episodes.distinctBy { it.pageUrl.substringBefore('?') }
     }
 
     internal fun episodeNumber(title: String): Int? = Regex("""(?:(?:\x{7B2C}\s*)?(\d{1,3})\s*(?:\x{96C6}|\x{671F}|\x{8BDD}|\x{8A71})|episode\s*(\d{1,3}))""", RegexOption.IGNORE_CASE).find(title)?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
@@ -678,15 +666,15 @@ internal object NetworkSiteSearchAdapters {
                     val bvid = firstText(row, "bvid").ifBlank { firstText(arc, "bvid") }
                     val aid = firstText(row, "aid").ifBlank { firstText(arc, "aid") }
                     val pageNo = row.optInt("page", 1).coerceAtLeast(1)
-                    val url = https(firstText(row, "share_url", "url", "link"))
-                        .ifBlank {
-                            when {
-                                bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid/?p=$pageNo"
-                                aid.isNotBlank() -> "https://www.bilibili.com/video/av$aid/?p=$pageNo"
-                                epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"
-                                else -> ""
-                            }
-                        }
+                    // A season episode id is the strongest per-episode identity.
+                    // share_url often points to the season landing page, so using
+                    // it first made every row open the same/default episode.
+                    val url = when {
+                        epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"
+                        bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid/?p=$pageNo"
+                        aid.isNotBlank() -> "https://www.bilibili.com/video/av$aid/?p=$pageNo"
+                        else -> https(firstText(row, "share_url", "url", "link"))
+                    }
                     val title = clean(firstText(row, "long_title", "index_title", "title", "name", "share_copy")
                         .ifBlank { firstText(arc, "title") })
                     if (title.isBlank() || !url.startsWith("https://")) continue

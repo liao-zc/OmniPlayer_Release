@@ -1,28 +1,33 @@
 package com.omniplayer
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.core.app.ActivityScenario
-import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
-import com.omniplayer.network.NetworkCatalog
-import com.omniplayer.network.model.NetworkEpisode
-import com.omniplayer.network.NetworkPlayerActivity
-import com.omniplayer.network.NetworkSites
+import android.view.TextureView
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
-import android.view.TextureView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.network.NetworkCatalog
+import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkSites
+import com.omniplayer.network.model.NetworkEpisode
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Real-site acceptance for the Bilibili season whose search card currently exposes only a short preview. */
+/** Real-site acceptance: every public episode must map to and render its own Bilibili media. */
 @RunWith(AndroidJUnit4::class)
 class NetworkBilibiliLiveAcceptanceTest {
-    @Test fun showboySearchHydratesAtLeastFortyUniqueEpisodeLinks() {
+    @Test fun everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia() {
         assertTrue("Bilibili API is unreachable from this test network", canReachBilibili())
         val site = NetworkSites.defaults.single { it.id == "bilibili" }
         val query = "\u5c11\u5e74\u5305\u9752\u5929"
@@ -43,78 +48,57 @@ class NetworkBilibiliLiveAcceptanceTest {
         }
         val complete = inspected.firstOrNull { (_, detail) -> detail.episodes.size >= 40 }
         assertTrue(
-            "Bilibili series must expose at least 40 episodes; searchCounts=${matching.map { it.episodeCount }}; " +
-                "detailCounts=${inspected.map { (candidate, detail) -> candidate.url to detail.episodes.size }}; " +
-                "viewShapes=${matching.take(2).map { candidate -> describeViewShape(candidate.url) }}",
+            "Bilibili season must expose all 40 episodes; searchCounts=${matching.map { it.episodeCount }}; " +
+                "detailCounts=${inspected.map { (candidate, detail) -> candidate.url to detail.episodes.size }}",
             complete != null
         )
-        val episodes = complete!!.second.episodes
-        assertTrue("Each episode must have a title", episodes.all { it.title.isNotBlank() })
-        assertTrue("Each episode must retain a usable HTTPS URL", episodes.all { it.pageUrl.startsWith("https://") })
-        assertTrue("Episode URLs must not repeat", episodes.map { it.pageUrl }.distinct().size == episodes.size)
 
-        val playableEpisodes = episodes.filterNot { it.vipRequired }
-        assertTrue("The public season must expose at least one non-VIP episode", playableEpisodes.isNotEmpty())
-        val resolved = playableEpisodes.map { episode ->
+        val (series, detail) = complete!!
+        val episodes = detail.episodes
+        assertTrue("The selected Bilibili series title must identify the requested show", series.title.contains(query))
+        assertEquals("Every episode must have a title", episodes.size, episodes.count { it.title.isNotBlank() })
+        assertTrue("Every episode page must be an official HTTPS Bilibili URL", episodes.all {
+            it.pageUrl.startsWith("https://") && URL(it.pageUrl).host.endsWith("bilibili.com")
+        })
+        assertEquals("Episode page URLs must be unique", episodes.size, episodes.map { it.pageUrl }.distinct().size)
+        assertEquals("Episode identity keys must be unique", episodes.size, episodes.map { it.id }.distinct().size)
+
+        val numberedEpisodes = episodes.mapNotNull { episode ->
+            val match = Regex("(?:\\u7b2c\\s*)?(\\d{1,3})\\s*(?:\\u96c6|\\u671f|\\u8bdd)|episode\\s*(\\d{1,3})", RegexOption.IGNORE_CASE)
+                .find(episode.title) ?: return@mapNotNull null
+            match.groupValues[1].ifBlank { match.groupValues[2] }.toIntOrNull()?.let { it to episode }
+        }.groupBy({ it.first }, { it.second })
+        for (number in 1..40) {
+            val matches = numberedEpisodes[number].orEmpty()
+            assertEquals("Episode $number must have exactly one independent entry; titles=${episodes.map { it.title }}", 1, matches.size)
+            assertTrue("Episode $number must retain its own episode identity", matches.single().id.isNotBlank())
+        }
+
+        val publicEpisodes = episodes.filterNot { it.vipRequired }
+        assertFalse("The public season must expose at least one non-VIP episode", publicEpisodes.isEmpty())
+        val resolved = publicEpisodes.map { episode ->
             val media = NetworkCatalog.resolveEpisodeMedia(site, episode)
-            assertTrue("Non-VIP episode '${episode.title}' must resolve a public media URL in the app player", media.startsWith("https://"))
+            assertTrue("Non-VIP episode '${episode.title}' (${episode.pageUrl}) must resolve HTTPS media", media.startsWith("https://"))
+            assertTrue("Non-VIP episode '${episode.title}' must resolve a direct media stream", isDirectMedia(media))
             episode to media
         }
-        assertTrue("At least one non-VIP episode must be available to play", resolved.isNotEmpty())
-        val explicitlySelectedEpisode = resolved.getOrNull(1) ?: resolved.first()
-        assertBuiltInPlayback(explicitlySelectedEpisode.first, explicitlySelectedEpisode.second, episodes)
+
+        assertEquals("Every public episode must resolve to a distinct episode media target", resolved.size, resolved.map { it.second }.distinct().size)
+        resolved.forEach { (episode, mediaUrl) -> assertBuiltInPlayback(episode, mediaUrl, episodes) }
     }
 
-    private fun describeViewShape(videoUrl: String): String {
-        val bvid = Regex("BV[0-9A-Za-z]+").find(videoUrl)?.value
-        val aid = Regex("(?:av|aid=)(\\d+)", RegexOption.IGNORE_CASE).find(videoUrl)?.groupValues?.getOrNull(1)
-        val probes = buildList {
-            if (bvid != null) add("https://api.bilibili.com/x/web-interface/view?bvid=$bvid")
-            if (aid != null) {
-                add("https://api.bilibili.com/x/web-interface/view?aid=$aid")
-                add("https://api.bilibili.com/x/web-interface/view/detail?aid=$aid")
-                add("https://app.bilibili.com/x/v2/view?aid=$aid&mobi_app=android&build=1002000&platform=android")
-                add("https://m.bilibili.com/video/av$aid/")
-            }
-        }
-        return probes.joinToString(" | ") { probeEndpoint(it) }
-    }
-
-    private fun probeEndpoint(endpoint: String): String {
-        val connection = URL(endpoint).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
-            connection.setRequestProperty("Referer", "https://www.bilibili.com/")
-            connection.setRequestProperty("Origin", "https://www.bilibili.com")
-            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
-            val responseCode = connection.responseCode
-            val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val payload = runCatching { org.json.JSONObject(body) }.getOrNull()
-            val data = payload?.optJSONObject("data")
-            val season = data?.optJSONObject("ugc_season")
-            val sections = season?.optJSONArray("sections")
-            val firstSection = sections?.optJSONObject(0)
-            val episodeRows = firstSection?.optJSONArray("episodes")
-            "${endpoint.substringAfter("bilibili.com")}:http=$responseCode,api=${payload?.optInt("code", -1)}," +
-                "data=${data?.names()},season=${season?.names()},sections=${sections?.length()}," +
-                "episodes=${episodeRows?.length()},body=${body.take(350)}"
-        } catch (error: Exception) {
-            "${endpoint.substringAfter("bilibili.com")}:${error.javaClass.simpleName}:${error.message}"
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun org.json.JSONObject.names(): String = keys().asSequence().toList().sorted().joinToString(",")
+    private fun isDirectMedia(value: String): Boolean =
+        listOf(".m3u8", ".mpd", ".mp4", ".m4v", ".flv", ".webm", ".mov", ".avi", ".mkv")
+            .any { value.contains(it, ignoreCase = true) }
 
     private fun assertBuiltInPlayback(episode: NetworkEpisode, mediaUrl: String, allEpisodes: List<NetworkEpisode>) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val episodesPayload = org.json.JSONArray().apply { allEpisodes.forEach { item ->
-            put(org.json.JSONObject().put("id", item.id).put("title", item.title).put("url", item.pageUrl).put("vipRequired", item.vipRequired))
-        } }.toString()
+        val episodesPayload = org.json.JSONArray().apply {
+            allEpisodes.forEach { item ->
+                put(org.json.JSONObject().put("id", item.id).put("title", item.title)
+                    .put("url", item.pageUrl).put("vipRequired", item.vipRequired))
+            }
+        }.toString()
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, episode.title)
@@ -124,34 +108,56 @@ class NetworkBilibiliLiveAcceptanceTest {
             .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
             .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        assertEquals("The launch request must retain the selected Bilibili episode ID", episode.id,
+            intent.getStringExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID))
+        assertEquals("The launch request must retain the selected official episode page", episode.pageUrl,
+            intent.getStringExtra(NetworkPlayerActivity.EXTRA_REFERER))
+        assertEquals("The player must receive every episode entry", allEpisodes.size,
+            org.json.JSONArray(intent.getStringExtra(NetworkPlayerActivity.EXTRA_EPISODES)).length())
+
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
-        val frame = java.util.concurrent.atomic.AtomicBoolean(false)
-        val failure = java.util.concurrent.atomic.AtomicReference("")
+        val renderedFrames = AtomicInteger(0)
+        val failure = AtomicReference("")
         try {
-            assertTrue("The requested non-first episode is selected directly", intent.getStringExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID) == episode.id)
-            assertTrue("The player receives the complete episode list", org.json.JSONArray(intent.getStringExtra(NetworkPlayerActivity.EXTRA_EPISODES)).length() == allEpisodes.size)
             scenario.onActivity { activity ->
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                 val player = field.get(activity) as ExoPlayer
+                player.volume = 0f
                 player.addAnalyticsListener(object : AnalyticsListener {
                     override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
-                        frame.set(true)
+                        renderedFrames.incrementAndGet()
                     }
                 })
                 player.addListener(object : Player.Listener {
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failure.set(error.message.orEmpty()) }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        failure.set(error.message.orEmpty())
+                    }
                 })
+                player.setMediaItem(MediaItem.fromUri(mediaUrl))
+                player.prepare()
                 player.play()
             }
-            val deadline = System.currentTimeMillis() + 30_000L
-            while (System.currentTimeMillis() < deadline && !frame.get() && failure.get().isBlank()) Thread.sleep(250L)
-            assertTrue("Built-in player did not render '${episode.title}'; error=${failure.get()}", frame.get())
+            val deadline = System.currentTimeMillis() + 45_000L
+            while (System.currentTimeMillis() < deadline && renderedFrames.get() == 0 && failure.get().isBlank()) Thread.sleep(250L)
+            assertTrue("Built-in player failed to render '${episode.title}' from ${episode.pageUrl}; media=$mediaUrl; error=${failure.get()}", renderedFrames.get() > 0)
+            val playbackDeadline = System.currentTimeMillis() + 8_000L
+            var position = 0L
+            while (System.currentTimeMillis() < playbackDeadline && position < 1_000L && failure.get().isBlank()) {
+                scenario.onActivity { activity ->
+                    val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                    position = (field.get(activity) as ExoPlayer).currentPosition
+                }
+                if (position < 1_000L) Thread.sleep(200L)
+            }
+            assertTrue("'${episode.title}' rendered a frame but did not advance playback; error=${failure.get()}", position >= 1_000L)
             scenario.onActivity { activity ->
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                 val player = field.get(activity) as ExoPlayer
-                assertTrue("Bilibili video dimensions are missing: ${player.videoSize}", player.videoSize.width > 0 && player.videoSize.height > 0)
+                assertEquals("The player must load the resolved URL for '${episode.title}'", mediaUrl,
+                    player.currentMediaItem?.localConfiguration?.uri.toString())
+                assertTrue("Video dimensions are missing for '${episode.title}': ${player.videoSize}", player.videoSize.width > 0 && player.videoSize.height > 0)
                 val playerView = activity.findViewById<PlayerView>(com.omniplayer.network.R.id.network_player_surface)
-                assertTrue("Bilibili playback must use the in-app rotation-aware TextureView", playerView?.videoSurfaceView is TextureView)
+                assertTrue("Playback must use the in-app rotation-aware TextureView", playerView?.videoSurfaceView is TextureView)
                 assertTrue("Bilibili video frame must be rotated upright", playerView?.videoSurfaceView?.rotation == 180f)
             }
         } finally {

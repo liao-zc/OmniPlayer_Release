@@ -30,6 +30,10 @@ object NetworkCloudLibrary {
         targetEpisode: Int,
         onChoice: (suspend (List<CloudChoice>) -> CloudChoice?)? = null
     ): CloudEpisode? = withContext(Dispatchers.IO) {
+        // The cloud index does not expose a trustworthy originating-site id.
+        // It therefore cannot satisfy the network-playback identity contract.
+        // Keep this resolver fail-closed instead of guessing a season/episode.
+        if (targetEpisode <= 0) return@withContext null
         val primary = cleanTitle(title).ifBlank { title.trim() }
         if (primary.length < 2) return@withContext null
         var query = primary
@@ -49,37 +53,27 @@ object NetworkCloudLibrary {
 
         val ranked = rankCandidates(candidates, query)
         var hit: CloudWork? = null
-        val details: Map<String, CloudRecord> = if (ranked.size == 1) emptyMap()
-        else runCatching { fetchDetails(ranked.map { it.id }) }.getOrDefault(emptyMap())
-
-        if (ranked.size == 1) {
-            hit = ranked.first()
-        } else {
-            if (targetEpisode > 0) {
-                val viable = ranked.filter { (details[it.id]?.episodes?.size ?: 0) >= targetEpisode }
-                if (viable.size == 1) hit = viable.first()
-            }
-            if (hit == null && ranked.first().score == 4 && (ranked.size < 2 || ranked[1].score < 3)) {
-                hit = ranked.first()
-            }
-            if (hit == null) {
-                val choices = ranked
-                    .sortedWith(
-                        compareByDescending<CloudWork> { details[it.id]?.year?.toIntOrNull() ?: 0 }
-                            .thenByDescending { it.score }
-                    )
-                    .map { CloudChoice(it.id, it.name, subtitleOf(details[it.id])) }
-                val chosen = onChoice?.invoke(choices)
-                hit = chosen?.let { picked -> ranked.firstOrNull { it.id == picked.id } } ?: ranked.first()
-            }
+        val details: Map<String, CloudRecord> = runCatching { fetchDetails(ranked.map { it.id }) }.getOrDefault(emptyMap())
+        val viable = ranked.filter { work ->
+            work.score >= 3 && details[work.id]?.episodes?.any { firstNumber(it.name) == targetEpisode } == true
         }
+        // An optional explicit user choice may break a genuine same-title
+        // ambiguity, but it must still contain the requested episode.
+        hit = when {
+            viable.size == 1 -> viable.single()
+            viable.size > 1 -> {
+                val choice = onChoice?.invoke(viable.map { CloudChoice(it.id, it.name, subtitleOf(details[it.id])) })
+                viable.firstOrNull { it.id == choice?.id }
+            }
+            else -> null
+        }
+        if (hit == null) return@withContext null
         val work = hit ?: return@withContext null
         val record = details[work.id]
             ?: runCatching { fetchDetails(listOf(work.id)) }.getOrDefault(emptyMap())[work.id]
             ?: return@withContext null
         if (record.episodes.isEmpty()) return@withContext null
-        val index = if (targetEpisode > 0) record.episodes.indexOfFirst { firstNumber(it.name) == targetEpisode } else -1
-        record.episodes[if (index >= 0) index else 0]
+        selectExactEpisode(record.episodes, targetEpisode)
     }
     /** Playback headers expected by the official wsyzy player/CDN. */
     fun mediaHeaders(): Map<String, String> = mapOf(
@@ -190,6 +184,9 @@ object NetworkCloudLibrary {
 
     private fun firstNumber(value: String): Int? =
         Regex("\\d{1,8}").find(value)?.value?.toIntOrNull()
+
+    internal fun selectExactEpisode(episodes: List<CloudEpisode>, targetEpisode: Int): CloudEpisode? =
+        episodes.singleOrNull { firstNumber(it.name) == targetEpisode }
 
     private fun get(url: String): String = Jsoup.connect(url)
         .userAgent(AGENT)

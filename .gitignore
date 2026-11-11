@@ -21,3 +21,4 @@ optimization-data/
 optimization-fixture.json
 
 artifacts/ci/
+.ci-state/

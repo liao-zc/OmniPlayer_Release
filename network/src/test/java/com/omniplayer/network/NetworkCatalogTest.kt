@@ -413,7 +413,7 @@ class NetworkCatalogTest {
             .put("season_id", "12345").put("episodes", allEpisodes))
         val hydrated = NetworkSiteSearchAdapters.parseBilibiliEpisodes(season)
         assertEquals(40, hydrated.size)
-        assertEquals("https://www.bilibili.com/video/BVepisode40/?p=1", hydrated.last().pageUrl)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep9040", hydrated.last().pageUrl)
         assertEquals("第40集", hydrated.last().title)
     }
 
@@ -557,6 +557,58 @@ class NetworkCatalogTest {
         val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
         assertEquals(2, parsed.size)
         assertEquals("https://www.bilibili.com/bangumi/play/ep88001", parsed[0].pageUrl)
+    }
+
+    @Test fun bilibiliSeasonRowsAlwaysUseTheirOwnEpisodeUrlEvenWhenShareUrlPointsToTheSeason() {
+        val rows = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 101).put("long_title", "第1集")
+                .put("share_url", "https://www.bilibili.com/bangumi/play/ss900"))
+            .put(org.json.JSONObject().put("id", 140).put("long_title", "第40集")
+                .put("share_url", "https://www.bilibili.com/bangumi/play/ss900"))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject().put("episodes", rows))
+
+        val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(2, episodes.size)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep101", episodes[0].pageUrl)
+        assertEquals("https://www.bilibili.com/bangumi/play/ep140", episodes[1].pageUrl)
+        assertEquals(2, episodes.map { it.pageUrl }.distinct().size)
+    }
+
+    @Test fun cloudEpisodeSelectionNeverFallsBackToFirstAndRejectsAmbiguousEpisodeNumbers() {
+        val episodes = listOf(
+            CloudEpisode("第1集", "https://cdn.example/1.m3u8"),
+            CloudEpisode("第23集", "https://cdn.example/23.m3u8"),
+            CloudEpisode("第23集 精编版", "https://cdn.example/23-alt.m3u8")
+        )
+
+        assertEquals(null, NetworkCloudLibrary.selectExactEpisode(episodes, 40))
+        assertEquals(null, NetworkCloudLibrary.selectExactEpisode(episodes, 23))
+        assertEquals("https://cdn.example/1.m3u8", NetworkCloudLibrary.selectExactEpisode(episodes, 1)?.url)
+    }
+
+    @Test fun providerEpisodeIdentityDoesNotMixPageRecommendationsOrSearchPreview() {
+        val provider = listOf(NetworkEpisode("youku:series-a:23", "第一部 第23集", "https://v.youku.com/v_show/id_XseriesA23.html"))
+        val page = listOf(NetworkEpisode("youku:series-b:1", "第二部 第1集", "https://v.youku.com/v_show/id_XseriesB1.html"))
+        val preview = listOf(NetworkEpisode("youku:preview:1", "第三部 第1集", "https://v.youku.com/v_show/id_XseriesC1.html"))
+
+        val selected = NetworkCatalog.selectSeriesEpisodeCandidates(provider, page, preview, nativeProvider = true)
+
+        assertEquals(provider, selected)
+        assertEquals("https://v.youku.com/v_show/id_XseriesA23.html", selected.single().pageUrl)
+        assertEquals(preview, NetworkCatalog.selectSeriesEpisodeCandidates(emptyList(), page, preview, nativeProvider = true))
+        assertEquals(page + preview, NetworkCatalog.selectSeriesEpisodeCandidates(emptyList(), page, preview, nativeProvider = false))
+    }
+
+    @Test fun youkuHydrationKeepsPartNameWhenMatchingEpisodeRows() {
+        val root = org.json.JSONObject().put("data", org.json.JSONObject().put("nodes", org.json.JSONArray()
+            .put(org.json.JSONObject().put("videoId", "Xpart1-23").put("title", "少年包青天第一部 第23集"))
+            .put(org.json.JSONObject().put("videoId", "Xpart3-1").put("title", "少年包青天第三部 第1集"))))
+
+        val episodes = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "少年包青天第一部")
+
+        assertEquals(1, episodes.size)
+        assertEquals("https://v.youku.com/v_show/id_Xpart1-23.html", episodes.single().pageUrl)
     }
 
     @Test fun bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows() {

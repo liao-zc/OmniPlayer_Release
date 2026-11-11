@@ -14,6 +14,7 @@ test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptan
 workbook = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/library.yml")
 local_ci = read("scripts/run_local_full_ci.ps1")
+ci_plan = read("scripts/ci_plan.py")
 
 ids = re.findall(r'NetworkSite\("([a-z0-9]+)"', sites.split("fun load(context", 1)[0])
 expected = ["youku", "iqiyi", "tencent", "mango", "bilibili"]
@@ -47,7 +48,8 @@ assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == 45" in test
 assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
-assert "verify_network_search_parity.py" in local_ci and "verify_network_search_parity.py" in workflow
+assert '"network":' in ci_plan and "scripts/verify_network_search_parity.py" in ci_plan
+assert "ci_plan.py" in local_ci and "ci_plan.py checks" in workflow
 
 site_block = workbook.split("$paritySites = @(", 1)[1].split("\n)", 1)[0]
 query_block = workbook.split("$parityQueries = @(", 1)[1].split("\n$parityChecks", 1)[0]
