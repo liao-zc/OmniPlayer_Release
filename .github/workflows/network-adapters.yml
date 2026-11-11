@@ -31,7 +31,7 @@ jobs:
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          $env:GIT_AUTO_PULL_POST_CHECKOUT = '0'
+          $env:GIT_AUTO_PULL_POST_CHECKOUT = ''
           $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
           if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
           $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
