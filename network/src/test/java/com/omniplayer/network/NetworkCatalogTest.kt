@@ -356,10 +356,10 @@ class NetworkCatalogTest {
     }
 
     @Test fun officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts() {
-        val youku = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"show-1","episodeTotal":40,"feature":"40集全","titleDTO":{"displayName":"少年包青天"},"posterDTO":{"vThumbUrl":"https://img.example/poster.jpg"}}}]}""")
+        val youku = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"show-1","episodeTotal":40,"feature":"40集全","titleDTO":{"displayName":"少年包青天"},"posterDTO":{"vThumbUrl":"https://img.example/poster.jpg"},"leftButtonDTO":{"action":{"value":"https://v.youku.com/v_show/id_Xshow123.html"}}}}]}""")
         val youkuResult = NetworkSiteSearchAdapters.parseYouku(youku).single()
         assertEquals("少年包青天", youkuResult.title)
-        assertEquals("https://v.youku.com/v_show/id_show-1.html", youkuResult.url)
+        assertEquals("https://v.youku.com/v_show/id_Xshow123.html", youkuResult.url)
         assertEquals(40, youkuResult.episodeCount)
 
         val iqiyi = org.json.JSONObject("""{"data":{"docinfos":[{"albumDocInfo":{"albumTitle":"少年包青天Ⅲ","albumId":"1173","albumLink":"http://www.iqiyi.com/a_1.html","albumImg":"http://img.example/i.jpg","itemTotalNumber":45}}]}}""")
@@ -385,6 +385,31 @@ class NetworkCatalogTest {
         assertEquals("《少年包青天》共40集", biliResult.title)
         assertEquals("https://www.bilibili.com/video/BV1abc", biliResult.url)
         assertEquals(40, biliResult.episodeCount)
+    }
+
+    @Test fun youkuFederatedCardsNeverChangeProviderOrRouteToMango() {
+        val payload = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"series-1","episodeTotal":12,"titleDTO":{"displayName":"我是歌手 第二季"},"leftButtonDTO":{"action":{"value":"https://www.mgtv.com/b/44819/1107959.html"}}}}]}""")
+
+        assertTrue(NetworkSiteSearchAdapters.parseYouku(payload).isEmpty())
+    }
+
+    @Test fun tencentEpisodesAreReadFromTheOfficialCoverDocument() {
+        val episodes = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", "ep-1").put("title", "1").put("url", "https://v.qq.com/x/cover/series/ep-1.html"))
+            .put(org.json.JSONObject().put("id", "ep-2").put("title", "2").put("url", "https://v.qq.com/x/cover/series/ep-2.html"))
+        val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("normalList", org.json.JSONObject().put("itemList",
+            org.json.JSONArray().put(org.json.JSONObject().put("videoInfo", org.json.JSONObject()
+                .put("title", "少年包青天")
+                .put("subjectDoc", org.json.JSONObject().put("videoNum", 2))
+                .put("coverDoc", org.json.JSONObject().put("episodeSites", org.json.JSONArray().put(
+                    org.json.JSONObject().put("episodeInfoList", episodes)
+                ))))
+            )))))
+
+        val video = NetworkSiteSearchAdapters.parseTencent(payload).single()
+
+        assertEquals(2, video.episodes.size)
+        assertEquals(listOf("1", "2"), video.episodes.map { it.title })
     }
 
     @Test fun mangoInitialStateReturnsEveryEpisodePage() {
@@ -750,6 +775,30 @@ class NetworkCatalogTest {
 
         assertEquals(listOf("第1集", "第2集"), parsed.map { it.title })
         assertEquals(listOf("https://www.bilibili.com/bangumi/play/ep1", "https://www.bilibili.com/bangumi/play/ep2"), parsed.map { it.pageUrl })
+    }
+
+    @Test fun bilibiliMixedSeasonAndRecommendationsKeepsEpisodeOrdinalsAndDropsOtherShows() {
+        val sectionRows = org.json.JSONArray()
+        repeat(40) { index ->
+            sectionRows.put(org.json.JSONObject()
+                .put("id", 7000 + index)
+                .put("long_title", "第${index + 1}集")
+                .put("arc", org.json.JSONObject().put("title", "少年包青天 第${index + 1}集")))
+        }
+        repeat(49) { index ->
+            sectionRows.put(org.json.JSONObject()
+                .put("id", 9000 + index)
+                .put("long_title", "第${index + 1}集")
+                .put("arc", org.json.JSONObject().put("title", "其他电视剧 第${index + 1}集")))
+        }
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("title", "少年包青天")
+            .put("section", org.json.JSONArray().put(org.json.JSONObject().put("episode_list", sectionRows))))
+
+        val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals("Episode ordinals must survive title filtering", 40, episodes.size)
+        assertEquals((1..40).map { "第${it}集" }, episodes.map { it.title })
     }
 
     @Test fun bilibiliUgcCollectionUsesItsDeclaredPageListInsteadOfRecommendedRows() {

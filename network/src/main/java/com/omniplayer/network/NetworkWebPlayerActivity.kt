@@ -76,6 +76,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     val target = request?.url?.toString().orEmpty()
                     val page = activePageUrl
                     if (NetworkMediaCandidates.isPublicMedia(target) && sameProviderHost(page, url)) {
+                        logPlaybackRoute("media-request", target)
                         runOnUiThread {
                             if (!isFinishing && resolvedMediaUrl == null) openNativePlayer(target)
                         }
@@ -96,6 +97,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     url?.takeIf { sameProviderHost(it, intent.getStringExtra(EXTRA_URL).orEmpty()) }?.let { activePageUrl = it }
+                    Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
                     view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
@@ -220,6 +222,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 (0 until resources.length()).map { resources.optString(it) }
             )
             if (urls.isEmpty()) return
+            Log.i(TAG, "media-scan candidates=${urls.size} active=${payload.optString("activeVideo").isNotBlank()}")
             runOnUiThread { openNativePlayer(urls.first()) }
         }
     }
@@ -227,6 +230,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun openNativePlayer(mediaUrl: String) {
         if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
+        logPlaybackRoute("native-player-start", mediaUrl)
         scanHandler.removeCallbacks(scanRunnable)
         status.text = "已提取播放地址，正在打开内置播放器"
         val pageUrl = webView.url.orEmpty().ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
@@ -257,6 +261,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         finish()
     }
 
+    private fun logPlaybackRoute(stage: String, mediaUrl: String) {
+        // Signed media URLs often contain short-lived credentials. Log only the
+        // host and path extension so acceptance logs cannot expose query tokens.
+        Log.i(TAG, "$stage host=${hostOf(mediaUrl)} type=${mediaType(mediaUrl)}")
+    }
+
+    private fun hostOf(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
+
+    private fun mediaType(raw: String): String = runCatching {
+        java.net.URI(raw).path.orEmpty().substringAfterLast('.', "unknown").lowercase()
+    }.getOrDefault("unknown")
+
     override fun onDestroy() {
         scanHandler.removeCallbacksAndMessages(null)
         diagnosticHandler.removeCallbacksAndMessages(null)
@@ -271,6 +287,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "NetworkWebPlayer"
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
         const val EXTRA_REFERER = "network-web-referer"
@@ -325,7 +342,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val START_SELECTED_EPISODE_SCRIPT = """
             (function(){
               try {
-                if(window.__omniAutoPlayRequested) return;
+                var closeLabels=/^(close|dismiss|skip|later|maybe later|not now|no thanks|continue without login|\u5173\u95ed|\u53d6\u6d88|\u7a0d\u540e|\u8df3\u8fc7)$/i;
+                document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"]').forEach(function(dialog){
+                  dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]').forEach(function(control){
+                    var rect=control.getBoundingClientRect(), style=getComputedStyle(control);
+                    if(rect.width<=0||rect.height<=0||style.display==='none'||style.visibility==='hidden') return;
+                    var label=(control.getAttribute('aria-label')||control.getAttribute('title')||control.innerText||control.textContent||'').trim();
+                    if(closeLabels.test(label)||/close|dismiss|popup-close|modal-close|dialog-close/i.test(String(control.className||''))) control.click();
+                  });
+                });
                 var videos=Array.prototype.slice.call(document.querySelectorAll('video')).filter(function(v){
                   var r=v.getBoundingClientRect(),s=window.getComputedStyle(v);
                   return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
@@ -334,10 +359,25 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var candidate=videos.find(function(v){return v.readyState>0;});
                 if(candidate){
-                  window.__omniAutoPlayRequested=true;
+                  if(!candidate.paused && candidate.videoWidth>0 && candidate.videoHeight>0) return;
                   var result=candidate.play();
-                  if(result && typeof result.catch==='function') result.catch(function(){});
+                  if(result && typeof result.catch==='function') result.catch(function(){
+                    candidate.muted=true;
+                    var mutedResult=candidate.play();
+                    if(mutedResult && typeof mutedResult.catch==='function') mutedResult.catch(function(){});
+                  });
+                  return;
                 }
+                var selectors=['button[aria-label*="play" i]','button[title*="play" i]','[role="button"][aria-label*="play" i]','.txp_btn_play','.iqp-btn-play','.bpx-player-ctrl-play','.mgtv-player-play','.play-btn','.player-play'];
+                var button=null;
+                for(var i=0;i<selectors.length&&!button;i++){
+                  var options=document.querySelectorAll(selectors[i]);
+                  for(var j=0;j<options.length;j++){
+                    var item=options[j],r=item.getBoundingClientRect(),s=getComputedStyle(item);
+                    if(r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'){button=item;break;}
+                  }
+                }
+                if(button) button.click();
               } catch(e) {}
             })();
         """

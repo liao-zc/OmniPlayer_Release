@@ -67,9 +67,18 @@ internal object NetworkSiteSearchAdapters {
                 val poster = common.optJSONObject("posterDTO")?.optString("vThumbUrl").orEmpty()
                     .ifBlank { common.optString("sourceImg") }
                 val episodes = youkuEpisodes(component)
-                val detailUrl = https(common.optJSONObject("leftButtonDTO")?.optJSONObject("action")?.optString("value").orEmpty())
-                    .ifBlank { episodes.firstOrNull()?.pageUrl ?: "https://v.youku.com/v_show/id_${showId}.html" }
-                add(NetworkVideo("${siteIdForSearchUrl(detailUrl)}:$showId", clean(title), detailUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = siteIdForSearchUrl(detailUrl), episodes = episodes, episodeCollectionId = common.optString("showId").ifBlank { showId }))
+                val actionUrl = https(common.optJSONObject("leftButtonDTO")?.optJSONObject("action")?.optString("value").orEmpty())
+                // Youku's federated search cards can advertise a Mango or Tencent
+                // play button. Do not silently route a Youku result to that provider;
+                // use Youku's canonical show identity and keep the feature ownership.
+                val detailUrl = actionUrl.takeIf { isYoukuPage(it) }
+                    ?: episodes.firstOrNull { isYoukuPage(it.pageUrl) }?.pageUrl
+                val youkuEpisodes = episodes.filter { isYoukuPage(it.pageUrl) }
+                // An opaque show id is not necessarily a public v_show id. Only
+                // expose this row when the official search payload includes a
+                // provider-owned HTTPS route we can verify.
+                val officialYoukuUrl = detailUrl ?: youkuEpisodes.firstOrNull()?.pageUrl ?: continue
+                add(NetworkVideo("youku:$showId", clean(title), officialYoukuUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = youkuEpisodes, episodeCollectionId = common.optString("realShowId").ifBlank { showId }))
             }
         }.distinctBy { it.url }
     }
@@ -424,6 +433,7 @@ internal object NetworkSiteSearchAdapters {
                 val episodeGroups = listOfNotNull(
                     info.optJSONArray("episodeSites"),
                     subject?.optJSONArray("episodeSites"),
+                    info.optJSONObject("coverDoc")?.optJSONArray("episodeSites"),
                     info.optJSONObject("episodeInfo")?.optJSONArray("episodeSites")
                 )
                 val episodes = buildList {
@@ -450,6 +460,11 @@ internal object NetworkSiteSearchAdapters {
         // unavailable until Tencent exposes their identity-scoped links.
         return video.episodes.distinctBy { it.pageUrl.substringBefore('?') }
     }
+
+    private fun isYoukuPage(raw: String): Boolean = runCatching {
+        val host = java.net.URI(raw).host?.lowercase().orEmpty().removePrefix("www.")
+        host == "youku.com" || host.endsWith(".youku.com")
+    }.getOrDefault(false)
 
     internal fun episodeNumber(title: String): Int? = Regex("""(?:(?:\x{7B2C}\s*)?(\d{1,3})\s*(?:\x{96C6}|\x{671F}|\x{8BDD}|\x{8A71})|episode\s*(\d{1,3}))""", RegexOption.IGNORE_CASE).find(title)?.let { it.groupValues[1].ifBlank { it.groupValues[2] }.toIntOrNull() }
 
@@ -823,7 +838,9 @@ internal object NetworkSiteSearchAdapters {
     /** Prefer the selected season's official episode array; recommendation sections can contain other shows. */
     private fun bilibiliSeasonEpisodeRows(data: JSONObject): List<JSONObject> {
         val rows = linkedMapOf<String, JSONObject>()
-        fun addEpisodes(array: JSONArray?) {
+        val seriesTitle = clean(firstText(data, "title", "tname"))
+        val normalizedSeriesTitle = seriesTitle.filter(Char::isLetterOrDigit)
+        fun addEpisodes(array: JSONArray?, enforceSeriesTitle: Boolean = false) {
             if (array == null) return
             for (index in 0 until array.length()) {
                 val row = array.optJSONObject(index) ?: continue
@@ -832,8 +849,20 @@ internal object NetworkSiteSearchAdapters {
                     .ifBlank { firstText(arc, "bvid", "cid", "aid") }
                 val title = firstText(row, "long_title", "index_title", "title", "name", "share_copy")
                     .ifBlank { firstText(arc, "title") }
+                val isStandaloneNumber = Regex("^(?:\\u7b2c)?\\d{1,3}(?:\\u96c6|\\u671f|\\u8bdd|\\u8a71|\\u7ae0)?$", RegexOption.IGNORE_CASE)
+                    .matches(title.trim().filterNot(Char::isWhitespace))
+                val archiveTitle = clean(firstText(arc, "title", "tname"))
+                val normalizedArchiveTitle = archiveTitle.filter(Char::isLetterOrDigit)
+                // Episode labels normally contain only an ordinal ("第1集"). Comparing
+                // that label to the series name discarded valid rows and produced an
+                // empty/partial season. Recommendations carry an archive title; filter
+                // only those rows when that title clearly belongs to a different series.
+                val sameSeries = !enforceSeriesTitle || normalizedSeriesTitle.isBlank() ||
+                    isStandaloneNumber || normalizedArchiveTitle.isBlank() ||
+                    normalizedArchiveTitle.contains(normalizedSeriesTitle) ||
+                    normalizedSeriesTitle.contains(normalizedArchiveTitle)
                 val url = firstText(row, "share_url", "url", "link")
-                if (id.isNotBlank() && title.isNotBlank() && !isBilibiliNavigationTitle(title) &&
+                if (sameSeries && id.isNotBlank() && title.isNotBlank() && !isBilibiliNavigationTitle(title) &&
                     (url.isBlank() || url.startsWith("https://"))) rows.putIfAbsent(id, row)
             }
         }
@@ -844,9 +873,9 @@ internal object NetworkSiteSearchAdapters {
             when (value) {
                 is JSONArray -> for (index in 0 until value.length()) visitSections(value.opt(index))
                 is JSONObject -> {
-                    addEpisodes(value.optJSONArray("episodes"))
-                    addEpisodes(value.optJSONArray("episode_list"))
-                    addEpisodes(value.optJSONArray("episodeList"))
+                    addEpisodes(value.optJSONArray("episodes"), enforceSeriesTitle = true)
+                    addEpisodes(value.optJSONArray("episode_list"), enforceSeriesTitle = true)
+                    addEpisodes(value.optJSONArray("episodeList"), enforceSeriesTitle = true)
                     val keys = value.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
