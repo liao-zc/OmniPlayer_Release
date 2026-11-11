@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ github.workspace }}/network-ci-${{ github.run_id }}-${{ github.run_attempt }}
     env:
       GIT_AUTO_PULL_POST_CHECKOUT: '1'
@@ -28,7 +28,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Seed isolated checkout from the validated local source
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ github.workspace }}
         run: |
           $env:GIT_AUTO_PULL_POST_CHECKOUT = ''
