@@ -18,7 +18,7 @@ on:
         type: string
         default: ''
       network_query:
-        description: Optional required parity phrase for a focused run; leave blank for all three phrases
+        description: Optional query key for a focused run (boy-detective, singer, or voice); leave blank for all three phrases
         required: false
         type: string
         default: ''

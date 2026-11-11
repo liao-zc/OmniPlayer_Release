@@ -52,11 +52,16 @@ class NetworkSearchParityAcceptanceTest {
             val sites = NetworkSites.defaults
             assertTrue("The presets are Youku, iQIYI, Tencent Video, Mango TV and bilibili", sites.map { it.id }.toSet() == setOf("youku", "iqiyi", "tencent", "mango", "bilibili"))
             val selectedSite = InstrumentationRegistry.getArguments().getString("networkSite").orEmpty()
-            val selectedQuery = InstrumentationRegistry.getArguments().getString("networkQuery").orEmpty()
+            val selectedQueryKey = InstrumentationRegistry.getArguments().getString("networkQuery").orEmpty()
+            val selectedQuery = mapOf(
+                "boy-detective" to queries[0],
+                "singer" to queries[1],
+                "voice" to queries[2]
+            )[selectedQueryKey].orEmpty()
             val testSites = sites.filter { selectedSite.isBlank() || it.id == selectedSite }
             val testQueries = queries.filter { selectedQuery.isBlank() || it == selectedQuery }
             assertTrue("Requested site must be one of the five presets", selectedSite.isBlank() || testSites.size == 1)
-            assertTrue("Requested query must be one of the three acceptance phrases", selectedQuery.isBlank() || testQueries.size == 1)
+            assertTrue("Requested query must be boy-detective, singer, or voice", selectedQueryKey.isBlank() || testQueries.size == 1)
             var completed = 0
             val pairFailures = mutableListOf<String>()
             val playbackFailures = mutableListOf<String>()
