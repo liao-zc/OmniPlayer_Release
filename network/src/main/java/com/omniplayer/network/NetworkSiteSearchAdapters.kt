@@ -576,9 +576,13 @@ internal object NetworkSiteSearchAdapters {
     }
 
     private fun youku(query: String): List<NetworkVideo> {
-        val apiResults = parseYouku(
-            getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
-        )
+        val searchPayload = getJson("https://search.youku.com/api/search?keyword=${enc(query)}", "https://so.youku.com/")
+        val cards = searchPayload.optJSONArray("pageComponentList")
+        val ownedCardCount = (0 until (cards?.length() ?: 0)).count { index ->
+            cards?.optJSONObject(index)?.optJSONObject("commonData")?.optInt("isYouku", 0) == 1
+        }
+        val apiResults = parseYouku(searchPayload)
+        android.util.Log.i("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         if (apiResults.isNotEmpty()) return apiResults
 
         // The official API sometimes returns only federated cards or an empty

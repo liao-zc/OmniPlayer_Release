@@ -12,6 +12,16 @@ on:
         required: false
         type: string
         default: ''
+      network_site:
+        description: Optional provider ID for a focused network parity run; leave blank for all five sites
+        required: false
+        type: string
+        default: ''
+      network_query:
+        description: Optional required parity phrase for a focused run; leave blank for all three phrases
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -196,7 +206,15 @@ jobs:
                 Write-Output "Reused the passing player-control group from run $priorRunId; app and test tree fingerprints match."
                 continue
               }
-              $instrumentationOutput = & $adb shell am instrument -w -r -e class $testClasses -e networkProxyPort 18888 com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner 2>&1
+              $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testClasses,'-e','networkProxyPort','18888')
+              if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                $selectedSite = '${{ inputs.network_site }}'
+                $selectedQuery = '${{ inputs.network_query }}'
+                if (-not [string]::IsNullOrWhiteSpace($selectedSite)) { $instrumentationArguments += @('-e','networkSite',$selectedSite) }
+                if (-not [string]::IsNullOrWhiteSpace($selectedQuery)) { $instrumentationArguments += @('-e','networkQuery',$selectedQuery) }
+              }
+              $instrumentationArguments += 'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
+              $instrumentationOutput = & $adb @instrumentationArguments 2>&1
               $instrumentationOutput | ForEach-Object { Write-Output $_ }
               $instrumentationText = $instrumentationOutput -join "`n"
               if ($LASTEXITCODE -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
