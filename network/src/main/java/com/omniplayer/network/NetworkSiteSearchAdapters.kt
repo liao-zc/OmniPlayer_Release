@@ -552,7 +552,7 @@ internal object NetworkSiteSearchAdapters {
                 .execute()
                 .body()
             val payload = JSONObject(response)
-            android.util.Log.i("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length()} shape=${tencentEpisodeShape(payload)}")
+            android.util.Log.i("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length} shape=${tencentEpisodeShape(payload)}")
             parseTencentDetailEpisodes(payload, collectionId)
         }.onFailure { android.util.Log.w("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
             .getOrDefault(emptyList())
