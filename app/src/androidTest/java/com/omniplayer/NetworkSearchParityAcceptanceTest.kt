@@ -251,15 +251,16 @@ class NetworkSearchParityAcceptanceTest {
                     }
                 }
             }
-            val playbackState = observedPlayer.get()?.let { activity ->
+            val playbackState = java.util.concurrent.atomic.AtomicReference("")
+            observedPlayer.get()?.let { activity ->
                 onMain {
                     val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                     val player = field.get(activity) as? ExoPlayer
-                    "state=${player?.playbackState}, video=${player?.videoSize?.width}x${player?.videoSize?.height}"
+                    playbackState.set("state=${player?.playbackState}, video=${player?.videoSize?.width}x${player?.videoSize?.height}")
                 }
-            }.orEmpty()
-            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}; $playbackState", firstFrame.get())
-            assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; $playbackState", position.get() >= 500L)
+            }
+            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
+            assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; ${playbackState.get()}", position.get() >= 500L)
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
             scenario?.close()
