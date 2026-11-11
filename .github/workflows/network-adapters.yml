@@ -33,10 +33,26 @@ jobs:
         run: |
           $env:GIT_AUTO_PULL_POST_CHECKOUT = ''
           $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
-          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
+          $sourceExists = Test-Path (Join-Path $source '.git')
           $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          $expectedTreeExit = $LASTEXITCODE
           $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          $sourceTreeExit = $LASTEXITCODE
+          $diagnostic = Join-Path $env:GITHUB_WORKSPACE "network-adapter-seed-$env:GITHUB_RUN_ID.txt"
+          @(
+            "runner=$env:COMPUTERNAME"
+            "source=$source"
+            "sourceExists=$sourceExists"
+            "branch=$(& git -C $source branch --show-current 2>$null)"
+            "commit=$(& git -C $source rev-parse HEAD 2>$null)"
+            "sourceTree=$sourceTree"
+            "sourceTreeExit=$sourceTreeExit"
+            "githubSha=$env:GITHUB_SHA"
+            "expectedTree=$expectedTree"
+            "expectedTreeExit=$expectedTreeExit"
+          ) | Set-Content -LiteralPath $diagnostic -Encoding utf8
+          if (-not $sourceExists) { throw "Self-hosted source checkout is missing: $source" }
+          if ($expectedTreeExit -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
           if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
           $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
           $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace "network-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
@@ -60,3 +76,11 @@ jobs:
           python scripts/verify_requirements_workbook.py
       - name: Run network unit tests and assemble app
         run: '& "$env:GRADLE_EXE" --no-daemon :network:testDebugUnitTest :app:assembleDebug'
+      - name: Preserve network adapter CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-adapter-${{ github.run_id }}
+          path: network-adapter-seed-${{ github.run_id }}.txt
+          if-no-files-found: warn
+          retention-days: 7
