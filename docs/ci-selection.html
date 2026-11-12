@@ -1,18 +1,40 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer CI 选择与复用规则</title>
-<style>body{font:16px/1.65 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#202124}h1,h2{line-height:1.25}code{background:#f1f3f4;padding:.12rem .3rem;border-radius:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd0d5;padding:.55rem;text-align:left}</style></head><body>
-<h1>CI 选择与复用规则</h1>
-<p><code>scripts/ci_plan.py</code> 根据变更路径选择受影响的功能组。只有源码和测试指纹均与上次成功时一致，才复用既有通过记录；任一依赖变更都会使对应检查重跑。</p>
-<table><thead><tr><th>变更范围</th><th>运行范围</th></tr></thead><tbody>
-<tr><td><code>magnet/</code></td><td>磁播静态检查、单元测试、播放器和下载回归</td></tr>
-<tr><td><code>live/</code></td><td>直播源、频道、播放器和历史记录相关检查</td></tr>
-<tr><td><code>network/</code></td><td>网播搜索、站点适配、详情、逐集映射和内置播放器验收</td></tr>
-<tr><td>共享模块、应用壳、构建配置或 CI 规则</td><td>运行受影响的全部功能回归与共享检查</td></tr>
-</tbody></table>
-<h2>逐集播放验收</h2>
-<p>剧集信息或 HTTPS 页面地址本身不算通过。公开剧集必须核对站点、剧目和集数身份，解析媒体后由应用内播放器实际显示首帧并使播放进度增加。VIP、登录或 DRM 限制内容只核对其正确入口与限制提示。</p>
-<h2>本地记录</h2>
-<p>本地通过记录默认保存在用户 OmniPlayer CI 状态目录中，可通过 <code>OMNI_CI_STATE_DIR</code> 指定位置。GitHub Actions 使用缓存保存成功指纹。缓存丢失后，未验证的检查自动重跑。</p>
-<h2>预览与自测</h2>
-<p>使用 <code>python scripts/ci_plan.py plan --base &lt;基线&gt;</code> 预览范围；使用 <code>python scripts/ci_plan.py test</code> 检查分类、指纹复用和失败重跑逻辑。</p>
-</body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmniPlayer CI 精细选择规则</title>
+  <style>
+    body{font:16px/1.65 system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#202124}
+    h1,h2{line-height:1.25}code{background:#f1f3f4;padding:.12rem .3rem;border-radius:4px}
+    table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd0d5;padding:.55rem;text-align:left;vertical-align:top}
+  </style>
+</head>
+<body>
+  <h1>CI 精细选择与复用规则</h1>
+  <p><code>scripts/ci_plan.py</code> 按变更文件选择静态检查、Gradle 模块测试、Android 测试类和界面回归脚本。计划会在工作流摘要中列出执行项和复用项。</p>
+  <table>
+    <thead><tr><th>变更位置</th><th>选择的验证</th></tr></thead>
+    <tbody>
+      <tr><td><code>network/</code> 搜索适配、站点目录</td><td>网络模块单元测试；网络搜索一致性相关静态检查；网络搜索 Android 验收类。</td></tr>
+      <tr><td><code>network/</code> 解析器、详情或播放器</td><td>网络模块单元测试；媒体地址及播放链路静态检查；对应网络播放 Android 验收类。</td></tr>
+      <tr><td><code>magnet/</code> 搜索、播放器、任务或设置子目录</td><td>磁播模块单元测试；按目录选取搜索、播放、任务或设置测试类及对应界面检查。</td></tr>
+      <tr><td><code>live/</code> 直播源、频道、播放器或设置子目录</td><td>直播模块单元测试；只选相关直播 Android 测试类与界面检查。</td></tr>
+      <tr><td>单个 <code>app/src/androidTest</code> 测试文件</td><td>仅运行该文件对应的 Android 测试类。</td></tr>
+      <tr><td>单个 <code>scripts/verify_*.py</code></td><td>只执行被修改的验证脚本；不启动 Android SDK、模拟器或其他功能组。</td></tr>
+      <tr><td>文档或需求表</td><td>仅执行文档编码/链接检查；需求工作簿变化时额外验证工作簿映射。</td></tr>
+      <tr><td>共享核心、Gradle/模块配置、CI 计划器或主验证工作流</td><td>运行所有受影响功能组和共享回归。此类变更可能改变多个功能的行为或测试选择规则。</td></tr>
+    </tbody>
+  </table>
+  <h2>最小执行与缓存条件</h2>
+  <ul>
+    <li>无 Android 测试受影响时，跳过 APK 构建、模拟器启动、测试夹具和设备安装。</li>
+    <li>Android 验收按测试类选择；磁播搜索变化不会自动执行直播或网播测试，单页界面变化不会自动执行其他功能的验收。</li>
+    <li>测试通过记录按源文件、测试文件和明确依赖生成 SHA-256 指纹。只有指纹一致且结果为通过，才能复用；失败、缺失或指纹变化都会重跑。</li>
+    <li>CI 规划器、模块边界、构建配置或主回归工作流改变时执行完整受影响回归，避免错误缩小范围。</li>
+    <li>网络播放验收仍需核验网站、剧集、集数身份，并由内置播放器渲染首帧且播放进度前进；VIP、登录和 DRM 限制不会绕过。</li>
+  </ul>
+  <h2>本地预览</h2>
+  <p>在仓库根目录运行 <code>python scripts/ci_plan.py plan --base &lt;基线提交&gt;</code> 查看计划；运行 <code>python scripts/ci_plan.py test</code> 检查分类、测试类路由和缓存规则。CI 状态默认保存于用户目录下的 OmniPlayer 状态文件夹，也可通过 <code>OMNI_CI_STATE_DIR</code> 指定。</p>
+</body>
+</html>

@@ -33,11 +33,19 @@ MODULES = {
                 "scripts/verify_network_search_parity.py", "scripts/verify_network_provider_architecture.py",
                 "scripts/verify_network_feature.py"),
 }
-SHARED_PREFIXES = ("core/", "app/", "gradle/", ".github/", "scripts/", "ui-inspector/",
-                   "build.gradle", "settings.gradle", "gradle.properties", "gradlew", "gradle/wrapper/")
+FULL_REGRESSION_PATHS = (
+    "core/", "gradle/", "gradle/wrapper/", "ui-inspector/",
+    "scripts/ci_plan.py", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh",
+    "scripts/run_local_full_ci.ps1", ".github/workflows/library.yml",
+    "app/build.gradle.kts",
+    ".github/workflows/android.yml", ".github/workflows/local-release.yml",
+    ".github/workflows/capture-screenshots.yml", ".github/workflows/refactor-regression.yml",
+    "build.gradle", "settings.gradle", "gradle.properties", "gradlew",
+)
 SHARED_CHECKS = ("scripts/architecture-smoke-check.py", "scripts/verify_shared_action_ui.py",
                  "scripts/check_repository.py", "scripts/check_docs.py", "scripts/verify_release_notes.py",
                  "scripts/verify_requirements_workbook.py", "scripts/verify_release_pipeline.py",
+                 "scripts/verify_network_ci_contract.py",
                  "scripts/verify_requested_updates.py", "scripts/verify_current_revision.py",
                  "scripts/verify_cache_replay_rotation.py", "scripts/verify_recent_requirements.py", "scripts/verify_update_flow.py",
                  "scripts/verify_update_fallback.py", "scripts/verify_user_data_retention.py")
@@ -50,6 +58,97 @@ ANDROID_CLASSES = {
                "CloudAviPlaybackTest"),
     "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "LiveVideoLayoutPolicyTest"),
     "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest"),
+}
+
+# A source file selects only the Android tests that exercise that surface.
+# Unknown files inside a feature module conservatively select that feature's
+# classes; app-shell files use narrower mappings below.
+SOURCE_ANDROID_TESTS = {
+    "magnet": {
+        "search/": ("SearchAdapterWebViewTest", "SearchEngineStoreTest", "UserMagnetAcceptanceTest"),
+        "settings/": ("MagnetSettingsEncodingTest",),
+        "player/": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest", "PlaybackSelectionTest", "CacheCoverageTest", "CachePlaybackPolicyTest"),
+        "player_controls.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "player_surface.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "engine/": ("CacheCoverageTest", "CachePlaybackPolicyTest", "TaskLanePolicyTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest"),
+        "library/": ("TaskListSortPolicyTest", "CompletedStoredDataTest", "LifecycleAndTaskDeletionTest"),
+    },
+    "live": {
+        "settings/": ("IptvPlaylistParserTest",),
+        "source/": ("IptvPlaylistParserTest",),
+        "channels/": ("IptvWatchHistoryTest", "LiveVideoLayoutPolicyTest"),
+        "player/": ("LiveVideoLayoutPolicyTest",),
+    },
+    "network": {
+        "NetworkSiteSearchAdapters.kt": ("NetworkSearchParityAcceptanceTest",),
+        "NetworkMangoSearchRenderer.kt": ("NetworkSearchParityAcceptanceTest",),
+        "NetworkSites.kt": ("NetworkSearchParityAcceptanceTest",),
+        "NetworkHomeActivity.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
+        "NetworkMediaResolver.kt": ("NetworkBilibiliLiveAcceptanceTest",),
+        "NetworkPlayerActivity.kt": ("NetworkPlaybackUiTest", "NetworkBilibiliLiveAcceptanceTest"),
+        "NetworkWebPlayerActivity.kt": ("NetworkPlaybackUiTest",),
+        "NetworkSettingsActivity.kt": ("NetworkPlaybackUiTest",),
+        "network_player_view.xml": ("NetworkPlaybackUiTest",),
+        "NetworkScriptConfig.kt": ("NetworkPlaybackUiTest",),
+        "NetworkUserScriptRuntime.kt": ("NetworkPlaybackUiTest",),
+    },
+}
+APP_ANDROID_TESTS = {
+    "app/src/main/java/com/omniplayer/MainActivity.kt": {
+        "magnet": ("UserMagnetAcceptanceTest",),
+        "live": ("LiveVideoLayoutPolicyTest",),
+        "network": ("NetworkPlaybackUiTest",),
+    },
+    "app/src/main/java/com/omniplayer/settings/SettingsActivity.kt": {
+        "magnet": ("MagnetSettingsEncodingTest",),
+        "live": ("IptvPlaylistParserTest",),
+        "network": ("NetworkPlaybackUiTest",),
+    },
+}
+UI_CHECKS = {
+    "magnet": {
+        "search/": ("scripts/verify_search_pages.py", "scripts/verify_dobt_subtitle_search.py"),
+        "settings/": ("scripts/verify_home_rotation_and_magnet_settings.py",),
+    },
+    "live": {"settings/": ("scripts/verify_live_settings_ui.py",), "source/": ("scripts/verify_live_settings_ui.py",)},
+    "network": {},
+}
+RUNTIME_UI_SCRIPT_GROUPS = {
+    "scripts/verify_home_rotation_and_magnet_settings.py": "magnet",
+    "scripts/verify_search_pages.py": "magnet",
+    "scripts/verify_dobt_subtitle_search.py": "magnet",
+    "scripts/verify_live_settings_ui.py": "live",
+}
+RUNTIME_UI_SCRIPT_TESTS = {
+    "scripts/verify_home_rotation_and_magnet_settings.py": ("MagnetSettingsEncodingTest",),
+    "scripts/verify_search_pages.py": ("SearchAdapterWebViewTest",),
+    "scripts/verify_dobt_subtitle_search.py": ("SearchAdapterWebViewTest",),
+    "scripts/verify_live_settings_ui.py": ("IptvPlaylistParserTest",),
+}
+WORKFLOW_GROUPS = {
+    ".github/workflows/network-adapters.yml": ("network",),
+    ".github/workflows/network-site-acceptance.yml": ("network",),
+    ".github/workflows/real-search.yml": ("network",),
+    ".github/workflows/pagination.yml": ("magnet",),
+    ".github/workflows/single-magnet.yml": ("magnet",),
+    ".github/workflows/user-magnet-acceptance.yml": ("magnet",),
+    ".github/workflows/public-acceptance.yml": ("magnet", "live", "network"),
+    ".github/workflows/comparison.yml": ("magnet",),
+    ".github/workflows/same-search.yml": ("magnet",),
+    ".github/workflows/preferences.yml": ("magnet", "live", "network"),
+    ".github/workflows/native-public.yml": ("live",),
+}
+WORKFLOW_TESTS = {
+    ".github/workflows/network-adapters.yml": ("NetworkSearchParityAcceptanceTest",),
+    ".github/workflows/network-site-acceptance.yml": ("NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest", "NetworkPlaybackUiTest"),
+    ".github/workflows/real-search.yml": ("NetworkSearchParityAcceptanceTest",),
+    ".github/workflows/pagination.yml": ("SearchAdapterWebViewTest",),
+    ".github/workflows/single-magnet.yml": ("UserMagnetAcceptanceTest",),
+    ".github/workflows/user-magnet-acceptance.yml": ("UserMagnetAcceptanceTest",),
+    ".github/workflows/comparison.yml": ("SearchAdapterWebViewTest", "FullscreenPlaybackControlsTest"),
+    ".github/workflows/same-search.yml": ("SearchAdapterWebViewTest",),
+    ".github/workflows/preferences.yml": ("MagnetSettingsEncodingTest", "IptvPlaylistParserTest", "NetworkPlaybackUiTest"),
+    ".github/workflows/native-public.yml": ("IptvPlaylistParserTest", "LiveVideoLayoutPolicyTest"),
 }
 
 
@@ -76,11 +175,33 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
         # With no source delta, evaluate each group's fingerprint independently:
         # only groups with no matching successful pass remain pending.
         return ["magnet", "live", "network"], False
-    if any(path.startswith(SHARED_PREFIXES) or path.endswith((".toml", ".properties")) for path in paths):
+    if any(path.startswith(FULL_REGRESSION_PATHS) or path.endswith((".toml", ".properties")) for path in paths):
+        return ["magnet", "live", "network"], True
+    workflow_paths = [path for path in paths if path.startswith(".github/workflows/")]
+    if any(path not in WORKFLOW_GROUPS and path != ".github/workflows/docs.yml" for path in workflow_paths):
         return ["magnet", "live", "network"], True
     groups = [name for name, mapping in MODULES.items() if any(path.startswith(mapping[0]) for path in paths)]
+    for path in workflow_paths:
+        groups.extend(WORKFLOW_GROUPS.get(path, ()))
+    # The app shell is not a blanket invalidation. Route known screen files to
+    # only the feature tests whose entry points they host.
+    if any(path.startswith("app/src/main/") for path in paths):
+        if any(path in APP_ANDROID_TESTS for path in paths):
+            groups.extend(name for path in paths for name in APP_ANDROID_TESTS.get(path, {}))
+        else:
+            groups.extend(("magnet", "live", "network"))
+    # A verifier-only edit executes that verifier directly. The video-format
+    # harness is the exception because it needs the Android playback fixture.
+    if "scripts/verify_video_formats.py" in paths:
+        groups.append("magnet")
+    groups.extend(RUNTIME_UI_SCRIPT_GROUPS[path] for path in paths if path in RUNTIME_UI_SCRIPT_GROUPS)
+    if any(path.startswith("app/src/androidTest/") for path in paths):
+        for path in paths:
+            class_name = Path(path).stem
+            groups.extend(name for name, class_names in ANDROID_CLASSES.items() if class_name in class_names)
+    groups = list(dict.fromkeys(groups))
     if not groups:
-        return ["magnet", "live", "network"], True
+        return [], False
     return groups, False
 
 
@@ -88,20 +209,62 @@ def files_for(group: str) -> list[str]:
     prefix = MODULES[group][0]
     candidates = set(filter(None, git("ls-files", prefix).splitlines()))
     candidates.update(filter(None, git("ls-files", "--others", "--exclude-standard", prefix).splitlines()))
-    # Every feature depends on the app shell, shared core, build configuration,
-    # and CI harness. Feature directories remain isolated from one another.
-    for shared in ("app/", "core/", "gradle/", "scripts/"):
-        candidates.update(filter(None, git("ls-files", shared).splitlines()))
-        candidates.update(filter(None, git("ls-files", "--others", "--exclude-standard", shared).splitlines()))
+    candidates.update(filter(None, git("ls-files", "core/").splitlines()))
+    candidates.update(filter(None, git("ls-files", "gradle/").splitlines()))
+    candidates.update(filter(None, git("ls-files", "ui-inspector/").splitlines()))
+    candidates.update(filter(None, git("ls-files", "app/src/main/").splitlines()))
+    candidates.update(filter(None, git("ls-files", f"{group}/build.gradle.kts").splitlines()))
+    candidates.update(filter(None, git("ls-files", f"{group}/src/test/").splitlines()))
     candidates.update(path for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew") if (ROOT / path).exists())
-    candidates.update(MODULES[group][1:])
-    candidates.update(SHARED_CHECKS)
-    # Always include the planner and its self-test in the shared fingerprint.
-    candidates.update(("scripts/ci_plan.py", "scripts/test_ci_plan.py", "scripts/run_android_regressions.sh",
+    candidates.update(class_test_path(name) for name in ANDROID_CLASSES[group])
+    candidates.update(path for path, owner in RUNTIME_UI_SCRIPT_GROUPS.items() if owner == group)
+    # The planner and shared runners define how every feature is exercised.
+    # Their fingerprints invalidate feature passes if CI routing itself changes.
+    candidates.update(("scripts/ci_plan.py", "scripts/run_android_regressions.sh",
                        "scripts/run_ui_regressions.sh", "scripts/run_local_full_ci.ps1",
-                       "scripts/verify_video_formats.py"))
-    candidates.update(filter(None, git("ls-files", ".github/workflows/").splitlines()))
+                       ".github/workflows/library.yml"))
+    candidates.update(path for path, affected in WORKFLOW_GROUPS.items() if group in affected)
     return sorted(candidates)
+
+
+def class_test_path(class_name: str) -> str:
+    return f"app/src/androidTest/java/com/omniplayer/{class_name}.kt"
+
+
+def select_android_classes(paths: list[str], groups: list[str], full: bool) -> list[str]:
+    if full or not paths:
+        selected = set().union(*(ANDROID_CLASSES[group] for group in groups))
+        return sorted(f"com.omniplayer.{name}" for name in selected)
+    selected: set[str] = set()
+    test_root = "app/src/androidTest/java/com/omniplayer/"
+    for path in paths:
+        if path.startswith(test_root) and path.endswith(".kt"):
+            selected.add(Path(path).stem)
+            continue
+        if path in RUNTIME_UI_SCRIPT_TESTS:
+            selected.update(RUNTIME_UI_SCRIPT_TESTS[path])
+            continue
+        if path.startswith("magnet/") or path.startswith("live/") or path.startswith("network/"):
+            group = path.split("/", 1)[0]
+            if "/src/test/" in path:
+                continue
+            package_prefix = f"{group}/src/main/java/com/omniplayer/{group}/"
+            relative = path[len(package_prefix):] if path.startswith(package_prefix) else Path(path).name
+            matched = set()
+            for marker, class_names in SOURCE_ANDROID_TESTS.get(group, {}).items():
+                if marker in relative:
+                    matched.update(class_names)
+            selected.update(matched or ANDROID_CLASSES[group])
+        elif path in APP_ANDROID_TESTS:
+            for class_names in APP_ANDROID_TESTS[path].values():
+                selected.update(class_names)
+        elif path.startswith("app/src/main/"):
+            selected.update(set().union(*(ANDROID_CLASSES[group] for group in groups)))
+        elif path in WORKFLOW_TESTS:
+            selected.update(WORKFLOW_TESTS[path])
+    # A verifier-only change needs its linked instrumentation cases only when
+    # its own test contract is tied to an Android acceptance class.
+    return sorted(f"com.omniplayer.{name}" for name in selected)
 
 
 def fingerprint(group: str) -> str:
@@ -144,15 +307,110 @@ def check_fingerprint(check: str, groups: list[str]) -> str:
         candidates.add("scripts/build_requirements_workbook.ps1")
     if check == "scripts/check_repository.py":
         candidates.update(filter(None, git("ls-files", "--others", "--exclude-standard").splitlines()))
-    candidates.update(("scripts/ci_plan.py", "scripts/run_android_regressions.sh",
-                       "scripts/run_ui_regressions.sh", "scripts/run_local_full_ci.ps1"))
-    candidates.update(filter(None, git("ls-files", ".github/workflows/").splitlines()))
+    if check in {"scripts/verify_network_ci_contract.py", "scripts/verify_release_pipeline.py"}:
+        candidates.update(("scripts/ci_plan.py", "scripts/run_android_regressions.sh",
+                           "scripts/run_ui_regressions.sh", "scripts/run_local_full_ci.ps1",
+                           ".github/workflows/library.yml"))
     digest = hashlib.sha256()
     for relative in sorted(candidates):
         digest.update(relative.encode("utf-8")); digest.update(b"\0")
         file_path = ROOT / relative
         digest.update(file_path.read_bytes() if file_path.is_file() else b"<deleted-or-missing>"); digest.update(b"\0")
     return digest.hexdigest()
+
+
+def select_static_checks(paths: list[str], groups: list[str], full: bool) -> list[str]:
+    if full:
+        checks = set(SHARED_CHECKS)
+        for group in groups:
+            checks.update(MODULES[group][1:])
+        return sorted(checks)
+    if not paths and groups:
+        checks = set(SHARED_CHECKS)
+        for group in groups:
+            checks.update(MODULES[group][1:])
+        return sorted(check for check in checks if (ROOT / check).is_file())
+    checks: set[str] = set()
+    for path in paths:
+        if path.startswith("scripts/verify_") and path.endswith(".py"):
+            if path not in RUNTIME_UI_SCRIPT_GROUPS:
+                checks.add(path)
+        elif path.startswith("docs/") and path.endswith((".html", ".xlsx")):
+            checks.add("scripts/check_docs.py")
+            if path.endswith(".xlsx"):
+                checks.add("scripts/verify_requirements_workbook.py")
+        elif path.startswith("scripts/build_requirements_workbook"):
+            checks.add("scripts/verify_requirements_workbook.py")
+        elif "/src/test/" in path or path.startswith("app/src/androidTest/"):
+            continue
+        elif path == ".github/workflows/docs.yml":
+            checks.add("scripts/check_docs.py")
+        elif path.startswith(".github/workflows/"):
+            checks.add("scripts/verify_network_ci_contract.py")
+        elif path.startswith("magnet/"):
+            checks.add("scripts/architecture-smoke-check.py")
+            relative = path.lower()
+            if "/search/" in relative or "search" in Path(path).name.lower():
+                checks.update(("scripts/verify_search_adapters.py", "scripts/verify_search_pages.py"))
+            elif "/player/" in relative or "player" in Path(path).name.lower():
+                checks.update(("scripts/verify_player_ui.py", "scripts/verify_streaming_tracks.py", "scripts/verify_local_player_ui.py"))
+            elif "/engine/" in relative or "torrent" in Path(path).name.lower():
+                checks.update(("scripts/verify_torrent_speed_config.py", "scripts/verify_torrent_tuning.py"))
+            elif "/library/" in relative or "task" in Path(path).name.lower():
+                checks.add("scripts/verify_task_replay_controls.py")
+            else:
+                checks.update(MODULES["magnet"][1:])
+        elif path.startswith("live/"):
+            checks.add("scripts/architecture-smoke-check.py")
+            if "settings" in path.lower() or "source" in path.lower():
+                checks.add("scripts/verify_current_iptv_settings.py")
+            else:
+                checks.add("scripts/verify_live_settings_ui.py")
+        elif path.startswith("network/"):
+            checks.add("scripts/architecture-smoke-check.py")
+            name = Path(path).name.lower()
+            if "search" in name or "site" in name or "catalog" in name or "mango" in name:
+                checks.update(("scripts/verify_network_search_parity.py", "scripts/verify_network_feature.py"))
+            elif "player" in name or "media" in name or "episode" in name:
+                checks.update(("scripts/verify_episode_public_media.py", "scripts/verify_network_site_pipeline.py"))
+            elif "script" in name or "parse" in name:
+                checks.update(("scripts/verify_network_userscript_runtime.py", "scripts/verify_network_feature.py"))
+            else:
+                checks.add("scripts/verify_network_provider_architecture.py")
+        elif path.startswith("app/src/main/"):
+            checks.add("scripts/architecture-smoke-check.py")
+            checks.add("scripts/verify_shared_action_ui.py")
+        elif path.startswith(("core/", "gradle/", "ui-inspector/", "build.gradle", "settings.gradle", "gradle.properties")):
+            checks.update(SHARED_CHECKS)
+        else:
+            checks.add("scripts/check_repository.py")
+    return sorted(check for check in checks if (ROOT / check).is_file())
+
+
+def select_ui_checks(paths: list[str], groups: list[str], full: bool = False) -> list[str]:
+    if full:
+        return sorted({check for group in groups for checks in UI_CHECKS[group].values() for check in checks})
+    selected = set()
+    for path in paths:
+        if path in RUNTIME_UI_SCRIPT_GROUPS:
+            selected.add(path)
+        elif path.startswith("magnet/"):
+            relative = path[len("magnet/src/main/java/com/omniplayer/magnet/"):]
+            for marker, checks in UI_CHECKS["magnet"].items():
+                if marker in relative:
+                    selected.update(checks)
+        elif path.startswith("live/"):
+            relative = path[len("live/src/main/java/com/omniplayer/live/"):]
+            for marker, checks in UI_CHECKS["live"].items():
+                if marker in relative:
+                    selected.update(checks)
+        elif path in APP_ANDROID_TESTS:
+            for group in APP_ANDROID_TESTS[path]:
+                for checks in UI_CHECKS[group].values():
+                    selected.update(checks)
+        elif path.startswith("app/src/main/"):
+            selected.update(check for group in UI_CHECKS.values() for checks in group.values() for check in checks)
+    return sorted(selected)
 
 
 def default_state_dir() -> Path:
@@ -197,21 +455,15 @@ def main() -> int:
     groups, full = classify(paths)
     state = load_state(args.state)
     pending, reused = [], []
+    app_source_changed = any(path.startswith(("app/src/main/", "app/src/androidTest/")) for path in paths)
     for group in groups:
         key = fingerprint(group)
         previous = state.get("passed", {}).get(group, {})
-        (reused if is_reusable(previous, key) else pending).append(group)
+        (reused if is_reusable(previous, key) and not app_source_changed and not full else pending).append(group)
     full = full or (not paths and len(pending) == len(MODULES))
-    if full:
-        checks = set(SHARED_CHECKS)
-        for group in groups:
-            checks.update(MODULES[group][1:])
-    elif groups:
-        checks = {"scripts/architecture-smoke-check.py", "scripts/check_repository.py", "scripts/check_docs.py"}
-        for group in groups:
-            checks.update(MODULES[group][1:])
-    else:
-        checks = set()
+    execution_groups = groups if paths or full else pending
+    check_groups = groups if not paths and not full else execution_groups
+    checks = select_static_checks(paths, check_groups, full)
     check_state = state.get("passed_checks", {})
     run_checks, reused_checks = [], []
     check_fingerprints = {}
@@ -220,12 +472,22 @@ def main() -> int:
         check_fingerprints[check] = key
         previous = check_state.get(check, {})
         (reused_checks if is_reusable(previous, key) else run_checks).append(check)
+    android_classes = select_android_classes(paths, execution_groups, full)
+    ui_checks = select_ui_checks(paths, execution_groups, full)
     output_data = {"changed_paths": paths, "groups": groups, "full_suite": full,
               "run_groups": pending, "reused_groups": reused,
               "fingerprints": {group: fingerprint(group) for group in groups},
               "static_checks": run_checks, "reused_checks": reused_checks,
               "check_fingerprints": check_fingerprints,
-              "android_classes": sorted(f"com.omniplayer.{name}" for name in set().union(*(ANDROID_CLASSES[g] for g in pending)))}
+              "android_classes": android_classes, "ui_checks": ui_checks,
+              "run_android": bool(android_classes),
+              "video_format_check": full or any(
+                  path == "scripts/verify_video_formats.py" or
+                  (path.startswith("magnet/") and Path(path).name in {
+                      "PlayerActivity.kt", "VlcTorrentPlayer.kt", "TorrentFileDataSource.kt", "TorrentHttpStream.kt"
+                  })
+                  for path in paths
+              )}
     if args.command == "test":
         return self_test()
     if args.command == "checks":
@@ -251,6 +513,9 @@ def main() -> int:
             output_file.write(f"reused_checks={','.join(reused_checks)}\n")
             output_file.write(f"full_suite={'true' if full else 'false'}\n")
             output_file.write(f"android_classes={','.join(output_data['android_classes'])}\n")
+            output_file.write(f"ui_checks={','.join(output_data['ui_checks'])}\n")
+            output_file.write(f"run_android={'true' if output_data['run_android'] else 'false'}\n")
+            output_file.write(f"video_format_check={'true' if output_data['video_format_check'] else 'false'}\n")
         print(json.dumps(output_data, ensure_ascii=False, indent=2))
         return 0
     if args.command == "record":
@@ -285,7 +550,15 @@ def self_test() -> int:
         (["network/src/main/X.kt", "magnet/src/main/Y.kt"], (["magnet", "network"], False)),
         (["core/src/main/X.kt"], (["magnet", "live", "network"], True)),
         ([".github/workflows/library.yml"], (["magnet", "live", "network"], True)),
-        (["app/src/main/java/com/omniplayer/MainActivity.kt"], (["magnet", "live", "network"], True)),
+        (["app/src/main/java/com/omniplayer/MainActivity.kt"], (["magnet", "live", "network"], False)),
+        (["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], (["network"], False)),
+        (["scripts/verify_network_feature.py"], ([], False)),
+        (["scripts/verify_search_pages.py"], (["magnet"], False)),
+        (["docs/ci-selection.html"], ([], False)),
+        (["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], (["network"], False)),
+        (["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], (["network"], False)),
+        ([".github/workflows/pagination.yml"], (["magnet"], False)),
+        ([".github/workflows/docs.yml"], ([], False)),
     ]
     for paths, expected in cases:
         actual = classify(paths)
@@ -301,7 +574,45 @@ def self_test() -> int:
     if is_reusable({"fingerprint": "same", "result": "failed"}, "same"):
         print("FAIL failed test must never be reused")
         return 1
-    print("PASS CI change-scope and unchanged-pass reuse classification")
+    network_search = select_android_classes(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"], False)
+    if network_search != ["com.omniplayer.NetworkSearchParityAcceptanceTest"]:
+        print(f"FAIL network search selected unrelated Android tests: {network_search}")
+        return 1
+    if select_android_classes(["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
+        print("FAIL one Android test file must select only its own test class")
+        return 1
+    if select_android_classes(["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], ["network"], False):
+        print("FAIL JVM unit-test edits must not start an Android emulator")
+        return 1
+    if select_static_checks(["scripts/verify_network_feature.py"], [], False) != ["scripts/verify_network_feature.py"]:
+        print("FAIL static verifier-only change must not fan out to feature suites")
+        return 1
+    if select_static_checks(["docs/ci-selection.html"], [], False) != ["scripts/check_docs.py"]:
+        print("FAIL one documentation edit must only run documentation checks")
+        return 1
+    if select_ui_checks(["magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt"], ["magnet"]) != ["scripts/verify_dobt_subtitle_search.py", "scripts/verify_search_pages.py"]:
+        print("FAIL magnet search UI change must not fan out to player or task UI checks")
+        return 1
+    if select_ui_checks(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"]):
+        print("FAIL network search logic must not invoke unrelated UI scripts")
+        return 1
+    if select_ui_checks(["scripts/verify_search_pages.py"], ["magnet"]) != ["scripts/verify_search_pages.py"]:
+        print("FAIL changed runtime UI verifier must be routed to the device runner")
+        return 1
+    if select_android_classes(["scripts/verify_search_pages.py"], ["magnet"], False) != ["com.omniplayer.SearchAdapterWebViewTest"]:
+        print("FAIL changed runtime UI verifier must select only its minimal app setup test")
+        return 1
+    network_inputs = files_for("network")
+    if any(path.startswith(("magnet/", "live/")) for path in network_inputs):
+        print("FAIL network fingerprints must not include unrelated feature source")
+        return 1
+    if ".github/workflows/pagination.yml" in network_inputs:
+        print("FAIL network fingerprints must not include unrelated magnet CI")
+        return 1
+    if "scripts/ci_plan.py" not in network_inputs or ".github/workflows/library.yml" not in network_inputs:
+        print("FAIL feature fingerprints must include shared test-routing logic")
+        return 1
+    print("PASS granular CI routing, verifier isolation, and unchanged-pass reuse")
     return 0
 
 
