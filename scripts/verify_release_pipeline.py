@@ -5,6 +5,8 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 workflow = (ROOT / ".github/workflows/library.yml").read_text(encoding="utf-8")
+refactor_workflow = (ROOT / ".github/workflows/refactor-regression.yml").read_text(encoding="utf-8")
+docs_workflow = (ROOT / ".github/workflows/docs.yml").read_text(encoding="utf-8")
 mirror = (ROOT / "scripts/mirror_release.ps1").read_text(encoding="utf-8")
 runner = (ROOT / "scripts/run_local_full_ci.ps1").read_text(encoding="utf-8")
 local_runner = (ROOT / "scripts/ensure_local_release_runner.ps1").read_text(encoding="utf-8")
@@ -35,7 +37,8 @@ checks = {
     "release workflow uses the repository Gradle wrapper without fetching an unnecessary setup action": "uses: gradle/actions/setup-gradle@v4" not in workflow and "./gradlew --no-daemon" in workflow,
     "local runner exposes Git Bash for workflow run steps": "$env:PATH = \"$gitBashDirectory;$env:PATH\"" in local_runner and "Git\\bin" in local_runner,
     "hosted runners check out GitHub while local runners use the locally seeded verified source": "if: ${{ !inputs.local_build }}\n        with:\n          fetch-depth: 0\n          path: release-work" in workflow and "working-directory: ${{ inputs.local_build && github.workspace || format('{0}/release-work', github.workspace) }}" in workflow and "git clone --shared --branch $branch $repositoryRoot $seedCheckout" in local_runner and "Verify local source matches the requested release commit" in workflow,
-    "local release builds verify a locally seeded source checkout": "Verify local source matches the requested release commit" in workflow and "git clone --shared --branch $branch $repositoryRoot $seedCheckout" in local_runner and "Move-Item -LiteralPath $checkoutFull -Destination $staleCheckout" in local_runner and "HEAD^{tree}" in workflow and "GITHUB_SHA" in workflow,
+    "the release CI owns automatic feature validation without duplicate full push runs": "push:" not in refactor_workflow and "workflow_dispatch:" in refactor_workflow,
+    "documentation checks do not start duplicate push jobs": "push:" not in docs_workflow and "workflow_dispatch:" in docs_workflow,    "local release builds verify a locally seeded source checkout": "Verify local source matches the requested release commit" in workflow and "git clone --shared --branch $branch $repositoryRoot $seedCheckout" in local_runner and "Move-Item -LiteralPath $checkoutFull -Destination $staleCheckout" in local_runner and "HEAD^{tree}" in workflow and "GITHUB_SHA" in workflow,
     "runner status lookup safely matches the full runner name": "contains(.name" not in local_runner and "StartsWith(\"$runnerName`t\"" in local_runner,
     "local runner uses encrypted Actions signing secrets without exporting the key": "FMP_KEYSTORE_B64" in workflow and "WriteAllBytes($keystore" in workflow and "registration-token" in local_runner,
     "locally built packages are retained in the local runner workspace for pickup": "$GITHUB_WORKSPACE/dist/v$VERSION" in workflow and "Join-Path $repositoryRoot 'dist'" in local_runner,

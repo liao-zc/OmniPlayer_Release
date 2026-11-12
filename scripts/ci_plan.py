@@ -38,7 +38,7 @@ FULL_REGRESSION_PATHS = (
     "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh",
     "scripts/run_local_full_ci.ps1",
     ".github/workflows/android.yml", ".github/workflows/local-release.yml",
-    ".github/workflows/capture-screenshots.yml", ".github/workflows/refactor-regression.yml",
+    ".github/workflows/capture-screenshots.yml",
     "build.gradle", "settings.gradle", "gradle.properties", "gradlew",
 )
 SHARED_CHECKS = ("scripts/architecture-smoke-check.py", "scripts/verify_shared_action_ui.py",
@@ -187,6 +187,7 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
     # not fan out into every Android feature suite.
     ci_only = {
         "scripts/ci_plan.py", ".github/workflows/library.yml",
+        ".github/workflows/refactor-regression.yml",
         "scripts/verify_release_pipeline.py", "scripts/verify_network_ci_contract.py",
     }
     if all(path in ci_only or path.startswith("docs/")
@@ -196,7 +197,8 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
         return ["magnet", "live", "network"], True
     workflow_paths = [path for path in paths if path.startswith(".github/workflows/")]
     if any(path not in WORKFLOW_GROUPS and path not in {
-        ".github/workflows/docs.yml", ".github/workflows/library.yml"
+        ".github/workflows/docs.yml", ".github/workflows/library.yml",
+        ".github/workflows/refactor-regression.yml",
     } for path in workflow_paths):
         return ["magnet", "live", "network"], True
     groups = [name for name, mapping in MODULES.items() if any(path.startswith(mapping[0]) for path in paths)]
@@ -382,6 +384,8 @@ def select_static_checks(paths: list[str], groups: list[str], full: bool) -> lis
         elif path == ".github/workflows/library.yml":
             checks.add("scripts/verify_release_pipeline.py")
             checks.add("scripts/verify_network_ci_contract.py")
+        elif path == ".github/workflows/refactor-regression.yml":
+            checks.add("scripts/verify_release_pipeline.py")
         elif path == "scripts/verify_release_pipeline.py":
             checks.add(path)
         elif path == "scripts/verify_network_ci_contract.py":
@@ -608,6 +612,7 @@ def self_test() -> int:
         (["core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"], (["magnet", "live", "network"], False)),
         (["scripts/ci_plan.py"], ([], False)),
         ([".github/workflows/library.yml"], ([], False)),
+        ([".github/workflows/refactor-regression.yml"], ([], False)),
         (["app/src/main/java/com/omniplayer/MainActivity.kt"], (["magnet", "live", "network"], False)),
         (["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], (["network"], False)),
         (["scripts/verify_network_feature.py"], ([], False)),

@@ -1,29 +1,5 @@
 name: Architecture refactor Android regression
 on:
-  push:
-    branches: ["**"]
-    paths:
-      - "app/src/main/**"
-      - "app/src/androidTest/**"
-      - "magnet/src/main/**"
-      - "live/src/main/**"
-      - "core/src/main/java/com/omniplayer/core/update/**"
-      - "scripts/architecture-smoke-check.py"
-      - "scripts/verify_current_turn.py"
-      - "scripts/verify_recent_requirements.py"
-      - "scripts/verify_player_ui.py"
-      - "scripts/verify_cache_replay_rotation.py"
-      - "scripts/verify_local_player_ui.py"
-      - "docs/report.html"
-      - "docs/requirements-checklist.html"
-      - "docs/code-test-traceability.html"
-      - "README.md"
-      - "docs/**/*.html"
-      - "scripts/check_docs.py"
-      - "scripts/verify_player_revision.py"
-      - "scripts/verify_performance.py"
-      - "scripts/player_test_controls.py"
-      - ".github/workflows/refactor-regression.yml"
   workflow_dispatch:
 permissions:
   contents: read

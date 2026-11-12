@@ -1,4 +1,4 @@
-name: OmniPlayer full audit, UI regressions, search pagination, and APK
+name: OmniPlayer scoped CI, player UI, and APK release
 on:
   workflow_dispatch:
     inputs:
@@ -40,7 +40,7 @@ on:
 permissions:
   contents: write
 jobs:
-  full-audit:
+  affected-ci:
     env:
       GIT_AUTO_PULL_POST_CHECKOUT: '1'
     runs-on: ${{ inputs.local_build && fromJSON('["self-hosted","Windows","X64","omniplayer-release"]') || 'ubuntu-latest' }}
