@@ -59,6 +59,10 @@ ANDROID_CLASSES = {
     "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "LiveVideoLayoutPolicyTest"),
     "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest"),
 }
+SHARED_ANDROID_CLASSES = (
+    "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",
+    "UpdateTransferPolicyTest", "UserDataRetentionTest",
+)
 
 # A source file selects only the Android tests that exercise that surface.
 # Unknown files inside a feature module conservatively select that feature's
@@ -104,6 +108,10 @@ APP_ANDROID_TESTS = {
         "live": ("IptvPlaylistParserTest",),
         "network": ("NetworkPlaybackUiTest",),
     },
+}
+APP_SHARED_ANDROID_TESTS = {
+    "app/src/main/java/com/omniplayer/MainActivity.kt": SHARED_ANDROID_CLASSES,
+    "app/src/main/java/com/omniplayer/settings/SettingsActivity.kt": SHARED_ANDROID_CLASSES,
 }
 UI_CHECKS = {
     "magnet": {
@@ -233,7 +241,8 @@ def class_test_path(class_name: str) -> str:
 
 def select_android_classes(paths: list[str], groups: list[str], full: bool) -> list[str]:
     if full or not paths:
-        selected = set().union(*(ANDROID_CLASSES[group] for group in groups))
+        selected = set(SHARED_ANDROID_CLASSES)
+        selected.update(set().union(*(ANDROID_CLASSES[group] for group in groups)))
         return sorted(f"com.omniplayer.{name}" for name in selected)
     selected: set[str] = set()
     test_root = "app/src/androidTest/java/com/omniplayer/"
@@ -258,8 +267,10 @@ def select_android_classes(paths: list[str], groups: list[str], full: bool) -> l
         elif path in APP_ANDROID_TESTS:
             for class_names in APP_ANDROID_TESTS[path].values():
                 selected.update(class_names)
+            selected.update(APP_SHARED_ANDROID_TESTS.get(path, ()))
         elif path.startswith("app/src/main/"):
             selected.update(set().union(*(ANDROID_CLASSES[group] for group in groups)))
+            selected.update(SHARED_ANDROID_CLASSES)
         elif path in WORKFLOW_TESTS:
             selected.update(WORKFLOW_TESTS[path])
     # A verifier-only change needs its linked instrumentation cases only when
@@ -580,6 +591,20 @@ def self_test() -> int:
         return 1
     if select_android_classes(["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
         print("FAIL one Android test file must select only its own test class")
+        return 1
+    common_settings_tests = select_android_classes(
+        ["app/src/main/java/com/omniplayer/settings/SettingsActivity.kt"], ["magnet", "live", "network"], False
+    )
+    if not set(f"com.omniplayer.{name}" for name in SHARED_ANDROID_CLASSES).issubset(common_settings_tests):
+        print("FAIL shared settings and update instrumentation tests must be selected for settings source changes")
+        return 1
+    all_registered_android_tests = set(SHARED_ANDROID_CLASSES).union(
+        *(set(names) for names in ANDROID_CLASSES.values())
+    )
+    if not set(select_android_classes([], ["magnet", "live", "network"], True)) >= {
+        f"com.omniplayer.{name}" for name in all_registered_android_tests
+    }:
+        print("FAIL full regression selection must include every registered Android test")
         return 1
     if select_android_classes(["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], ["network"], False):
         print("FAIL JVM unit-test edits must not start an Android emulator")

@@ -2,6 +2,7 @@
 from pathlib import Path
 from zipfile import ZipFile
 import re
+import runpy
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,16 @@ assert known_ci, "No CI test groups declared by the workbook generator"
 runner = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in ("scripts/run_local_full_ci.ps1", "scripts/ci_plan.py", ".github/workflows/library.yml", ".github/workflows/network-site-acceptance.yml", "scripts/run_android_regressions.sh", "scripts/run_ui_regressions.sh", "scripts/run_user_magnet_acceptance.ps1"))
 assert "scripts/ci_plan.py" in runner and "$plan.static_checks" in runner, "CI workflow must dispatch checks through the content-aware planner"
 android_tests = "\n".join(path.read_text(encoding="utf-8") for path in ROOT.rglob("*.kt") if "/src/test/" in path.as_posix() or "/src/androidTest/" in path.as_posix())
+planner = runpy.run_path(str(ROOT / "scripts/ci_plan.py"))
+planner_android_classes = set(planner["SHARED_ANDROID_CLASSES"]).union(
+    *(set(class_names) for class_names in planner["ANDROID_CLASSES"].values())
+)
+android_test_files = {path.stem: path for path in (ROOT / "app/src/androidTest").rglob("*.kt")}
+unrouted_android_tests = sorted(set(android_test_files) - planner_android_classes)
+assert not unrouted_android_tests, f"Android tests missing from ci_plan.py: {unrouted_android_tests}"
+assert set(planner["select_android_classes"]([], ["magnet", "live", "network"], True)) == {
+    f"com.omniplayer.{name}" for name in planner_android_classes
+}, "Full CI selection must include every registered Android test"
 for row in all_rows:
     for group in row[7].split(","):
         assert group in known_ci, f"Unknown CI group {group} in {row[5]}"
@@ -73,5 +84,7 @@ for row in all_rows:
             # plan self-test validates feature-to-check dispatch separately.
         for test_name in re.findall(r"\b([A-Z][A-Za-z0-9]+Test)\b", group_entries[group]):
             assert re.search(rf"\bclass\s+{re.escape(test_name)}\b", android_tests), f"Missing instrumentation test: {row[5]} -> {test_name}"
+            if test_name in android_test_files:
+                assert test_name in planner_android_classes, f"Workbook Android test is not routed by ci_plan.py: {row[5]} -> {test_name}"
 assert "集成回归" not in " ".join(row[6] for row in all_rows), "Aggregated integration rows should not be present"
 print(f"PASS: {len(requirements)} requirements, {len(all_rows)} atomic test rows, {len(names)} module sheets, {len(known_ci)} CI groups")
