@@ -5,6 +5,7 @@ import com.omniplayer.core.*
 import com.omniplayer.core.media.FullscreenPlaybackPolicy
 import com.omniplayer.core.media.PlaybackCommands
 import com.omniplayer.core.media.PlaybackControlsPolicy
+import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
 import android.app.PictureInPictureParams
@@ -362,7 +363,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         if (player != null) {
-                            VideoSurface(Modifier.fillMaxWidth().height(inlineVideoHeight + 92.dp), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                            VideoSurface(Modifier.fillMaxWidth().height(inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         } else {
                             Card(Modifier.fillMaxWidth().height(240.dp)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(if (current.cancelled) "任务已取消" else if (requested) "正在等待首个可读分片…" else "选择视频后播放或下载")
@@ -854,7 +855,18 @@ class PlayerActivity : ComponentActivity() {
         val mediaHeight = player?.videoSize?.height?.takeIf { it > 0 } ?: known.second
         val resourceInfo = if (activeFile != null && currentTask != null) {
             val percent = (activeFile.done.toDouble() * 100 / activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
-            "${if (mediaDuration > 0) historyTime(mediaDuration) else "时长读取中"} · ${if (mediaHeight > 0) "${mediaHeight}P" else "分辨率读取中"} · ${bytes(activeFile.size)} · ${"%.1f".format(percent)}% · 下载 ${bytes(currentTask.payloadRate.toLong())}/秒"
+            val transferInProgress = PlayerControlsLayoutPolicy.showConnectedPeers(
+                currentTask.download, currentTask.paused, currentTask.queued,
+                currentTask.complete, currentTask.cancelled
+            )
+            buildList {
+                add(if (mediaDuration > 0) historyTime(mediaDuration) else "\u65f6\u957f\u8bfb\u53d6\u4e2d")
+                add(if (mediaHeight > 0) "${mediaHeight}P" else "\u5206\u8fa8\u7387\u8bfb\u53d6\u4e2d")
+                add(bytes(activeFile.size))
+                add("${"%.1f".format(percent)}%")
+                add("\u4e0b\u8f7d ${bytes(currentTask.payloadRate.toLong())}/s")
+                if (transferInProgress) add("\u8fde\u63a5\u8282\u70b9 ${currentTask.peers}")
+            }.joinToString("  \u00b7  ")
         } else ""
         val coverage = when {
             currentTask == null || activeFile == null -> emptyList()
@@ -866,8 +878,10 @@ class PlayerActivity : ComponentActivity() {
         val active = player
 
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Color.Black)) {
-            val videoSurfaceHeight = if (fullscreen || floating) maxHeight else (maxHeight - 92.dp).coerceAtLeast(120.dp)
-            val controlsOverlayHeight = if (fullscreen || floating) maxHeight else 92.dp
+            val embeddedControlsHeight = PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)
+            val videoSurfaceHeight = if (fullscreen || floating) maxHeight else
+                (maxHeight - embeddedControlsHeight).coerceAtLeast(120.dp)
+            val controlsOverlayHeight = if (fullscreen || floating) maxHeight else embeddedControlsHeight
             if (active == null) {
                 AndroidView(factory = { context ->
                     (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {

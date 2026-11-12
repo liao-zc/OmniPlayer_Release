@@ -6,14 +6,28 @@ import androidx.test.core.app.ApplicationProvider
 import android.content.Intent
 import com.omniplayer.magnet.PlayerActivity
 import com.omniplayer.core.media.PlaybackControlsPolicy
+import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class FullscreenPlaybackControlsTest {
+    @Test fun embeddedControlBarAdaptsToAvailableWidthWithoutClippingItsActions() {
+        assertEquals(180.dp, PlayerControlsLayoutPolicy.embeddedHeight(360.dp))
+        assertEquals(92.dp, PlayerControlsLayoutPolicy.embeddedHeight(720.dp))
+    }
+
+    @Test fun connectedPeerCountIsVisibleOnlyWhileADownloadIsRunning() {
+        assertTrue(PlayerControlsLayoutPolicy.showConnectedPeers(download = true, paused = false, queued = false, complete = false, cancelled = false))
+        assertFalse(PlayerControlsLayoutPolicy.showConnectedPeers(download = true, paused = true, queued = false, complete = false, cancelled = false))
+        assertFalse(PlayerControlsLayoutPolicy.showConnectedPeers(download = true, paused = false, queued = false, complete = true, cancelled = false))
+        assertFalse(PlayerControlsLayoutPolicy.showConnectedPeers(download = true, paused = false, queued = false, complete = false, cancelled = true))
+    }
+
     @Test fun fullscreenControlsHideOnlyAfterTheConfiguredIdleDelay() {
         assertEquals(5_000L, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
         assertTrue(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = true, floating = false))

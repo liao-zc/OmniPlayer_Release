@@ -32,7 +32,6 @@ checks = {
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)
 (ROOT / "manual-shots").mkdir(exist_ok=True)
-(ROOT / "manual-shots/v0430-focused-verification.json").write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
 failed = [name for name, passed in checks.items() if not passed]
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))

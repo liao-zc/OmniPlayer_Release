@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.26</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.27</title></head>
 <body>
-<h1>OmniPlayer 0.5.26</h1>
+<h1>OmniPlayer 0.5.27</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -10,6 +10,7 @@
 <li>搜索多个磁力资源站点，支持分页、排序、去重、历史和收藏管理。</li>
 <li>添加磁力下载任务，支持播放、暂停、继续、排序和删除。</li>
 <li>使用应用内播放器播放视频，提供进度拖动、倍速、音轨与字幕、全屏和播放记忆等控制。</li>
+<li>&#x63A7;&#x5236;&#x6761;&#x6309;&#x53EF;&#x7528;&#x5C4F;&#x5E45;&#x81EA;&#x52A8;&#x6362;&#x884C;&#xFF0C;&#x4FDD;&#x8BC1;&#x6240;&#x6709;&#x64CD;&#x4F5C;&#x56FE;&#x6807;&#x53EF;&#x89C1;&#xFF1B;&#x4E0B;&#x8F7D;&#x65F6;&#x663E;&#x793A;&#x8FDE;&#x63A5;&#x8282;&#x70B9;&#x6570;&#x3002;</li>
 </ul>
 <h3>电视直播</h3>
 <ul>

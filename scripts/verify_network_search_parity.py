@@ -42,7 +42,7 @@ assert "result.filter { it.siteId == site.id }" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no matching complete episode list" in test
-assert "detail.episodes.size == candidate.episodeCount" in test and "candidate.episodeCount == 0 || detail.episodes.size == candidate.episodeCount" in test
+assert "expectedCount == 0 || detail.episodes.size == expectedCount" in test and "effectiveCountMatches" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == testSites.size * testQueries.size * 3" in test

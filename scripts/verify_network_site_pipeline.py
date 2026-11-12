@@ -22,7 +22,7 @@ for profile in re.findall(r'"([a-z0-9]+)" to generic\.copy\((.*?\n        )\)', 
 assert "fun fetchDetail" in catalog and "internal fun parseDetail" in catalog
 assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
-assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail and "NetworkCatalog.resolveEpisodeMedia(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail and "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
 assert "NetworkDetailActivity" in manifest
 assert '".m3u8"' in catalog and '".mpd"' in catalog
@@ -37,7 +37,7 @@ search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSite
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2", "search_type=media_bangumi", "parseBilibiliMediaSearch"))
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
 assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
-assert "bilibiliSearchReadsEpisodeCountFromAvCollectionTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
+assert "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "fetchIqiyiEpisodes" in search_adapters and "episodeCollectionId" in catalog
 assert '"mango" to ProviderAdapter(::mango, ::fetchMangoEpisodes)' in search_adapters
@@ -65,7 +65,7 @@ assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
 assert "LazyRow(" in player and "items(episodes" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
-assert "player.setMediaItem(MediaItem.fromUri(media))" in player and "\u9700\u8981\u4f1a\u5458" in player
+assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))" in player and "Text(if (vipPromptIsVip)" in player and "playbackGateMessage" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
 assert "isOfficialSitePage" in catalog and "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in player
 assert "officialPlaybackFallbackStaysOnSelectedProviderHost" in tests

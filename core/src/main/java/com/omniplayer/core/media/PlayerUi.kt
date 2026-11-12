@@ -6,13 +6,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,6 +77,14 @@ fun formatPlaybackTime(value: Long): String {
     val seconds = (value.coerceAtLeast(0L) / 1000)
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
     else "%02d:%02d".format(seconds / 60, seconds % 60)
+}
+
+/** Reserves enough vertical space for the complete embedded control row on narrow screens. */
+object PlayerControlsLayoutPolicy {
+    fun embeddedHeight(width: Dp): Dp = if (width < 600.dp) 180.dp else 92.dp
+
+    fun showConnectedPeers(download: Boolean, paused: Boolean, queued: Boolean, complete: Boolean, cancelled: Boolean): Boolean =
+        download && !paused && !queued && !complete && !cancelled
 }
 
 /** 周期读取播放进度，供控制条与浮层共用。 */
@@ -222,6 +231,7 @@ fun PlayerGestureLayer(
 
 /** Shared playback controls, ordered as episode navigation, seeking, playback, feature actions, speed and fullscreen. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun PlayerControlsOverlay(
     player: Player,
     title: String,
@@ -264,8 +274,14 @@ fun PlayerControlsOverlay(
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB8000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-            if (infoText.isNotBlank()) Text(infoText, color = Color(0xFFE6E9ED), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = infoTextStyle, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+            if (infoText.isNotBlank()) Surface(
+                color = Color(0x66333B44), shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)
+            ) {
+                Text(infoText, color = Color(0xFFF1F3F5), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = infoTextStyle,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+            }
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatPlaybackTime(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 Box(Modifier.weight(1f).height(34.dp).padding(horizontal = 4.dp)) {
@@ -279,8 +295,8 @@ fun PlayerControlsOverlay(
                 }
                 Text(formatPlaybackTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
-            androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.Center) {
                 if (onPrev != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPrev() }) { Icon(Icons.Default.SkipPrevious, "上一集", tint = Color.White) }
                 androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }) { Icon(Icons.Default.FastRewind, "快退", tint = Color.White) }
                 androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }) { Icon(if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", tint = Color.White) }

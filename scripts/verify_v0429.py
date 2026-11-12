@@ -19,7 +19,7 @@ checks={
  "background choice chip fills each swatch with its configured exact color and visible outline": "drawCircle(DisplaySettings.backgroundColor(value))" in display and "Color(0xFF667085)" in display and "backgroundChoices" in display,
  "dobt/clg pager total grows from actual next links beyond stale source total": "sourceNativeProvider" in search and "current+(next?1:0)" in search and "pageUrls[pageNumber + 1] = next" in main and "sourcePages = maxOf(sourcePages, pageNumber + 1)" in main,
  "pagination fixture exercises stale five-page total with JavaScript-only next clicks through page eight": all(token in fixture for token in ("Total 5 pages", "page<8", "javascript:void(0)", "layui-laypage-curr", "atob(x.uri)")) and all(token in pagination_test for token in ("nezha-p6-0.mkv","nezha-p7-0.mkv","nezha-p8-0.mkv")),
- "live control bar sits below the fitted video area": "height(videoHeight + 58.dp)" in live and "maxHeight - if (fullScreen) 0.dp else 58.dp" in live and "LiveVideoLayoutPolicy.fit(maxWidth.value" in live and "Modifier.align(Alignment.BottomCenter)" in live and "Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter)" in live,
+ "live control bar sits below the fitted video area": "LiveVideoLayoutPolicy.fit(maxWidth.value" in live and "Row(Modifier.align(Alignment.BottomCenter)" in live and "val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).width(fitted.width.dp).height(fitted.height.dp)" in live,
  "task list first row is checkbox plus filename and second row holds open pause delete and compact stats": "Checkbox(entry.source in selected" in managed and "Text(displayedTitle, Modifier.weight(1f), maxLines = 1" in managed and "Icon(Icons.Default.PlayArrow" in managed and "Icon(Icons.Default.Delete" in managed and "compactRate(currentRate)" in managed and "${percent}%" in managed and "if (!compactTask && entry.unplayableReason.isNotBlank()) TextButton" in managed,
  "fullscreen swipe and buttons use five second seeks": "FullscreenPlaybackPolicy.seekForSwipe" in gesture and "SEEK_STEP_MS = 5_000L" in policy and "FullscreenPlaybackPolicy.rewindTarget(active.currentPosition)" in player and "FullscreenPlaybackPolicy.forwardTarget(active.currentPosition" in player,
  "seek/pause/play render large feedback with requested playback time": all(token in gesture for token in ("Icons.Default.FastRewind", "Icons.Default.FastForward", "Icons.Default.Pause", "Icons.Default.PlayArrow", "size(56.dp)", "formatPlaybackTime(position)")),
@@ -27,7 +27,5 @@ checks={
  "build version advanced for this user-visible release": int(__import__("re").search(r"versionCode\s*=\s*(\d+)", read("app/build.gradle.kts")).group(1)) >= 79 and tuple(map(int, __import__("re").search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', read("app/build.gradle.kts")).group(1).split("."))) >= (0, 4, 38),
 }
 for name,passed in checks.items(): print(("PASS" if passed else "FAIL")+"\t"+name)
-(ROOT/"manual-shots").mkdir(exist_ok=True)
-(ROOT/"manual-shots/v0429-focused-verification.json").write_text(json.dumps([{"check":k,"passed":v} for k,v in checks.items()],ensure_ascii=False,indent=2),encoding="utf-8")
 failed=[name for name,passed in checks.items() if not passed]
 if failed: raise SystemExit("Failed checks: "+"; ".join(failed))

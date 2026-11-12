@@ -35,9 +35,11 @@ checks = {
     ) and "Icons.Default.HighQuality" in magnet and "showTrackMenu()" in magnet and "Icons.Default.PlaylistPlay" in magnet,
     "all in-app video players put their common controls below the video image":
         "height(videoHeight + 92.dp)" in local and "PlayerControlsOverlay(" in local
-        and "height(inlineVideoHeight + 92.dp)" in magnet and "maxHeight - 92.dp" in magnet
+        and "height(inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp))" in magnet and "PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)" in magnet
         and "screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp + 92.dp" in network
-        and "height(videoHeight + 58.dp)" in live,
+        and "val channelListTop = videoTop + videoHeight + 8.dp" in live and "Row(Modifier.align(Alignment.BottomCenter)" in live,
+    "embedded player controls wrap to available width instead of hiding actions": "FlowRow(" in player_ui and "horizontalScroll" not in player_ui and "embeddedHeight(width: Dp)" in player_ui and "PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)" in magnet,
+    "download status keeps its compact card and shows connected peers only while active": "Surface(" in player_ui and "showConnectedPeers(" in magnet and "transferInProgress) add(" in magnet and "currentTask.peers" in magnet and "!complete && !cancelled" in player_ui,
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "showEmbeddedControls()" in magnet.split("override fun onConfigurationChanged", 1)[1].split("private fun requestPlayback", 1)[0] and "formatPlaybackTime(duration)" in player_ui,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,

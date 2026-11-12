@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.26 网播架构检查</title></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.27 网播架构检查</title></head><body>
 <h1>网播架构检查</h1>
 <p>网络播放独立于磁力播放和电视直播，由 app 壳组合，并从 core 复用通用播放能力。</p>
 <ul><li>站点、视频、剧集、分组和历史模型集中放在 network.model。</li><li>各站点的搜索、详情、剧集与公开媒体解析由独立适配器处理。</li><li>公开媒体交由 App 内 Media3 播放器；VIP、登录和 DRM 限制按站点要求显示。</li></ul>
