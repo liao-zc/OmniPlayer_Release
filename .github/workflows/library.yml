@@ -75,7 +75,7 @@ jobs:
             $stale = Join-Path $workspace "release-work-stale-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
             Move-Item -LiteralPath $checkoutFull -Destination $stale
           }
-          git clone --shared --branch omni-sync-main $source $checkout
+          git -c core.autocrlf=false clone --shared --branch omni-sync-main $source $checkout
           if ($LASTEXITCODE -ne 0) { throw 'Could not seed the isolated CI checkout.' }
           if ((git -C $checkout rev-parse 'HEAD^{tree}').Trim() -ne $expected) { throw 'Seeded CI checkout does not match the requested tree.' }
       - name: Verify local source matches the requested release commit
@@ -167,6 +167,9 @@ jobs:
         if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
+          $gradle = 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
+          if (Test-Path -LiteralPath $gradle) { & $gradle --stop | Out-Null }
+          Start-Sleep -Seconds 5
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
           $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\avdmanager.bat'
@@ -180,7 +183,7 @@ jobs:
           if ($devices -notmatch '(?m)^emulator-\d+\s+device') {
             $emulatorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID.log"
             $emulatorErrorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID-error.log"
-            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
+            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','1024') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
           }
           $deadline = (Get-Date).AddMinutes(10)
           do {
@@ -282,7 +285,7 @@ jobs:
             bash scripts/run_android_regressions.sh
             if [[ "${{ steps.ci_plan.outputs.video_format_check }}" == "true" ]]; then /usr/bin/python3 scripts/verify_video_formats.py; fi
       - name: Write report to workflow summary
-        if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ always() && !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
         env:
           OMNI_BUILD_OUTCOME: ${{ inputs.local_build && steps.build_local.outcome || steps.build_apk.outcome }}
           OMNI_EMULATOR_OUTCOME: ${{ steps.emulator_regression.outcome }}
@@ -292,6 +295,18 @@ jobs:
           python3 scripts/summarize_ci_results.py
           echo '## Emulator regression suites' >> "$GITHUB_STEP_SUMMARY"
           cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
+      - name: Write scoped Windows CI result to workflow summary
+        if: ${{ always() && inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          OMNI_BUILD_OUTCOME: ${{ steps.build_local.outcome }}
+          OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_REUSED_GROUPS: ${{ steps.ci_plan.outputs.reused_groups }}
+        run: |
+          "## Scoped Windows CI" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Feature groups: $env:OMNI_CI_RUN_GROUPS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Reused unchanged groups: $env:OMNI_CI_REUSED_GROUPS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Build and selected Android tests: $env:OMNI_BUILD_OUTCOME" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Summarize checks without starting an emulator
         if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android != 'true' }}
         env:

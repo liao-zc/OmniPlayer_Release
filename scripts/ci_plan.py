@@ -170,8 +170,10 @@ def changed_paths(base: str) -> list[str]:
         paths.update(filter(None, git("diff", "--name-only", f"{base}...HEAD").splitlines()))
     except subprocess.CalledProcessError:
         paths.update(filter(None, git("diff", "--name-only", base, "HEAD").splitlines()))
-    paths.update(filter(None, git("diff", "--name-only").splitlines()))
-    paths.update(filter(None, git("diff", "--cached", "--name-only").splitlines()))
+    # Ignore Windows checkout line-ending conversion so unrelated features
+    # are not selected by CRLF-only worktree noise.
+    paths.update(filter(None, git("diff", "--ignore-cr-at-eol", "--name-only").splitlines()))
+    paths.update(filter(None, git("diff", "--cached", "--ignore-cr-at-eol", "--name-only").splitlines()))
     untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
     paths.update(untracked)
     return sorted(paths)
