@@ -132,12 +132,14 @@ jobs:
         if: ${{ !inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_groups != '') }}
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Install Android SDK packages on local Windows
-        if: ${{ inputs.local_build && inputs.publish_release }}
+        if: ${{ inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_android == 'true') }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
-          & $sdkManager 'platforms;android-35' 'build-tools;35.0.0'
+          $packages = @('platforms;android-35', 'build-tools;35.0.0')
+          if ('${{ steps.ci_plan.outputs.run_android }}' -eq 'true') { $packages += 'system-images;android-35;google_apis;x86_64' }
+          & $sdkManager @packages
           if ($LASTEXITCODE -ne 0) { throw 'Could not install the Android 35 SDK packages on the local runner.' }
       - name: Load stable app signing key
         if: ${{ !inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_android == 'true') }}
@@ -167,9 +169,18 @@ jobs:
         run: |
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\avdmanager.bat'
+          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android virtual device manager is missing on the local runner.' }
+          $avdList = (& $avdManager list avd | Out-String)
+          if ($avdList -notmatch '(?m)^Name:\s+OmniApi35\s*$') {
+            & $avdManager create avd -n OmniApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_2 --force
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android 15 OmniApi35 virtual device.' }
+          }
           $devices = (& $adb devices | Out-String)
           if ($devices -notmatch '(?m)^emulator-\d+\s+device') {
-            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -WindowStyle Hidden
+            $emulatorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID.log"
+            $emulatorErrorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID-error.log"
+            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
           }
           $deadline = (Get-Date).AddMinutes(10)
           do {
@@ -177,7 +188,11 @@ jobs:
             $devices = (& $adb devices | Out-String)
             $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
           } while (-not $serial -and (Get-Date) -lt $deadline)
-          if (-not $serial) { throw 'Android 15 emulator did not start on the local runner.' }
+          if (-not $serial) {
+            if ($emulatorLog -and (Test-Path $emulatorLog)) { Get-Content $emulatorLog -Tail 80 }
+            if ($emulatorErrorLog -and (Test-Path $emulatorErrorLog)) { Get-Content $emulatorErrorLog -Tail 80 }
+            throw 'Android 15 emulator did not start on the local runner.'
+          }
           $bootDeadline = (Get-Date).AddMinutes(5)
           do {
             Start-Sleep -Seconds 3
