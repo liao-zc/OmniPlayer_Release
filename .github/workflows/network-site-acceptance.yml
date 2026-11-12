@@ -237,40 +237,60 @@ jobs:
                 Write-Output "Reused the passing network-player UI group from run $priorUiRunId; its player and test source fingerprints match."
                 continue
               }
-              $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testClasses,'-e','networkProxyPort','18888')
+              $targets = @(@{ Site = ''; Query = '' })
               if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                $siteIds = @('youku','iqiyi','tencent','mango','bilibili')
+                $queryIds = @('boy-detective','singer','voice')
                 $selectedSite = '${{ inputs.network_site }}'
                 $selectedQuery = '${{ inputs.network_query }}'
-                if (-not [string]::IsNullOrWhiteSpace($selectedSite)) { $instrumentationArguments += @('-e','networkSite',$selectedSite) }
-                if (-not [string]::IsNullOrWhiteSpace($selectedQuery)) { $instrumentationArguments += @('-e','networkQuery',$selectedQuery) }
+                if (-not [string]::IsNullOrWhiteSpace($selectedSite)) { $siteIds = @($selectedSite) }
+                if (-not [string]::IsNullOrWhiteSpace($selectedQuery)) { $queryIds = @($selectedQuery) }
+                $targets = @(foreach ($siteId in $siteIds) { foreach ($queryId in $queryIds) { @{ Site = $siteId; Query = $queryId } } })
               }
-              $instrumentationArguments += 'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
-              $instrumentationOutput = & $adb @instrumentationArguments 2>&1
-              $instrumentationOutput | ForEach-Object { Write-Output $_ }
-              $instrumentationText = $instrumentationOutput -join "`n"
-              if ($LASTEXITCODE -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
-                $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
-                "Android acceptance group failed: $testClasses" | Add-Content -LiteralPath $resultFile -Encoding utf8
-                $safeInstrumentationText | Add-Content -LiteralPath $resultFile -Encoding utf8
-                $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback'
-                if ($diagnostics) {
-                  $diagnostics | ForEach-Object {
-                    $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
-                    Write-Output $line
-                    $line | Add-Content -LiteralPath $resultFile -Encoding utf8
-                  }
+              foreach ($target in $targets) {
+                $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testClasses,'-e','networkProxyPort','18888')
+                if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                  $instrumentationArguments += @('-e','networkSite',$target.Site,'-e','networkQuery',$target.Query)
                 }
-                $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I
-                if ($playerTrace) {
-                  $playerTrace | ForEach-Object {
-                    $line = $_.ToString() -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
-                    Write-Output $line
-                    $line | Add-Content -LiteralPath $resultFile -Encoding utf8
-                  }
+                $instrumentationArguments += 'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
+                $stdoutFile = Join-Path $env:GITHUB_WORKSPACE "instrumentation-$($target.Site)-$($target.Query).out.txt"
+                $stderrFile = Join-Path $env:GITHUB_WORKSPACE "instrumentation-$($target.Site)-$($target.Query).err.txt"
+                Remove-Item -LiteralPath $stdoutFile,$stderrFile -Force -ErrorAction SilentlyContinue
+                $instrumentationProcess = Start-Process -FilePath $adb -ArgumentList $instrumentationArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+                if (-not $instrumentationProcess.WaitForExit(420000)) {
+                  Stop-Process -Id $instrumentationProcess.Id -Force -ErrorAction SilentlyContinue
+                  & $adb shell am force-stop com.OmniPlayer
+                  throw "Android instrumentation timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query)"
                 }
-                throw "Android instrumentation failed or returned no passing summary: $testClasses"
+                $instrumentationOutput = @()
+                if (Test-Path -LiteralPath $stdoutFile) { $instrumentationOutput += Get-Content -LiteralPath $stdoutFile }
+                if (Test-Path -LiteralPath $stderrFile) { $instrumentationOutput += Get-Content -LiteralPath $stderrFile }
+                $instrumentationOutput | ForEach-Object { Write-Output $_ }
+                $instrumentationText = $instrumentationOutput -join "`n"
+                if ($instrumentationProcess.ExitCode -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
+                  $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                  "Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query)" | Add-Content -LiteralPath $resultFile -Encoding utf8
+                  $safeInstrumentationText | Add-Content -LiteralPath $resultFile -Encoding utf8
+                  $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback'
+                  if ($diagnostics) {
+                    $diagnostics | ForEach-Object {
+                      $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      Write-Output $line
+                      $line | Add-Content -LiteralPath $resultFile -Encoding utf8
+                    }
+                  }
+                  $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I
+                  if ($playerTrace) {
+                    $playerTrace | ForEach-Object {
+                      $line = $_.ToString() -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      Write-Output $line
+                      $line | Add-Content -LiteralPath $resultFile -Encoding utf8
+                    }
+                  }
+                  throw "Android instrumentation failed or returned no passing summary: $testClasses site=$($target.Site) query=$($target.Query)"
+                }
+                "Android acceptance group passed: $testClasses site=$($target.Site) query=$($target.Query)" | Add-Content -LiteralPath $resultFile -Encoding utf8
               }
-              "Android acceptance group passed: $testClasses" | Add-Content -LiteralPath $resultFile -Encoding utf8
             }
           } finally {
             try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
@@ -286,8 +306,13 @@ jobs:
           $summary = Get-Content -LiteralPath $resultFile -Raw
           if ($null -eq $summary) { $summary = '' }
           $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
-          if ($passedGroups -ne 4) { throw "Expected 4 passing Android acceptance groups; found $passedGroups." }
+          $expectedSearchGroups = 15
+          if ('${{ inputs.network_site }}' -and '${{ inputs.network_query }}') { $expectedSearchGroups = 1 }
+          elseif ('${{ inputs.network_site }}') { $expectedSearchGroups = 3 }
+          elseif ('${{ inputs.network_query }}') { $expectedSearchGroups = 5 }
+          $expectedGroups = 3 + $expectedSearchGroups
+          if ($passedGroups -ne $expectedGroups) { throw "Expected $expectedGroups passing Android acceptance groups; found $passedGroups." }
           if ($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY)) {
             $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           }
-          Write-Output 'All 4 Android acceptance groups reported passing instrumentation results.'
+          Write-Output "All $expectedGroups Android acceptance groups reported passing instrumentation results."

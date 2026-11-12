@@ -96,7 +96,10 @@ class NetworkSearchParityAcceptanceTest {
                     )
                     var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val incompleteSeries = mutableListOf<String>()
-                    for (candidate in candidates) {
+                    // Keep each live provider/query run bounded even when search
+                    // returns many matching seasons. Two candidates are enough to
+                    // select the best complete series without crawling the full page.
+                    for (candidate in candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
@@ -171,6 +174,10 @@ class NetworkSearchParityAcceptanceTest {
         } finally {
             scenario.close()
         }
+    }
+
+    private companion object {
+        const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =
