@@ -32,6 +32,11 @@ on:
         required: false
         type: boolean
         default: false
+      comparison_base:
+        description: Base commit for scoped CI; defaults to the parent commit for manual runs
+        required: false
+        type: string
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -42,7 +47,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ format('{0}/release-work', github.workspace) }}
+        working-directory: ${{ inputs.local_build && github.workspace || format('{0}/release-work', github.workspace) }}
     steps:
       - uses: actions/checkout@v4
         if: ${{ !inputs.local_build }}
@@ -58,11 +63,19 @@ jobs:
           $actual = (git rev-parse 'HEAD^{tree}').Trim()
           $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree $actual does not match requested release tree $expected." }
+      - name: Add Git Bash tools to the Windows runner path
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $gitBin = 'C:\Program Files\Git\bin'
+          $gitUsrBin = 'C:\Program Files\Git\usr\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) { throw 'Git Bash is missing on the Windows runner.' }
+          @($gitBin, $gitUsrBin) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Restore successful feature CI fingerprints
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         uses: actions/cache/restore@v4
         with:
-          path: release-work/.ci-state/passes.json
+          path: ${{ inputs.local_build && '.ci-state/passes.json' || 'release-work/.ci-state/passes.json' }}
           key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
             omniplayer-ci-pass-${{ github.ref_name }}-
@@ -70,15 +83,21 @@ jobs:
         id: ci_plan
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
-          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
-          OMNI_CI_BASE: ${{ github.event.before }}
-        run: python3 scripts/ci_plan.py workflow --base "${OMNI_CI_BASE:-HEAD}" --state "$OMNI_CI_STATE_DIR/passes.json"
+          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+        run: |
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py workflow --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
       - name: Check component boundaries and repository text
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
-          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
-          OMNI_CI_BASE: ${{ github.event.before }}
-        run: python3 scripts/ci_plan.py checks --base "${OMNI_CI_BASE:-HEAD}" --state "$OMNI_CI_STATE_DIR/passes.json"
+          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+        run: |
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py checks --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
       - uses: actions/setup-java@v4
         if: ${{ inputs.publish_release || steps.ci_plan.outputs.run_groups != '' }}
         with: {distribution: temurin, java-version: '17'}
@@ -169,8 +188,8 @@ jobs:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
           OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
           OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
-          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
-          OMNI_CI_BASE: ${{ github.event.before }}
+          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
         run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
@@ -256,8 +275,8 @@ jobs:
       - name: Record passed feature CI fingerprints
         if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         env:
-          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
-          OMNI_CI_BASE: ${{ github.event.before }}
+          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
           OMNI_CI_PASSED_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
         run: |
@@ -265,12 +284,14 @@ jobs:
           if [[ "$OMNI_SKIP_LIVE_SITE_ACCEPTANCE" == "1" ]]; then
             PASSED_GROUPS="$(python3 -c 'import sys; print(",".join(g for g in sys.argv[1].split(",") if g and g != "network"))' "$PASSED_GROUPS")"
           fi
-          python3 scripts/ci_plan.py record --base "${OMNI_CI_BASE:-HEAD}" --groups "$PASSED_GROUPS" --state "$OMNI_CI_STATE_DIR/passes.json"
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py record --base "$BASE" --groups "$PASSED_GROUPS" --state "$OMNI_CI_STATE_DIR/passes.json"
       - name: Save successful feature CI fingerprints
         if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         uses: actions/cache/save@v4
         with:
-          path: release-work/.ci-state/passes.json
+          path: ${{ inputs.local_build && '.ci-state/passes.json' || 'release-work/.ci-state/passes.json' }}
           key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}

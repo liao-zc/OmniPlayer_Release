@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OmniPlayer CI 精细选择规则</title>
+  <title>OmniPlayer CI 精细化选择规则</title>
   <style>
     body{font:16px/1.65 system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#202124}
     h1,h2{line-height:1.25}code{background:#f1f3f4;padding:.12rem .3rem;border-radius:4px}
@@ -11,31 +11,32 @@
   </style>
 </head>
 <body>
-  <h1>CI 精细选择与复用规则</h1>
-  <p><code>scripts/ci_plan.py</code> 按变更文件选择静态检查、Gradle 模块测试、Android 测试类和界面回归脚本。计划会在工作流摘要中列出执行项和复用项。</p>
+  <h1>CI 精细化选择与复用规则</h1>
+  <p><code>scripts/ci_plan.py</code> 根据变更文件选择静态检查、模块单元测试、Android 测试类和页面回归脚本。工作流摘要会分别列出本次执行项和指纹未变化而复用的通过项。</p>
   <table>
-    <thead><tr><th>变更位置</th><th>选择的验证</th></tr></thead>
+    <thead><tr><th>变更范围</th><th>选择的验证</th></tr></thead>
     <tbody>
-      <tr><td><code>network/</code> 搜索适配、站点目录</td><td>网络模块单元测试；网络搜索一致性相关静态检查；网络搜索 Android 验收类。</td></tr>
-      <tr><td><code>network/</code> 解析器、详情或播放器</td><td>网络模块单元测试；媒体地址及播放链路静态检查；对应网络播放 Android 验收类。</td></tr>
-      <tr><td><code>magnet/</code> 搜索、播放器、任务或设置子目录</td><td>磁播模块单元测试；按目录选取搜索、播放、任务或设置测试类及对应界面检查。</td></tr>
-      <tr><td><code>live/</code> 直播源、频道、播放器或设置子目录</td><td>直播模块单元测试；只选相关直播 Android 测试类与界面检查。</td></tr>
-      <tr><td>单个 <code>app/src/androidTest</code> 测试文件</td><td>仅运行该文件对应的 Android 测试类。</td></tr>
-      <tr><td>单个 <code>scripts/verify_*.py</code></td><td>只执行被修改的验证脚本；不启动 Android SDK、模拟器或其他功能组。</td></tr>
-      <tr><td>文档或需求表</td><td>仅执行文档编码/链接检查；需求工作簿变化时额外验证工作簿映射。</td></tr>
-      <tr><td>共享核心、Gradle/模块配置、CI 计划器或主验证工作流</td><td>运行所有受影响功能组和共享回归。此类变更可能改变多个功能的行为或测试选择规则。</td></tr>
+      <tr><td><code>network/</code> 搜索、站点目录、解析、详情或播放器</td><td>网播模块单元测试；对应的搜索、媒体地址或播放 UI 检查；仅运行关联 Android 测试类。</td></tr>
+      <tr><td><code>magnet/</code> 搜索、播放器、任务或设置子目录</td><td>磁播模块单元测试；按目录匹配搜索、播放或任务检查；仅运行关联 Android 测试类。</td></tr>
+      <tr><td><code>live/</code> 直播源、频道、播放器或设置子目录</td><td>直播模块单元测试；仅运行关联直播 Android 测试类。</td></tr>
+      <tr><td><code>core/.../media/</code> 公共播放器组件</td><td>只选择使用该组件的磁播和网播测试；直播测试不因未使用的公共控件而重跑。</td></tr>
+      <tr><td>单个 <code>app/src/androidTest</code> 测试文件</td><td>仅运行该测试类，不启动其他功能组的验收类。</td></tr>
+      <tr><td>单个 <code>scripts/verify_*.py</code> 检查脚本</td><td>只运行该脚本；只有它关联的运行时测试确实变化时才选择对应 Android 测试。</td></tr>
+      <tr><td>HTML 文档或需求工作簿</td><td>运行编码、链接或工作簿映射检查；不运行产品功能测试。</td></tr>
+      <tr><td>CI 规划器或发布工作流</td><td>运行规划器分类自测和发布工作流契约检查；不因此触发所有产品测试。</td></tr>
+      <tr><td>Gradle 配置、依赖锁定、模块边界或 Android 测试运行器</td><td>运行所有受影响的功能组及共享回归，确保构建和执行规则没有跨模块影响。</td></tr>
     </tbody>
   </table>
-  <h2>最小执行与缓存条件</h2>
+  <h2>通过结果复用</h2>
   <ul>
-    <li>无 Android 测试受影响时，跳过 APK 构建、模拟器启动、测试夹具和设备安装。</li>
-    <li>Android 验收按测试类选择；磁播搜索变化不会自动执行直播或网播测试，单页界面变化不会自动执行其他功能的验收。</li>
-    <li>测试通过记录按源文件、测试文件和明确依赖生成 SHA-256 指纹。只有指纹一致且结果为通过，才能复用；失败、缺失或指纹变化都会重跑。</li>
-    <li>需求与测试工作簿中的 Android 测试类必须登记在 <code>scripts/ci_plan.py</code> 的受影响测试路由中；工作簿校验会检查登记完整性，完整回归计划必须包含所有已登记的 Android 测试。</li>
-    <li>CI 规划器、模块边界、构建配置或主回归工作流改变时执行完整受影响回归，避免错误缩小范围。</li>
-    <li>网络播放验收仍需核验网站、剧集、集数身份，并由内置播放器渲染首帧且播放进度前进；VIP、登录和 DRM 限制不会绕过。</li>
+    <li>仅当测试源码、测试文件、运行脚本和该测试的相关功能源码 SHA-256 指纹均未变化，且之前结果为通过时，才复用该结果。</li>
+    <li>失败、缺失结果或指纹变化均会重新执行。一次 CI 中已经通过且后续源码未变化的测试，不会重复运行。</li>
+    <li>手动发布工作流以指定的比较提交作为范围基线；未指定时使用当前提交的父提交，避免空变更被误判为全量测试。</li>
+    <li>CI 规划器自身变更只运行规划器分类自测与相关工作流契约检查，不把它误归为所有 Android 功能都变更。</li>
+    <li>共享核心按实际调用方选择测试；修改公共播放器时运行磁播和网播，修改模块构建或边界时才扩展到完整受影响回归。</li>
+    <li>网络播放验收需核对站点、剧集和集数，并确认 App 内播放器首帧及播放进度；VIP、登录和 DRM 限制不会绕过。</li>
   </ul>
-  <h2>本地预览</h2>
-  <p>在仓库根目录运行 <code>python scripts/ci_plan.py plan --base &lt;基线提交&gt;</code> 查看计划；运行 <code>python scripts/ci_plan.py test</code> 检查分类、测试类路由和缓存规则。CI 状态默认保存于用户目录下的 OmniPlayer 状态文件夹，也可通过 <code>OMNI_CI_STATE_DIR</code> 指定。</p>
+  <h2>本地查看计划</h2>
+  <p>运行 <code>python scripts/ci_plan.py plan --base &lt;比较提交&gt;</code> 预览选择结果，运行 <code>python scripts/ci_plan.py test</code> 检查分类、隔离和通过结果复用规则。</p>
 </body>
 </html>
