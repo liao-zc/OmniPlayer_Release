@@ -47,13 +47,37 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ inputs.local_build && github.workspace || format('{0}/release-work', github.workspace) }}
+        working-directory: ${{ format('{0}/release-work', github.workspace) }}
     steps:
       - uses: actions/checkout@v4
         if: ${{ !inputs.local_build }}
         with:
           fetch-depth: 0
           path: release-work
+      - name: Seed the exact local source into the isolated CI checkout
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Local source checkout is missing: $source" }
+          $expected = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expected) { throw 'Could not read the requested source tree.' }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expected) { throw "Local source tree $sourceTree does not match requested source tree $expected." }
+          $checkout = Join-Path $env:GITHUB_WORKSPACE 'release-work'
+          if (Test-Path -LiteralPath $checkout) {
+            $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+            $checkoutFull = [IO.Path]::GetFullPath($checkout)
+            if (-not $checkoutFull.StartsWith($workspace + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a checkout outside the Actions workspace.' }
+            $stale = Join-Path $workspace "release-work-stale-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            Move-Item -LiteralPath $checkoutFull -Destination $stale
+          }
+          git clone --shared --branch omni-sync-main $source $checkout
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the isolated CI checkout.' }
+          if ((git -C $checkout rev-parse 'HEAD^{tree}').Trim() -ne $expected) { throw 'Seeded CI checkout does not match the requested tree.' }
       - name: Verify local source matches the requested release commit
         if: ${{ inputs.local_build }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
@@ -75,7 +99,7 @@ jobs:
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         uses: actions/cache/restore@v4
         with:
-          path: ${{ inputs.local_build && '.ci-state/passes.json' || 'release-work/.ci-state/passes.json' }}
+          path: release-work/.ci-state/passes.json
           key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
             omniplayer-ci-pass-${{ github.ref_name }}-
@@ -83,7 +107,7 @@ jobs:
         id: ci_plan
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
-          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
         run: |
           BASE="$OMNI_CI_BASE"
@@ -92,7 +116,7 @@ jobs:
       - name: Check component boundaries and repository text
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         env:
-          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
         run: |
           BASE="$OMNI_CI_BASE"
@@ -188,7 +212,7 @@ jobs:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
           OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
           OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
-          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
         run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
@@ -275,7 +299,7 @@ jobs:
       - name: Record passed feature CI fingerprints
         if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         env:
-          OMNI_CI_STATE_DIR: ${{ inputs.local_build && format('{0}/.ci-state', github.workspace) || format('{0}/release-work/.ci-state', github.workspace) }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
           OMNI_CI_PASSED_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
@@ -291,7 +315,7 @@ jobs:
         if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         uses: actions/cache/save@v4
         with:
-          path: ${{ inputs.local_build && '.ci-state/passes.json' || 'release-work/.ci-state/passes.json' }}
+          path: release-work/.ci-state/passes.json
           key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}
