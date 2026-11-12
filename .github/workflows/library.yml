@@ -137,10 +137,21 @@ jobs:
         run: |
           $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
           if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
-          $packages = @('platforms;android-35', 'build-tools;35.0.0')
-          if ('${{ steps.ci_plan.outputs.run_android }}' -eq 'true') { $packages += 'system-images;android-35;google_apis;x86_64' }
-          & $sdkManager @packages
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install the Android 35 SDK packages on the local runner.' }
+          $required = @(
+            @{ Name = 'platforms;android-35'; Path = (Join-Path $env:ANDROID_HOME 'platforms\android-35\android.jar') },
+            @{ Name = 'build-tools;35.0.0'; Path = (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\aapt.exe') }
+          )
+          if ('${{ steps.ci_plan.outputs.run_android }}' -eq 'true') {
+            $required += @{ Name = 'system-images;android-35;google_apis;x86_64'; Path = (Join-Path $env:ANDROID_HOME 'system-images\android-35\google_apis\x86_64\package.xml') }
+          }
+          $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_.Path) } | ForEach-Object { $_.Name })
+          if ($missing.Count -gt 0) {
+            $env:_JAVA_OPTIONS = '-Xmx512m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC'
+            & $sdkManager $missing
+            if ($LASTEXITCODE -ne 0) { throw ('Could not install missing Android SDK packages: ' + ($missing -join ', ')) }
+          } else {
+            Write-Host 'Required Android SDK packages are already installed; skipping sdkmanager.'
+          }
       - name: Load stable app signing key
         if: ${{ !inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_android == 'true') }}
         env:
