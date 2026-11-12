@@ -3,5 +3,8 @@
 <p>完整需求与原子测试点按功能模块放在 Excel 工作表中；每个测试点独立成行，包含测试方法、验收标准、结果和失败原因。</p>
 <p>当前清单包含 202 项需求、667 个原子测试点、21 个功能模块工作表和 171 个测试组。</p>
 <p>N65 / CI-172 覆盖站点剧集页与内播交接；N66 / CI-173 覆盖站点广告、下载应用和登录提示等弹窗关闭，只点击关闭、取消或稍后控件，不自动提交账号、会员或付费操作。</p>
-<p><a href="需求清单与CI测试集.xlsx">下载需求与 CI 测试 Excel</a> | <a href="architecture.html">软件架构</a> | <a href="report.html">点检报告</a> | <a href="ci-selection.html">CI 选择规则</a></p>
+<h2>CI 执行范围</h2>
+<p>CI 按本次变更的文件和功能选择最小相关测试：单个功能模块只运行该模块受影响的检查；单个测试文件只运行对应测试；纯文档修改只运行文档检查。只有共享核心、构建配置、模块边界或 CI 规划规则变化时，才扩大到所有受影响功能回归。</p>
+<p>只有源码、测试和明确依赖的 SHA-256 指纹都未变化，且此前结果为通过时，才复用已通过记录；指纹变化、失败或没有记录的测试必须重新运行。CI 路由与缓存细则见 <a href="ci-selection.html">CI 精细选择规则</a>。</p>
+<p><a href="需求清单与CI测试集.xlsx">下载需求与 CI 测试 Excel</a> | <a href="architecture.html">软件架构</a> | <a href="report.html">点检报告</a> | <a href="ci-selection.html">CI 选择规则</a> | <a href="delivery-rules.html">交付规则</a></p>
 </body></html>
