@@ -17,11 +17,11 @@ jobs:
       GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
     defaults:
       run:
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ format('{0}/release-work-{1}-{2}', github.workspace, github.run_id, github.run_attempt) }}
     steps:
       - name: Seed the verified source tree from the local checkout
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
