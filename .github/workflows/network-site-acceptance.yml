@@ -51,7 +51,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android command-line tools and API 35 SDK
+      - name: Bootstrap Android command-line tools
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
@@ -64,29 +64,24 @@ jobs:
           Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
-          $latest = Join-Path $sdk 'cmdline-tools\latest'
-          New-Item -ItemType Directory -Path $latest -Force | Out-Null
-          Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $latest -Recurse -Force
+          $tools = Join-Path $sdk 'cmdline-tools\12266719'
+          New-Item -ItemType Directory -Path $tools -Force | Out-Null
+          Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $tools -Recurse -Force
           "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          (Join-Path $latest 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          $sdkManager = Join-Path $latest 'bin\sdkmanager.bat'
-          $licenseAnswers = Join-Path $env:RUNNER_TEMP 'android-sdk-license-answers.txt'
-          [System.IO.File]::WriteAllText($licenseAnswers, (('y' + [Environment]::NewLine) * 40), [System.Text.Encoding]::ASCII)
-          $licenseCommand = "`"$sdkManager`" --sdk_root=`"$sdk`" --licenses < `"$licenseAnswers`""
-          $licenseStart = New-Object System.Diagnostics.ProcessStartInfo
-          $licenseStart.FileName = $env:ComSpec
-          $licenseStart.Arguments = "/d /c `"$licenseCommand`""
-          $licenseStart.UseShellExecute = $false
-          $licenseProcess = [System.Diagnostics.Process]::Start($licenseStart)
-          $licenseProcess.WaitForExit()
-          if ($licenseProcess.ExitCode -ne 0) { throw 'Could not accept Android SDK licenses.' }
-          & $sdkManager "--sdk_root=$sdk" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
-          $env:ANDROID_HOME = $sdk
-          $env:ANDROID_SDK_ROOT = $sdk
-          $avdManager = Join-Path $latest 'bin\avdmanager.bat'
+          (Join-Path $tools 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          accept-android-sdk-licenses: true
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64
+      - name: Create Android API 35 acceptance AVD
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\12266719\bin\avdmanager.bat'
+          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android AVD manager is missing after SDK setup.' }
           $avds = (& $avdManager list avd | Out-String)
           if ($avds -notmatch 'Name: omniplayer-api35') { 'no' | & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64'; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
       - uses: gradle/actions/setup-gradle@v4
