@@ -38,16 +38,44 @@ data class NetworkDownloadTask(
 object NetworkDownloads {
     private const val PREFS = "network-player-downloads"
     private const val KEY = "tasks"
+    private const val TRASH_KEY = "deleted-completed-tasks"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val paused = ConcurrentHashMap.newKeySet<String>()
     private val resumeAfterPause = ConcurrentHashMap.newKeySet<String>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
 
+    internal fun activeJobCount(): Int = jobs.values.count(Job::isActive)
+
+    private fun ensureService(context: Context) {
+        val service = android.content.Intent(context, NetworkDownloadService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
+    }
+
     fun list(context: Context): List<NetworkDownloadTask> = runCatching {
         val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]"))
         (0 until array.length()).map { i -> array.getJSONObject(i).toTask() }.sortedBy { it.createdAt }
     }.getOrDefault(emptyList())
+
+    fun trash(context: Context): List<NetworkDownloadTask> = readRows(context, TRASH_KEY)
+
+    /** Resume interrupted public downloads when the network playback area is opened again. */
+    fun resumePending(context: Context) {
+        list(context).filter { it.status == "downloading" || it.status == "queued" || it.status.startsWith("failed:") }
+            .forEach { resume(context, it.id) }
+    }
+
+    fun restore(context: Context, id: String) {
+        val removed = trash(context).firstOrNull { it.id == id } ?: return
+        saveRows(context, TRASH_KEY, trash(context).filterNot { it.id == id })
+        save(context, list(context) + removed.copy(status = if (removed.status == "completed") "completed" else "queued", speed = 0))
+        if (removed.status != "completed") resume(context, id)
+    }
+
+    fun emptyTrash(context: Context) {
+        trash(context).forEach { deleteTarget(context, it.path) }
+        saveRows(context, TRASH_KEY, emptyList())
+    }
 
     fun enqueue(context: Context, video: NetworkVideo, siteName: String): String {
         val old = list(context).firstOrNull { it.url == video.mediaUrl }
@@ -81,6 +109,7 @@ object NetworkDownloads {
     }
 
     fun resume(context: Context, id: String) {
+        ensureService(context.applicationContext)
         jobs[id]?.takeIf { it.isActive }?.let { active ->
             resumeAfterPause += id
             update(context, id) { it.copy(status = "downloading") }
@@ -106,8 +135,11 @@ object NetworkDownloads {
         paused += id
         connections.remove(id)?.disconnect()
         jobs.remove(id)?.cancel()
-        list(context).firstOrNull { it.id == id }?.let { row ->
-            if (removeFile) deleteTarget(context, row.path)
+        val row = list(context).firstOrNull { it.id == id }
+        if (row != null && removeFile && row.status == "completed") {
+            saveRows(context, TRASH_KEY, (trash(context).filterNot { it.id == id } + row.copy(speed = 0)).takeLast(500))
+        } else if (row != null && removeFile) {
+            deleteTarget(context, row.path)
         }
         save(context, list(context).filterNot { it.id == id })
         paused -= id
@@ -196,11 +228,18 @@ object NetworkDownloads {
     private fun update(context: Context, id: String, transform: (NetworkDownloadTask) -> NetworkDownloadTask) {
         save(context, list(context).map { if (it.id == id) transform(it) else it })
     }
-    private fun save(context: Context, rows: List<NetworkDownloadTask>) {
+    private fun save(context: Context, rows: List<NetworkDownloadTask>) = saveRows(context, KEY, rows)
+
+    private fun saveRows(context: Context, key: String, rows: List<NetworkDownloadTask>) {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
             .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status)) }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
     }
+    private fun readRows(context: Context, key: String): List<NetworkDownloadTask> = runCatching {
+        val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))
+        (0 until array.length()).map { i -> array.getJSONObject(i).toTask() }.sortedBy { it.createdAt }
+    }.getOrDefault(emptyList())
+
     private fun JSONObject.toTask() = NetworkDownloadTask(getString("id"), getString("title"), getString("url"), getString("path"), optString("site"), optLong("created"), optLong("bytes"), optLong("total"), optLong("speed"), optString("status"))
 }

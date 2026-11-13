@@ -3,6 +3,8 @@ package com.omniplayer.magnet
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 object StoredVideos {
     /** Returns a complete local copy when persisted verified progress or task completion agrees with disk length. */
@@ -43,6 +45,48 @@ object StoredVideos {
         }.map { task to it } }
         .sortedWith(compareBy<Pair<TorrentTask, TaskFile>> { it.first !== current }.thenBy { it.second.path })
 
+    private const val TRASH_PREFS = "magnet-download-trash"
+    private const val TRASH_KEY = "completed"
+
+    fun trash(context: Context): List<LibraryEntry> = runCatching {
+        val array = JSONArray(context.getSharedPreferences(TRASH_PREFS, Context.MODE_PRIVATE).getString(TRASH_KEY, "[]"))
+        (0 until array.length()).map { index -> array.getJSONObject(index).let { row ->
+            LibraryEntry(row.getString("title"), row.getString("source"), row.optString("status"),
+                row.optLong("bytes"), row.optLong("total"), row.optLong("time"))
+        } }
+    }.getOrDefault(emptyList())
+
+    private fun saveTrash(context: Context, entries: List<LibraryEntry>) {
+        val array = JSONArray()
+        entries.forEach { array.put(JSONObject().put("title", it.title).put("source", it.source)
+            .put("status", it.status).put("bytes", it.downloadedBytes).put("total", it.totalBytes).put("time", it.time)) }
+        context.getSharedPreferences(TRASH_PREFS, Context.MODE_PRIVATE).edit().putString(TRASH_KEY, array.toString()).apply()
+    }
+
+    fun restore(context: Context, source: String) {
+        val row = trash(context).firstOrNull { it.source == source } ?: return
+        TorrentTasks.obtain(context, row.source, row.title, true)
+        saveTrash(context, trash(context).filterNot { it.source == source })
+    }
+
+    fun purge(context: Context, source: String) {
+        val rows = trash(context)
+        val row = rows.firstOrNull { it.source == source } ?: return
+        val taskId = TorrentTasks.taskIdForSource(source)
+        saveTrash(context, rows.filterNot { TorrentTasks.taskIdForSource(it.source) == taskId })
+        runCatching { TorrentTasks.cancel(TorrentTasks.obtain(context, row.source, row.title, true), true) }
+    }
+
+    fun emptyTrash(context: Context) {
+        val rows = trash(context)
+        saveTrash(context, emptyList())
+        rows.map { TorrentTasks.taskIdForSource(it.source) }.distinct().forEach { id ->
+            val source = rows.first { TorrentTasks.taskIdForSource(it.source) == id }.source
+            val row = rows.first { TorrentTasks.taskIdForSource(it.source) == id }
+            runCatching { TorrentTasks.cancel(TorrentTasks.obtain(context, source, row.title, true), true) }
+        }
+    }
+
     fun delete(context: Context, kind: String, sources: Set<String>, deleteData: Boolean): String? {
         val grouped = sources.groupBy { source -> Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase() }
         if (deleteData && grouped.keys.any { id -> TorrentTasks.tasks[id]?.let { it.stopping || it.clearing || it.moving } == true }) return "文件正在移动或清理，请稍后重试"
@@ -53,7 +97,22 @@ object StoredVideos {
             val selectedFiles = task.selected
             val removesAllSelectedFiles = indices.isEmpty() || selectedFiles.all { it in indices }
             if (deleteData) {
-                if (removesAllSelectedFiles) TorrentTasks.cancel(task, true) else TorrentTasks.deleteFiles(task, indices)
+                if (removesAllSelectedFiles && task.complete) {
+                    val completedFiles = task.files.filter { it.video && it.index in task.selected && it.index !in task.deletedFiles }
+                    if (completedFiles.isNotEmpty() && completedFiles.all { verifiedLocalFile(task, it) != null }) {
+                        val currentTrash = trash(context).toMutableList()
+                        completedFiles.forEach { file ->
+                            val entrySource = fileSource(task, file)
+                            if (currentTrash.none { it.source == entrySource }) currentTrash += LibraryEntry(
+                                file.path.substringAfterLast('/'), entrySource, "下载完成",
+                                file.size, file.size
+                            )
+                        }
+                        saveTrash(context, currentTrash.takeLast(500))
+                        TorrentTasks.cancel(task, false)
+                    } else TorrentTasks.cancel(task, true)
+                } else if (removesAllSelectedFiles) TorrentTasks.cancel(task, true)
+                else TorrentTasks.deleteFiles(task, indices)
             } else {
                 task.selected = selectedFiles - indices
                 if (task.selected.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, false) else TorrentTasks.persist()

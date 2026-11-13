@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <service android:name="com.omniplayer.network.NetworkDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name="com.omniplayer.network.NetworkHomeActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name="com.omniplayer.network.NetworkDetailActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name="com.omniplayer.network.NetworkSettingsActivity" android:exported="false" android:resizeableActivity="true" />

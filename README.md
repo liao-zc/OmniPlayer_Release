@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.29</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.30</title></head>
 <body>
-<h1>OmniPlayer 0.5.29</h1>
+<h1>OmniPlayer 0.5.30</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
 <ul>
 <li>搜索多个磁力资源站点，支持分页、排序、去重、历史和收藏管理。</li>
-<li>添加磁力下载任务，支持播放、暂停、继续、排序和删除。</li>
+<li>添加磁力下载任务，支持后台继续下载、播放优先调度、暂停、继续、排序和删除；已完成且删除的任务可在回收站恢复或清空。</li>
 <li>使用应用内播放器播放视频，提供进度拖动、倍速、音轨与字幕、全屏和播放记忆等控制。</li>
 <li>&#x64AD;&#x653E;&#x63A7;&#x5236;&#x6761;&#x6839;&#x636E;&#x5C4F;&#x5E45;&#x7D27;&#x51D1;&#x9002;&#x914D;&#xFF0C;&#x4E00;&#x884C;&#x5B8C;&#x6574;&#x663E;&#x793A;&#x64CD;&#x4F5C;&#x56FE;&#x6807;&#xFF1B;&#x8FDB;&#x5EA6;&#x6761;&#x767D;&#x8272;&#x4EE3;&#x8868;&#x5DF2;&#x4E0B;&#x8F7D;&#x6216;&#x7F13;&#x51B2;&#x7684;&#x533A;&#x95F4;&#xFF0C;&#x7070;&#x8272;&#x4EE3;&#x8868;&#x672A;&#x52A0;&#x8F7D;&#x533A;&#x95F4;&#xFF0C;&#x5706;&#x5F62;&#x6ED1;&#x5757;&#x4EE3;&#x8868;&#x5F53;&#x524D;&#x64AD;&#x653E;&#x4F4D;&#x7F6E;&#xFF1B;&#x4E0B;&#x8F7D;&#x65F6;&#x663E;&#x793A;&#x8FDE;&#x63A5;&#x8282;&#x70B9;&#x6570;&#x3002;</li>
 </ul>
@@ -21,7 +21,8 @@
 <ul>
 <li>搜索优酷、爱奇艺、腾讯视频、芒果 TV 和 bilibili 的公开视频内容。</li>
 <li>查看站点详情和逐集列表；每集保留所属站点、剧目和集数身份。</li>
-<li>优先将公开媒体地址交给应用内播放器；地址暂不可提取时继续使用所选站点的官方剧集页检测公开媒体，并逐集检查首帧和播放进度。</li>
+<li>先探测公开媒体地址；探测失败且未检测到登录、会员或 DRM 限制时，再运行辅助解析并检查逐集播放。</li>
+<li>网播下载在后台继续运行，应用再次打开时自动恢复未完成任务；已完成且删除的下载可在回收站恢复或清空。</li>
 <li>网播设置包含网站管理、下载位置、脚本配置和解析源设置。</li>
 <li>VIP、登录或 DRM 限制内容按站点权限提示，不绕过访问限制。</li>
 </ul>
