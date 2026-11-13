@@ -79,11 +79,34 @@ jobs:
           "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           (Join-Path $tools 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: 12266719
-          accept-android-sdk-licenses: true
-          packages: platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64
+      - name: Accept Android SDK licenses and install API 35 emulator
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
+          $sdkManager = Join-Path $sdk 'cmdline-tools\12266719\bin\sdkmanager.bat'
+          if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing.' }
+          $licenseStart = New-Object System.Diagnostics.ProcessStartInfo
+          $licenseStart.FileName = $env:ComSpec
+          $licenseStart.Arguments = "/d /c `"$sdkManager`" --sdk_root=$sdk --licenses"
+          $licenseStart.UseShellExecute = $false
+          $licenseStart.RedirectStandardInput = $true
+          $licenseStart.RedirectStandardOutput = $true
+          $licenseStart.RedirectStandardError = $true
+          $licenseProcess = New-Object System.Diagnostics.Process
+          $licenseProcess.StartInfo = $licenseStart
+          if (-not $licenseProcess.Start()) { throw 'Could not start Android SDK license acceptance.' }
+          $licenseOutputTask = $licenseProcess.StandardOutput.ReadToEndAsync()
+          $licenseErrorTask = $licenseProcess.StandardError.ReadToEndAsync()
+          1..40 | ForEach-Object { $licenseProcess.StandardInput.WriteLine('y') }
+          $licenseProcess.StandardInput.Close()
+          $licenseProcess.WaitForExit()
+          $licenseOutput = $licenseOutputTask.GetAwaiter().GetResult()
+          $licenseError = $licenseErrorTask.GetAwaiter().GetResult()
+          if ($licenseProcess.ExitCode -ne 0 -or $licenseOutput -notmatch 'All SDK package licenses accepted') { throw "Android SDK license acceptance failed: $licenseError" }
+          & $sdkManager "--sdk_root=$sdk" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
+          if (-not (Test-Path (Join-Path $sdk 'platforms\android-35\android.jar')) -or -not (Test-Path (Join-Path $sdk 'emulator\emulator.exe'))) { throw 'Android SDK API 35 packages are incomplete after installation.' }
       - name: Create Android API 35 acceptance AVD
         shell: powershell
         working-directory: ${{ github.workspace }}
