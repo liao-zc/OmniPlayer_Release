@@ -144,7 +144,6 @@ jobs:
           $wrapper = Join-Path $sharedGradleHome 'wrapper'
           if (Test-Path -LiteralPath $wrapper) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
           "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "GRADLE_RO_DEP_CACHE=$(Join-Path $sharedGradleHome 'caches')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore successful feature CI fingerprints
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         uses: actions/cache/restore@v4
