@@ -50,12 +50,12 @@ jobs:
         working-directory: ${{ format('{0}/release-work', github.workspace) }}
     steps:
       - uses: actions/checkout@v4
-        if: ${{ !inputs.local_build }}
+        if: ${{ !inputs.local_build || inputs.local_ci_passed }}
         with:
           fetch-depth: 0
           path: release-work
       - name: Seed the exact local source into the isolated CI checkout
-        if: ${{ inputs.local_build }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ github.workspace }}
         env:
@@ -79,7 +79,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not seed the isolated CI checkout.' }
           if ((git -C $checkout rev-parse 'HEAD^{tree}').Trim() -ne $expected) { throw 'Seeded CI checkout does not match the requested tree.' }
       - name: Verify local source matches the requested release commit
-        if: ${{ inputs.local_build }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,12 +98,34 @@ jobs:
           $gitUsrBin = Join-Path $gitRoot 'usr\bin'
           if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) { throw 'Git Bash is missing on the local runner.' }
           @($gitBin, $gitUsrBin) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: ${{ inputs.local_build }}
-        with: {distribution: temurin, java-version: '17'}
+        with: {distribution: temurin, java-version: '21'}
       - uses: actions/setup-python@v5
-        if: ${{ inputs.local_build }}
+        if: ${{ !inputs.local_build }}
         with: {python-version: '3.12'}
+      - name: Install Python 3.12 runtime on local Windows runner
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest' -Headers @{ 'User-Agent' = 'OmniPlayer-CI' }
+          $asset = $release.assets | Where-Object { $_.name -match '^cpython-3\.12\.[0-9]+\+[^-]+-x86_64-pc-windows-msvc-install_only\.tar\.gz$' } | Select-Object -First 1
+          if (-not $asset) { throw 'Could not find the standalone Python 3.12 x64 Windows runtime.' }
+          $archive = Join-Path $env:RUNNER_TEMP $asset.name
+          $pythonHome = Join-Path $env:RUNNER_TEMP 'python-standalone'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          if (Test-Path -LiteralPath $pythonHome) { Remove-Item -LiteralPath $pythonHome -Recurse -Force }
+          New-Item -ItemType Directory -Path $pythonHome -Force | Out-Null
+          & tar.exe -xzf $archive -C $pythonHome
+          if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the standalone Python runtime.' }
+          $python = Get-ChildItem -LiteralPath $pythonHome -Filter python.exe -Recurse | Select-Object -First 1
+          if (-not $python) { throw 'The standalone Python archive did not contain python.exe.' }
+          Copy-Item -LiteralPath $python.FullName -Destination (Join-Path $python.DirectoryName 'python3.exe') -Force
+          & $python.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'The standalone Python runtime could not start.' }
+          $python.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Configure local Android SDK and CI tools
         if: ${{ inputs.local_build }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
@@ -135,9 +157,9 @@ jobs:
           BASE="$OMNI_CI_BASE"
           if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
           python3 scripts/ci_plan.py checks --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
-      - uses: actions/setup-java@v4
-        if: ${{ inputs.publish_release || steps.ci_plan.outputs.run_groups != '' }}
-        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-java@v5
+        if: ${{ !inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_groups != '') }}
+        with: {distribution: temurin, java-version: '21'}
       - uses: android-actions/setup-android@v3
         if: ${{ !inputs.local_build && (inputs.publish_release || steps.ci_plan.outputs.run_groups != '') }}
         with: {packages: platform-tools}
