@@ -1,69 +1,85 @@
 name: Android APK
 on:
-  push:
-    tags: ["v*.*.*"]
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-python@v5
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          python-version: '3.12'
+      - name: Verify release tools
+        shell: powershell
+        run: |
+          if (-not $env:ANDROID_HOME -or -not (Test-Path (Join-Path $env:ANDROID_HOME 'platforms\android-35'))) { throw 'Android SDK platform 35 is unavailable on this runner.' }
+          if (-not (Test-Path '.\gradlew.bat')) { throw 'Gradle wrapper is missing.' }
+          & '.\gradlew.bat' --no-daemon --version
+          if ($LASTEXITCODE -ne 0) { throw 'Gradle wrapper could not start.' }
       - name: Load stable app signing key
+        shell: powershell
         env:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
         run: |
-          test -n "$FMP_KEYSTORE_B64"
-          printf '%s' "$FMP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fmp.p12"
-          echo "FMP_KEYSTORE=$RUNNER_TEMP/fmp.p12" >> "$GITHUB_ENV"
-          echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
+          if ([string]::IsNullOrWhiteSpace($env:FMP_KEYSTORE_B64) -or [string]::IsNullOrWhiteSpace($env:FMP_STORE_PASSWORD)) { throw 'Stable app signing secrets are not configured.' }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'fmp.p12'
+          [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "FMP_KEYSTORE=$keyPath`nFMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD`n", [Text.UTF8Encoding]::new($false))
       - name: Check repository source encoding
-        run: python3 scripts/check_repository.py
-      - name: Build APK
-        run: gradle --no-daemon assembleDebug
-      - name: Name APK
+        shell: powershell
         run: |
-          PACKAGE_REF=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
-          echo "PACKAGE_REF=$PACKAGE_REF" >> "$GITHUB_ENV"
-          mkdir -p release-assets
-          cp app/build/outputs/apk/debug/app-debug.apk release-assets/OmniPlayer-${PACKAGE_REF}.apk
+          python scripts/check_repository.py
+          if ($LASTEXITCODE -ne 0) { throw 'Source or documentation encoding check failed.' }
+      - name: Build APK
+        shell: powershell
+        run: |
+          & '.\gradlew.bat' --no-daemon assembleDebug
+          if ($LASTEXITCODE -ne 0) { throw 'APK build failed.' }
+      - name: Name APK
+        shell: powershell
+        run: |
+          $packageRef = $env:GITHUB_REF_NAME -replace '/', '-'
+          Add-Content -Path $env:GITHUB_ENV -Value "PACKAGE_REF=$packageRef"
+          New-Item -ItemType Directory -Path 'release-assets' -Force | Out-Null
+          Copy-Item 'app/build/outputs/apk/debug/app-debug.apk' "release-assets/OmniPlayer-$packageRef.apk" -Force
       - name: Build smaller ARM packages
         if: startsWith(github.ref, 'refs/tags/')
+        shell: powershell
         run: |
-          for abi in arm64-v8a armeabi-v7a; do
-            gradle --no-daemon assembleDebug -PtargetAbi="$abi"
-            cp app/build/outputs/apk/debug/app-debug.apk "release-assets/OmniPlayer-${PACKAGE_REF}-${abi}.apk"
-          done
+          foreach ($abi in @('arm64-v8a', 'armeabi-v7a')) {
+            & '.\gradlew.bat' --no-daemon "-PtargetAbi=$abi" assembleDebug
+            if ($LASTEXITCODE -ne 0) { throw "APK build failed for $abi." }
+            Copy-Item 'app/build/outputs/apk/debug/app-debug.apk' "release-assets/OmniPlayer-$env:GITHUB_REF_NAME-$abi.apk" -Force
+          }
       - name: Package named source archive
         if: startsWith(github.ref, 'refs/tags/')
-        run: git archive --format=zip --prefix=OmniPlayer-${PACKAGE_REF}/ --output=OmniPlayer-${PACKAGE_REF}-source.zip HEAD
+        shell: powershell
+        run: |
+          git archive --format=zip --prefix="OmniPlayer-$env:GITHUB_REF_NAME/" --output="OmniPlayer-$env:GITHUB_REF_NAME-source.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive creation failed.' }
       - name: Write and validate UTF-8 Chinese release notes
         if: startsWith(github.ref, 'refs/tags/')
+        shell: powershell
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          python3 scripts/write_release_notes.py "$VERSION" release-assets/release-notes.txt
-          python3 scripts/verify_release_notes.py release-assets/release-notes.txt
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          python scripts/write_release_notes.py $version release-assets/release-notes.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Release note generation failed.' }
+          python scripts/verify_release_notes.py release-assets/release-notes.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Release notes contain garbled text.' }
       - name: Publish GitHub release APK and source
         if: startsWith(github.ref, 'refs/tags/')
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" "release-assets/OmniPlayer-${PACKAGE_REF}.apk" "release-assets/OmniPlayer-${PACKAGE_REF}-arm64-v8a.apk" "release-assets/OmniPlayer-${PACKAGE_REF}-armeabi-v7a.apk" "OmniPlayer-${PACKAGE_REF}-source.zip" --title "OmniPlayer ${GITHUB_REF_NAME}" --notes-file release-assets/release-notes.txt
+        run: |
+          $packageRef = $env:GITHUB_REF_NAME -replace '/', '-'
+          & gh release create $env:GITHUB_REF_NAME "release-assets/OmniPlayer-$packageRef.apk" "release-assets/OmniPlayer-$env:GITHUB_REF_NAME-arm64-v8a.apk" "release-assets/OmniPlayer-$env:GITHUB_REF_NAME-armeabi-v7a.apk" "OmniPlayer-$env:GITHUB_REF_NAME-source.zip" --title "OmniPlayer $env:GITHUB_REF_NAME" --notes-file release-assets/release-notes.txt
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed.' }
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OmniPlayer-${{ env.PACKAGE_REF }}
-          path: release-assets/OmniPlayer-${{ env.PACKAGE_REF }}.apk
+          name: OmniPlayer-${{ github.ref_name }}
+          path: release-assets/OmniPlayer-${{ github.ref_name }}.apk
