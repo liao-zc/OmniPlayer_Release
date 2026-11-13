@@ -77,6 +77,9 @@ jobs:
         run: |
           $runDirectory = Join-Path $env:GITHUB_WORKSPACE "release-work-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
+          $gradleHome = Join-Path $env:RUNNER_TEMP "gradle-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
+          "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
           $tools = Join-Path $sdk 'cmdline-tools\12266719'
           $latest = Join-Path $sdk 'cmdline-tools\latest'
