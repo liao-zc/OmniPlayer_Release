@@ -39,9 +39,6 @@ jobs:
         shell: powershell
         working-directory: ${{ format('{0}/release-work-{1}-{2}', github.workspace, github.run_id, github.run_attempt) }}
     env:
-      ANDROID_HOME: 'D:\Program Files\Android\Sdk'
-      ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
-      GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out the synchronized source branch
@@ -50,6 +47,26 @@ jobs:
           ref: omni-sync-main
           fetch-depth: 0
           path: ci-source
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android emulator and API 35 system image
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
+          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\avdmanager.bat'
+          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android AVD manager is missing after SDK setup.' }
+          $avds = (& $avdManager list avd | Out-String)
+          if ($avds -notmatch 'Name: omniplayer-api35') { 'no' | & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64'; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
       - name: Install GitHub CLI for acceptance scripts
         shell: powershell
         working-directory: ${{ github.workspace }}
@@ -115,7 +132,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (git rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'The tested source tree does not match the dispatched GitHub commit.' }
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
-          if (-not (Test-Path $env:GRADLE_EXE)) { throw 'Gradle 8.9 is missing.' }
+          if (-not (Get-Command gradle -ErrorAction SilentlyContinue)) { throw 'Gradle 8.9 is missing from PATH.' }
           python scripts/check_repository.py
           if ($LASTEXITCODE -ne 0) { throw 'Repository encoding check failed.' }
           python scripts/verify_current_turn.py
@@ -156,18 +173,18 @@ jobs:
           $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt'
           if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
             Write-Output 'Reusing unchanged app/core/magnet/live module tests from the verified prior run and current network tests from Network provider adapter CI.'
-            & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest
+            & gradle --no-daemon assembleDebug assembleDebugAndroidTest
           } else {
-            & "$env:GRADLE_EXE" --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+            & gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
           }
           if ($LASTEXITCODE -ne 0) { throw 'Android build or required module tests failed.' }
       - name: Run five-site episode and shared player acceptance on API 35
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          & "$env:GRADLE_EXE" --stop
+          & gradle --stop
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
-          $avd = (& $emulator -list-avds | Select-Object -First 1).Trim()
+          $avd = (& $emulator -list-avds | Where-Object { $_.Trim() -eq 'omniplayer-api35' } | Select-Object -First 1).Trim()
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
           $arguments = "-avd $avd -memory 1280 -cores 1 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
