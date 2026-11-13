@@ -47,10 +47,10 @@ jobs:
           ref: omni-sync-main
           fetch-depth: 0
           path: ci-source
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install Python runtime for acceptance scripts
         shell: powershell
         working-directory: ${{ github.workspace }}
