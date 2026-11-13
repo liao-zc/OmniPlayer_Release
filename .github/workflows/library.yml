@@ -119,7 +119,9 @@ jobs:
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
           if (Test-Path -LiteralPath $pythonHome) { Remove-Item -LiteralPath $pythonHome -Recurse -Force }
           New-Item -ItemType Directory -Path $pythonHome -Force | Out-Null
-          & tar.exe -xzf $archive -C $pythonHome
+          $tar = Join-Path $env:WINDIR 'System32\tar.exe'
+          if (-not (Test-Path -LiteralPath $tar)) { throw 'Windows tar.exe is missing on the local runner.' }
+          & $tar -xzf $archive -C $pythonHome
           if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the standalone Python runtime.' }
           $python = Get-ChildItem -LiteralPath $pythonHome -Filter python.exe -Recurse | Select-Object -First 1
           if (-not $python) { throw 'The standalone Python archive did not contain python.exe.' }
