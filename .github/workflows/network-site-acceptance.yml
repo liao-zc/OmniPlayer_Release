@@ -116,7 +116,7 @@ jobs:
           $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\12266719\bin\avdmanager.bat'
           if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android AVD manager is missing after SDK setup.' }
           $avds = (& $avdManager list avd | Out-String)
-          if ($avds -notmatch 'Name: omniplayer-api35') { 'no' | & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64'; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
+          if ($avds -notmatch 'Name: omniplayer-api35') { & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
