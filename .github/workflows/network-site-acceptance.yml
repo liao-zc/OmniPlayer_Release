@@ -51,22 +51,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Install Android emulator and API 35 system image
+      - name: Install Android command-line tools and API 35 SDK
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          $archive = Join-Path $env:RUNNER_TEMP 'android-commandline-tools.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'android-commandline-tools'
+          New-Item -ItemType Directory -Path $sdk,$extract -Force | Out-Null
+          Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
+          $latest = Join-Path $sdk 'cmdline-tools\latest'
+          New-Item -ItemType Directory -Path $latest -Force | Out-Null
+          Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $latest -Recurse -Force
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          (Join-Path $latest 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $sdkManager = Join-Path $latest 'bin\sdkmanager.bat'
+          1..20 | ForEach-Object { 'y' } | & $sdkManager "--sdk_root=$sdk" --licenses | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Could not accept Android SDK licenses.' }
+          & $sdkManager "--sdk_root=$sdk" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
           if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
-          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\avdmanager.bat'
-          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android AVD manager is missing after SDK setup.' }
-          $avds = (& $avdManager list avd | Out-String)
-          if ($avds -notmatch 'Name: omniplayer-api35') { 'no' | & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64'; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
+          $avdManager = Join-Path $latest 'bin\avdmanager.bat'
+          $avds = (& $avdManager "--sdk_root=$sdk" list avd | Out-String)
+          if ($avds -notmatch 'Name: omniplayer-api35') { 'no' | & $avdManager "--sdk_root=$sdk" create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64'; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Install GitHub CLI for acceptance scripts
         shell: powershell
         working-directory: ${{ github.workspace }}
