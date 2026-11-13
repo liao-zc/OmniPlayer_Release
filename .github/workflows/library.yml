@@ -139,10 +139,11 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           $sharedGradleHome = Join-Path $env:USERPROFILE '.gradle'
-          $gradleHome = Join-Path $env:RUNNER_TEMP "gradle-home-$env:GITHUB_RUN_ID"
+          $existingGradleHome = Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'gradle-home-*' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'caches') } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $gradleHome = if ($existingGradleHome) { $existingGradleHome.FullName } else { Join-Path $env:RUNNER_TEMP "gradle-home-$env:GITHUB_RUN_ID" }
           New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
           $wrapper = Join-Path $sharedGradleHome 'wrapper'
-          if (Test-Path -LiteralPath $wrapper) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
+          if (-not (Test-Path -LiteralPath (Join-Path $gradleHome 'wrapper')) -and (Test-Path -LiteralPath $wrapper)) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
           "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore successful feature CI fingerprints
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
@@ -418,7 +419,7 @@ jobs:
           TAG="v$VERSION"
           mkdir -p release-assets
           for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
-            ./gradlew --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms64m -Xmx1024m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' -PtargetAbi="$ABI" assembleDebug
+            ./gradlew --no-daemon --no-parallel --max-workers=1 --stacktrace '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms64m -Xmx1024m -Xss2m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' -PtargetAbi="$ABI" assembleDebug
             APK="OmniPlayer-$VERSION-$ABI.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "release-assets/$APK"
             python3 scripts/verify_apk_abi.py "release-assets/$APK" "$ABI"
