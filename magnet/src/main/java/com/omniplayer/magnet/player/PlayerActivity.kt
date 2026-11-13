@@ -51,7 +51,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -882,7 +882,7 @@ class PlayerActivity : ComponentActivity() {
             val embeddedControlsHeight = PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)
             val videoSurfaceHeight = if (fullscreen || floating) maxHeight else
                 (maxHeight - embeddedControlsHeight).coerceAtLeast(120.dp)
-            val controlsOverlayHeight = if (fullscreen || floating) maxHeight else embeddedControlsHeight
+            val isFullscreenOverlay = fullscreen || floating
             if (active == null) {
                 AndroidView(factory = { context ->
                     (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
@@ -937,7 +937,7 @@ class PlayerActivity : ComponentActivity() {
                         ),
                         actionContent = {
                             PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
-                            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.VolumeUp, "音轨与字幕", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
                         },
                         controlsContent = {
                             PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
@@ -950,7 +950,11 @@ class PlayerActivity : ComponentActivity() {
                                 view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
                             }, modifier = Modifier.fillMaxSize())
                         },
-                        modifier = Modifier.fillMaxWidth().height(controlsOverlayHeight).align(Alignment.BottomCenter)
+                        modifier = if (isFullscreenOverlay) {
+                            Modifier.fillMaxSize().align(Alignment.BottomCenter)
+                        } else {
+                            Modifier.fillMaxWidth().height(embeddedControlsHeight).align(Alignment.BottomCenter)
+                        }
                     )
                 }
             }
