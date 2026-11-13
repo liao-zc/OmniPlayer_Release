@@ -56,17 +56,25 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
-          $archive = Join-Path $env:RUNNER_TEMP 'android-commandline-tools.zip'
-          $extract = Join-Path $env:RUNNER_TEMP 'android-commandline-tools'
-          New-Item -ItemType Directory -Path $sdk -Force | Out-Null
-          if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-          New-Item -ItemType Directory -Path $extract -Force | Out-Null
-          Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
           $tools = Join-Path $sdk 'cmdline-tools\12266719'
-          New-Item -ItemType Directory -Path $tools -Force | Out-Null
-          Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $tools -Recurse -Force
+          $latest = Join-Path $sdk 'cmdline-tools\latest'
+          New-Item -ItemType Directory -Path $sdk -Force | Out-Null
+          if (-not (Test-Path -LiteralPath (Join-Path $tools 'bin\sdkmanager.bat'))) {
+            if (Test-Path -LiteralPath (Join-Path $latest 'bin\sdkmanager.bat')) {
+              New-Item -ItemType Directory -Path $tools -Force | Out-Null
+              Copy-Item -Path (Join-Path $latest '*') -Destination $tools -Recurse -Force
+            } else {
+              $archive = Join-Path $env:RUNNER_TEMP 'android-commandline-tools.zip'
+              $extract = Join-Path $env:RUNNER_TEMP 'android-commandline-tools'
+              if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+              New-Item -ItemType Directory -Path $extract -Force | Out-Null
+              Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
+              New-Item -ItemType Directory -Path $tools -Force | Out-Null
+              Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $tools -Recurse -Force
+            }
+          }
           "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
