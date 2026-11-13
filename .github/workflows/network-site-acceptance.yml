@@ -72,8 +72,16 @@ jobs:
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           (Join-Path $latest 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           $sdkManager = Join-Path $latest 'bin\sdkmanager.bat'
-          1..20 | ForEach-Object { 'y' } | & $sdkManager "--sdk_root=$sdk" --licenses | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Could not accept Android SDK licenses.' }
+          $licenseAnswers = Join-Path $env:RUNNER_TEMP 'android-sdk-license-answers.txt'
+          [System.IO.File]::WriteAllText($licenseAnswers, (('y' + [Environment]::NewLine) * 40), [System.Text.Encoding]::ASCII)
+          $licenseCommand = "`"$sdkManager`" --sdk_root=`"$sdk`" --licenses < `"$licenseAnswers`""
+          $licenseStart = New-Object System.Diagnostics.ProcessStartInfo
+          $licenseStart.FileName = $env:ComSpec
+          $licenseStart.Arguments = "/d /c `"$licenseCommand`""
+          $licenseStart.UseShellExecute = $false
+          $licenseProcess = [System.Diagnostics.Process]::Start($licenseStart)
+          $licenseProcess.WaitForExit()
+          if ($licenseProcess.ExitCode -ne 0) { throw 'Could not accept Android SDK licenses.' }
           & $sdkManager "--sdk_root=$sdk" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
           if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
           $env:ANDROID_HOME = $sdk
