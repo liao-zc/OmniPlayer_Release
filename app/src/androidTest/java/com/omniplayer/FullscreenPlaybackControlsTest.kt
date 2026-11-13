@@ -16,8 +16,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class FullscreenPlaybackControlsTest {
-    @Test fun embeddedControlBarAdaptsToAvailableWidthWithoutClippingItsActions() {
-        assertEquals(180.dp, PlayerControlsLayoutPolicy.embeddedHeight(360.dp))
+    @Test fun embeddedControlBarKeepsItsActionsOnOneRowAtEveryWidth() {
+        assertEquals(128.dp, PlayerControlsLayoutPolicy.embeddedHeight(360.dp))
         assertEquals(92.dp, PlayerControlsLayoutPolicy.embeddedHeight(720.dp))
     }
 

@@ -29,7 +29,7 @@ class CacheCoverageView @JvmOverloads constructor(
         val width = width.toFloat()
         if (fileSize <= 0 || width <= 0f) return
         val center = height / 2f
-        val thickness = resources.displayMetrics.density * 2f
+        val thickness = resources.displayMetrics.density * 4f
         ranges.forEach { range ->
             val left = (width * range.start.toDouble() / fileSize).toFloat().coerceIn(0f, width)
             val right = (width * range.endExclusive.toDouble() / fileSize).toFloat().coerceIn(left, width)

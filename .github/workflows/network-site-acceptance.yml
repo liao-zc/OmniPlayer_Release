@@ -55,6 +55,8 @@ jobs:
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
+          $runDirectory = Join-Path $env:GITHUB_WORKSPACE "release-work-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
           $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
           $tools = Join-Path $sdk 'cmdline-tools\12266719'
           $latest = Join-Path $sdk 'cmdline-tools\latest'
@@ -304,7 +306,7 @@ jobs:
               $priorUiWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.workflow_id').Trim()
               if ($priorUiWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorUiWorkflowId / $workflowId." }
               $priorUiLog = gh run view $priorUiRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
-              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*.*?INSTRUMENTATION_RESULT: stream=.*?OK \(3 tests\).*?INSTRUMENTATION_CODE: -1')
+              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*.*?INSTRUMENTATION_RESULT: stream=.*?OK \(4 tests\).*?INSTRUMENTATION_CODE: -1')
               if (-not $uiGroup.Success) { throw 'The selected prior run has no complete passing network-player UI group.' }
               $uiChangedPaths = @(Get-GitHubChangedPaths $priorUiHeadSha $env:GITHUB_SHA)
               $uiSourceChanges = @($uiChangedPaths | Where-Object {

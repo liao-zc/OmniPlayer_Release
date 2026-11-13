@@ -6,6 +6,7 @@ import com.omniplayer.core.media.FullscreenPlaybackPolicy
 import com.omniplayer.core.media.PlaybackCommands
 import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
+import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
 import android.app.PictureInPictureParams
@@ -935,18 +936,14 @@ class PlayerActivity : ComponentActivity() {
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
                         actionContent = {
-                            IconButton(onClick = { showEmbeddedControls(); onQuality() }) { Icon(Icons.Default.HighQuality, "画质选择", tint = Color.White) }
-                            IconButton(onClick = { showEmbeddedControls(); showTrackMenu() }) { Icon(Icons.Default.VolumeUp, "音轨与字幕", tint = Color.White) }
+                            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.VolumeUp, "音轨与字幕", Modifier.weight(1f))
                         },
                         controlsContent = {
-                            IconButton(onClick = { showEmbeddedControls(); onFiles() }) { Icon(Icons.Default.PlaylistPlay, "切换视频", tint = Color.White) }
-                            IconButton(onClick = { showEmbeddedControls(); toggleFavorite() }) {
-                                Icon(
-                                    if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                    if (isFavoriteLink(link)) "取消收藏" else "收藏视频",
-                                    tint = Color.White
-                                )
-                            }
+                            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
+                                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
                         },
                         timelineOverlay = {
                             AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->

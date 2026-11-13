@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.omniplayer.core.media.FloatingPlayback
 import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
 import androidx.media3.common.C
@@ -298,30 +298,25 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     speed = speed,
                                     onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(player, it) },
                                     actionContent = {
-                                        IconButton(onClick = { revealControls(); selectedTrackType = C.TRACK_TYPE_VIDEO; trackDialog = true }) {
-                                            Icon(Icons.Default.HighQuality, "画质选择", tint = Color.White)
-                                        }
-                                        IconButton(onClick = { revealControls(); trackOptionsDialog = true }) {
-                                            Icon(Icons.Default.Subtitles, "音轨和字幕选择", tint = Color.White)
-                                        }
+                                        PlayerControlButton({ revealControls(); selectedTrackType = C.TRACK_TYPE_VIDEO; trackDialog = true },
+                                            Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
+                                        PlayerControlButton({ revealControls(); trackOptionsDialog = true },
+                                            Icons.Default.VolumeUp, "音轨和字幕选择", Modifier.weight(1f))
                                     },
                                     controlsContent = {
-                                        IconButton(onClick = { revealControls(); episodeListDialog = true }) {
-                                            Icon(Icons.Default.PlaylistPlay, "剧集列表", tint = Color.White)
-                                        }
+                                        PlayerControlButton({ revealControls(); episodeListDialog = true },
+                                            Icons.Default.PlaylistPlay, "剧集列表", Modifier.weight(1f))
                                         var isFavorite by remember(activeMediaUrl) {
                                             mutableStateOf(NetworkLibrary.favorites(this@NetworkPlayerActivity).any { it.url == activeMediaUrl })
                                         }
                                         val currentRecordId = currentEpisodeId.ifBlank { activeMediaUrl }
-                                        IconButton(onClick = {
+                                        PlayerControlButton({
                                             revealControls()
                                             if (isFavorite) NetworkLibrary.remove(this@NetworkPlayerActivity, NetworkLibrary.FAVORITES_KEY, currentRecordId)
                                             else NetworkLibrary.addFavorite(this@NetworkPlayerActivity, NetworkRecord(currentRecordId, currentTitle, activeMediaUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration))
                                             isFavorite = !isFavorite
-                                        }) {
-                                            Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                if (isFavorite) "取消收藏" else "收藏", tint = Color.White)
-                                        }
+                                        }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f))
                                     }
                                 )
                             }

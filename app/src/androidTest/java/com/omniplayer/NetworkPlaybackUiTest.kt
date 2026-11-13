@@ -49,6 +49,32 @@ class NetworkPlaybackUiTest {
         }
     }
 
+    @Test fun networkPlayerKeepsEveryControlVisibleOnOneRow() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/controls-check.mp4")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Controls check")
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val labels = listOf(
+                "上一集", "快退", "暂停/继续", "快进", "下一集", "画质选择",
+                "音轨和字幕选择", "倍速 1.00×", "剧集列表", "收藏", "全屏"
+            )
+            val centers = labels.map { label ->
+                val node = awaitNode(ui, label) ?: throw AssertionError("Missing player control: $label")
+                val bounds = android.graphics.Rect()
+                node.getBoundsInScreen(bounds)
+                assertTrue("Player control has a visible touch area: $label", bounds.width() > 0 && bounds.height() > 0)
+                bounds.centerY()
+            }
+            assertTrue("All player actions share a single control row", centers.maxOrNull()!! - centers.minOrNull()!! <= 4)
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

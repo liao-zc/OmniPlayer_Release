@@ -5,15 +5,15 @@ import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,7 +56,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -79,9 +89,9 @@ fun formatPlaybackTime(value: Long): String {
     else "%02d:%02d".format(seconds / 60, seconds % 60)
 }
 
-/** Reserves enough vertical space for the complete embedded control row on narrow screens. */
+/** Reserves enough vertical space for playback details, the timeline, and one control row. */
 object PlayerControlsLayoutPolicy {
-    fun embeddedHeight(width: Dp): Dp = if (width < 600.dp) 180.dp else 92.dp
+    fun embeddedHeight(width: Dp): Dp = if (width < 600.dp) 128.dp else 92.dp
 
     fun showConnectedPeers(download: Boolean, paused: Boolean, queued: Boolean, complete: Boolean, cancelled: Boolean): Boolean =
         download && !paused && !queued && !complete && !cancelled
@@ -229,9 +239,28 @@ fun PlayerGestureLayer(
     }
 }
 
+/** Compact, accessible action cell used to keep every player control on one row. */
+@Composable
+fun PlayerControlButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
 /** Shared playback controls, ordered as episode navigation, seeking, playback, feature actions, speed and fullscreen. */
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 fun PlayerControlsOverlay(
     player: Player,
     title: String,
@@ -284,37 +313,50 @@ fun PlayerControlsOverlay(
             }
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(formatPlaybackTime(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                Box(Modifier.weight(1f).height(34.dp).padding(horizontal = 4.dp)) {
-                    timelineOverlay?.invoke(this)
+                Box(Modifier.weight(1f).height(30.dp).padding(horizontal = 4.dp)) {
                     Slider(value = if (duration > 0L) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
                         onValueChange = { if (!scrubbing) onUserInteraction?.invoke(); scrubbing = true; preview = it.toLong() },
                         onValueChangeFinished = { scrubbing = false; onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview); onUserInteraction?.invoke() },
                         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0L,
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF29CEC0), inactiveTrackColor = Color(0x55FFFFFF)),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
+                        thumb = { Box(Modifier.size(10.dp).background(Color.White, CircleShape)) },
+                        track = {
+                            Box(Modifier.fillMaxWidth().height(4.dp)) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val trackRadius = CornerRadius(size.height / 2f)
+                                    drawRoundRect(Color(0xFF55595E), cornerRadius = trackRadius)
+                                    if (duration > 0L && snapshot.bufferedMs > 0L) {
+                                        val bufferedWidth = size.width * (snapshot.bufferedMs.toFloat() / duration).coerceIn(0f, 1f)
+                                        drawRoundRect(Color(0xFFF1F3F5), topLeft = Offset.Zero,
+                                            size = Size(bufferedWidth, size.height), cornerRadius = trackRadius)
+                                    }
+                                }
+                                timelineOverlay?.invoke(this)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize())
                 }
                 Text(formatPlaybackTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-                verticalArrangement = Arrangement.Center) {
-                if (onPrev != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPrev() }) { Icon(Icons.Default.SkipPrevious, "上一集", tint = Color.White) }
-                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }) { Icon(Icons.Default.FastRewind, "快退", tint = Color.White) }
-                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }) { Icon(if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", tint = Color.White) }
-                androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }) { Icon(Icons.Default.FastForward, "快进", tint = Color.White) }
-                if (onNext != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onNext() }) { Icon(Icons.Default.SkipNext, "下一集", tint = Color.White) }
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val actionModifier = Modifier.weight(1f)
+                if (onPrev != null) PlayerControlButton({ onUserInteraction?.invoke(); onPrev() }, Icons.Default.SkipPrevious, "上一集", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastRewind, "快退", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }, if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastForward, "快进", actionModifier)
+                if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
-                androidx.compose.foundation.layout.Box {
-                    androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); speedMenu = true }) {
-                        Icon(Icons.Default.Speed, "倍速 ${"%.2f".format(speed)}×", tint = Color.White)
-                    }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    PlayerControlButton({ onUserInteraction?.invoke(); speedMenu = true }, Icons.Default.Speed, "倍速 ${"%.2f".format(speed)}×", Modifier.fillMaxSize())
                     DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { onUserInteraction?.invoke(); onSpeedSelected?.invoke(rate); speedMenu = false }) }
                     }
                 }
                 controlsContent?.invoke(this)
-                if (onToggleFullscreen != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onToggleFullscreen() }) {
-                    Icon(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullscreen) "退出全屏" else "全屏", tint = Color.White)
-                }
+                if (onToggleFullscreen != null) PlayerControlButton({ onUserInteraction?.invoke(); onToggleFullscreen() }, if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullscreen) "退出全屏" else "全屏", actionModifier)
             }
         }
     }
