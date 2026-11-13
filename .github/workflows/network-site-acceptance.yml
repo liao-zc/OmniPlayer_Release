@@ -139,7 +139,7 @@ jobs:
           if ($avds -notmatch 'Name: omniplayer-api35') { & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - name: Install GitHub CLI for acceptance scripts
         shell: powershell
         working-directory: ${{ github.workspace }}
