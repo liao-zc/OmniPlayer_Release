@@ -211,8 +211,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             } else {
-                status.text = "播放脚本加载失败；点击此处重试"
-                showDiagnostic("播放脚本加载失败，仍会尝试提取页面中的公开媒体地址")
+                status.text = "播放辅助脚本暂不可用，仍在尝试播放；点击此处重试"
+                showDiagnostic("正在使用视频网站页面检测公开媒体；登录、会员或 DRM 内容仍受网站限制")
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

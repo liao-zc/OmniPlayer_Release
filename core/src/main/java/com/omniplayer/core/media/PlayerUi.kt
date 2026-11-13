@@ -318,8 +318,8 @@ fun PlayerControlsOverlay(
                         onValueChange = { if (!scrubbing) onUserInteraction?.invoke(); scrubbing = true; preview = it.toLong() },
                         onValueChangeFinished = { scrubbing = false; onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview); onUserInteraction?.invoke() },
                         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0L,
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
-                        thumb = { Box(Modifier.size(10.dp).background(Color.White, CircleShape)) },
+                        colors = SliderDefaults.colors(thumbColor = Color(0xFF29CEC0), activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
+                        thumb = { Box(Modifier.size(10.dp).background(Color(0xFF29CEC0), CircleShape)) },
                         track = {
                             Box(Modifier.fillMaxWidth().height(4.dp)) {
                                 Canvas(Modifier.fillMaxSize()) {
@@ -349,7 +349,7 @@ fun PlayerControlsOverlay(
                 PlayerControlButton({ onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastForward, "快进", actionModifier)
                 if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
                     PlayerControlButton({ onUserInteraction?.invoke(); speedMenu = true }, Icons.Default.Speed, "倍速 ${"%.2f".format(speed)}×", Modifier.fillMaxSize())
                     DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { onUserInteraction?.invoke(); onSpeedSelected?.invoke(rate); speedMenu = false }) }

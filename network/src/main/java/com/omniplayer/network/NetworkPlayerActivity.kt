@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -178,11 +178,15 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 }.getOrNull()
                             }
                             val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url ?: episode.pageUrl
-                            val scriptAvailable = pageUrl.startsWith("https://", true) &&
-                                runCatching { NetworkScriptLoader.load(this@NetworkPlayerActivity) }.getOrNull() != null
+                            val requiresMembership = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                            val canOpenOfficialPage = selectedSite != null &&
+                                NetworkMediaResolver.isSelectedProviderPage(selectedSite, pageUrl)
                             if (resolved is ResolvedMedia.Restricted) {
                                 switchError = resolved.reason
-                            } else if ((resolved is ResolvedMedia.WebPage || resolved == null) && scriptAvailable) {
+                            } else if (requiresMembership) {
+                                vipPromptIsVip = true
+                                vipPrompt = true
+                            } else if ((resolved is ResolvedMedia.WebPage || resolved == null) && canOpenOfficialPage) {
                                 startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
@@ -193,7 +197,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
                                     .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
                             } else if (resolved == null) {
-                                vipPromptIsVip = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                                vipPromptIsVip = false
                                 vipPrompt = true
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
@@ -301,7 +305,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         PlayerControlButton({ revealControls(); selectedTrackType = C.TRACK_TYPE_VIDEO; trackDialog = true },
                                             Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
                                         PlayerControlButton({ revealControls(); trackOptionsDialog = true },
-                                            Icons.Default.VolumeUp, "音轨和字幕选择", Modifier.weight(1f))
+                                            Icons.Default.Subtitles, "音轨和字幕选择", Modifier.weight(1f))
                                     },
                                     controlsContent = {
                                         PlayerControlButton({ revealControls(); episodeListDialog = true },

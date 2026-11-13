@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.5.29": (
+        "修复剧集页因播放辅助脚本不可用而无法继续播放的问题，保留网站登录、会员和 DRM 限制；"
+        "优化全屏播放器的底部控制栏布局与绿色进度滑块。"
+    ),
     "0.5.28": (
         "升级 Android Gradle Plugin 和 Gradle Wrapper；完善本地 Android SDK、模拟器和按需回归环境检查。"
     ),
