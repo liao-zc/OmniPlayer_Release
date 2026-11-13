@@ -39,7 +39,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
-            webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
@@ -126,7 +125,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     url?.takeIf { sameProviderHost(it, intent.getStringExtra(EXTRA_URL).orEmpty()) }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
-                    view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                 }
             }
@@ -205,14 +203,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
         scanHandler.post(scanRunnable)
         lifecycleScope.launch {
+            // Give the selected provider page time to expose a public media element
+            // before invoking the optional script-assisted episode discovery path.
+            kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
+            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return@launch
+            showDiagnostic("尚未发现公开媒体地址，正在启用辅助解析；登录、会员或 DRM 内容仍受网站限制")
             val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
             if (code != null) {
                 runtime?.start(code, scriptSource.displayValue.ifBlank { "default" })
                 webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             } else {
-                status.text = "播放辅助脚本暂不可用，仍在尝试播放；点击此处重试"
-                showDiagnostic("正在使用视频网站页面检测公开媒体；登录、会员或 DRM 内容仍受网站限制")
+                status.text = "辅助解析脚本暂不可用，仍在探测公开媒体；点击此处重试"
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -331,6 +333,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "NetworkWebPlayer"
+        private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
         const val EXTRA_REFERER = "network-web-referer"

@@ -27,20 +27,24 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var error by remember { mutableStateOf("") }
     var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
     var descending by remember(kind) { mutableStateOf(true) }
+    var showingTrash by remember(kind) { mutableStateOf(false) }
+    val displayedEntries = if (kind == "下载" && showingTrash) StoredVideos.trash(context) else entries.toList()
     // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
     // contents so deletes cannot keep rendering a stale list snapshot.
-    val entrySnapshot = entries.toList()
+    val entrySnapshot = displayedEntries
     val sortedEntries = remember(entrySnapshot, sortField, descending) {
         TaskListSortPolicy.sort(entrySnapshot, sortField, descending, entrySnapshot.associate { entry -> entry.source to (TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.payloadRate ?: 0) })
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        val availableCount = if (kind == "下载") entries.count { entry ->
+        val availableCount = if (kind == "下载" && showingTrash) displayedEntries.size else if (kind == "下载") displayedEntries.count { entry ->
             if (entry.unplayableReason.isNotBlank() || (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)) false
             else TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.complete != true
         } else entries.size
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            Text(if (showingTrash) "下载回收站（$availableCount）" else "$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
             if (kind == "下载") {
+                TextButton(onClick = { showingTrash = !showingTrash; selected = emptySet(); onRefresh() }) { Text(if (showingTrash) "返回下载" else "回收站") }
+                if (showingTrash && displayedEntries.isNotEmpty()) TextButton(onClick = { deleteData = true; confirm = true }) { Text("清空") }
                 com.omniplayer.core.ui.SharedSortMenu(
                     options = TaskSortField.entries.map { it.label },
                     selected = sortField.label,
@@ -55,7 +59,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         }
         com.omniplayer.core.ui.ManagementSelectionActions(
             selectedCount = selected.size,
-            onSelectAll = { selected = entries.map { it.source }.toSet() },
+            onSelectAll = { selected = displayedEntries.map { it.source }.toSet() },
             onClearSelection = { selected = emptySet() },
             onDeleteSelected = { deleteData = kind == "\u4e0b\u8f7d"; confirm = true }
         )
@@ -69,7 +73,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             }.onFailure { error=it.localizedMessage.orEmpty() } }
             if(added>0) { error="已添加 $added 个下载任务，请在下载列表查看";onRefresh() }
         },enabled=selected.isNotEmpty()) { Text("下载所选 (${selected.size})") }
-        if (entries.isEmpty()) Text("这里暂无记录")
+        if (displayedEntries.isEmpty()) Text(if (showingTrash) "回收站为空" else "这里暂无记录")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(sortedEntries, key = { it.source }) { entry -> Card {
@@ -87,7 +91,10 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     if (!compactTask && entry.status.isNotBlank() && entry.status != entry.unplayableReason) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        if (compactTask) {
+                        if (compactTask && showingTrash) {
+                            TextButton(onClick = { StoredVideos.restore(context, entry.source); onRefresh() }) { Text("恢复") }
+                            TextButton(onClick = { StoredVideos.purge(context, entry.source); onRefresh() }) { Text("永久删除") }
+                        } else if (compactTask) {
                             IconButton(onClick = {
                                 if (entry.unplayableReason.isNotBlank()) {
                                     val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
@@ -103,7 +110,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             if (task != null) TorrentTasks.retryUnplayable(context, task)
                             onRefresh()
                         }) { Text("重新尝试") }
-                        if (compactTask) {
+                        if (compactTask && !showingTrash) {
                             val task = TorrentTasks.tasks[taskId]
                             val isDownloading = task?.let { TorrentTasks.isDownloading(it) } ?: false
                             IconButton(onClick = {
@@ -126,7 +133,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             }
                         }
                         if (!compactTask) TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
-                        if (compactTask) {
+                        if (compactTask && !showingTrash) {
                             IconButton(onClick = { selected = setOf(entry.source); deleteData = true; confirm = true }, modifier = Modifier.size(40.dp)) {
                                 Icon(Icons.Default.Delete, "删除 ${entry.title}")
                             }
@@ -141,10 +148,14 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {
-            Text("删除任务会停止对应任务。勾选时同时清除本机下载文件；取消勾选时保留文件。收藏和播放记录按所选项删除。")
+            Text(if (showingTrash) "将永久删除回收站中的已完成下载文件。" else "删除已完成的下载任务会放入回收站；未完成任务按选项处理。收藏和播放记录按所选项删除。")
             Row { Checkbox(deleteData, { deleteData = it }); Text("同时删除本机下载文件") }
         } }, confirmButton = { TextButton(onClick = {
-            error = StoredVideos.delete(context, kind, selected, deleteData).orEmpty()
+            if (showingTrash) {
+                if (selected.isEmpty()) StoredVideos.emptyTrash(context)
+                else selected.forEach { StoredVideos.purge(context, it) }
+                error = ""
+            } else error = StoredVideos.delete(context, kind, selected, deleteData).orEmpty()
             if (error.isEmpty()) { selected = emptySet(); confirm = false; onRefresh() }
         }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
 }

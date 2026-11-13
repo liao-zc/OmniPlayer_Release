@@ -63,6 +63,7 @@ private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkDownloads.resumePending(this)
         window.statusBarColor = android.graphics.Color.WHITE
         window.navigationBarColor = android.graphics.Color.WHITE
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -175,6 +176,9 @@ class NetworkHomeActivity : ComponentActivity() {
                             favorites = NetworkLibrary.favorites(this@NetworkHomeActivity),
                             history = NetworkLibrary.history(this@NetworkHomeActivity),
                             tasks = NetworkDownloads.list(this@NetworkHomeActivity),
+                            trashTasks = NetworkDownloads.trash(this@NetworkHomeActivity),
+                            onRestoreTask = { id -> NetworkDownloads.restore(this@NetworkHomeActivity, id); listRefresh++ },
+                            onEmptyTrash = { NetworkDownloads.emptyTrash(this@NetworkHomeActivity); listRefresh++ },
                             onRefresh = { listRefresh++ },
                             onOpenRecord = { record -> openRecord(record) },
                             onDeleteRecord = { list, id -> NetworkLibrary.remove(this@NetworkHomeActivity, list, id); listRefresh++ },
@@ -297,6 +301,9 @@ private fun NetworkManagementTab(
     favorites: List<NetworkRecord>,
     history: List<NetworkRecord>,
     tasks: List<NetworkDownloadTask>,
+    trashTasks: List<NetworkDownloadTask>,
+    onRestoreTask: (String) -> Unit,
+    onEmptyTrash: () -> Unit,
     onRefresh: () -> Unit,
     onOpenRecord: (NetworkRecord) -> Unit,
     onDeleteRecord: (String, String) -> Unit,
@@ -312,16 +319,19 @@ private fun NetworkManagementTab(
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(tab) { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showRecycleBin by remember(tab) { mutableStateOf(false) }
+    val displayedTasks = if (showRecycleBin && tab == NetworkTab.Tasks) trashTasks else tasks
     val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.Favorites -> favorites; NetworkTab.History -> history; else -> emptyList() }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(when (tab) { NetworkTab.Playlist -> "\u64ad\u653e\u5217\u8868"; NetworkTab.Tasks -> "\u4e0b\u8f7d\u4efb\u52a1"; NetworkTab.Favorites -> "\u6211\u7684\u6536\u85cf"; NetworkTab.History -> "\u64ad\u653e\u5386\u53f2"; else -> "\u7f51\u64ad" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(when (tab) { NetworkTab.Playlist -> "\u64ad\u653e\u5217\u8868"; NetworkTab.Tasks -> if (showRecycleBin) "\u4e0b\u8f7d\u56de\u6536\u7ad9" else "\u4e0b\u8f7d\u4efb\u52a1"; NetworkTab.Favorites -> "\u6211\u7684\u6536\u85cf"; NetworkTab.History -> "\u64ad\u653e\u5386\u53f2"; else -> "\u7f51\u64ad" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (tab == NetworkTab.Tasks) TextButton(onClick = { showRecycleBin = !showRecycleBin; selected = emptySet() }) { Text(if (showRecycleBin) "\u8fd4\u56de\u4efb\u52a1" else "\u56de\u6536\u7ad9 (${trashTasks.size})") }
         }
         com.omniplayer.core.ui.ManagementSelectionActions(
             selectedCount = selected.size,
             onSelectAll = { selected = when (tab) {
                 NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> rows.map { it.id }.toSet()
-                NetworkTab.Tasks -> tasks.map { it.id }.toSet()
+                NetworkTab.Tasks -> displayedTasks.map { it.id }.toSet()
                 else -> emptySet()
             } },
             onClearSelection = { selected = emptySet() },
@@ -330,13 +340,16 @@ private fun NetworkManagementTab(
                     NetworkTab.Playlist -> selected.forEach { onDeleteRecord(NetworkLibrary.PLAYLIST_KEY, it) }
                     NetworkTab.Favorites -> selected.forEach { onDeleteRecord(NetworkLibrary.FAVORITES_KEY, it) }
                     NetworkTab.History -> selected.forEach { onDeleteRecord(NetworkLibrary.HISTORY_KEY, it) }
-                    NetworkTab.Tasks -> selected.forEach(onDeleteTask)
+                    NetworkTab.Tasks -> if (showRecycleBin) selected.forEach(onRestoreTask) else selected.forEach(onDeleteTask)
                     else -> Unit
                 }
                 selected = emptySet()
             },
             onClearAll = { confirmClear = true }
         )
+        if (tab == NetworkTab.Tasks && showRecycleBin && trashTasks.isNotEmpty()) {
+            TextButton(onClick = onEmptyTrash) { Text("清空回收站") }
+        }
         when (tab) {
             NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(rows, key = { it.id }) { row ->
@@ -357,8 +370,8 @@ private fun NetworkManagementTab(
                     )
                 }
             }
-            NetworkTab.Tasks -> if (tasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(tasks, key = { it.id }) { task ->
+            NetworkTab.Tasks -> if (displayedTasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text(if (showRecycleBin) "回收站为空" else "暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(displayedTasks, key = { it.id }) { task ->
                     val progress = if (task.total > 0) "${formatBytes(task.bytes)}/${formatBytes(task.total)} · ${task.progress}% · ${formatBytes(task.speed)}/s" else "${formatBytes(task.bytes)} · ${task.status}"
                     ListItem(headlineContent = { Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text(progress, maxLines = 1) },
                         leadingContent = { Checkbox(task.id in selected, { checked -> selected = if (checked) selected + task.id else selected - task.id }) }, trailingContent = { Row {
@@ -367,10 +380,14 @@ private fun NetworkManagementTab(
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("网络下载", task.url))
                                 android.widget.Toast.makeText(context, "已复制", android.widget.Toast.LENGTH_SHORT).show()
                             }) { Icon(Icons.Default.ContentCopy, "复制") }
-                            if (task.status == "downloading") IconButton(onClick = { onPauseTask(task.id) }) { Icon(Icons.Default.Pause, "暂停") }
-                            else if (task.status != "completed") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续") }
-                            if (task.status == "completed") IconButton(onClick = { onOpenTask(task) }) { Icon(Icons.Default.PlayArrow, "打开") }
-                            IconButton(onClick = { onDeleteTask(task.id) }) { Icon(Icons.Default.Delete, "删除") }
+                            if (showRecycleBin) {
+                                IconButton(onClick = { onRestoreTask(task.id) }) { Icon(Icons.Default.PlayArrow, "恢复下载任务") }
+                            } else {
+                                if (task.status == "downloading") IconButton(onClick = { onPauseTask(task.id) }) { Icon(Icons.Default.Pause, "暂停") }
+                                else if (task.status != "completed") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续") }
+                                if (task.status == "completed") IconButton(onClick = { onOpenTask(task) }) { Icon(Icons.Default.PlayArrow, "打开") }
+                                IconButton(onClick = { onDeleteTask(task.id) }) { Icon(Icons.Default.Delete, "删除") }
+                            }
                         } }, modifier = Modifier.clickable { onOpenTask(task) })
                 }
             }
@@ -380,12 +397,12 @@ private fun NetworkManagementTab(
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("清空当前列表？") },
-        text = { Text(if (tab == NetworkTab.Tasks) "将删除任务和对应本机文件。" else "只清除当前列表记录。") },
+        text = { Text(if (tab == NetworkTab.Tasks) if (showRecycleBin) "将永久删除回收站内文件。" else "将删除任务；已完成任务会进入回收站。" else "只清除当前列表记录。") },
         confirmButton = { TextButton(onClick = {
             when (tab) {
                 NetworkTab.Playlist -> onClearRecords(NetworkLibrary.PLAYLIST_KEY)
                 NetworkTab.Favorites -> onClearRecords(NetworkLibrary.FAVORITES_KEY)
-                NetworkTab.Tasks -> onClearTasks()
+                NetworkTab.Tasks -> if (showRecycleBin) onEmptyTrash() else onClearTasks()
                 NetworkTab.History -> onClearHistory()
                 else -> Unit
             }
