@@ -44,12 +44,18 @@ jobs:
       GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Seed the exact remote source tree from the local checkout
+      - name: Check out the synchronized source branch
+        uses: actions/checkout@v4
+        with:
+          ref: omni-sync-main
+          fetch-depth: 0
+          path: ci-source
+      - name: Seed the exact remote source tree from the workflow checkout
         shell: powershell -ExecutionPolicy Bypass -File {0}
         working-directory: ${{ github.workspace }}
         run: |
-          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
-          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Self-hosted source checkout is missing: $source" }
+          $source = Join-Path $env:GITHUB_WORKSPACE 'ci-source'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Workflow source checkout is missing: $source" }
           $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
           if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
           $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
