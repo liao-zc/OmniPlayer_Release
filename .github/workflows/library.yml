@@ -133,6 +133,18 @@ jobs:
         if: ${{ inputs.local_build }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: ./scripts/configure_local_ci_environment.ps1 -ExportToGitHubActions -RequireJava
+      - name: Isolate the release Gradle transform cache
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $sharedGradleHome = Join-Path $env:USERPROFILE '.gradle'
+          $gradleHome = Join-Path $env:RUNNER_TEMP "gradle-home-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
+          $wrapper = Join-Path $sharedGradleHome 'wrapper'
+          if (Test-Path -LiteralPath $wrapper) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
+          "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "GRADLE_RO_DEP_CACHE=$(Join-Path $sharedGradleHome 'caches')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore successful feature CI fingerprints
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         uses: actions/cache/restore@v4
