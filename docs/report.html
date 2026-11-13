@@ -1,13 +1,13 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.27 功能点检报告</title></head><body>
-<h1>OmniPlayer 0.5.27 功能点检报告</h1>
-<p>本报告只记录本次实际运行结果。共享播放器静态检查已通过；本机 Kotlin 编译因可用内存不足中断，已转远端 CI，结果出来前不发布。</p>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.28 功能点检报告</title></head><body>
+<h1>OmniPlayer 0.5.28 功能点检报告</h1>
+<p>本报告只记录本次实际运行结果。版本 0.5.28 的完整静态检查与本机 assembleDebug 已通过；本机模拟器缺少硬件虚拟化支持，Android 仪器回归已转 GitHub Actions。远端回归与公开剧集播放验收完成前不发布。</p>
 <table border="1"><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
-<tr><td>需求与 CI 映射</td><td>通过</td><td>需求 Excel 含 202 个需求标识、673 个原子测试点和 21 个模块表；CI-174 至 CI-176 覆盖控制条、播放信息与下载节点数。</td></tr>
-<tr><td>代码可读性、架构与 UTF-8</td><td>通过</td><td>架构 smoke check、仓库 UTF-8 检查、五站适配器检查和网播静态回归通过。</td></tr>
-<tr><td>本地 Gradle 单测与构建</td><td>环境未完成</td><td>静态检查通过；Kotlin 编译期 JVM 本地内存分配失败，可用内存约 1.4GB，已转远端 Android 15 CI。</td></tr>
-<tr><td>播放控制条静态验收</td><td>通过</td><td>通用控制条位置、图标顺序、拖动进度、全屏时间和旋转恢复的静态检查通过；设备实测待远程 CI。</td></tr>
-<tr><td>五站 × 三关键词真实搜索与逐集播放</td><td>待远程 CI</td><td>本地模拟器上一轮在 81 项中只收到 63 项结果就掉线；不计为通过。远程 Android 15 模拟器需完成真实站点搜索、分集身份、内置播放首帧和播放进度验收。</td></tr>
-<tr><td>GitHub 同步和双仓 Release</td><td>待验收</td><td>远程验收通过后再发布一致的 APK 和中文更新说明；目前未发布。</td></tr>
+<tr><td>需求与 CI 映射</td><td>通过</td><td>CI 自动生成的工作簿包含 202 个需求标识、673 个原子测试点和 21 个模块表；工作簿与 CI 路由检查通过。</td></tr>
+<tr><td>代码可读性、架构与 UTF-8</td><td>通过</td><td>架构检查、文档链接、UTF-8 编码、发布流程契约和功能静态回归通过；播放器数据源改动经忽略行尾差异核对未产生额外逻辑差异。</td></tr>
+<tr><td>本地 Gradle 构建</td><td>通过</td><td>Gradle 8.13 的 assembleDebug、模块 AAR 和 JVM 单元测试通过；本地调试 APK 已完成 APK v2 签名验证并生成 SHA-256。Android 仪器测试等待远端 CI。</td></tr>
+<tr><td>Android 15 仪器与设备回归</td><td>待远端 CI</td><td>本机 API 37 AVD 因未安装 Android Emulator Hypervisor Driver 无法启动；没有把仪器测试记作通过。</td></tr>
+<tr><td>五站真实搜索与逐集播放</td><td>待远端验收</td><td>尚未通过远端 Android 15 验收；需核对站点、剧目与剧集身份，解析公开媒体地址，并在应用内播放器确认首帧及播放进度。</td></tr>
+<tr><td>GitHub 同步和双仓 Release</td><td>待远端验收</td><td>远端回归全部通过后再同步已验证源码，并发布签名、哈希及中文说明完全一致的双仓 Release。</td></tr>
 </tbody></table>
 <p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">交付规则</a></p>
 </body></html>

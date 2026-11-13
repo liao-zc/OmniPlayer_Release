@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          $source = if ($env:OMNI_LOCAL_SOURCE_PATH) { $env:OMNI_LOCAL_SOURCE_PATH } else { Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer' }
           if (-not (Test-Path (Join-Path $source '.git'))) { throw "Local source checkout is missing: $source" }
           $expected = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or -not $expected) { throw 'Could not read the requested source tree.' }
@@ -91,10 +91,23 @@ jobs:
         if: ${{ inputs.local_build }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          $gitBin = 'C:\Program Files\Git\bin'
-          $gitUsrBin = 'C:\Program Files\Git\usr\bin'
-          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) { throw 'Git Bash is missing on the Windows runner.' }
+          $gitCommand = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $gitCommand) { throw 'Git for Windows is missing on the local runner.' }
+          $gitRoot = Split-Path (Split-Path $gitCommand.Source -Parent) -Parent
+          $gitBin = Join-Path $gitRoot 'bin'
+          $gitUsrBin = Join-Path $gitRoot 'usr\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) { throw 'Git Bash is missing on the local runner.' }
           @($gitBin, $gitUsrBin) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: actions/setup-java@v4
+        if: ${{ inputs.local_build }}
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-python@v5
+        if: ${{ inputs.local_build }}
+        with: {python-version: '3.12'}
+      - name: Configure local Android SDK and CI tools
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: ./scripts/configure_local_ci_environment.ps1 -ExportToGitHubActions -RequireJava
       - name: Restore successful feature CI fingerprints
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
         uses: actions/cache/restore@v4
@@ -141,9 +154,6 @@ jobs:
             @{ Name = 'platforms;android-35'; Path = (Join-Path $env:ANDROID_HOME 'platforms\android-35\android.jar') },
             @{ Name = 'build-tools;35.0.0'; Path = (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\aapt.exe') }
           )
-          if ('${{ steps.ci_plan.outputs.run_android }}' -eq 'true') {
-            $required += @{ Name = 'system-images;android-35;google_apis;x86_64'; Path = (Join-Path $env:ANDROID_HOME 'system-images\android-35\google_apis\x86_64\package.xml') }
-          }
           $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_.Path) } | ForEach-Object { $_.Name })
           if ($missing.Count -gt 0) {
             $env:_JAVA_OPTIONS = '-Xmx512m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC'
@@ -178,23 +188,18 @@ jobs:
         if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
-          $gradle = 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
-          if (Test-Path -LiteralPath $gradle) { & $gradle --stop | Out-Null }
+          & .\gradlew.bat --stop | Out-Null
           Start-Sleep -Seconds 5
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
-          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\avdmanager.bat'
-          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android virtual device manager is missing on the local runner.' }
-          $avdList = (& $avdManager list avd | Out-String)
-          if ($avdList -notmatch '(?m)^Name:\s+OmniApi35\s*$') {
-            & $avdManager create avd -n OmniApi35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_2 --force
-            if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android 15 OmniApi35 virtual device.' }
-          }
+          $avds = @(& $emulator -list-avds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($avds.Count -eq 0) { throw 'No Android Virtual Device is configured on the local runner.' }
+          $avdName = $avds[0].Trim()
           $devices = (& $adb devices | Out-String)
           if ($devices -notmatch '(?m)^emulator-\d+\s+device') {
             $emulatorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID.log"
             $emulatorErrorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID-error.log"
-            Start-Process -FilePath $emulator -ArgumentList @('-avd','OmniApi35','-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','1024') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
+            Start-Process -FilePath $emulator -ArgumentList @('-avd',$avdName,'-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
           }
           $deadline = (Get-Date).AddMinutes(10)
           do {
@@ -239,11 +244,11 @@ jobs:
         env:
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
-          OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
+          OMNI_CI_ANDROID_TESTS: ${{ steps.ci_plan.outputs.android_tests }}
           OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
           OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
-        run: ./scripts/run_local_full_ci.ps1
+        run: ./scripts/run_local_full_ci.ps1 -BuildApk
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
         run: |
@@ -281,7 +286,7 @@ jobs:
         env:
           FMP_FAST_UI: '1'
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
-          OMNI_CI_ANDROID_CLASSES: ${{ steps.ci_plan.outputs.android_classes }}
+          OMNI_CI_ANDROID_TESTS: ${{ steps.ci_plan.outputs.android_tests }}
           OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
         with:

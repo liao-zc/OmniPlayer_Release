@@ -71,8 +71,15 @@ SOURCE_ANDROID_TESTS = {
         "search/": ("SearchAdapterWebViewTest", "SearchEngineStoreTest", "UserMagnetAcceptanceTest"),
         "settings/": ("MagnetSettingsEncodingTest",),
         "player/": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "TrackPreferenceStore.kt": (
+            "CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
+        ),
         "player_controls.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
         "player_surface.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "TorrentFileDataSource.kt": (
+            "CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
+            "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+        ),
         "engine/": ("CacheCoverageTest", "CachePlaybackPolicyTest", "TaskLanePolicyTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest"),
         "library/": ("TaskListSortPolicyTest", "CompletedStoredDataTest", "LifecycleAndTaskDeletionTest"),
     },
@@ -131,6 +138,12 @@ RUNTIME_UI_SCRIPT_TESTS = {
     "scripts/verify_search_pages.py": ("SearchAdapterWebViewTest",),
     "scripts/verify_dobt_subtitle_search.py": ("SearchAdapterWebViewTest",),
     "scripts/verify_live_settings_ui.py": ("IptvPlaylistParserTest",),
+}
+SCRIPT_ANDROID_TESTS = {
+    "scripts/verify_streaming_tracks.py": (
+        "CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
+        "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+    ),
 }
 WORKFLOW_GROUPS = {
     ".github/workflows/network-adapters.yml": ("network",),
@@ -271,7 +284,13 @@ def class_test_path(class_name: str) -> str:
     return f"app/src/androidTest/java/com/omniplayer/{class_name}.kt"
 
 
-def select_android_classes(paths: list[str], groups: list[str], full: bool) -> list[str]:
+def qualified_test_selector(selector: str) -> str:
+    class_name, separator, method_name = selector.partition("#")
+    method_selector = f"#{method_name}" if separator else ""
+    return f"com.omniplayer.{class_name}{method_selector}"
+
+
+def select_android_tests(paths: list[str], groups: list[str], full: bool) -> list[str]:
     if full or not paths:
         selected = set(SHARED_ANDROID_CLASSES)
         selected.update(set().union(*(ANDROID_CLASSES[group] for group in groups)))
@@ -285,6 +304,9 @@ def select_android_classes(paths: list[str], groups: list[str], full: bool) -> l
         if path in RUNTIME_UI_SCRIPT_TESTS:
             selected.update(RUNTIME_UI_SCRIPT_TESTS[path])
             continue
+        if path in SCRIPT_ANDROID_TESTS:
+            selected.update(SCRIPT_ANDROID_TESTS[path])
+            continue
         if path.startswith("core/src/main/java/com/omniplayer/core/media/"):
             selected.update(("FullscreenPlaybackControlsTest", "NetworkPlaybackUiTest"))
             continue
@@ -296,10 +318,20 @@ def select_android_classes(paths: list[str], groups: list[str], full: bool) -> l
                 continue
             package_prefix = f"{group}/src/main/java/com/omniplayer/{group}/"
             relative = path[len(package_prefix):] if path.startswith(package_prefix) else Path(path).name
+            matches = [
+                (len(marker), test_selectors)
+                for marker, test_selectors in SOURCE_ANDROID_TESTS.get(group, {}).items()
+                if marker in relative
+            ]
             matched = set()
-            for marker, class_names in SOURCE_ANDROID_TESTS.get(group, {}).items():
-                if marker in relative:
-                    matched.update(class_names)
+            if matches:
+                most_specific = max(length for length, _ in matches)
+                matched.update(
+                    selector
+                    for length, selectors in matches
+                    if length == most_specific
+                    for selector in selectors
+                )
             selected.update(matched or ANDROID_CLASSES[group])
         elif path in APP_ANDROID_TESTS:
             for class_names in APP_ANDROID_TESTS[path].values():
@@ -312,7 +344,7 @@ def select_android_classes(paths: list[str], groups: list[str], full: bool) -> l
             selected.update(WORKFLOW_TESTS[path])
     # A verifier-only change needs its linked instrumentation cases only when
     # its own test contract is tied to an Android acceptance class.
-    return sorted(f"com.omniplayer.{name}" for name in selected)
+    return sorted(qualified_test_selector(selector) for selector in selected)
 
 
 def fingerprint(group: str) -> str:
@@ -416,10 +448,14 @@ def select_static_checks(paths: list[str], groups: list[str], full: bool) -> lis
                 checks.add("scripts/verify_player_ui.py")
             elif "/engine/" in relative or "torrent" in Path(path).name.lower():
                 checks.update(("scripts/verify_torrent_speed_config.py", "scripts/verify_torrent_tuning.py"))
+                if Path(path).name in {"TorrentFileDataSource.kt", "TorrentHttpStream.kt"}:
+                    checks.add("scripts/verify_streaming_tracks.py")
             elif "/library/" in relative or "task" in Path(path).name.lower():
                 checks.add("scripts/verify_task_replay_controls.py")
             else:
                 checks.update(MODULES["magnet"][1:])
+            if Path(path).name in {"PlayerActivity.kt", "VlcTorrentPlayer.kt", "TrackPreferenceStore.kt"}:
+                checks.add("scripts/verify_streaming_tracks.py")
         elif path.startswith("live/"):
             checks.add("scripts/architecture-smoke-check.py")
             if "settings" in path.lower() or "source" in path.lower():
@@ -473,6 +509,14 @@ def select_ui_checks(paths: list[str], groups: list[str], full: bool = False) ->
         elif path.startswith("app/src/main/"):
             selected.update(check for group in UI_CHECKS.values() for checks in group.values() for check in checks)
     return sorted(selected)
+
+
+def requires_video_format_check(paths: list[str], full: bool) -> bool:
+    return full or any(
+        path == "scripts/verify_video_formats.py" or
+        (path.startswith("magnet/") and Path(path).name in {"VlcTorrentPlayer.kt", "TorrentHttpStream.kt"})
+        for path in paths
+    )
 
 
 def default_state_dir() -> Path:
@@ -534,22 +578,16 @@ def main() -> int:
         check_fingerprints[check] = key
         previous = check_state.get(check, {})
         (reused_checks if is_reusable(previous, key) else run_checks).append(check)
-    android_classes = select_android_classes(paths, execution_groups, full)
+    android_tests = select_android_tests(paths, execution_groups, full)
     ui_checks = select_ui_checks(paths, execution_groups, full)
     output_data = {"changed_paths": paths, "groups": groups, "full_suite": full,
               "run_groups": pending, "reused_groups": reused,
               "fingerprints": {group: fingerprint(group) for group in groups},
               "static_checks": run_checks, "reused_checks": reused_checks,
               "check_fingerprints": check_fingerprints,
-              "android_classes": android_classes, "ui_checks": ui_checks,
-              "run_android": bool(android_classes),
-              "video_format_check": full or any(
-                  path == "scripts/verify_video_formats.py" or
-                  (path.startswith("magnet/") and Path(path).name in {
-                      "VlcTorrentPlayer.kt", "TorrentFileDataSource.kt", "TorrentHttpStream.kt"
-                  })
-                  for path in paths
-              )}
+              "android_tests": android_tests, "ui_checks": ui_checks,
+              "run_android": bool(android_tests),
+              "video_format_check": requires_video_format_check(paths, full)}
     if args.command == "test":
         return self_test()
     if args.command == "checks":
@@ -574,7 +612,7 @@ def main() -> int:
             output_file.write(f"run_checks={','.join(run_checks)}\n")
             output_file.write(f"reused_checks={','.join(reused_checks)}\n")
             output_file.write(f"full_suite={'true' if full else 'false'}\n")
-            output_file.write(f"android_classes={','.join(output_data['android_classes'])}\n")
+            output_file.write(f"android_tests={','.join(output_data['android_tests'])}\n")
             output_file.write(f"ui_checks={','.join(output_data['ui_checks'])}\n")
             output_file.write(f"run_android={'true' if output_data['run_android'] else 'false'}\n")
             output_file.write(f"video_format_check={'true' if output_data['video_format_check'] else 'false'}\n")
@@ -639,11 +677,11 @@ def self_test() -> int:
     if is_reusable({"fingerprint": "same", "result": "failed"}, "same"):
         print("FAIL failed test must never be reused")
         return 1
-    network_search = select_android_classes(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"], False)
+    network_search = select_android_tests(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"], False)
     if network_search != ["com.omniplayer.NetworkSearchParityAcceptanceTest"]:
         print(f"FAIL network search selected unrelated Android tests: {network_search}")
         return 1
-    shared_player_tests = select_android_classes(
+    shared_player_tests = select_android_tests(
         ["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], ["magnet", "network"], False
     )
     if set(shared_player_tests) != {"com.omniplayer.FullscreenPlaybackControlsTest", "com.omniplayer.NetworkPlaybackUiTest"}:
@@ -652,10 +690,10 @@ def self_test() -> int:
     if classify(["scripts/ci_plan.py", ".github/workflows/library.yml", "docs/ci-selection.html"])[1]:
         print("FAIL CI planner and release documentation changes must not request full product regression")
         return 1
-    if select_android_classes(["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
+    if select_android_tests(["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
         print("FAIL one Android test file must select only its own test class")
         return 1
-    common_settings_tests = select_android_classes(
+    common_settings_tests = select_android_tests(
         ["app/src/main/java/com/omniplayer/settings/SettingsActivity.kt"], ["magnet", "live", "network"], False
     )
     if not set(f"com.omniplayer.{name}" for name in SHARED_ANDROID_CLASSES).issubset(common_settings_tests):
@@ -664,16 +702,28 @@ def self_test() -> int:
     all_registered_android_tests = set(SHARED_ANDROID_CLASSES).union(
         *(set(names) for names in ANDROID_CLASSES.values())
     )
-    if not set(select_android_classes([], ["magnet", "live", "network"], True)) >= {
+    if not set(select_android_tests([], ["magnet", "live", "network"], True)) >= {
         f"com.omniplayer.{name}" for name in all_registered_android_tests
     }:
         print("FAIL full regression selection must include every registered Android test")
         return 1
-    if select_android_classes(["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], ["network"], False):
+    if select_android_tests(["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], ["network"], False):
         print("FAIL JVM unit-test edits must not start an Android emulator")
         return 1
     if select_static_checks(["scripts/verify_network_feature.py"], [], False) != ["scripts/verify_network_feature.py"]:
         print("FAIL static verifier-only change must not fan out to feature suites")
+        return 1
+    streaming_source_checks = select_static_checks(
+        ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], ["magnet"], False
+    )
+    if "scripts/verify_streaming_tracks.py" not in streaming_source_checks:
+        print(f"FAIL torrent data-source changes must run the workbook-linked streaming verifier: {streaming_source_checks}")
+        return 1
+    track_store_tests = select_android_tests(
+        ["magnet/src/main/java/com/omniplayer/magnet/player/TrackPreferenceStore.kt"], ["magnet"], False
+    )
+    if track_store_tests != ["com.omniplayer.CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile"]:
+        print(f"FAIL track preference changes must select only the workbook-linked preference test: {track_store_tests}")
         return 1
     if select_static_checks(["docs/ci-selection.html"], [], False) != ["scripts/check_docs.py"]:
         print("FAIL one documentation edit must only run documentation checks")
@@ -687,8 +737,32 @@ def self_test() -> int:
     if select_ui_checks(["scripts/verify_search_pages.py"], ["magnet"]) != ["scripts/verify_search_pages.py"]:
         print("FAIL changed runtime UI verifier must be routed to the device runner")
         return 1
-    if select_android_classes(["scripts/verify_search_pages.py"], ["magnet"], False) != ["com.omniplayer.SearchAdapterWebViewTest"]:
+    if select_android_tests(["scripts/verify_search_pages.py"], ["magnet"], False) != ["com.omniplayer.SearchAdapterWebViewTest"]:
         print("FAIL changed runtime UI verifier must select only its minimal app setup test")
+        return 1
+    streaming_tests = select_android_tests(["scripts/verify_streaming_tracks.py"], ["magnet"], False)
+    expected_streaming_tests = {
+        "com.omniplayer.CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
+        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+    }
+    if set(streaming_tests) != expected_streaming_tests:
+        print(f"FAIL streaming verifier must select its two workbook-linked test methods: {streaming_tests}")
+        return 1
+    data_source_tests = select_android_tests(
+        ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], ["magnet"], False
+    )
+    expected_data_source_tests = [
+        "com.omniplayer.CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
+        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+    ]
+    if data_source_tests != expected_data_source_tests:
+        print(f"FAIL torrent data-source changes must select only the two container streaming cases: {data_source_tests}")
+        return 1
+    if requires_video_format_check(["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], False):
+        print("FAIL torrent data-source changes must not trigger the broad codec matrix")
+        return 1
+    if not requires_video_format_check(["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt"], False):
+        print("FAIL torrent stream changes must retain real container playback checks")
         return 1
     network_inputs = files_for("network")
     if any(path.startswith(("magnet/", "live/")) for path in network_inputs):

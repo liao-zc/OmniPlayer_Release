@@ -1,10 +1,13 @@
-param([switch]$PublishRelease,[switch]$RemoteBuild,[switch]$SkipLiveSiteAcceptance)
+param([switch]$PublishRelease,[switch]$RemoteBuild,[switch]$SkipLiveSiteAcceptance,[switch]$BuildApk)
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location $root
-$python = (Get-Command python -ErrorAction Stop).Source
-$bash = 'C:\Program Files\Git\bin\bash.exe'
+$environmentSetup = Join-Path $PSScriptRoot 'configure_local_ci_environment.ps1'
+& $environmentSetup -RequireJava
+$python = $env:OMNI_PYTHON
+$bash = $env:OMNI_BASH
+$gradle = Join-Path $root 'gradlew.bat'
 $stateDirectory = if ($env:OMNI_CI_STATE_DIR) { $env:OMNI_CI_STATE_DIR } else { Join-Path $env:LOCALAPPDATA 'OmniPlayer\ci-state' }
 $baseRef = if ($env:OMNI_CI_BASE) { $env:OMNI_CI_BASE } else { 'HEAD' }
 $planPath = Join-Path $env:TEMP 'omniplayer-ci-plan.json'
@@ -31,7 +34,6 @@ foreach ($check in $checks) {
 & $python scripts/ci_plan.py record --base $baseRef --groups= --state (Join-Path $stateDirectory 'passes.json')
 if ($LASTEXITCODE -ne 0) { throw 'Could not save successful static check fingerprints.' }
 if ($plan.run_groups.Count -gt 0 -and -not $plan.run_android) {
-    $gradle = (Get-Command gradle -ErrorAction Stop).Source
     $unitTargets = @()
     if ($plan.full_suite) { $unitTargets += 'testDebugUnitTest' }
     else { foreach ($group in $plan.run_groups) { $unitTargets += ":$group:testDebugUnitTest" } }
@@ -42,10 +44,35 @@ if ($plan.run_groups.Count -gt 0 -and -not $plan.run_android) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not save successful module test fingerprints.' }
 }
 if ($plan.run_android) {
-    $gradle = (Get-Command gradle -ErrorAction Stop).Source
     if (-not (Test-Path -LiteralPath $bash)) { throw 'Git Bash is required for feature Android regressions.' }
-    $deviceText = (& adb devices) -join "`n"
-    if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start the Android 15 emulator before running invalidated feature tests.' }
+    $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+    $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+    $deviceText = (& $adb devices) -join "`n"
+    if ($deviceText -notmatch '(?m)^emulator-\d+\s+device') {
+        $avds = @(& $emulator -list-avds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        if ($avds.Count -eq 0) { throw 'No Android Virtual Device is configured. Create one in Android Studio Device Manager.' }
+        $emulatorName = $avds[0].Trim()
+        $emulatorLog = Join-Path $env:TEMP 'omniplayer-local-emulator.log'
+        $emulatorErrorLog = Join-Path $env:TEMP 'omniplayer-local-emulator-error.log'
+        Start-Process -FilePath $emulator -ArgumentList @('-avd',$emulatorName,'-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden | Out-Null
+        $deadline = [DateTime]::UtcNow.AddMinutes(10)
+        do {
+            Start-Sleep -Seconds 3
+            $deviceText = (& $adb devices) -join "`n"
+            $serial = [regex]::Match($deviceText,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
+        } while (-not $serial -and [DateTime]::UtcNow -lt $deadline)
+        if (-not $serial) {
+            if (Test-Path -LiteralPath $emulatorLog) { Get-Content -LiteralPath $emulatorLog -Tail 60 }
+            if (Test-Path -LiteralPath $emulatorErrorLog) { Get-Content -LiteralPath $emulatorErrorLog -Tail 60 }
+            throw "Android emulator '$emulatorName' did not start."
+        }
+        $bootDeadline = [DateTime]::UtcNow.AddMinutes(5)
+        do {
+            Start-Sleep -Seconds 3
+            $boot = (& $adb -s $serial shell getprop sys.boot_completed | Out-String).Trim()
+        } while ($boot -ne '1' -and [DateTime]::UtcNow -lt $bootDeadline)
+        if ($boot -ne '1') { throw "Android emulator '$emulatorName' did not finish booting." }
+    }
 }
 if ($plan.run_android) {
     Write-Host 'Building the app and the selected feature regression targets locally.'
@@ -105,7 +132,7 @@ try {
     }
     $env:FMP_FAST_UI = '1'
     $env:OMNI_CI_GROUPS = ($plan.run_groups -join ',')
-    $env:OMNI_CI_ANDROID_CLASSES = ($plan.android_classes -join ',')
+    $env:OMNI_CI_ANDROID_TESTS = ($plan.android_tests -join ',')
     $env:OMNI_CI_UI_CHECKS = ($plan.ui_checks -join ',')
     if ($SkipLiveSiteAcceptance) {
         $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = '1'
@@ -130,7 +157,7 @@ try {
     if ($oldSkipLiveSiteAcceptance) { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = $oldSkipLiveSiteAcceptance } else { Remove-Item Env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE -ErrorAction SilentlyContinue }
     Remove-Item Env:OMNI_NETWORK_TEST_PROXY_PORT -ErrorAction SilentlyContinue
     Remove-Item Env:OMNI_CI_GROUPS -ErrorAction SilentlyContinue
-    Remove-Item Env:OMNI_CI_ANDROID_CLASSES -ErrorAction SilentlyContinue
+    Remove-Item Env:OMNI_CI_ANDROID_TESTS -ErrorAction SilentlyContinue
     Remove-Item Env:OMNI_CI_UI_CHECKS -ErrorAction SilentlyContinue
     try { & adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
     # The rule is optional and may already be absent; keep that cleanup result
@@ -149,6 +176,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not save successful static check fingerprints.' }
 }
 Write-Host 'LOCAL SELECTED CI PASSED.'
+if ($BuildApk) {
+    Write-Host 'Building and verifying the debug APK after all selected CI checks passed.'
+    & (Join-Path $PSScriptRoot 'build_local_apk.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Local APK compilation or signature verification failed.' }
+}
 if (-not $PublishRelease) { exit 0 }
 $versionLine = Select-String -Path app/build.gradle.kts -Pattern 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
 if (-not $versionLine) { throw 'Could not determine the app version.' }

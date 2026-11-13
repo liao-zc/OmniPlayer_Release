@@ -1,11 +1,5 @@
 name: Capture app usage screenshots
 on:
-  push:
-    branches: [main]
-    paths:
-      - "app/**"
-      - "scripts/capture_usage_screenshots.py"
-      - ".github/workflows/capture-screenshots.yml"
   workflow_dispatch:
     inputs:
       mode:
@@ -14,7 +8,7 @@ on:
         type: choice
         options: [current-ui, player-revision, performance, optimization, full, user-resources, engines, titles]
 permissions:
-  contents: write
+  contents: read
 jobs:
   capture:
     runs-on: ubuntu-latest
