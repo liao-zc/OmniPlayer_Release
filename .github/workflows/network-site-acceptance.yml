@@ -51,17 +51,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Python for acceptance scripts
+      - uses: actions/setup-python@v5
+        continue-on-error: true
+        with:
+          python-version: '3.12.10'
+      - name: Add cached Python without requiring a symbolic link
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          $pythonVersion = '3.12.10'
-          $installer = Join-Path $env:RUNNER_TEMP "python-$pythonVersion-amd64.exe"
-          $pythonHome = Join-Path $env:RUNNER_TEMP 'python312'
-          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$pythonVersion/python-$pythonVersion-amd64.exe" -OutFile $installer
-          $install = Start-Process -FilePath $installer -ArgumentList @('/quiet','InstallAllUsers=0',"TargetDir=$pythonHome",'Include_launcher=0','Include_test=0','PrependPath=0','Shortcuts=0') -Wait -PassThru
+          $pythonHome = Join-Path '${{ runner.tool_cache }}' 'Python\3.12.10\x64'
           $python = Join-Path $pythonHome 'python.exe'
-          if ($install.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $python)) { throw "Could not install Python $pythonVersion for acceptance scripts." }
+          if (-not (Test-Path -LiteralPath $python)) { throw "Python was not provisioned in the runner tool cache: $pythonHome" }
+          & $python --version
+          if ($LASTEXITCODE -ne 0) { throw 'The cached Python runtime could not start.' }
           $pythonHome | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Bootstrap Android command-line tools
         shell: powershell
