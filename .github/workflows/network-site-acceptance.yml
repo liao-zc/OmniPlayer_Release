@@ -55,15 +55,21 @@ jobs:
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'python-3.12.10-win32-x64.zip'
-          $pythonHome = Join-Path $env:RUNNER_TEMP 'python-3.12.10'
-          Invoke-WebRequest -Uri 'https://github.com/actions/python-versions/releases/download/3.12.10-14343898437/python-3.12.10-win32-x64.zip' -OutFile $archive
+          $ProgressPreference = 'SilentlyContinue'
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest' -Headers @{ 'User-Agent' = 'OmniPlayer-CI' }
+          $asset = $release.assets | Where-Object { $_.name -match '^cpython-3\.12\.[0-9]+\+[^-]+-x86_64-pc-windows-msvc-install_only\.tar\.gz$' } | Select-Object -First 1
+          if (-not $asset) { throw 'Could not find the standalone Python 3.12 x64 Windows runtime.' }
+          $archive = Join-Path $env:RUNNER_TEMP $asset.name
+          $pythonHome = Join-Path $env:RUNNER_TEMP 'python-standalone'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
           if (Test-Path -LiteralPath $pythonHome) { Remove-Item -LiteralPath $pythonHome -Recurse -Force }
-          Expand-Archive -LiteralPath $archive -DestinationPath $pythonHome -Force
-          $python = Get-ChildItem -LiteralPath $pythonHome -Filter python.exe -Recurse | Where-Object { (Test-Path (Join-Path $_.DirectoryName 'python312.dll')) -and (Test-Path (Join-Path $_.DirectoryName 'Lib\os.py')) } | Select-Object -First 1
-          if (-not $python) { throw 'The Python runtime archive did not contain a complete x64 interpreter.' }
+          New-Item -ItemType Directory -Path $pythonHome -Force | Out-Null
+          & tar.exe -xzf $archive -C $pythonHome
+          if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the standalone Python runtime.' }
+          $python = Get-ChildItem -LiteralPath $pythonHome -Filter python.exe -Recurse | Select-Object -First 1
+          if (-not $python) { throw 'The standalone Python archive did not contain python.exe.' }
           & $python.FullName --version
-          if ($LASTEXITCODE -ne 0) { throw 'The downloaded Python runtime could not start.' }
+          if ($LASTEXITCODE -ne 0) { throw 'The standalone Python runtime could not start.' }
           $python.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Bootstrap Android command-line tools
         shell: powershell
