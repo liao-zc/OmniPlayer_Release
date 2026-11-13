@@ -42,7 +42,7 @@ permissions:
 jobs:
   affected-ci:
     env:
-      GIT_AUTO_PULL_POST_CHECKOUT: '1'
+      GIT_AUTO_PULL_POST_CHECKOUT: ${{ inputs.local_ci_passed && '0' || '1' }}
     runs-on: ${{ inputs.local_build && fromJSON('["self-hosted","Windows","X64","omniplayer-release"]') || 'ubuntu-latest' }}
     defaults:
       run:
@@ -52,7 +52,8 @@ jobs:
       - uses: actions/checkout@v4
         if: ${{ !inputs.local_build || inputs.local_ci_passed }}
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.local_ci_passed && 1 || 0 }}
+          fetch-tags: ${{ !inputs.local_ci_passed }}
           path: release-work
       - name: Seed the exact local source into the isolated CI checkout
         if: ${{ inputs.local_build && !inputs.local_ci_passed }}
