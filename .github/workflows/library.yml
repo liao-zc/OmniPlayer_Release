@@ -55,6 +55,25 @@ jobs:
           fetch-depth: ${{ inputs.local_ci_passed && 1 || 0 }}
           fetch-tags: ${{ !inputs.local_ci_passed }}
           path: release-work
+      - name: Install GitHub CLI on local Windows runner
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/cli/cli/releases/latest' -Headers @{ 'User-Agent' = 'OmniPlayer-CI' }
+          $asset = $release.assets | Where-Object { $_.name -match '^gh_[0-9.]+_windows_amd64\.zip$' } | Select-Object -First 1
+          if (-not $asset) { throw 'Could not find the GitHub CLI Windows x64 archive.' }
+          $archive = Join-Path $env:RUNNER_TEMP $asset.name
+          $ghHome = Join-Path $env:RUNNER_TEMP 'github-cli'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          if (Test-Path -LiteralPath $ghHome) { Remove-Item -LiteralPath $ghHome -Recurse -Force }
+          Expand-Archive -LiteralPath $archive -DestinationPath $ghHome -Force
+          $gh = Get-ChildItem -LiteralPath $ghHome -Filter gh.exe -Recurse | Select-Object -First 1
+          if (-not $gh) { throw 'The GitHub CLI archive did not contain gh.exe.' }
+          $gh.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $gh.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI failed to start.' }
       - name: Seed the exact local source into the isolated CI checkout
         if: ${{ inputs.local_build && !inputs.local_ci_passed }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
