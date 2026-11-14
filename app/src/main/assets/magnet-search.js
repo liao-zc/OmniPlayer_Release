@@ -4,7 +4,7 @@
   const provider = __PROVIDER_JSON__;
   const searchQuery = __QUERY_JSON__;
   const articleProvider = /(bdflixs\.com|pomo\.mom|hdzu\.org)/i.test(provider);
-  const sourceNativeProvider = /(mg\.dobt\.cc|clg63\.top)/i.test(provider);
+  const sourceNativeProvider = /(mg\.dobt\.cc|clg\.im)/i.test(provider);
   const directProvider = /dobt\.cc/i.test(provider);
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
   function dismissAds() {

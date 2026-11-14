@@ -28,7 +28,7 @@ class SearchAdapterWebViewTest {
                 "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"), Expected("中文字幕.第二集.1080p.mkv", "1.20GB")), expectedNextPage = "page=2"
             ),
             Fixture(
-                "clg63.top", "https://clg63.top/search?q=demo",
+                "clg.im", "https://clg.im/search?q=demo",
                 """<div class="pagebar"><a class="current" href="?q=demo&page=1">1</a><a href="?q=demo&page=2">2</a><a class="next" href="?q=demo&page=2">下一页</a></div><div class="result"><h3 class="file-title">Nezha.2025.1080p.mkv</h3><span>大小：2.3GB</span><a href="magnet:?xt=urn:btih:9999999999999999999999999999999999999999">磁力链接</a></div>""",
                 "", listOf(Expected("Nezha.2025.1080p.mkv", "2.3GB")), expectedNextPage = "page=2"
             ),

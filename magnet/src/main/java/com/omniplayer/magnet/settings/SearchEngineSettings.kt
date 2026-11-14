@@ -38,7 +38,7 @@ object SearchEngineStore {
                 (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row ->
                     SearchProvider(row.optString("name"), row.optString("homepage"), row.optString("queryUrl").takeIf(String::isNotBlank))
                 } }
-            }.getOrDefault(emptyList()).filter(::valid).filterNot { isRemovedEngine(it.homepage) }.take(10)
+            }.getOrDefault(emptyList()).filter(::valid).map(::migrateLegacySearchProvider).filterNot { isRemovedEngine(it.homepage) }.distinctBy { canonicalHomepage(it.homepage) }.take(10)
             if (loaded.isNotEmpty()) {
                 // Repair bundled names once for installs upgraded from versions
                 // that saved mojibake. Later loads must preserve user edits to
@@ -47,14 +47,14 @@ object SearchEngineStore {
                 val normalizedLoaded = if (shouldRepairLegacyNames) loaded.map { row ->
                     builtInProviders.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(row.homepage) } ?: row
                 } else loaded
-                val missingClg = builtInProviders.filter { it.name == "clg63.top" && normalizedLoaded.none { row -> row.homepage.contains("clg63.top", true) } }
+                val missingClg = builtInProviders.filter { it.name == "clg.im" && normalizedLoaded.none { row -> canonicalHomepage(row.homepage) == canonicalHomepage(it.homepage) } }
                 val upgraded = (normalizedLoaded + missingClg).take(10)
                 val hadRemovedEngine = runCatching {
                     val rows = JSONArray(raw)
                     (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
                 }.getOrDefault(false)
                 val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
-                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault }?.name
+                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault || (savedDefault == "clg63.top" && it.name == "clg.im") }?.name
                     ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
                     ?: upgraded.first().name
                 if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault || shouldRepairLegacyNames) save(context, upgraded, migratedDefault)
@@ -86,11 +86,21 @@ object SearchEngineStore {
         require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u7f51\u7ad9\u5730\u5740" }
     }
 
-    private fun canonicalHomepage(url: String) = url.trim().trimEnd('/').lowercase()
+    private fun canonicalHomepage(url: String) = runCatching {
+        val uri = Uri.parse(url)
+        "${uri.scheme?.lowercase()}://${uri.host?.lowercase()}/"
+    }.getOrDefault(url.trim().trimEnd('/').lowercase())
+
+    private fun migrateLegacySearchProvider(engine: SearchProvider): SearchProvider {
+        val host = runCatching { Uri.parse(engine.homepage).host.orEmpty().lowercase() }.getOrDefault("")
+        if (host != "clg63.top" && !host.endsWith(".clg63.top")) return engine
+        val newName = if (engine.name == "clg63.top") "clg.im" else engine.name
+        return engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = null)
+    }
 
     private fun isRemovedEngine(url: String): Boolean = runCatching {
         val host = Uri.parse(url).host.orEmpty().lowercase()
-        host == "clg.im" || host.endsWith(".clg.im") || host == "mjf2020.com" || host.endsWith(".mjf2020.com")
+        host == "mjf2020.com" || host.endsWith(".mjf2020.com")
     }.getOrDefault(false)
 
     private fun valid(engine: SearchProvider) = engine.name.isNotBlank() &&

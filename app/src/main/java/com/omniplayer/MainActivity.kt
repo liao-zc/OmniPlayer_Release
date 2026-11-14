@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var dobtPageRetries = 0
     private var hdzuHttpRetries = 0
     private var hdzuRetryUrl = ""
+    private var clgChallengeAttemptedUrl = ""
 
     // 扫描脚本缓存与节流，避免加载过程中反复读磁盘、重复注入脚本卡住 WebView。
     private var magnetScanScript: String? = null
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
         if (actual == expected) return true
         val expectedHost = Uri.parse(expected).host.orEmpty().removePrefix("www.")
         val actualHost = Uri.parse(actual).host.orEmpty().removePrefix("www.")
+        if (expectedHost == "clg.im" && Regex("clg\\d+\\.top", RegexOption.IGNORE_CASE).matches(actualHost)) return true
         return expectedHost.isNotBlank() && expectedHost == actualHost
     }
 
@@ -657,7 +659,7 @@ class MainActivity : ComponentActivity() {
                                      } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
                                             val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("clg63.top", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
+                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("clg.im", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
                                             if (pageUrl == magnetWebView?.url && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.ifBlank { magnetTitle(link) }
@@ -690,6 +692,10 @@ class MainActivity : ComponentActivity() {
                                     addJavascriptInterface(searchBridge!!, "FreeMagnetResults")
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                                            val selectedHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
+                                            if (selectedHost.equals("clg.im", ignoreCase = true) && !message.isNullOrBlank()) {
+                                                searchMessage = message
+                                            }
                                             result.confirm()
                                             return true
                                         }
@@ -718,6 +724,7 @@ class MainActivity : ComponentActivity() {
                                             if (matchesExpectedSearchNavigation(url)) {
                                                 searchNavigationPending = false
                                                 pendingSearchUrl = ""
+                                                clgChallengeAttemptedUrl = ""
                                             }
                                             if (!url.isNullOrBlank() && url == hdzuRetryUrl) {
                                                 hdzuRetryUrl = ""
@@ -739,11 +746,26 @@ class MainActivity : ComponentActivity() {
 
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
-                                            // Perform the same ordinary confirmation click as the
-                                            // independent browser test. Interactive challenges stay
-                                            // accessible through the native browser dialog.
-                                            view?.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { value ->
-                                                if (value == "true") searchMessage = "网站要求确认访问，正在等待验证返回…"
+                                            val selectedHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
+                                            if (selectedHost.equals("clg.im", ignoreCase = true)) {
+                                                view?.evaluateJavascript("Boolean(document.querySelector('.challenge-c'))") { value ->
+                                                    if (value != "true") {
+                                                        if (clgChallengeAttemptedUrl == url.orEmpty()) clgChallengeAttemptedUrl = ""
+                                                        return@evaluateJavascript
+                                                    }
+                                                    val challengeUrl = view.url.orEmpty()
+                                                    if (challengeUrl != clgChallengeAttemptedUrl) {
+                                                        clgChallengeAttemptedUrl = challengeUrl
+                                                        searchMessage = "正在确认磁力狗访问并载入搜索页…"
+                                                        view.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { clicked ->
+                                                            if (clicked != "true") searchMessage = "磁力狗访问确认未完成，请在当前网页点击“点击访问”。"
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                view?.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { value ->
+                                                    if (value == "true") searchMessage = "网站要求确认访问，正在等待验证返回…"
+                                                }
                                             }
                                             // Wrapper sites host the actual search page in an iframe.
                                             if (searchProviders.firstOrNull { it.name == activeProvider }?.homepage?.contains("mg.dobt.cc", true) == true &&
