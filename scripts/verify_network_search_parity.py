@@ -31,9 +31,9 @@ assert "videoinfos" in search and "episodeInfoList" in search and "componentMap"
 assert "fun fetch(site: NetworkSite, pageUrl: String)" in catalog
 assert "NetworkSiteSearchAdapters.fetch(site, query)" in catalog
 assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)" in home
-assert ".m-search-video" in renderer and "return {title:" in renderer
+assert "class NetworkOfficialSearchRenderer" in renderer and ".m-search-video" in renderer and "return {title:" in renderer
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
-assert "shouldOverrideUrlLoading" in renderer and "request: android.webkit.WebResourceRequest?): Boolean = true" in renderer
+assert "shouldOverrideUrlLoading" in renderer and "request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false" in renderer
 assert "WebView" not in home, "Search cards must remain app-native"
 assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test

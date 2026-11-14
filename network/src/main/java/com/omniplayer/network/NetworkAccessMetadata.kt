@@ -43,7 +43,20 @@ internal object NetworkAccessMetadata {
             "地区限制", "content unavailable in your region", "playback restricted"
         ).any(gateText::contains)
         if (rightsGate) return "该内容受到视频站点版权或地区限制，无法获取公开播放地址"
+        if (hasExpiredYoukuCopyright(document)) return "优酷详情数据标记该视频版权授权已失效，当前无法读取公开剧集信息"
+        val verificationPage = document.title().contains("verification page", ignoreCase = true) ||
+            document.title().contains("验证页面") ||
+            document.select(".cf-browser-verification, .cf-im-under-attack, #challenge-form, #sufei-captcha").isNotEmpty() ||
+            document.text().contains("请点击下面按钮以继续访问")
+        if (verificationPage) return "视频网站要求完成访问验证，应用不会自动提交或绕过验证，当前无法读取公开剧集信息"
         return ""
+    }
+
+    private fun hasExpiredYoukuCopyright(document: Document): Boolean {
+        if (!document.location().contains("youku.com", ignoreCase = true)) return false
+        return document.select("script").any { script ->
+            script.data().ifBlank { script.html() }.contains("\"copyright_status\":\"expired\"", ignoreCase = true)
+        }
     }
 
     fun requiresVip(value: JSONObject): Boolean {

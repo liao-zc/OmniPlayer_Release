@@ -42,7 +42,8 @@ data class NetworkEpisodeGroup(val title: String, val episodes: List<NetworkEpis
 data class NetworkDetail(
     val video: NetworkVideo,
     val description: String,
-    val groups: List<NetworkEpisodeGroup>
+    val groups: List<NetworkEpisodeGroup>,
+    val accessRestriction: String = ""
 ) {
     val episodes: List<NetworkEpisode> get() = groups.flatMap { it.episodes }
 }

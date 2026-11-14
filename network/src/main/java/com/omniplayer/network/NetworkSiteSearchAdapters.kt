@@ -14,6 +14,10 @@ internal object NetworkSiteSearchAdapters {
         val mediaUrl: String = "",
         val accessRestriction: String = ""
     )
+    internal data class EpisodeLookup(
+        val episodes: List<NetworkEpisode> = emptyList(),
+        val accessRestriction: String = ""
+    )
     /**
      * Native provider pipeline. Each site owns its public search, episode-list,
      * and public-media rules; custom sites continue through NetworkCatalog's
@@ -22,7 +26,7 @@ internal object NetworkSiteSearchAdapters {
      */
     private data class ProviderAdapter(
         val search: (String) -> List<NetworkVideo>,
-        val episodes: (NetworkVideo) -> List<NetworkEpisode> = { emptyList() },
+        val episodes: (NetworkVideo) -> EpisodeLookup = { EpisodeLookup() },
         val publicMedia: (NetworkEpisode, org.jsoup.nodes.Document?) -> String = { _, _ -> "" }
     )
 
@@ -32,13 +36,13 @@ internal object NetworkSiteSearchAdapters {
 
     private val providers by lazy {
         mapOf(
-            "youku" to ProviderAdapter(::youku, ::fetchYoukuEpisodes, { episode, document ->
+            "youku" to ProviderAdapter(::youku, ::fetchYoukuEpisodeLookup, { episode, document ->
                 document?.let { resolveYoukuPublicMedia(episode.pageUrl, it) }.orEmpty()
             }),
-            "iqiyi" to ProviderAdapter(::iqiyi, { video -> fetchIqiyiEpisodes(video.episodeCollectionId) }),
-            "tencent" to ProviderAdapter(::tencent, ::fetchTencentEpisodes, { episode, _ -> resolveTencentPublicMedia(episode) }),
-            "mango" to ProviderAdapter(::mango, ::fetchMangoEpisodes),
-            "bilibili" to ProviderAdapter(::bilibili, ::fetchBilibiliEpisodes, { episode, _ -> resolveBilibiliPublicMedia(episode) })
+            "iqiyi" to ProviderAdapter(::iqiyi, { video -> EpisodeLookup(fetchIqiyiEpisodes(video.episodeCollectionId)) }),
+            "tencent" to ProviderAdapter(::tencent, { video -> EpisodeLookup(fetchTencentEpisodes(video)) }, { episode, _ -> resolveTencentPublicMedia(episode) }),
+            "mango" to ProviderAdapter(::mango, { video -> EpisodeLookup(fetchMangoEpisodes(video)) }),
+            "bilibili" to ProviderAdapter(::bilibili, { video -> EpisodeLookup(fetchBilibiliEpisodes(video)) }, { episode, _ -> resolveBilibiliPublicMedia(episode) })
         )
     }
 
@@ -46,9 +50,12 @@ internal object NetworkSiteSearchAdapters {
         providers[site.id.lowercase()]?.search?.invoke(query).orEmpty()
     }.onFailure { android.util.Log.w("NetworkSearch", "${site.id} search failed", it) }.getOrDefault(emptyList())
 
-    fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> = runCatching {
-        providers[site.id.lowercase()]?.episodes?.invoke(video).orEmpty()
-    }.onFailure { android.util.Log.w("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(emptyList())
+    fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> =
+        fetchEpisodeLookup(site, video).episodes
+
+    fun fetchEpisodeLookup(site: NetworkSite, video: NetworkVideo): EpisodeLookup = runCatching {
+        providers[site.id.lowercase()]?.episodes?.invoke(video) ?: EpisodeLookup()
+    }.onFailure { android.util.Log.w("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(EpisodeLookup())
 
     fun resolvePublicMedia(site: NetworkSite, episode: NetworkEpisode, document: org.jsoup.nodes.Document?): String {
         return runCatching { providers[site.id.lowercase()]?.publicMedia?.invoke(episode, document).orEmpty() }
@@ -147,14 +154,18 @@ internal object NetworkSiteSearchAdapters {
 
     /** The search API previews only a few episodes. This public series result page hydrates
      * the complete list that is otherwise hidden behind the native “more” navigation row. */
-    internal fun fetchYoukuEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+    internal fun fetchYoukuEpisodes(video: NetworkVideo): List<NetworkEpisode> = fetchYoukuEpisodeLookup(video).episodes
+
+    internal fun fetchYoukuEpisodeLookup(video: NetworkVideo): EpisodeLookup {
         // The public episode page contains the complete series list in its hydration JSON.
         // Search HTML is challenge-protected, so use the official detail URL already returned
         // by the public JSON search API instead of scraping the search page.
         if (!video.url.startsWith("https://v.youku.com/v_show/") &&
-            !video.url.startsWith("https://www.youku.com/show_page/")) return emptyList()
+            !video.url.startsWith("https://www.youku.com/show_page/")) return EpisodeLookup()
         val document = Jsoup.connect(video.url).userAgent(youkuPageAgent)
             .header("Referer", "https://www.youku.com/").timeout(20_000).followRedirects(true).get()
+        val accessRestriction = NetworkAccessMetadata.restriction(document)
+        if (accessRestriction.isNotBlank()) return EpisodeLookup(accessRestriction = accessRestriction)
         val script = document.select("script").firstOrNull {
             it.data().contains("__INITIAL_DATA__") || it.html().contains("__INITIAL_DATA__")
         }
@@ -174,7 +185,8 @@ internal object NetworkSiteSearchAdapters {
             "url=${document.location()} title=${video.title} declared=${video.episodeCount} hydration=${hydrationEpisodes.size} page=${pageEpisodes.size} merged=${parsed.size}"
         )
         val searchMarksVip = video.vipRequired || (video.episodes.isNotEmpty() && video.episodes.all(NetworkEpisode::vipRequired))
-        return if (searchMarksVip) parsed.map { it.copy(vipRequired = true) } else parsed
+        val episodes = if (searchMarksVip) parsed.map { it.copy(vipRequired = true) } else parsed
+        return EpisodeLookup(episodes)
     }
 
     internal fun mergeYoukuEpisodeLists(
@@ -648,16 +660,18 @@ internal object NetworkSiteSearchAdapters {
         return output.values.toList()
     }
 
+    internal fun youkuSearchApiUrl(query: String): String = "https://search.youku.com/api/search?keyword=${enc(query)}"
+
     private fun youku(query: String): List<NetworkVideo> {
         val encoded = enc(query)
         val searchUrl = "https://so.youku.com/search_video/q_$encoded"
-        val apiUrl = "https://search.youku.com/api/search?keyword=$encoded&pg=1&pz=30&site=1&appScene=show&appCaller=pc&sc=1&fu=0"
+        val apiUrl = youkuSearchApiUrl(query)
         val searchPayload = getJson(apiUrl, searchUrl)
         val cards = searchPayload.optJSONArray("pageComponentList")
         val ownedCardCount = (0 until (cards?.length() ?: 0)).count { index ->
             cards?.optJSONObject(index)?.optJSONObject("commonData")?.optInt("isYouku", 0) == 1
         }
-        val apiResults = parseYouku(searchPayload).filter { matchesSearchPhrase(it, query) }
+        val apiResults = selectProviderSearchResults("youku", parseYouku(searchPayload))
         android.util.Log.i("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         if (apiResults.isNotEmpty()) return apiResults
 
@@ -676,15 +690,11 @@ internal object NetworkSiteSearchAdapters {
             }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it) }
                 .getOrNull()?.takeIf(List<NetworkVideo>::isNotEmpty)
         }.firstOrNull().orEmpty()
-        return (apiResults + htmlResults.filter { matchesSearchPhrase(it, query) }).distinctBy { it.url }
+        return selectProviderSearchResults("youku", apiResults + htmlResults)
     }
 
-    internal fun matchesSearchPhrase(video: NetworkVideo, query: String): Boolean {
-        val needle = query.filterNot(Char::isWhitespace).lowercase()
-        if (needle.isBlank()) return true
-        val haystack = (video.title + video.description).filterNot(Char::isWhitespace).lowercase()
-        return haystack.contains(needle)
-    }
+    internal fun selectProviderSearchResults(providerId: String, results: List<NetworkVideo>): List<NetworkVideo> =
+        results.filter { it.siteId.equals(providerId, ignoreCase = true) }.distinctBy { it.url }
 
     internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {
         val youku = NetworkSites.defaults.first { it.id == "youku" }
@@ -764,7 +774,7 @@ internal object NetworkSiteSearchAdapters {
         val apiResults = runCatching { parseMango(getJson(url, searchPage)) }
             .onFailure { android.util.Log.w("NetworkSearchMango", "public search API unavailable; trying the official search page", it) }
             .getOrDefault(emptyList())
-            .filter { it.siteId == "mango" && matchesSearchPhrase(it, query) }
+            .let { selectProviderSearchResults("mango", it) }
         if (apiResults.isNotEmpty()) return apiResults
 
         // Keep a first-party HTML fallback for regions or networks where the
@@ -780,7 +790,7 @@ internal object NetworkSiteSearchAdapters {
                 .followRedirects(true)
                 .get()
             NetworkCatalog.parse(site, searchPage, document)
-                .filter { it.siteId == "mango" && matchesSearchPhrase(it, query) }
+                .let { selectProviderSearchResults("mango", it) }
                 .distinctBy { it.url }
         }.onFailure { android.util.Log.w("NetworkSearchMango", "official HTML search fallback failed", it) }
             .getOrDefault(emptyList())

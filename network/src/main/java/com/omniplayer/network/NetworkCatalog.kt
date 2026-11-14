@@ -106,7 +106,8 @@ object NetworkCatalog {
         // fall back to the bounded same-site detail and expansion-page crawler.
         val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
         val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
-        val providerEpisodes = NetworkSiteSearchAdapters.fetchEpisodes(provider, video)
+        val episodeLookup = NetworkSiteSearchAdapters.fetchEpisodeLookup(provider, video)
+        val providerEpisodes = episodeLookup.episodes
         // A generic page crawl can follow neighboring-season tabs or recommendation
         // links. Native providers use their own collection IDs and URLs; only custom
         // sites use the generic expansion crawler.
@@ -147,7 +148,12 @@ object NetworkCatalog {
         // official page link in the app when the provider exposes no episode API.
         val selectableEpisodes = ensureSelectableEpisodes(provider, video, episodes)
         val groups = if (selectableEpisodes.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("剧集", selectableEpisodes))
-        return NetworkDetail(enrichedVideo, pageDetail?.description.orEmpty().ifBlank { video.description }, groups)
+        return NetworkDetail(
+            enrichedVideo,
+            pageDetail?.description.orEmpty().ifBlank { video.description },
+            groups,
+            accessRestriction = episodeLookup.accessRestriction
+        )
     }
 
     fun isGroupedEpisodeLabel(title: String): Boolean = Regex(

@@ -8,6 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun youkuSearchUsesTheV0521PublicApiRequestShape() {
+        assertEquals(
+            "https://search.youku.com/api/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9",
+            NetworkSiteSearchAdapters.youkuSearchApiUrl("少年包青天")
+        )
+    }
+
     @Test fun searchQueryExtractionRemovesYoukuRoutePrefixBeforeDecoding() {
         assertEquals("我是歌手", NetworkCatalog.extractSearchQuery("https://so.youku.com/search_video/q_%E6%88%91%E6%98%AF%E6%AD%8C%E6%89%8B"))
         assertEquals("中国好声音", NetworkCatalog.extractSearchQuery("https://so.youku.com/search_video/q_%E4%B8%AD%E5%9B%BD%E5%A5%BD%E5%A3%B0%E9%9F%B3"))
@@ -22,6 +29,25 @@ class NetworkCatalogTest {
         val promotional = Jsoup.parse("<footer>开通VIP享受更多服务</footer>")
         assertTrue(NetworkAccessMetadata.restriction(membership).contains("会员权限"))
         assertEquals("", NetworkAccessMetadata.restriction(promotional))
+    }
+
+    @Test fun expiredYoukuCopyrightMetadataIsReportedAsAnAccessRestriction() {
+        val page = Jsoup.parse(
+            "<script>window.__INITIAL_DATA__={\"copyright_status\":\"expired\"}</script>",
+            "https://v.youku.com/v_show/id_test.html"
+        )
+        assertTrue(NetworkAccessMetadata.restriction(page).contains("版权授权已失效"))
+    }
+
+    @Test fun providerVerificationPageIsReportedWithoutSubmittingTheChallenge() {
+        val page = Jsoup.parse(
+            "<html><head><title>验证页面/Verification Page</title></head><body><div class='cf-browser-verification'>请点击下面按钮以继续访问</div></body></html>"
+        )
+
+        val restriction = NetworkAccessMetadata.restriction(page)
+
+        assertTrue(restriction.contains("访问验证"))
+        assertTrue(restriction.contains("不会自动提交或绕过"))
     }
 
     @Test fun explicitProviderPlaybackRestrictionIsReported() {
@@ -80,11 +106,13 @@ class NetworkCatalogTest {
         assertTrue(results.single().url.startsWith("https://v.youku.com/"))
     }
 
-    @Test fun youkuSearchRejectsGenericNavigationCardsThatDoNotMatchTheQuery() {
-        val unrelated = NetworkVideo("youku:category", "电视剧", "https://www.youku.com/show_page/id_category.html", siteId = "youku")
-        val matching = NetworkVideo("youku:show", "少年包青天", "https://www.youku.com/show_page/id_show.html", siteId = "youku")
-        assertFalse(NetworkSiteSearchAdapters.matchesSearchPhrase(unrelated, "少年包青天"))
-        assertTrue(NetworkSiteSearchAdapters.matchesSearchPhrase(matching, "少年包青天"))
+    @Test fun nativeSearchKeepsProviderResultsWithoutFilteringShortenedDisplayTitles() {
+        val result = NetworkVideo("youku:show", "包青天", "https://www.youku.com/show_page/id_show.html", siteId = "youku")
+        val unrelatedProvider = NetworkVideo("tencent:show", "少年包青天", "https://v.qq.com/x/cover/id.html", siteId = "tencent")
+
+        val selected = NetworkSiteSearchAdapters.selectProviderSearchResults("youku", listOf(result, unrelatedProvider))
+
+        assertEquals(listOf(result), selected)
     }
 
     @Test fun groupedBilibiliEpisodeLabelsAreNotExposedAsSingleEpisodeLinks() {

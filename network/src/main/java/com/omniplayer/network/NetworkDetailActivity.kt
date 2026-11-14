@@ -92,6 +92,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     detail = result.getOrNull()
                     message = when {
                         result.isFailure -> "\u65e0\u6cd5\u8bfb\u53d6\u8be5\u7ad9\u70b9\u7684\u516c\u5f00\u8be6\u60c5\u3002"
+                        detail?.accessRestriction?.isNotBlank() == true -> detail!!.accessRestriction
                         detail?.episodes.isNullOrEmpty() -> "\u8be5\u9875\u9762\u6ca1\u6709\u63d0\u53d6\u5230\u53ef\u9009\u7684\u6b63\u7247\u6216\u5267\u96c6\u3002"
                         else -> ""
                     }

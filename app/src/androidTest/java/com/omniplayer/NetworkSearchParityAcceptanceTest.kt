@@ -93,6 +93,7 @@ class NetworkSearchParityAcceptanceTest {
                     )
                     var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val incompleteSeries = mutableListOf<String>()
+                    val accessRestrictedCandidates = mutableSetOf<String>()
                     // Keep each live provider/query run bounded even when search
                     // returns many matching seasons. Two candidates are enough to
                     // select the best complete series without crawling the full page.
@@ -100,6 +101,11 @@ class NetworkSearchParityAcceptanceTest {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
+                        if (detail.accessRestriction.isNotBlank()) {
+                            accessRestrictedCandidates += candidate.id
+                            android.util.Log.i("NetworkAccessRestriction", "${site.id}|$query|${candidate.title}|${detail.accessRestriction}")
+                            continue
+                        }
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
                             NetworkCatalog.isOfficialSitePage(site, it.pageUrl)
@@ -127,6 +133,11 @@ class NetworkSearchParityAcceptanceTest {
                         pair.first.episodeCount == 0 && incompleteSeries.isNotEmpty()
                     }
                     if (match == null) {
+                        val checkedCandidates = candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)
+                        if (checkedCandidates.isNotEmpty() && checkedCandidates.all { it.id in accessRestrictedCandidates }) {
+                            completed++
+                            return@forEach
+                        }
                         // Still exercise the provider's actual series playback when
                         // its list is incomplete, but never substitute an unrelated
                         // one-off clip that merely mentions the search phrase.
