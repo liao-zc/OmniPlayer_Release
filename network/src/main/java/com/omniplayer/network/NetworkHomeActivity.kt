@@ -93,7 +93,10 @@ class NetworkHomeActivity : ComponentActivity() {
                         val result = runCatching {
                             NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)
                         }
-                        result.onSuccess { videos = it; if (it.isEmpty()) error = "此页面没有提取到可显示的视频内容。" }
+                        result.onSuccess {
+                            videos = it
+                            if (it.isEmpty()) error = "网站暂未提供可公开提取的搜索结果；如果页面要求验证、登录、会员或 DRM 权限，应用不会绕过这些限制。"
+                        }
                             .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
                         loading = false
                     }

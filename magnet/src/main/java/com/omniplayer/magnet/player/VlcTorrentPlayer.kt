@@ -27,11 +27,9 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
     private val mediaUri = stream?.uri ?: Uri.fromFile(StoredVideos.verifiedLocalFile(task, file) ?: java.io.File(task.folder, file.path))
     private val subtitleStreams = mutableListOf<TorrentHttpStream>()
-    private val networkCachingMs = when {
-        stream == null -> 300
-        MediaFormats.extension(file.path) in setOf("avi", "divx") -> 8_000
-        else -> 1_500
-    }
+    // The source already waits for a verified torrent piece. Long VLC network
+    // caching thresholds therefore delay startup without adding data integrity.
+    private val networkCachingMs = 250
     private val library = LibVLC(context.applicationContext, arrayListOf(
         "--network-caching=$networkCachingMs", "--file-caching=300", "--no-video-title-show", "--drop-late-frames"
     ).apply {

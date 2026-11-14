@@ -18,7 +18,9 @@ import org.json.JSONObject
 class TorrentHttpStream(private val task: TorrentTask, private val target: TaskFile) : AutoCloseable {
     private val token = UUID.randomUUID().toString()
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-    private val workers = Executors.newFixedThreadPool(4)
+    // Demuxers may request multiple index ranges before asking for playback bytes.
+    // Keep enough independent readers so those waits cannot occupy every worker.
+    private val workers = Executors.newFixedThreadPool(8)
     private val clients = ConcurrentHashMap<Socket, TorrentFileDataSource>()
     @Volatile private var closed = false
     @Volatile private var requests = 0

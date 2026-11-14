@@ -583,7 +583,9 @@ class PlayerActivity : ComponentActivity() {
         val media: Player = if (realMedia) VlcTorrentPlayer(this, task, file, verifiedLocalFile, forceSoftware) else ExoPlayer.Builder(this)
             .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 3_000).build())
+            // TorrentFileDataSource only returns verified pieces, so permit playback
+            // as soon as the extractor has enough bytes to produce its first sample.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 30_000, 0, 0).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 if (verifiedLocalFile) DefaultDataSource.Factory(this)
                 else DataSource.Factory { TorrentFileDataSource(

@@ -19,11 +19,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URI
-import java.net.URLDecoder
 import kotlin.coroutines.resume
 
-/** Renders Mango's public search page off-screen, then returns only its native search-card fields. */
-internal class NetworkMangoSearchRenderer(private val activity: Activity) {
+/** Renders an official public search page off-screen when its native search adapter has no results. */
+internal class NetworkOfficialSearchRenderer(
+    private val activity: Activity,
+    private val site: NetworkSite
+) {
     suspend fun search(pageUrl: String): List<NetworkVideo> = withContext(Dispatchers.Main.immediate) {
         suspendCancellableCoroutine { continuation ->
             val container = activity.findViewById<ViewGroup>(android.R.id.content)
@@ -74,13 +76,12 @@ internal class NetworkMangoSearchRenderer(private val activity: Activity) {
                         val encoded = JSONTokener(raw).nextValue() as? String ?: "[]"
                         JSONArray(encoded)
                     }.getOrDefault(JSONArray())
-                    val query = runCatching {
-                        val raw = URI(pageUrl).rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("k=") || it.startsWith("q=") }
-                            ?.substringAfter('=') ?: ""
-                        URLDecoder.decode(raw, Charsets.UTF_8.name()).filterNot(Char::isWhitespace)
-                    }.getOrDefault("")
+                    val query = NetworkCatalog.extractSearchQuery(pageUrl).filterNot(Char::isWhitespace)
                     val videos = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
-                        .filter { query.isBlank() || it.title.filterNot(Char::isWhitespace).contains(query, ignoreCase = true) }
+                        .filter { video ->
+                            video.siteId == site.id && NetworkCatalog.isOfficialSitePage(site, video.url) &&
+                                (query.isBlank() || video.title.filterNot(Char::isWhitespace).contains(query, ignoreCase = true))
+                        }
                     if (videos.isNotEmpty()) {
                         cleanup(videos)
                     } else if (android.os.SystemClock.uptimeMillis() >= deadline) cleanup(emptyList())
@@ -88,7 +89,8 @@ internal class NetworkMangoSearchRenderer(private val activity: Activity) {
                 }
             }
             webView.webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean = true
+                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean =
+                    request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false
                 override fun onPageFinished(view: WebView?, url: String?) {
                     deadline = android.os.SystemClock.uptimeMillis() + 12_000
                     handler.post(poll)
@@ -130,6 +132,7 @@ internal class NetworkMangoSearchRenderer(private val activity: Activity) {
 object NetworkSearchAcceptance {
     suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> {
         val extracted = withContext(Dispatchers.IO) { NetworkCatalog.fetch(site, pageUrl) }
-        return if (extracted.isEmpty() && site.id == "mango") NetworkMangoSearchRenderer(activity).search(pageUrl) else extracted
+        if (extracted.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) return extracted
+        return NetworkOfficialSearchRenderer(activity, site).search(pageUrl)
     }
 }
