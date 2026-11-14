@@ -18,7 +18,6 @@ internal fun networkMediaMimeType(url: String): String? {
 
 sealed interface ResolvedMedia {
     data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
-    data class WebPage(val url: String) : ResolvedMedia
     data class Restricted(val reason: String) : ResolvedMedia
 }
 
@@ -27,28 +26,39 @@ object NetworkMediaResolver {
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
-    suspend fun resolve(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia? =
+    suspend fun resolve(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia =
         withContext(Dispatchers.IO) {
-            if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)) {
-                return@withContext null
+            val resolution = if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)) {
+                EpisodeMediaResolution(accessRestriction = "该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+            } else {
+                runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
+                    .getOrDefault(EpisodeMediaResolution())
             }
-
-            val resolution = runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
-                .getOrDefault(EpisodeMediaResolution())
-            if (resolution.accessRestriction.isNotBlank()) {
-                return@withContext ResolvedMedia.Restricted(resolution.accessRestriction)
-            }
-            val mediaUrl = resolution.mediaUrl
-            if (NetworkCatalog.isPublicDirectMedia(mediaUrl)) {
-                return@withContext ResolvedMedia.Direct(
-                    url = mediaUrl,
-                    headers = mapOf("User-Agent" to USER_AGENT, "Referer" to episode.pageUrl)
-                )
-            }
-
-            episode.pageUrl.takeIf { isSelectedProviderPage(site, it) }
-                ?.let(ResolvedMedia::WebPage)
+            classifyResolution(site, episode, resolution)
         }
+
+    internal fun classifyResolution(
+        site: NetworkSite,
+        episode: NetworkEpisode,
+        resolution: EpisodeMediaResolution
+    ): ResolvedMedia {
+        if (resolution.accessRestriction.isNotBlank()) {
+            return ResolvedMedia.Restricted(resolution.accessRestriction)
+        }
+        if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl)) {
+            return ResolvedMedia.Direct(
+                url = resolution.mediaUrl,
+                headers = mapOf("User-Agent" to USER_AGENT, "Referer" to episode.pageUrl)
+            )
+        }
+
+        val reason = if (isSelectedProviderPage(site, episode.pageUrl)) {
+            "该站点未公开提供可直接播放的媒体地址；登录、会员或 DRM 内容不会被绕过。"
+        } else {
+            "未能从所选剧集解析出公开媒体地址，无法在内置播放器中播放。"
+        }
+        return ResolvedMedia.Restricted(reason)
+    }
 
     internal fun isSelectedProviderPage(site: NetworkSite, pageUrl: String): Boolean = runCatching {
         val page = URI(pageUrl)

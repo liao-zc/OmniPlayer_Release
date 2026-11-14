@@ -332,9 +332,11 @@ object NetworkCatalog {
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
-        if (isRestricted("", document.location())) return EpisodeMediaResolution()
         NetworkAccessMetadata.restriction(document).takeIf(String::isNotBlank)?.let {
             return EpisodeMediaResolution(accessRestriction = it)
+        }
+        if (isRestricted("", document.location())) {
+            return EpisodeMediaResolution(accessRestriction = "所选剧集页面要求登录或跳转到受限页面，无法作为公开媒体播放。")
         }
         val embedded = extractPublicMedia(site, document)
         if (embedded.isNotBlank()) {

@@ -141,10 +141,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
-                var vipPrompt by remember { mutableStateOf(false) }
-                var vipPromptIsVip by remember { mutableStateOf(false) }
                 var playbackGateMessage by remember { mutableStateOf("") }
-                var switchError by remember { mutableStateOf("") }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 DisposableEffect(player) {
                     val listener = object : Player.Listener {
@@ -153,8 +150,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                             if (restriction.isNotBlank()) {
                                 playbackRestrictionReason = restriction
                                 playbackGateMessage = restriction
-                                vipPromptIsVip = restriction.contains("会员")
-                                vipPrompt = true
                             }
                         }
                     }
@@ -166,7 +161,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     if (episode.id == currentEpisodeId || episodeSwitching) return
                     playerScope.launch {
                         episodeSwitching = true
-                        switchError = ""
+                        playbackGateMessage = ""
                         try {
                             val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
                                 ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
@@ -177,28 +172,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 }.getOrNull()
                             }
-                            val pageUrl = (resolved as? ResolvedMedia.WebPage)?.url ?: episode.pageUrl
                             val requiresMembership = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
-                            val canOpenOfficialPage = selectedSite != null &&
-                                NetworkMediaResolver.isSelectedProviderPage(selectedSite, pageUrl)
                             if (resolved is ResolvedMedia.Restricted) {
-                                switchError = resolved.reason
+                                playbackGateMessage = resolved.reason
                             } else if (requiresMembership) {
-                                vipPromptIsVip = true
-                                vipPrompt = true
-                            } else if ((resolved is ResolvedMedia.WebPage || resolved == null) && canOpenOfficialPage) {
-                                startActivity(android.content.Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, pageUrl)
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
-                                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                                playbackGateMessage = "该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。"
                             } else if (resolved == null) {
-                                vipPromptIsVip = false
-                                vipPrompt = true
+                                playbackGateMessage = "未解析到可公开播放的媒体地址。"
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
                                 val episodeTitle = "$title - ${episode.title}"
@@ -213,6 +193,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))
                                 player.prepare()
                                 player.playWhenReady = true
+                                playbackGateMessage = ""
                                 currentEpisodeId = episode.id
                                 currentTitle = episodeTitle
                                 activeMediaUrl = media
@@ -224,7 +205,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
                             }
                         } catch (error: Exception) {
-                            switchError = error.localizedMessage ?: "切换剧集失败，请重试"
+                            playbackGateMessage = error.localizedMessage ?: "切换剧集失败，请重试"
                         } finally {
                             episodeSwitching = false
                         }
@@ -324,6 +305,19 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 )
                             }
+                            if (playbackGateMessage.isNotBlank()) {
+                                Surface(
+                                    modifier = Modifier.align(Alignment.Center).padding(18.dp),
+                                    color = Color(0xE61B1B1B),
+                                    shape = MaterialTheme.shapes.medium
+                                ) {
+                                    Text(
+                                        playbackGateMessage,
+                                        Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                        color = Color.White
+                                    )
+                                }
+                            }
                         }
                         if (!fullScreen) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -409,23 +403,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                         }
                     } },
                     confirmButton = { TextButton(onClick = { episodeListDialog = false }) { Text("关闭") } }
-                )
-                if (vipPrompt) AlertDialog(
-                    onDismissRequest = { vipPrompt = false },
-                    title = { Text(if (vipPromptIsVip) "需要会员" else "暂时无法内置播放") },
-                    text = {
-                        Text(playbackGateMessage.ifBlank {
-                            if (vipPromptIsVip) "该剧集需要视频网站会员权限，当前不能通过内置播放器播放。"
-                            else "站点未公开提供可供内置播放器使用的媒体地址，暂时无法播放。"
-                        })
-                    },
-                    confirmButton = { TextButton(onClick = { vipPrompt = false }) { Text("知道了") } }
-                )
-                if (switchError.isNotBlank()) AlertDialog(
-                    onDismissRequest = { switchError = "" },
-                    title = { Text("切换剧集失败") },
-                    text = { Text(switchError) },
-                    confirmButton = { TextButton(onClick = { switchError = "" }) { Text("知道了") } }
                 )
                 tick.hashCode()
             }

@@ -192,31 +192,8 @@ class NetworkDetailActivity : ComponentActivity() {
                 NetworkMediaResolver.resolve(siteForIntent(), episode)
             }
             if (token != resolveToken) return
-            if (resolved == null) {
-                onMessage("\u7ad9\u70b9\u672a\u516c\u5f00\u63d0\u4f9b\u53ef\u4f9b\u5185\u7f6e\u64ad\u653e\u5668\u4f7f\u7528\u7684\u5a92\u4f53\u5730\u5740\uff0c\u6682\u65f6\u65e0\u6cd5\u64ad\u653e\u3002")
-                return
-            }
             if (resolved is ResolvedMedia.Restricted) {
                 onMessage(resolved.reason)
-                return
-            }
-            if (resolved is ResolvedMedia.WebPage) {
-                if (download) {
-                    onMessage("\u5f53\u524d\u7ad9\u70b9\u53ea\u80fd\u901a\u8fc7\u5b98\u65b9\u5267\u96c6\u9875\u5728\u7ebf\u64ad\u653e\uff0c\u6682\u4e0d\u80fd\u4e0b\u8f7d\u3002")
-                    return
-                }
-                val site = siteForIntent()
-                val title = "${intent.getStringExtra(EXTRA_TITLE).orEmpty()} - ${episode.title}"
-                startActivity(Intent(this@NetworkDetailActivity, NetworkWebPlayerActivity::class.java)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.url)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, title)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, resolved.url)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
-                onMessage("正在打开所选视频网站的剧集页；检测到公开媒体后会切换到内置播放器，登录、会员或 DRM 限制仍由网站控制。")
                 return
             }
             val mediaUrl = (resolved as ResolvedMedia.Direct).url
