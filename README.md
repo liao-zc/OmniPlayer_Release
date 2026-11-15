@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.34</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.35</title></head>
 <body>
-<h1>OmniPlayer 0.5.34</h1>
+<h1>OmniPlayer 0.5.35</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -21,7 +21,7 @@
 <ul>
 <li>搜索优酷、爱奇艺、腾讯视频、芒果 TV 和 bilibili 的公开视频内容。</li>
 <li>查看站点详情和逐集列表；每集保留所属站点、剧目和集数身份。</li>
-<li>原生搜索没有结果时读取所选站点的公开搜索网页；将可公开播放的媒体交给内置播放器，无法解析时在应用内说明原因，不跳转网站播放页。</li>
+<li>原生搜索没有结果时读取所选站点的公开搜索网页；播放时先探测所选官方集数页的公开媒体，确认未触发登录或会员限制后再轮换解析源；公开媒体交给内置播放器，无法解析时在应用内说明原因，不跳转网站播放页。</li>
 <li>网播下载在后台继续运行，应用再次打开时自动恢复未完成任务；已完成且删除的下载可在回收站恢复或清空。</li>
 <li>网播设置包含网站管理、下载位置、脚本配置和解析源设置。</li>
 <li>VIP、登录或 DRM 限制内容按站点权限提示，不绕过访问限制。</li>

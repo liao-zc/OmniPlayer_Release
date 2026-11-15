@@ -19,6 +19,7 @@ import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
 import android.widget.TextView
+import java.util.concurrent.ConcurrentLinkedQueue
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
@@ -29,17 +30,28 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
+    private var fallbackStarted = false
+    private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
     private lateinit var diagnostic: TextView
     @Volatile internal var accessRestrictionReason: String = ""
         private set
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val fallbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val fallbackPageUrls by lazy { intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty() }
+    private val providerEpisodeUrl by lazy { intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty() }
+    private val providerSite by lazy {
+        val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
+        NetworkSites.load(this).firstOrNull { it.id == siteId }
+            ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+    }
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+            webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
     }
@@ -47,12 +59,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+        val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
+        val initialUrl = officialEntryUrl.takeIf { candidate ->
+            candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
+        } ?: fallbackEntryUrl
+        if (!initialUrl.startsWith("http://", true) && !initialUrl.startsWith("https://", true)) {
             finish()
             return
         }
-        activePageUrl = url
+        activePageUrl = initialUrl
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -60,6 +76,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val userAgent = if (scriptSource.desktopUserAgent) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         webView = WebView(this).apply {
+            // Render the selected provider page offscreen and expose only the
+            // native player after a public media URL has been discovered.
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -75,15 +97,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             addJavascriptInterface(MediaCandidateBridge(), "OmniMediaResolver")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
-                    // Do not promote the first media-shaped request: provider pages can
-                    // load trailers and ad streams beside the selected episode. The
-                    // page script hands off only after finding its visible video element.
+                    val target = request?.url?.toString().orEmpty()
+                    if (NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
+                        requestedMediaCandidates.add(target)
+                    }
                     return super.shouldInterceptRequest(view, request)
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
-                    if (request.isForMainFrame && sameProviderHost(target, url)) activePageUrl = target
+                    if (request.isForMainFrame && isOfficialProviderPage(target)) activePageUrl = target
                     if (NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
@@ -98,9 +121,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 ) {
                     super.onReceivedHttpError(view, request, errorResponse)
                     val target = request?.url?.toString().orEmpty()
-                    val selectedPage = intent.getStringExtra(EXTRA_URL).orEmpty()
                     val statusCode = errorResponse?.statusCode ?: return
-                    if (resolvedMediaUrl == null && request?.isForMainFrame == true && sameProviderHost(target, selectedPage)) {
+                    if (resolvedMediaUrl == null && request?.isForMainFrame == true && isOfficialProviderPage(target)) {
                         NetworkAccessMetadata.restrictionForHttpStatus(statusCode)
                             .takeIf(String::isNotBlank)?.let(::reportAccessRestriction)
                     }
@@ -114,18 +136,31 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     super.onReceivedError(view, request, error)
                     if (resolvedMediaUrl == null && request?.isForMainFrame == true && !isFinishing) {
                         val code = error?.errorCode ?: 0
+                        val failedUrl = request.url.toString()
                         val message = "视频网站页面加载失败（$code），无法获取公开播放地址"
                         if (::status.isInitialized) status.text = message
                         showDiagnostic(message)
+                        if (accessRestrictionReason.isBlank()) {
+                            if (isOfficialProviderPage(failedUrl)) {
+                                startFallbackPages()
+                            } else if (failedUrl in fallbackPageUrls) {
+                                scheduleNextFallbackPage(failedUrl, FAILED_PARSER_RETRY_MS)
+                            }
+                        }
                     }
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    url?.takeIf { sameProviderHost(it, intent.getStringExtra(EXTRA_URL).orEmpty()) }?.let { activePageUrl = it }
+                    url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+                    if (url in fallbackPageUrls) {
+                        view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                        scheduleNextFallbackPage(url.orEmpty())
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -145,6 +180,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     status.text = "正在启动所选剧集并提取公开播放地址"
                     this@NetworkWebPlayerActivity.webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     this@NetworkWebPlayerActivity.webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                 }
 
                 override fun onHideCustomView() = Unit
@@ -170,6 +206,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             setOnClickListener {
                 webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                 text = "正在启动所选剧集"
             }
         }
@@ -199,14 +236,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             }
         )
         setContentView(root)
-        val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
-        if (referer.isBlank()) webView.loadUrl(url) else webView.loadUrl(url, mapOf("Referer" to referer))
+        webView.loadUrl(initialUrl)
         scanHandler.post(scanRunnable)
         lifecycleScope.launch {
             // Give the selected provider page time to expose a public media element
             // before invoking the optional script-assisted episode discovery path.
             kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
             if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return@launch
+            if (fallbackPageUrls.isNotEmpty()) {
+                startFallbackPages()
+                return@launch
+            }
             showDiagnostic("尚未发现公开媒体地址，正在启用辅助解析；登录、会员或 DRM 内容仍受网站限制")
             val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
             if (code != null) {
@@ -224,6 +264,32 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         })
     }
 
+    private fun startFallbackPages() {
+        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        val firstUrl = fallbackPageUrls.firstOrNull() ?: return
+        fallbackStarted = true
+        fallbackHandler.removeCallbacksAndMessages(null)
+        requestedMediaCandidates.clear()
+        activePageUrl = firstUrl
+        showDiagnostic("官方页面未发现可公开播放的媒体，正在尝试已启用的辅助解析源")
+        val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        webView.loadUrl(firstUrl, mapOf("Referer" to providerReferer))
+    }
+
+    private fun scheduleNextFallbackPage(currentUrl: String, delayMs: Long = PARSER_PAGE_TIMEOUT_MS) {
+        fallbackHandler.removeCallbacksAndMessages(null)
+        val currentIndex = fallbackPageUrls.indexOf(currentUrl)
+        if (currentIndex < 0 || currentIndex >= fallbackPageUrls.lastIndex) return
+        fallbackHandler.postDelayed({
+            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+            val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
+            requestedMediaCandidates.clear()
+            activePageUrl = nextUrl
+            showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
+            webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
+        }, delayMs)
+    }
+
     private fun showDiagnostic(message: String) {
         if (!::diagnostic.isInitialized) return
         diagnostic.text = message
@@ -236,9 +302,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun reportAccessRestriction(reason: String) {
         accessRestrictionReason = reason
+        fallbackHandler.removeCallbacksAndMessages(null)
         if (::status.isInitialized) status.text = reason
         Log.i(TAG, "access-restricted")
         showDiagnostic(reason)
+    }
+
+    private fun isOfficialProviderPage(pageUrl: String): Boolean {
+        val site = providerSite ?: return sameProviderHost(pageUrl, providerEpisodeUrl)
+        return NetworkCatalog.isOfficialSitePage(site, pageUrl)
     }
 
     private fun sameProviderHost(pageUrl: String, selectedEpisodeUrl: String): Boolean = runCatching {
@@ -255,7 +327,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             val resources = payload.optJSONArray("resources") ?: return
             val urls = NetworkMediaCandidates.select(
                 payload.optString("activeVideo").takeIf(String::isNotBlank),
-                (0 until resources.length()).map { resources.optString(it) }
+                (0 until resources.length()).map { resources.optString(it) } + requestedMediaCandidates.toList()
             )
             if (urls.isEmpty()) return
             Log.i(TAG, "media-scan candidates=${urls.size} active=${payload.optString("activeVideo").isNotBlank()}")
@@ -265,7 +337,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onAccessRestricted(reason: String) {
             runOnUiThread {
-                if (resolvedMediaUrl == null && !isFinishing) {
+                if (resolvedMediaUrl == null && !isFinishing && isOfficialProviderPage(activePageUrl)) {
                     reportAccessRestriction(reason.take(240))
                 }
             }
@@ -275,10 +347,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun openNativePlayer(mediaUrl: String) {
         if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
+        fallbackHandler.removeCallbacksAndMessages(null)
         logPlaybackRoute("native-player-start", mediaUrl)
         scanHandler.removeCallbacks(scanRunnable)
         status.text = "已提取播放地址，正在打开内置播放器"
-        val pageUrl = webView.url.orEmpty().ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val referer = officialEpisodePageUrl.takeIf(::isOfficialProviderPage)
+            ?: webView.url.orEmpty().ifBlank { officialEpisodePageUrl }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
         val poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
@@ -292,11 +367,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteName)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
             .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
-            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, pageUrl)
+            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, referer)
             .putExtra(
                 NetworkPlayerActivity.EXTRA_COOKIE,
                 CookieManager.getInstance().getCookie(mediaUrl)
-                    ?: CookieManager.getInstance().getCookie(pageUrl).orEmpty()
+                    ?: CookieManager.getInstance().getCookie(referer).orEmpty()
             )
             .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, webView.settings.userAgentString)
             .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
@@ -320,6 +395,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         scanHandler.removeCallbacksAndMessages(null)
+        fallbackHandler.removeCallbacksAndMessages(null)
         diagnosticHandler.removeCallbacksAndMessages(null)
         runtime?.release()
         runCatching {
@@ -334,6 +410,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     companion object {
         private const val TAG = "NetworkWebPlayer"
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
+        private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
+        private const val FAILED_PARSER_RETRY_MS = 1_000L
+        private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
         const val EXTRA_REFERER = "network-web-referer"
@@ -342,6 +421,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         const val EXTRA_POSTER = "network-web-poster"
         const val EXTRA_EPISODES = "network-web-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-web-current-episode-id"
+        const val EXTRA_FALLBACK_URLS = "network-web-fallback-urls"
+        const val EXTRA_PROVIDER_EPISODE_URL = "network-web-provider-episode-url"
         const val EXTRA_TEST_HOLD = "network-web-test-hold"
 
         private const val MOBILE_USER_AGENT =
@@ -406,7 +487,46 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             })();
         """
 
-        /** Starts only the selected page's native media element; provider access controls and browser autoplay policy remain in effect. */
+        /** Scan visible same-origin player frames while retaining the selected page's access gates. */
+        private const val FRAME_MEDIA_SCAN_SCRIPT = """
+            (function(){
+              try {
+                var docs=[document], seen=[];
+                for(var i=0;i<docs.length&&i<12;i++){
+                  var doc=docs[i];
+                  if(seen.indexOf(doc)>=0) continue;
+                  seen.push(doc);
+                  var frames=doc.querySelectorAll('iframe,frame');
+                  for(var f=0;f<frames.length&&docs.length<12;f++){
+                    try { if(frames[f].contentDocument) docs.push(frames[f].contentDocument); } catch(e) {}
+                  }
+                }
+                var active=null, bestScore=-1, urls=[];
+                docs.forEach(function(doc){
+                  var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
+                  if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u767b\u5f55\u540e\u89c2\u770b|\u9700\u8981\u767b\u5f55|\u4ed8\u8d39\u89c2\u770b|vip only|login required)/i.test(text)){
+                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u6388\u6743\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u5a92\u4f53');
+                    return;
+                  }
+                  doc.querySelectorAll('video').forEach(function(v){
+                    var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
+                    if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
+                    var playing=!v.paused&&v.currentTime>0;
+                    var score=(playing?1000000000:0)+(r.width*r.height);
+                    if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';}
+                  });
+                  doc.defaultView.performance.getEntriesByType('resource').forEach(function(entry){
+                    if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(entry.name)) urls.push(entry.name);
+                  });
+                });
+                if(active&&window.OmniMediaResolver){
+                  window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,activeVideo:active,resources:urls}));
+                }
+              } catch(e) {}
+            })();
+        """
+
+        /** Starts the selected page's player only after the page-level access checks pass. */
         private const val START_SELECTED_EPISODE_SCRIPT = """
             (function(){
               try {
@@ -443,7 +563,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   // A configured source can be handed to Media3 before the WebView
                   // starts its own decoder. This avoids a duplicate web player and
                   // lets the native player surface auth/DRM restrictions directly.
-                  if(candidate.currentSrc || candidate.src) return;
+                  if(candidate.currentSrc || candidate.src){
+                    var configuredResult=candidate.play();
+                    if(configuredResult && typeof configuredResult.catch==='function') configuredResult.catch(function(){});
+                    return;
+                  }
                   if(!candidate.paused && candidate.videoWidth>0 && candidate.videoHeight>0) return;
                   var result=candidate.play();
                   if(result && typeof result.catch==='function') result.catch(function(){});

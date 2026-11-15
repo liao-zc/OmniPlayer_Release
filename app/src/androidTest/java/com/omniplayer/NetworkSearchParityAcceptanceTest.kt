@@ -8,6 +8,8 @@ import com.omniplayer.network.NetworkCatalog
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkMediaResolver
 import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkParseSources
+import com.omniplayer.network.NetworkWebPlayerActivity
 import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkSites
 import com.omniplayer.network.ResolvedMedia
@@ -167,8 +169,12 @@ class NetworkSearchParityAcceptanceTest {
             completeEpisodeLists.forEach { (site, show, detail) ->
                 val episode = detail.episodes.firstOrNull { !it.vipRequired }
                 if (episode == null) {
-                    val allExplicitlyVip = detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }
-                    if (!allExplicitlyVip) playbackFailures += "${site.name} / ${show.title}: no public non-VIP episode to verify"
+                    val restriction = if (detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }) {
+                        "all listed episodes require membership"
+                    } else {
+                        "no public non-VIP episode to verify"
+                    }
+                    playbackFailures += "${site.name} / ${show.title}: $restriction"
                 } else {
                     runCatching { assertBuiltInPlayback(instrumentation, context, site, show, episode) }
                         .onFailure { playbackFailures += "${site.name} / ${show.title} / ${episode.title}: ${it.message.orEmpty()}" }
@@ -186,6 +192,7 @@ class NetworkSearchParityAcceptanceTest {
 
     private companion object {
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
+        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 90_000L
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =
@@ -203,17 +210,17 @@ class NetworkSearchParityAcceptanceTest {
         episode: NetworkEpisode
     ) {
         val resolved = kotlinx.coroutines.runBlocking {
-            NetworkMediaResolver.resolve(site, episode)
+            NetworkMediaResolver.resolve(context, site, episode, show.title)
         }
         if (resolved is ResolvedMedia.Restricted) {
-            assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", resolved.reason.isNotBlank())
-            return
+            throw AssertionError("${site.name} / ${episode.title}: no public media URL was resolved; restriction=${resolved.reason}")
         }
         val firstFrame = AtomicBoolean(false)
         val playbackFailed = AtomicBoolean(false)
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
+        val observedResolver = java.util.concurrent.atomic.AtomicReference<NetworkWebPlayerActivity?>()
         val accessRestriction = java.util.concurrent.atomic.AtomicReference("")
         fun onMain(action: () -> Unit) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
@@ -245,7 +252,12 @@ class NetworkSearchParityAcceptanceTest {
             }
         }
         val lifecycle = ActivityLifecycleCallback { activity, stage ->
-            if (activity is NetworkPlayerActivity && stage == Stage.RESUMED) observePlayer(activity)
+            if (stage == Stage.RESUMED) {
+                when (activity) {
+                    is NetworkPlayerActivity -> observePlayer(activity)
+                    is NetworkWebPlayerActivity -> observedResolver.compareAndSet(null, activity)
+                }
+            }
         }
         ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(lifecycle)
         var scenario: ActivityScenario<out android.app.Activity>? = null
@@ -261,9 +273,27 @@ class NetworkSearchParityAcceptanceTest {
                         .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                         .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
                 )
-                is ResolvedMedia.Restricted -> error("The explicit provider restriction was handled before player launch")
+                is ResolvedMedia.Unavailable -> scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
+                    Intent(context, NetworkWebPlayerActivity::class.java)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, show.poster)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                        .putStringArrayListExtra(
+                            NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
+                            ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl))
+                        )
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
+                )
+                is ResolvedMedia.Restricted -> error("Provider restrictions fail the public playback acceptance")
             }
-            val deadline = System.currentTimeMillis() + 20_000
+            // Allow the full enabled parser rotation (up to seven pages) before
+            // treating an unresolved public episode as a playback failure.
+            val deadline = System.currentTimeMillis() + MAX_PUBLIC_RESOLUTION_WAIT_MS
             while (System.currentTimeMillis() < deadline && !playbackFailed.get() && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
                 if (observedPlayer.get() == null) {
@@ -280,10 +310,16 @@ class NetworkSearchParityAcceptanceTest {
                         position.set((field.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
                     }
                 }
+                observedResolver.get()?.let { activity ->
+                    onMain {
+                        val field = NetworkWebPlayerActivity::class.java.getDeclaredField("accessRestrictionReason").apply { isAccessible = true }
+                        val reason = field.get(activity) as? String ?: ""
+                        if (reason.isNotBlank()) accessRestriction.compareAndSet("", reason)
+                    }
+                }
             }
             if (accessRestriction.get().isNotBlank()) {
-                assertTrue("${site.name} / ${episode.title}: the provider restriction must be visible", accessRestriction.get().isNotBlank())
-                return
+                throw AssertionError("${site.name} / ${episode.title}: playback stopped at a provider restriction: ${accessRestriction.get()}")
             }
             observedPlayer.get()?.let { activity ->
                 onMain {
@@ -292,8 +328,7 @@ class NetworkSearchParityAcceptanceTest {
                 }
             }
             if (accessRestriction.get().isNotBlank()) {
-                assertTrue("${site.name} / ${episode.title}: the native player must report a visible provider access restriction", accessRestriction.get().isNotBlank())
-                return
+                throw AssertionError("${site.name} / ${episode.title}: the selected episode requires provider access: ${accessRestriction.get()}")
             }
             val playbackState = java.util.concurrent.atomic.AtomicReference("")
             observedPlayer.get()?.let { activity ->

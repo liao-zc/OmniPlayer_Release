@@ -190,16 +190,41 @@ class NetworkDetailActivity : ComponentActivity() {
         onMessage("")
         try {
             val resolved = withContext(Dispatchers.IO) {
-                NetworkMediaResolver.resolve(siteForIntent(), episode)
+                NetworkMediaResolver.resolve(this@NetworkDetailActivity, siteForIntent(), episode, intent.getStringExtra(EXTRA_TITLE).orEmpty())
             }
             if (token != resolveToken) return
             if (resolved is ResolvedMedia.Restricted) {
                 onMessage(resolved.reason)
                 return
             }
-            val mediaUrl = (resolved as ResolvedMedia.Direct).url
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             val title = if (episode.title == parentTitle) parentTitle else "$parentTitle - ${episode.title}"
+            if (resolved is ResolvedMedia.Unavailable) {
+                if (download) {
+                    onMessage("该站点尚未提供可下载的公开媒体地址。")
+                    return
+                }
+                val site = siteForIntent()
+                startActivity(
+                    Intent(this, NetworkWebPlayerActivity::class.java)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, title)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                        .putStringArrayListExtra(
+                            NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
+                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkDetailActivity, episode.pageUrl))
+                        )
+                )
+                return
+            }
+            val direct = resolved as ResolvedMedia.Direct
+            val mediaUrl = direct.url
             val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
             if (download) {
                 val mediaExtension = mediaUrl.substringBefore('?').substringAfterLast('.', "").lowercase()
@@ -217,7 +242,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteForIntent().name)
-                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, (resolved as ResolvedMedia.Direct).headers["Referer"] ?: episode.pageUrl)
+                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, direct.headers["Referer"] ?: episode.pageUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
                     .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))

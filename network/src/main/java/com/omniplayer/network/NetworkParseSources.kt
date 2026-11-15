@@ -68,6 +68,21 @@ object NetworkParseSources {
 
     fun enabled(context: Context): List<NetworkParseSource> = load(context).filter { it.enabled }
 
+    /** Enabled parser pages ordered with the user's selected source first. */
+    fun fallbackWebPages(context: Context, episodeUrl: String): List<String> {
+        val selectedId = selected(context)
+        return enabled(context)
+            .filter { it.kind == ParseKind.WEB_PAGE }
+            .sortedByDescending { it.id == selectedId }
+            .map { it.pageUrl(episodeUrl) }
+            .filter { address ->
+                runCatching {
+                    URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
+                }.getOrDefault(false)
+            }
+            .distinct()
+    }
+
     fun selected(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
         return enabled(context).firstOrNull { it.id == saved }?.id ?: enabled(context).firstOrNull()?.id.orEmpty()

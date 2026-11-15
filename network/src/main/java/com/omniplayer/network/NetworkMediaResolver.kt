@@ -1,5 +1,6 @@
 package com.omniplayer.network
 
+import android.content.Context
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkSite
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ internal fun networkMediaMimeType(url: String): String? {
 
 sealed interface ResolvedMedia {
     data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
+    data class Unavailable(val pageUrl: String, val reason: String) : ResolvedMedia
     data class Restricted(val reason: String) : ResolvedMedia
 }
 
@@ -27,15 +29,60 @@ object NetworkMediaResolver {
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
     suspend fun resolve(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia =
-        withContext(Dispatchers.IO) {
-            val resolution = if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)) {
-                EpisodeMediaResolution(accessRestriction = "该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
-            } else {
-                runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
-                    .getOrDefault(EpisodeMediaResolution())
+        withContext(Dispatchers.IO) { resolveOfficial(site, episode) }
+
+    /** Resolve site media first, then use an enabled cloud source for a unique public episode match. */
+    suspend fun resolve(
+        context: Context,
+        site: NetworkSite,
+        episode: NetworkEpisode,
+        seriesTitle: String
+    ): ResolvedMedia {
+        val official = resolve(site, episode)
+        if (official !is ResolvedMedia.Unavailable) return official
+
+        return withContext(Dispatchers.IO) {
+            val enabledSources = NetworkParseSources.enabled(context)
+            val targetEpisode = NetworkCloudLibrary.currentEpisodeNumber(episode.pageUrl, episode.title)
+            if (targetEpisode > 0 && enabledSources.any { it.kind == ParseKind.CLOUD }) {
+                val cloudEpisode = runCatching {
+                    NetworkCloudLibrary.findEpisode(seriesTitle, targetEpisode)
+                }.getOrNull()
+                if (cloudEpisode != null &&
+                    !NetworkCatalog.isVipRequired(cloudEpisode.name) &&
+                    NetworkCloudLibrary.currentEpisodeNumber(cloudEpisode.url, cloudEpisode.name) == targetEpisode &&
+                    NetworkCatalog.isPublicDirectMedia(cloudEpisode.url)
+                ) {
+                    return@withContext ResolvedMedia.Direct(
+                        cloudEpisode.url,
+                        NetworkCloudLibrary.mediaHeaders() + ("Referer" to episode.pageUrl)
+                    )
+                }
             }
-            classifyResolution(site, episode, resolution)
+
+            val fallbackPage = NetworkParseSources.fallbackWebPages(context, episode.pageUrl).firstOrNull()
+
+            fallbackPage?.let {
+                ResolvedMedia.Unavailable(
+                    pageUrl = it,
+                    reason = "正在从所选剧集页面提取公开媒体地址。"
+                )
+            } ?: official
         }
+    }
+
+    private fun isHttpUrl(value: String): Boolean = runCatching {
+        URI(value).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
+    }.getOrDefault(false)
+
+    private fun resolveOfficial(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia {
+        if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)) {
+            return ResolvedMedia.Restricted("该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+        }
+        val resolution = runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
+            .getOrDefault(EpisodeMediaResolution())
+        return classifyResolution(site, episode, resolution)
+    }
 
     internal fun classifyResolution(
         site: NetworkSite,
@@ -52,12 +99,13 @@ object NetworkMediaResolver {
             )
         }
 
-        val reason = if (isSelectedProviderPage(site, episode.pageUrl)) {
-            "该站点未公开提供可直接播放的媒体地址；登录、会员或 DRM 内容不会被绕过。"
-        } else {
-            "未能从所选剧集解析出公开媒体地址，无法在内置播放器中播放。"
+        if (isSelectedProviderPage(site, episode.pageUrl)) {
+            return ResolvedMedia.Unavailable(
+                pageUrl = episode.pageUrl,
+                reason = "正在通过所选站点页面探测该集的公开媒体地址。"
+            )
         }
-        return ResolvedMedia.Restricted(reason)
+        return ResolvedMedia.Restricted("未能从所选剧集解析出公开媒体地址，无法在内置播放器中播放。")
     }
 
     internal fun isSelectedProviderPage(site: NetworkSite, pageUrl: String): Boolean = runCatching {

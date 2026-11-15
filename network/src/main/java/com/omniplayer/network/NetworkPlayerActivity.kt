@@ -2,6 +2,7 @@ package com.omniplayer.network
 
 import com.omniplayer.network.model.*
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.content.pm.ActivityInfo
@@ -168,7 +169,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                             val resolved = selectedSite?.let {
                                 runCatching {
                                     withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        NetworkMediaResolver.resolve(it, episode)
+                                        NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
                                     }
                                 }.getOrNull()
                             }
@@ -179,6 +180,26 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 playbackGateMessage = "该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。"
                             } else if (resolved == null) {
                                 playbackGateMessage = "未解析到可公开播放的媒体地址。"
+                            } else if (resolved is ResolvedMedia.Unavailable) {
+                                playbackGateMessage = resolved.reason
+                                player.pause()
+                                startActivity(
+                                    Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, selectedSite.name)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                                        .putStringArrayListExtra(
+                                            NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
+                                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
+                                        )
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
+                                )
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
                                 val episodeTitle = "$title - ${episode.title}"

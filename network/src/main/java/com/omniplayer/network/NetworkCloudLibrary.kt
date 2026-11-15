@@ -30,9 +30,8 @@ object NetworkCloudLibrary {
         targetEpisode: Int,
         onChoice: (suspend (List<CloudChoice>) -> CloudChoice?)? = null
     ): CloudEpisode? = withContext(Dispatchers.IO) {
-        // The cloud index does not expose a trustworthy originating-site id.
-        // It therefore cannot satisfy the network-playback identity contract.
-        // Keep this resolver fail-closed instead of guessing a season/episode.
+        // Require an explicit episode number and a high-confidence title match.
+        // Ambiguous titles stay unresolved when no picker is available.
         if (targetEpisode <= 0) return@withContext null
         val primary = cleanTitle(title).ifBlank { title.trim() }
         if (primary.length < 2) return@withContext null

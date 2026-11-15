@@ -26,11 +26,19 @@ class NetworkMediaResolverTest {
         assertEquals("https://cdn.example/ep-1.m3u8?token=public", (result as ResolvedMedia.Direct).url)
     }
 
-    @Test fun unresolvedEpisodeNeverFallsBackToTheOfficialPage() {
+    @Test fun unresolvedOfficialEpisodeUsesTheBoundedPageProbeFallback() {
         val result = NetworkMediaResolver.classifyResolution(site, episode, EpisodeMediaResolution())
 
+        assertTrue(result is ResolvedMedia.Unavailable)
+        assertEquals(episode.pageUrl, (result as ResolvedMedia.Unavailable).pageUrl)
+    }
+
+    @Test fun unresolvedEpisodeFromAnotherProviderRemainsRestricted() {
+        val unrelated = episode.copy(pageUrl = "https://other.example/watch/ep-1")
+
+        val result = NetworkMediaResolver.classifyResolution(site, unrelated, EpisodeMediaResolution())
+
         assertTrue(result is ResolvedMedia.Restricted)
-        assertTrue((result as ResolvedMedia.Restricted).reason.contains("未公开提供"))
     }
 
     @Test fun providerAccessRestrictionRemainsVisible() {
