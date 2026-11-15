@@ -30,12 +30,12 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
@@ -349,10 +349,36 @@ fun PlayerControlsOverlay(
                 PlayerControlButton({ onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastForward, "快进", actionModifier)
                 if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
-                Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
-                    PlayerControlButton({ onUserInteraction?.invoke(); speedMenu = true }, Icons.Default.Speed, "倍速 ${"%.2f".format(speed)}×", Modifier.fillMaxSize())
+                Box(
+                    Modifier.weight(1f)
+                        .height(40.dp)
+                        .clickable(role = Role.Button) {
+                            onUserInteraction?.invoke()
+                            speedMenu = true
+                        }
+                        .semantics { contentDescription = "倍速 ${"%.2f".format(speed)}×" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        Text("${speed}×", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate -> DropdownMenuItem(text = { Text("${rate}×") }, onClick = { onUserInteraction?.invoke(); onSpeedSelected?.invoke(rate); speedMenu = false }) }
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate ->
+                            DropdownMenuItem(
+                                text = { Text("${rate}×") },
+                                onClick = {
+                                    onUserInteraction?.invoke()
+                                    onSpeedSelected?.invoke(rate)
+                                    speedMenu = false
+                                }
+                            )
+                        }
                     }
                 }
                 controlsContent?.invoke(this)

@@ -70,6 +70,9 @@ class NetworkPlaybackUiTest {
                 bounds.centerY()
             }
             assertTrue("All player actions share a single control row", centers.maxOrNull()!! - centers.minOrNull()!! <= 4)
+            assertNotNull("Current speed is shown as text beside a dropdown arrow", awaitNode(ui, "1.0×"))
+            clickNode(ui, "倍速 1.00×")
+            assertNotNull("Speed menu still offers playback rates", awaitNode(ui, "1.5×"))
         } finally {
             scenario.close()
         }
