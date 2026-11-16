@@ -192,10 +192,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                             } else if (resolved == null) {
                                 playbackGateMessage = "未解析到可公开播放的媒体地址。"
                             } else if (resolved is ResolvedMedia.Unavailable) {
-                                val selectedSource = NetworkParseSources.enabled(this@NetworkPlayerActivity).firstOrNull { it.id == NetworkParseSources.selected(this@NetworkPlayerActivity) }
-                                if (NetworkParseSources.hasExplicitSelection(this@NetworkPlayerActivity) && selectedSource?.kind == ParseKind.CLOUD) {
-                                    playbackGateMessage = "线路${NetworkParseSources.enabled(this@NetworkPlayerActivity).indexOf(selectedSource) + 1}未返回匹配的公开媒体，可改选其他线路。"
-                                } else {
                                 playbackGateMessage = resolved.reason
                                 player.pause()
                                 startActivity(
@@ -217,7 +213,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         )
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
                                 )
-                                }
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
                                 val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)

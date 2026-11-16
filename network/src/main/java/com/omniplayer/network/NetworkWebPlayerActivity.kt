@@ -32,8 +32,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
     private var scriptSourceName = "default"
-    @Volatile private var pagePlaybackActive = false
-    @Volatile private var lastPlaybackRequestAt = 0L
+    private val playbackActivityMonitor = NetworkPlaybackActivityMonitor()
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
     @Volatile internal var accessRestrictionReason: String = ""
@@ -120,7 +119,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
                     if (NetworkMediaCandidates.isPlaybackTraffic(target)) {
-                        lastPlaybackRequestAt = android.os.SystemClock.elapsedRealtime()
+                        playbackActivityMonitor.recordMediaRequest(android.os.SystemClock.elapsedRealtime())
                     }
                     if (NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
                         requestedMediaCandidates.add(target)
@@ -275,8 +274,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
         val firstUrl = fallbackPageUrls.firstOrNull() ?: return
         fallbackStarted = true
-        pagePlaybackActive = false
-        lastPlaybackRequestAt = 0L
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         activePageUrl = firstUrl
@@ -304,8 +301,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             if (holdRouteForPlayback(currentUrl)) return@postDelayed
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
             requestedMediaCandidates.clear()
-            pagePlaybackActive = false
-            lastPlaybackRequestAt = 0L
             activePageUrl = nextUrl
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
@@ -321,17 +316,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun isPlaybackActive(): Boolean {
-        if (pagePlaybackActive) return true
-        val recentMediaRequest = lastPlaybackRequestAt > 0L &&
-            android.os.SystemClock.elapsedRealtime() - lastPlaybackRequestAt <= MEDIA_REQUEST_RECENCY_MS
-        if (!recentMediaRequest) return false
-        // DOM playback state is unavailable for cross-origin parser frames. The
-        // system audio state still sees audible WebView playback in those frames.
-        // Require recent media traffic as well to ignore unrelated background audio.
-        return runCatching {
+        val systemAudioActive = runCatching {
             val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
             audioManager?.isMusicActive == true
         }.getOrDefault(false)
+        return playbackActivityMonitor.shouldHoldRoute(
+            systemAudioActive = systemAudioActive,
+            now = android.os.SystemClock.elapsedRealtime()
+        )
     }
 
     private fun showDiagnostic(message: String) {
@@ -367,8 +359,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val target = selectedPage ?: episodeUrl
         if (target.isBlank()) return
         fallbackStarted = selectedPage != null
-        pagePlaybackActive = false
-        lastPlaybackRequestAt = 0L
         resolvedMediaUrl = null
         activePageUrl = target
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
@@ -404,8 +394,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onPagePlaybackState(isPlaying: Boolean) {
             runOnUiThread {
-                if (resolvedMediaUrl != null || isFinishing || pagePlaybackActive == isPlaying) return@runOnUiThread
-                pagePlaybackActive = isPlaying
+                if (resolvedMediaUrl != null || isFinishing) return@runOnUiThread
+                val changed = playbackActivityMonitor.updatePagePlayback(
+                    isPlaying,
+                    android.os.SystemClock.elapsedRealtime()
+                )
+                if (!changed) return@runOnUiThread
                 if (isPlaying) {
                     fallbackHandler.removeCallbacksAndMessages(null)
                     val message = "解析页正在播放，继续尝试提取公开媒体地址"
@@ -514,7 +508,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
-        private const val MEDIA_REQUEST_RECENCY_MS = 90_000L
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"

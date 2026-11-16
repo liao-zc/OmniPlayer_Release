@@ -34,7 +34,7 @@ object NetworkMediaResolver {
     /**
      * Automatic playback probes official public media, then a matching cloud episode,
      * and finally hands the official episode page to the ordered parser fallback flow.
-     * A manual parser choice skips automatic routes and is honored by the Web player.
+     * A manual parser choice runs first; failed web parsing continues through enabled fallbacks.
      */
     suspend fun resolve(
         context: Context,

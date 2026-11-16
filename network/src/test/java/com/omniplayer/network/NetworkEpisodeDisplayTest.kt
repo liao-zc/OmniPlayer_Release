@@ -39,10 +39,27 @@ class NetworkEpisodeDisplayTest {
         )
     }
 
-    @Test fun explicitSourceModeUsesOnlyTheSelectedParser() {
+    @Test fun manuallySelectedParserRunsFirstThenFallsThroughToOtherEnabledParsers() {
         val urls = NetworkParseSources.fallbackWebPages(sources(), "two", true, "https://video.example/ep")
-        assertEquals(1, urls.size)
-        assertEquals("https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep", urls.single())
+        assertEquals(
+            listOf(
+                "https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep",
+                "https://one.example/?url=https%3A%2F%2Fvideo.example%2Fep"
+            ),
+            urls
+        )
+    }
+
+    @Test fun failedCloudSelectionFallsThroughToEveryEnabledWebParser() {
+        val urls = NetworkParseSources.fallbackWebPages(sources(), "cloud", true, "https://video.example/ep")
+
+        assertEquals(
+            listOf(
+                "https://one.example/?url=https%3A%2F%2Fvideo.example%2Fep",
+                "https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep"
+            ),
+            urls
+        )
     }
 
     @Test fun parserNamesAreNumberedByTheirOrderedPosition() {

@@ -40,9 +40,9 @@ assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("networ
 assert "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "fetchIqiyiEpisodes" in search_adapters and "episodeCollectionId" in catalog
-assert '"mango" to ProviderAdapter(::mango, ::fetchMangoEpisodes)' in search_adapters
-assert '"tencent" to ProviderAdapter(::tencent, ::fetchTencentEpisodes' in search_adapters
-assert '"bilibili" to ProviderAdapter(::bilibili, ::fetchBilibiliEpisodes' in search_adapters
+assert '"mango" to ProviderAdapter(::mango' in search_adapters and "fetchMangoEpisodes(video)" in search_adapters
+assert '"tencent" to ProviderAdapter(::tencent' in search_adapters and "fetchTencentEpisodes(video)" in search_adapters
+assert '"bilibili" to ProviderAdapter(::bilibili' in search_adapters and "fetchBilibiliEpisodes(video)" in search_adapters
 assert "fetchYoukuEpisodes" in search_adapters and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
 assert "parseYoukuEpisodeScript" in search_adapters and "parseYoukuEpisodeHydration" in search_adapters
 assert "resolveYoukuPublicMedia" in search_adapters and "parseYoukuUpsMedia" in search_adapters
@@ -65,7 +65,7 @@ assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
 assert "LazyRow(" in player and "items(episodes" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
-assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))" in player and "Text(if (vipPromptIsVip)" in player and "playbackGateMessage" in player
+assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))" in player and "requiresMembership = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)" in player and "playbackGateMessage" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
 assert "isOfficialSitePage" in catalog and "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in player
 assert "officialPlaybackFallbackStaysOnSelectedProviderHost" in tests
@@ -76,5 +76,6 @@ assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "missing official playback route" in acceptance and "built-in player did not render a video frame" in acceptance
+assert "the selected episode requires provider access" in acceptance
+assert "built-in player did not render a video frame" in acceptance and "built-in player position did not advance" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

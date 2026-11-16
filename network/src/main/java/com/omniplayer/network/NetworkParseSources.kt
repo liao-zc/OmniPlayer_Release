@@ -71,7 +71,7 @@ object NetworkParseSources {
     fun pageUrl(context: Context, id: String, episodeUrl: String): String? =
         enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
 
-    /** In automatic mode, preserve configured parser order; a manual choice restricts playback to that source. */
+    /** Try a manually chosen web parser first, then continue through the enabled fallbacks. */
     fun fallbackWebPages(context: Context, episodeUrl: String): List<String> = fallbackWebPages(
         enabled(context), selected(context), hasExplicitSelection(context), episodeUrl
     )
@@ -83,7 +83,8 @@ object NetworkParseSources {
         episodeUrl: String
     ): List<String> {
         val available = sources.filter { it.enabled && it.kind == ParseKind.WEB_PAGE }
-        val ordered = if (explicitSelection) available.filter { it.id == selectedId } else available
+        val selected = available.firstOrNull { explicitSelection && it.id == selectedId }
+        val ordered = if (selected == null) available else listOf(selected) + available.filterNot { it.id == selected.id }
         return ordered.map { it.pageUrl(episodeUrl) }
             .filter { address -> runCatching {
                 URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }

@@ -245,12 +245,6 @@ class NetworkDetailActivity : ComponentActivity() {
             }
             val title = NetworkEpisodeDisplay.title(seriesTitle, episode)
             if (resolved is ResolvedMedia.Unavailable) {
-                val selectedSources = NetworkParseSources.enabled(this@NetworkDetailActivity)
-                val selectedSource = selectedSources.firstOrNull { it.id == NetworkParseSources.selected(this@NetworkDetailActivity) }
-                if (NetworkParseSources.hasExplicitSelection(this@NetworkDetailActivity) && selectedSource?.kind == ParseKind.CLOUD) {
-                    onMessage("线路${selectedSources.indexOf(selectedSource) + 1}未返回匹配的公开媒体，可改选其他线路。")
-                    return
-                }
                 if (download) {
                     onMessage("该站点尚未提供可下载的公开媒体地址。")
                     return
