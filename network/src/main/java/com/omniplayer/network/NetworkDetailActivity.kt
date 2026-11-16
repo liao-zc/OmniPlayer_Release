@@ -231,6 +231,9 @@ class NetworkDetailActivity : ComponentActivity() {
         val token = ++resolveToken
         onBusy(true)
         onMessage("")
+        // A parser route selected while playing the previous video applies to
+        // that playback session. New selections start with automatic routing.
+        NetworkParseSources.setAutomatic(this@NetworkDetailActivity)
         try {
             val resolved = withContext(Dispatchers.IO) {
                 NetworkMediaResolver.resolve(this@NetworkDetailActivity, siteForIntent(), episode, seriesTitle)

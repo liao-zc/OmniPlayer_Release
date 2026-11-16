@@ -380,6 +380,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         if (parserPending) {
                                             Spacer(Modifier.height(8.dp))
                                             TextButton(onClick = NetworkParserUiState::requestRetry) { Text("重新解析") }
+                                            TextButton(onClick = { finish() }) { Text("返回剧集列表") }
                                         }
                                     }
                                 }

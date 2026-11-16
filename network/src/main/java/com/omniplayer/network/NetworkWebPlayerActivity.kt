@@ -31,6 +31,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
+    private var scriptSourceName = "default"
     @Volatile private var pagePlaybackActive = false
     @Volatile private var lastPlaybackRequestAt = 0L
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
@@ -67,7 +68,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         NetworkParserUiState.clear()
         lifecycleScope.launch {
-            NetworkParserUiState.retryRequests.collect { retryPlaybackRoute() }
+            var handledRequest = NetworkParserUiState.retryRequests.value
+            NetworkParserUiState.retryRequests.collect { request ->
+                if (request != handledRequest) {
+                    handledRequest = request
+                    retryPlaybackRoute()
+                }
+            }
         }
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
@@ -86,6 +93,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         val scriptSource = NetworkScriptConfig.load(this)
+        scriptSourceName = scriptSource.displayValue.ifBlank { "default" }
         val userAgent = if (scriptSource.desktopUserAgent) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         webView = WebView(this).apply {
@@ -222,21 +230,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             // Give the selected provider page time to expose a public media element
             // before invoking the optional script-assisted episode discovery path.
             kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
-            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return@launch
-            if (fallbackPageUrls.isNotEmpty()) {
-                startFallbackPages()
-                return@launch
-            }
-            showDiagnostic("尚未发现公开媒体地址，正在启用辅助解析；登录、会员或 DRM 内容仍受网站限制")
-            val code = NetworkScriptLoader.load(this@NetworkWebPlayerActivity)
-            if (code != null) {
-                runtime?.start(code, scriptSource.displayValue.ifBlank { "default" })
-                webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-                webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-            } else {
-                val message = "辅助解析脚本暂不可用，仍在探测公开媒体；可重试或返回剧集页"
-                showDiagnostic(message)
-            }
+            continueResolutionAfterProbe()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -344,6 +338,23 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         NetworkParserUiState.updateMessage(message)
     }
 
+    private suspend fun continueResolutionAfterProbe() {
+        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (fallbackPageUrls.isNotEmpty()) {
+            startFallbackPages()
+            return
+        }
+        showDiagnostic("尚未发现公开媒体地址，正在启用辅助解析；登录、会员或 DRM 内容仍受网站限制")
+        val code = NetworkScriptLoader.load(this)
+        if (code != null) {
+            runtime?.start(code, scriptSourceName)
+            webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+            webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+        } else {
+            showDiagnostic("辅助解析脚本暂不可用，仍在探测公开媒体；可重试或返回剧集页")
+        }
+    }
+
     private fun retryPlaybackRoute() {
         if (accessRestrictionReason.isNotBlank() || isFinishing) return
         timeoutHandler.removeCallbacks(resolutionTimeout)
@@ -358,11 +369,16 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackStarted = selectedPage != null
         pagePlaybackActive = false
         lastPlaybackRequestAt = 0L
+        resolvedMediaUrl = null
         activePageUrl = target
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
         webView.loadUrl(target, if (selectedPage != null) mapOf("Referer" to episodeUrl) else emptyMap())
         webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
         webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
+            continueResolutionAfterProbe()
+        }
     }
 
     private fun reportAccessRestriction(reason: String) {

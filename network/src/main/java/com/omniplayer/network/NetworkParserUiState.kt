@@ -1,24 +1,23 @@
 package com.omniplayer.network
 
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Shares parser progress and retry actions between the resolver and native player activities. */
 internal object NetworkParserUiState {
     private val mutableMessage = MutableStateFlow("")
     val message = mutableMessage.asStateFlow()
 
-    private val mutableRetryRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val retryRequests = mutableRetryRequests.asSharedFlow()
+    private val mutableRetryRequests = MutableStateFlow(0L)
+    val retryRequests = mutableRetryRequests.asStateFlow()
 
     fun updateMessage(message: String) {
         mutableMessage.value = message
     }
 
     fun requestRetry() {
-        mutableRetryRequests.tryEmit(Unit)
+        mutableRetryRequests.update { it + 1 }
     }
 
     fun clear() {
