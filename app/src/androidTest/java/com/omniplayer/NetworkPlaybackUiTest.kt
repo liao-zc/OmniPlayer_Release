@@ -179,7 +179,7 @@ class NetworkPlaybackUiTest {
         }
     }
 
-    @Test fun webPlaybackShowsLoadingAndRetryInsteadOfABlankBlackScreen() {
+    @Test fun webPlaybackShowsLoadingRetryAndReturnActionsInsteadOfABlankBlackScreen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, NetworkWebPlayerActivity::class.java)
             .putExtra(NetworkWebPlayerActivity.EXTRA_URL, "https://www.youku.com/show_page/id_loading-ui-test.html")
@@ -194,7 +194,8 @@ class NetworkPlaybackUiTest {
                 "The resolver always shows a progress or actionable failure state",
                 awaitAnyText(ui, listOf("正在连接视频网站并检查公开播放地址", "视频网站页面加载失败", "尚未发现公开媒体地址", "线路"))
             )
-            assertNotNull("A failed or slow resolver always offers a retry action", awaitNode(ui, "重试解析"))
+            assertNotNull("A failed or slow resolver always offers a retry action", awaitNode(ui, "重新解析"))
+            assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回剧集列表"))
         } finally {
             scenario.close()
         }
