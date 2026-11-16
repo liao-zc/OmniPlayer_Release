@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -81,6 +82,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
         val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
+        val seriesTitle = intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty().ifBlank { title }
         val episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES))
         val initialEpisodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty()
         val uri = if (local && !rawUrl.startsWith("content://")) Uri.fromFile(File(rawUrl)) else Uri.parse(rawUrl)
@@ -135,6 +137,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var trackDialog by remember { mutableStateOf(false) }
                 var trackOptionsDialog by remember { mutableStateOf(false) }
                 var episodeListDialog by remember { mutableStateOf(false) }
+                var parseSourceDialog by remember { mutableStateOf(false) }
                 var selectedTrackType by remember { mutableIntStateOf(C.TRACK_TYPE_AUDIO) }
                 var speed by remember { mutableFloatStateOf(1f) }
                 var duration by remember { mutableLongStateOf(0L) }
@@ -142,6 +145,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
                 var playbackGateMessage by remember { mutableStateOf("") }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 DisposableEffect(player) {
@@ -158,8 +162,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                     onDispose { player.removeListener(listener) }
                 }
                 val playerScope = rememberCoroutineScope()
-                fun selectEpisode(episode: NetworkEpisode) {
-                    if (episode.id == currentEpisodeId || episodeSwitching) return
+                fun selectEpisode(episode: NetworkEpisode, force: Boolean = false) {
+                    if ((!force && episode.id == currentEpisodeId) || episodeSwitching) return
                     playerScope.launch {
                         episodeSwitching = true
                         playbackGateMessage = ""
@@ -169,7 +173,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                             val resolved = selectedSite?.let {
                                 runCatching {
                                     withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, title)
+                                        NetworkMediaResolver.resolve(this@NetworkPlayerActivity, it, episode, seriesTitle)
                                     }
                                 }.getOrNull()
                             }
@@ -181,16 +185,22 @@ class NetworkPlayerActivity : ComponentActivity() {
                             } else if (resolved == null) {
                                 playbackGateMessage = "未解析到可公开播放的媒体地址。"
                             } else if (resolved is ResolvedMedia.Unavailable) {
+                                val selectedSource = NetworkParseSources.enabled(this@NetworkPlayerActivity).firstOrNull { it.id == NetworkParseSources.selected(this@NetworkPlayerActivity) }
+                                if (NetworkParseSources.hasExplicitSelection(this@NetworkPlayerActivity) && selectedSource?.kind == ParseKind.CLOUD) {
+                                    playbackGateMessage = "线路${NetworkParseSources.enabled(this@NetworkPlayerActivity).indexOf(selectedSource) + 1}未返回匹配的公开媒体，可改选其他线路。"
+                                } else {
                                 playbackGateMessage = resolved.reason
                                 player.pause()
                                 startActivity(
                                     Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
-                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "$title - ${episode.title}")
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, selectedSite.name)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.selected(this@NetworkPlayerActivity))
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
@@ -200,9 +210,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         )
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
                                 )
+                                }
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
-                                val episodeTitle = "$title - ${episode.title}"
+                                val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
                                 val mediaHeaders = resolved.headers
                                 requestHeaders.putAll(mediaHeaders)
                                 runCatching {
@@ -231,6 +242,20 @@ class NetworkPlayerActivity : ComponentActivity() {
                             episodeSwitching = false
                         }
                     }
+                }
+                fun toggleDownload() {
+                    val task = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
+                    if (task == null) {
+                        val ext = activeMediaUrl.substringBefore('?').substringAfterLast('.', "").lowercase()
+                        if (ext == "m3u8" || ext == "mpd") {
+                            android.widget.Toast.makeText(this@NetworkPlayerActivity, "HLS/DASH 流暂不支持单文件下载", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            NetworkDownloads.enqueue(this@NetworkPlayerActivity, NetworkVideo(currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = activeMediaUrl), siteName)
+                        }
+                    } else if (task.status != "completed") {
+                        NetworkDownloads.delete(this@NetworkPlayerActivity, task.id)
+                    }
+                    tick++
                 }
                 fun revealControls() {
                     controlsVisible = true
@@ -323,6 +348,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             isFavorite = !isFavorite
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                             if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f))
+                                        PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
+                                            when { activeDownloadTask == null -> "下载"; activeDownloadTask.status == "completed" -> "已完成"; else -> "取消下载" }, Modifier.weight(1f))
                                     }
                                 )
                             }
@@ -343,6 +370,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                         if (!fullScreen) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(siteName, color = Color.LightGray, modifier = Modifier.weight(1f), maxLines = 1)
+                                if (episodes.isNotEmpty() || intent.getStringExtra(EXTRA_REFERER).orEmpty().isNotBlank()) {
+                                    TextButton(onClick = { parseSourceDialog = true }) { Text("解析源") }
+                                }
+                                if (!local) {
+                                    TextButton(enabled = activeDownloadTask?.status != "completed", onClick = ::toggleDownload) {
+                                        Text(when { activeDownloadTask == null -> "下载"; activeDownloadTask.status == "completed" -> "已完成"; else -> "取消下载" })
+                                    }
+                                }
                                 if (episodeSwitching) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(14.dp),
@@ -370,11 +405,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             modifier = Modifier.clickable(enabled = !episodeSwitching) { selectEpisode(episode) }
                                         ) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(episode.title, color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                                if (episode.vipRequired) {
-                                                    Spacer(Modifier.width(5.dp))
-                                                    Text("VIP", color = Color(0xFFFFC857), style = MaterialTheme.typography.labelSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                                }
+                                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode), color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
                                     }
@@ -405,6 +436,52 @@ class NetworkPlayerActivity : ComponentActivity() {
                     player.trackSelectionParameters = parameters.build()
                     trackDialog = false
                 })
+                if (parseSourceDialog) {
+                    val sources = NetworkParseSources.enabled(this@NetworkPlayerActivity)
+                    AlertDialog(
+                        onDismissRequest = { parseSourceDialog = false },
+                        title = { Text("选择解析源") },
+                        text = {
+                            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                                TextButton(onClick = {
+                                    parseSourceDialog = false
+                                    NetworkParseSources.setAutomatic(this@NetworkPlayerActivity)
+                                    episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("自动解析（默认）") }
+                                sources.forEachIndexed { index, source ->
+                                    val label = NetworkParseSources.lineLabel(index, source.name)
+                                    TextButton(onClick = {
+                                        parseSourceDialog = false
+                                        NetworkParseSources.select(this@NetworkPlayerActivity, source.id)
+                                        val episode = episodes.firstOrNull { it.id == currentEpisodeId }
+                                            ?: episodes.firstOrNull()
+                                        if (episode == null) {
+                                            android.widget.Toast.makeText(this@NetworkPlayerActivity, "当前播放记录没有可用的剧集页面", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else if (source.kind == ParseKind.CLOUD) {
+                                            selectEpisode(episode, force = true)
+                                        } else {
+                                            player.pause()
+                                            startActivity(Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, source.id)
+                                                .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))))
+                                        }
+                                    }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { parseSourceDialog = false }) { Text("关闭") } }
+                    )
+                }
                 if (episodeListDialog) AlertDialog(
                     onDismissRequest = { episodeListDialog = false },
                     title = { Text("剧集列表") },
@@ -417,7 +494,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(episode.title + if (episode.vipRequired) "  VIP" else "",
+                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode),
                                     color = if (episode.id == currentEpisodeId) Color(0xFF46D4C8) else Color.White,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -481,6 +558,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     companion object {
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
+        const val EXTRA_SERIES_TITLE = "network-media-series-title"
         const val EXTRA_SITE = "network-media-site"
         const val EXTRA_COOKIE = "network-media-cookie"
         const val EXTRA_USER_AGENT = "network-media-user-agent"

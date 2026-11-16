@@ -1,0 +1,46 @@
+package com.omniplayer.network
+
+import com.omniplayer.network.model.NetworkEpisode
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class NetworkEpisodeDisplayTest {
+    @Test fun numericEpisodeLabelsUseTheStandardChineseFormat() {
+        assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("少年包青天", episode("31")))
+    }
+
+    @Test fun seriesPrefixIsNotDuplicated() {
+        assertEquals("少年包青天 - 第1集", NetworkEpisodeDisplay.title("少年包青天", episode("少年包青天 第1集")))
+    }
+
+    @Test fun vipMarkerIsAlwaysAConsistentSuffix() {
+        assertEquals("少年包青天 - 第2集 VIP", NetworkEpisodeDisplay.title("少年包青天", episode("第2集", vip = true)))
+    }
+
+    @Test fun automaticSourceModeTriesEveryEnabledParserInOrder() {
+        val sources = sources()
+        assertEquals(
+            listOf("https://one.example/?url=https%3A%2F%2Fvideo.example%2Fep", "https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep"),
+            NetworkParseSources.fallbackWebPages(sources, "cloud", false, "https://video.example/ep")
+        )
+    }
+
+    @Test fun explicitSourceModeUsesOnlyTheSelectedParser() {
+        val urls = NetworkParseSources.fallbackWebPages(sources(), "two", true, "https://video.example/ep")
+        assertEquals(1, urls.size)
+        assertEquals("https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep", urls.single())
+    }
+
+    @Test fun parserNamesAreNumberedByTheirOrderedPosition() {
+        assertEquals("线路3 · 清晰解析", NetworkParseSources.lineLabel(2, "清晰解析"))
+    }
+
+    private fun sources() = listOf(
+        NetworkParseSource("cloud", "云端", ParseKind.CLOUD, "https://cloud.example"),
+        NetworkParseSource("one", "第一源", ParseKind.WEB_PAGE, "https://one.example/?url={url}"),
+        NetworkParseSource("two", "第二源", ParseKind.WEB_PAGE, "https://two.example/?url={url}"),
+        NetworkParseSource("disabled", "停用源", ParseKind.WEB_PAGE, "https://disabled.example/?url={url}", enabled = false)
+    )
+
+    private fun episode(title: String, vip: Boolean = false) = NetworkEpisode("id", title, "https://video.example/episode", vip)
+}

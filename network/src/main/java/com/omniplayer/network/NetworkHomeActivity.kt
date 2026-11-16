@@ -233,6 +233,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_PAGE_URL, video.url)
             .putExtra(NetworkDetailActivity.EXTRA_DESCRIPTION, video.description)
             .putExtra(NetworkDetailActivity.EXTRA_POSTER, video.poster)
+            .putExtra(NetworkDetailActivity.EXTRA_VIP_REQUIRED, video.vipRequired)
             .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
             .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COLLECTION_ID, video.episodeCollectionId)
             .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)

@@ -8,10 +8,19 @@ import android.view.TextureView
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkSites
 import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkDetailActivity
+import com.omniplayer.network.NetworkLibrary
+import com.omniplayer.network.NetworkDownloads
+import com.omniplayer.network.NetworkParseSources
+import com.omniplayer.network.NetworkWebPlayerActivity
+import com.omniplayer.network.model.NetworkEpisode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -60,7 +69,7 @@ class NetworkPlaybackUiTest {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
             val labels = listOf(
                 "上一集", "快退", "暂停/继续", "快进", "下一集", "画质选择",
-                "音轨和字幕选择", "倍速 1.00×", "剧集列表", "收藏", "全屏"
+                "音轨和字幕选择", "倍速 1.00×", "剧集列表", "收藏", "下载", "全屏"
             )
             val centers = labels.map { label ->
                 val node = awaitNode(ui, label) ?: throw AssertionError("Missing player control: $label")
@@ -73,6 +82,119 @@ class NetworkPlaybackUiTest {
             assertNotNull("Current speed is shown as text beside a dropdown arrow", awaitNode(ui, "1.0×"))
             clickNode(ui, "倍速 1.00×")
             assertNotNull("Speed menu still offers playback rates", awaitNode(ui, "1.5×"))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test fun networkPlayerShowsAllParserLinesAndUsesTheChosenLineForTheCurrentEpisode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val ui = instrumentation.uiAutomation
+        val oldWasExplicit = NetworkParseSources.hasExplicitSelection(context)
+        val oldSelection = NetworkParseSources.selected(context)
+        val episode = NetworkEpisode("line-test-episode", "第1集", "https://www.youku.com/show_page/id_line-test.html")
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/line-test.mp4")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "线路测试 - 第1集")
+            .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, "线路测试")
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE, "优酷")
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "youku")
+            .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+            .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, """[{"id":"line-test-episode","title":"第1集","url":"https://www.youku.com/show_page/id_line-test.html"}]""")
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        val launchedWebPlayer = java.util.concurrent.atomic.AtomicReference<NetworkWebPlayerActivity?>()
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (stage == Stage.RESUMED && activity is NetworkWebPlayerActivity) launchedWebPlayer.set(activity)
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(callback)
+        try {
+            clickNode(ui, "解析源")
+            assertNotNull("Automatic parsing remains available as the default", awaitNode(ui, "自动解析（默认）"))
+            assertNotNull("Every enabled source is numbered in order", awaitNode(ui, "线路1 · 无损云解析"))
+            assertNotNull("The next enabled source has its own stable line number", awaitNode(ui, "线路2 · 臻享解析"))
+            clickNode(ui, "线路2 · 臻享解析")
+            assertTrue("The chosen parser is persisted", NetworkParseSources.selected(context) == "jx-aibox")
+            val deadline = System.currentTimeMillis() + 8_000
+            while (launchedWebPlayer.get() == null && System.currentTimeMillis() < deadline) Thread.sleep(100)
+            val webPlayer = launchedWebPlayer.get() ?: throw AssertionError("Selecting a parser did not open the in-app resolver")
+            instrumentation.runOnMainSync {
+                assertEquals("jx-aibox", webPlayer.intent.getStringExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID))
+                val field = NetworkWebPlayerActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }
+                val view = field.get(webPlayer) as android.webkit.WebView
+                assertTrue("The selected parser page is loaded for the selected episode", view.url.orEmpty().startsWith("https://aibox.eu.org/?url="))
+            }
+        } finally {
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
+            launchedWebPlayer.get()?.let { instrumentation.runOnMainSync { it.finish() } }
+            scenario.close()
+            if (oldWasExplicit) NetworkParseSources.select(context, oldSelection) else NetworkParseSources.setAutomatic(context)
+        }
+    }
+
+    @Test fun networkDetailFavoriteIsSavedIntoTheSharedFavoritesList() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "network-detail-favorite-ui-test"
+        val url = "https://www.youku.com/show_page/id_favorite-ui-test.html"
+        NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, id)
+        val intent = Intent(context, NetworkDetailActivity::class.java)
+            .putExtra(NetworkDetailActivity.EXTRA_VIDEO_ID, id)
+            .putExtra(NetworkDetailActivity.EXTRA_TITLE, "收藏界面验收")
+            .putExtra(NetworkDetailActivity.EXTRA_PAGE_URL, url)
+            .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, "youku")
+        val scenario = ActivityScenario.launch<NetworkDetailActivity>(intent)
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            clickNode(ui, "收藏")
+            assertTrue("Detail favorite is available in the shared favorites store", NetworkLibrary.favorites(context).any { it.id == id && it.url == url })
+            assertNotNull("Favorite action changes to remove state", awaitNode(ui, "取消收藏"))
+        } finally {
+            scenario.close()
+            NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, id)
+        }
+    }
+
+    @Test fun networkPlayerDownloadActionEnqueuesAndCancelsTheCurrentMedia() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val mediaUrl = "https://download-test.invalid/${System.currentTimeMillis()}.mp4"
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "下载按钮验收")
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        try {
+            clickNode(ui, "下载")
+            val deadline = System.currentTimeMillis() + 8_000
+            while (NetworkDownloads.list(context).none { it.url == mediaUrl } && System.currentTimeMillis() < deadline) Thread.sleep(100)
+            assertTrue("The playback page creates a task for the active media", NetworkDownloads.list(context).any { it.url == mediaUrl })
+            clickNode(ui, "取消下载")
+            val cancelDeadline = System.currentTimeMillis() + 8_000
+            while (NetworkDownloads.list(context).any { it.url == mediaUrl } && System.currentTimeMillis() < cancelDeadline) Thread.sleep(100)
+            assertTrue("Cancel removes the active download task", NetworkDownloads.list(context).none { it.url == mediaUrl })
+        } finally {
+            NetworkDownloads.list(context).filter { it.url == mediaUrl }.forEach { NetworkDownloads.delete(context, it.id) }
+            scenario.close()
+        }
+    }
+
+    @Test fun webPlaybackShowsLoadingAndRetryInsteadOfABlankBlackScreen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, NetworkWebPlayerActivity::class.java)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, "https://www.youku.com/show_page/id_loading-ui-test.html")
+            .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, "https://www.youku.com/show_page/id_loading-ui-test.html")
+            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "加载状态验收")
+            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, "youku")
+            .putExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, arrayListOf<String>())
+        val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(intent)
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            assertNotNull(
+                "The resolver always shows a progress or actionable failure state",
+                awaitAnyText(ui, listOf("正在连接视频网站并检查公开播放地址", "视频网站页面加载失败", "尚未发现公开媒体地址", "线路"))
+            )
+            assertNotNull("A failed or slow resolver always offers a retry action", awaitNode(ui, "重试解析"))
         } finally {
             scenario.close()
         }
@@ -160,6 +282,17 @@ class NetworkPlaybackUiTest {
     private fun findPlayerView(view: View): androidx.media3.ui.PlayerView? {
         if (view is androidx.media3.ui.PlayerView) return view
         if (view is ViewGroup) for (index in 0 until view.childCount) findPlayerView(view.getChildAt(index))?.let { return it }
+        return null
+    }
+
+    private fun awaitAnyText(ui: android.app.UiAutomation, expected: List<String>): String? {
+        val deadline = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < deadline) {
+            val visible = buildList { collectLabels(ui.rootInActiveWindow, this) }
+            expected.forEach { phrase -> visible.firstOrNull { it.contains(phrase) }?.let { return it } }
+            Thread.sleep(200)
+        }
+        android.util.Log.e("NetworkPlaybackUiTest", "No resolver status matched $expected")
         return null
     }
 

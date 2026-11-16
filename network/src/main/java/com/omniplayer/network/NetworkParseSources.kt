@@ -68,28 +68,54 @@ object NetworkParseSources {
 
     fun enabled(context: Context): List<NetworkParseSource> = load(context).filter { it.enabled }
 
+    fun pageUrl(context: Context, id: String, episodeUrl: String): String? =
+        enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
+
     /** Enabled parser pages ordered with the user's selected source first. */
-    fun fallbackWebPages(context: Context, episodeUrl: String): List<String> {
-        val selectedId = selected(context)
-        return enabled(context)
-            .filter { it.kind == ParseKind.WEB_PAGE }
-            .sortedByDescending { it.id == selectedId }
-            .map { it.pageUrl(episodeUrl) }
-            .filter { address ->
-                runCatching {
-                    URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
-                }.getOrDefault(false)
-            }
+    fun fallbackWebPages(context: Context, episodeUrl: String): List<String> = fallbackWebPages(
+        enabled(context), selected(context), hasExplicitSelection(context), episodeUrl
+    )
+
+    internal fun fallbackWebPages(
+        sources: List<NetworkParseSource>,
+        selectedId: String,
+        explicitSelection: Boolean,
+        episodeUrl: String
+    ): List<String> {
+        val available = sources.filter { it.enabled && it.kind == ParseKind.WEB_PAGE }
+        val ordered = if (explicitSelection) available.filter { it.id == selectedId }
+        else available.sortedByDescending { it.id == selectedId }
+        return ordered.map { it.pageUrl(episodeUrl) }
+            .filter { address -> runCatching {
+                URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
+            }.getOrDefault(false) }
             .distinct()
     }
+
+    internal fun lineLabel(index: Int, sourceName: String): String = "线路${index + 1} · $sourceName"
+
+    fun lineNumberForPage(context: Context, episodeUrl: String, parserUrl: String): Int = enabled(context)
+        .indexOfFirst { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
+        .takeIf { it >= 0 }?.plus(1) ?: 0
 
     fun selected(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
         return enabled(context).firstOrNull { it.id == saved }?.id ?: enabled(context).firstOrNull()?.id.orEmpty()
     }
 
+    fun hasExplicitSelection(context: Context): Boolean {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return preferences.getBoolean(KEY_USER_SELECTED, preferences.getString(KEY_SELECTED, null) != null)
+    }
+
+    fun setAutomatic(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_SELECTED).putBoolean(KEY_USER_SELECTED, false).apply()
+    }
+
     fun select(context: Context, id: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SELECTED, id).putBoolean(KEY_USER_SELECTED, true).apply()
     }
 
     fun nextId(): String = "parse-${System.currentTimeMillis()}"
@@ -173,4 +199,5 @@ object NetworkParseSources {
     private const val PREFS = "network-parse-sources"
     private const val KEY = "sources"
     private const val KEY_SELECTED = "selected"
+    private const val KEY_USER_SELECTED = "user-selected"
 }

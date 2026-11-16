@@ -18,7 +18,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Button
 import java.util.concurrent.ConcurrentLinkedQueue
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -35,6 +38,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
     private lateinit var diagnostic: TextView
+    private lateinit var heroMessage: TextView
+    private lateinit var heroProgress: ProgressBar
     @Volatile internal var accessRestrictionReason: String = ""
         private set
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -47,6 +52,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
     }
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val resolutionTimeout = Runnable {
+        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank()) {
+            val message = "解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表"
+            status.text = message
+            showDiagnostic(message)
+        }
+    }
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
@@ -61,7 +74,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
-        val initialUrl = officialEntryUrl.takeIf { candidate ->
+        val selectedParserId = intent.getStringExtra(EXTRA_SELECTED_PARSE_SOURCE_ID).orEmpty()
+        val selectedParserUrl = NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
+        val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
         } ?: fallbackEntryUrl
         if (!initialUrl.startsWith("http://", true) && !initialUrl.startsWith("https://", true)) {
@@ -69,6 +84,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         activePageUrl = initialUrl
+        fallbackStarted = selectedParserUrl != null
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -203,12 +219,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
             setBackgroundColor(0xAA000000.toInt())
             setPadding(14, 10, 14, 10)
-            setOnClickListener {
-                webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-                webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
-                text = "正在启动所选剧集"
-            }
+            setOnClickListener { retryPlaybackRoute() }
         }
         root.addView(
             status,
@@ -235,7 +246,31 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 rightMargin = 12
             }
         )
+        val retry = Button(this).apply {
+            text = "重试解析"
+            setOnClickListener { retryPlaybackRoute() }
+        }
+        heroMessage = TextView(this).apply {
+            text = "正在连接视频网站并检查公开播放地址"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(20, 14, 20, 10)
+        }
+        heroProgress = ProgressBar(this)
+        val heroPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(20, 20, 20, 16)
+            setBackgroundColor(0xE61B1F22.toInt())
+            addView(heroProgress, LinearLayout.LayoutParams(48, 48).apply { gravity = Gravity.CENTER })
+            addView(heroMessage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER })
+        }
+        root.addView(heroPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { leftMargin = 28; rightMargin = 28 })
         setContentView(root)
+        showDiagnostic("正在连接视频网站并检查公开播放地址")
+        timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
         webView.loadUrl(initialUrl)
         scanHandler.post(scanRunnable)
         lifecycleScope.launch {
@@ -254,7 +289,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                 webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             } else {
-                status.text = "辅助解析脚本暂不可用，仍在探测公开媒体；点击此处重试"
+                val message = "辅助解析脚本暂不可用，仍在探测公开媒体；可重试或返回剧集页"
+                status.text = message
+                showDiagnostic(message)
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -279,7 +316,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun scheduleNextFallbackPage(currentUrl: String, delayMs: Long = PARSER_PAGE_TIMEOUT_MS) {
         fallbackHandler.removeCallbacksAndMessages(null)
         val currentIndex = fallbackPageUrls.indexOf(currentUrl)
-        if (currentIndex < 0 || currentIndex >= fallbackPageUrls.lastIndex) return
+        if (currentIndex < 0) return
+        if (currentIndex >= fallbackPageUrls.lastIndex) {
+            fallbackHandler.postDelayed({
+                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+                val routeNumber = NetworkParseSources.lineNumberForPage(this@NetworkWebPlayerActivity, providerEpisodeUrl, currentUrl).takeIf { it > 0 } ?: (currentIndex + 1)
+                val message = "线路${routeNumber}未发现可公开播放的媒体，可重试或返回选择其他线路"
+                status.text = message
+                showDiagnostic(message)
+            }, delayMs)
+            return
+        }
         fallbackHandler.postDelayed({
             if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
@@ -291,6 +338,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun showDiagnostic(message: String) {
+        if (::heroMessage.isInitialized) {
+            heroMessage.text = message
+            val failed = message.contains("失败") || message.contains("未发现") || message.contains("不可用") || message.contains("无法")
+            heroProgress.visibility = if (failed || accessRestrictionReason.isNotBlank()) View.GONE else View.VISIBLE
+        }
         if (!::diagnostic.isInitialized) return
         diagnostic.text = message
         diagnostic.visibility = View.VISIBLE
@@ -300,8 +352,29 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }, 8000L)
     }
 
+    private fun retryPlaybackRoute() {
+        if (accessRestrictionReason.isNotBlank() || isFinishing) return
+        timeoutHandler.removeCallbacks(resolutionTimeout)
+        timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
+        fallbackHandler.removeCallbacksAndMessages(null)
+        requestedMediaCandidates.clear()
+        val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val selectedId = intent.getStringExtra(EXTRA_SELECTED_PARSE_SOURCE_ID).orEmpty()
+        val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
+        val target = selectedPage ?: episodeUrl
+        if (target.isBlank()) return
+        fallbackStarted = selectedPage != null
+        activePageUrl = target
+        status.text = "正在重试所选剧集"
+        showDiagnostic("正在重试所选剧集并检查公开播放地址")
+        webView.loadUrl(target, if (selectedPage != null) mapOf("Referer" to episodeUrl) else emptyMap())
+        webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+        webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+    }
+
     private fun reportAccessRestriction(reason: String) {
         accessRestrictionReason = reason
+        timeoutHandler.removeCallbacks(resolutionTimeout)
         fallbackHandler.removeCallbacksAndMessages(null)
         if (::status.isInitialized) status.text = reason
         Log.i(TAG, "access-restricted")
@@ -347,6 +420,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun openNativePlayer(mediaUrl: String) {
         if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
+        timeoutHandler.removeCallbacks(resolutionTimeout)
         fallbackHandler.removeCallbacksAndMessages(null)
         logPlaybackRoute("native-player-start", mediaUrl)
         scanHandler.removeCallbacks(scanRunnable)
@@ -364,6 +438,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val playerIntent = android.content.Intent(this, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
+            .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty())
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteName)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
             .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
@@ -397,6 +472,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         scanHandler.removeCallbacksAndMessages(null)
         fallbackHandler.removeCallbacksAndMessages(null)
         diagnosticHandler.removeCallbacksAndMessages(null)
+        timeoutHandler.removeCallbacksAndMessages(null)
         runtime?.release()
         runCatching {
             root.removeView(webView)
@@ -410,11 +486,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     companion object {
         private const val TAG = "NetworkWebPlayer"
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
+        private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"
         const val EXTRA_TITLE = "network-web-title"
+        const val EXTRA_SERIES_TITLE = "network-web-series-title"
+        const val EXTRA_SELECTED_PARSE_SOURCE_ID = "network-web-selected-parse-source-id"
         const val EXTRA_REFERER = "network-web-referer"
         const val EXTRA_SITE = "network-web-site"
         const val EXTRA_SITE_ID = "network-web-site-id"

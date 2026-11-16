@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,7 +71,8 @@ class NetworkDetailActivity : ComponentActivity() {
             poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
             description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(),
             episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES)),
-            episodeCollectionId = intent.getStringExtra(EXTRA_EPISODE_COLLECTION_ID).orEmpty()
+            episodeCollectionId = intent.getStringExtra(EXTRA_EPISODE_COLLECTION_ID).orEmpty(),
+            vipRequired = intent.getBooleanExtra(EXTRA_VIP_REQUIRED, false)
         )
         val site = NetworkSites.load(this).firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
             ?: NetworkSites.defaults.firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
@@ -84,6 +87,7 @@ class NetworkDetailActivity : ComponentActivity() {
                 var message by remember { mutableStateOf("") }
                 var detailReload by remember { mutableStateOf(0) }
                 var autoDownloadStarted by remember { mutableStateOf(false) }
+                var isFavorite by remember(video.url) { mutableStateOf(NetworkLibrary.favorites(this@NetworkDetailActivity).any { it.url == video.url }) }
                 val scope = rememberCoroutineScope()
                 val choices by cloudChoices
                 LaunchedEffect(site.id, video.url, detailReload) {
@@ -106,8 +110,14 @@ class NetworkDetailActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding()) {
                     Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
-                        Text(detail?.video?.title ?: video.title, Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(detail?.video?.title ?: video.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF263238))
+                        IconButton(onClick = {
+                            val favorite = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
+                            if (isFavorite) NetworkLibrary.remove(this@NetworkDetailActivity, NetworkLibrary.FAVORITES_KEY, video.id)
+                            else NetworkLibrary.addFavorite(this@NetworkDetailActivity, favorite)
+                            isFavorite = !isFavorite
+                        }) { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFavorite) "取消收藏" else "收藏", tint = Color(0xFF087F79)) }
                     }
                     Text(site.name, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Color(0xFF607078))
                     detail?.description?.takeIf(String::isNotBlank)?.let {
@@ -137,7 +147,7 @@ class NetworkDetailActivity : ComponentActivity() {
                                 items(group.episodes, key = { it.id }) { episode ->
                                     Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(episode.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(NetworkEpisodeDisplay.title(detail?.video?.title ?: video.title, episode), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             IconButton(enabled = !resolving, onClick = { scope.launch { playEpisode(episode, detail?.episodes.orEmpty(), false, { resolving = it }, { message = it }) } }) {
                                                 Icon(Icons.Default.PlayArrow, "\u64ad\u653e${episode.title}")
                                             }
@@ -198,8 +208,14 @@ class NetworkDetailActivity : ComponentActivity() {
                 return
             }
             val parentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-            val title = if (episode.title == parentTitle) parentTitle else "$parentTitle - ${episode.title}"
+            val title = NetworkEpisodeDisplay.title(parentTitle, episode)
             if (resolved is ResolvedMedia.Unavailable) {
+                val selectedSources = NetworkParseSources.enabled(this@NetworkDetailActivity)
+                val selectedSource = selectedSources.firstOrNull { it.id == NetworkParseSources.selected(this@NetworkDetailActivity) }
+                if (NetworkParseSources.hasExplicitSelection(this@NetworkDetailActivity) && selectedSource?.kind == ParseKind.CLOUD) {
+                    onMessage("线路${selectedSources.indexOf(selectedSource) + 1}未返回匹配的公开媒体，可改选其他线路。")
+                    return
+                }
                 if (download) {
                     onMessage("该站点尚未提供可下载的公开媒体地址。")
                     return
@@ -209,10 +225,12 @@ class NetworkDetailActivity : ComponentActivity() {
                     Intent(this, NetworkWebPlayerActivity::class.java)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, title)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, parentTitle)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.selected(this@NetworkDetailActivity))
                         .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                         .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
@@ -241,6 +259,7 @@ class NetworkDetailActivity : ComponentActivity() {
                 startActivity(Intent(this, NetworkPlayerActivity::class.java)
                     .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
+                    .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, parentTitle)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteForIntent().name)
                     .putExtra(NetworkPlayerActivity.EXTRA_REFERER, direct.headers["Referer"] ?: episode.pageUrl)
                     .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
@@ -289,6 +308,7 @@ class NetworkDetailActivity : ComponentActivity() {
         const val EXTRA_PAGE_URL = "network-detail-page-url"
         const val EXTRA_DESCRIPTION = "network-detail-description"
         const val EXTRA_POSTER = "network-detail-poster"
+        const val EXTRA_VIP_REQUIRED = "network-detail-vip-required"
         const val EXTRA_EPISODES = "network-detail-episodes"
         const val EXTRA_EPISODE_COLLECTION_ID = "network-detail-episode-collection-id"
         const val EXTRA_SITE_ID = "network-detail-site-id"
