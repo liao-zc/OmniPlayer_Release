@@ -200,7 +200,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.selected(this@NetworkPlayerActivity))
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkPlayerActivity).orEmpty())
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
@@ -472,7 +472,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
-                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, source.id)
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkPlayerActivity).orEmpty())
                                                 .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))))
                                         }
                                     }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }

@@ -17,11 +17,11 @@ class NetworkEpisodeDisplayTest {
         assertEquals("少年包青天 - 第2集 VIP", NetworkEpisodeDisplay.title("少年包青天", episode("第2集", vip = true)))
     }
 
-    @Test fun automaticSourceModeTriesEveryEnabledParserInOrder() {
+    @Test fun automaticSourceModeIgnoresRememberedLineAndTriesEveryEnabledParserInOrder() {
         val sources = sources()
         assertEquals(
             listOf("https://one.example/?url=https%3A%2F%2Fvideo.example%2Fep", "https://two.example/?url=https%3A%2F%2Fvideo.example%2Fep"),
-            NetworkParseSources.fallbackWebPages(sources, "cloud", false, "https://video.example/ep")
+            NetworkParseSources.fallbackWebPages(sources, "two", false, "https://video.example/ep")
         )
     }
 

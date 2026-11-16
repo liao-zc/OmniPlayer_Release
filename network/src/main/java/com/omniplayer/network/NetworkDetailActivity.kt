@@ -230,7 +230,7 @@ class NetworkDetailActivity : ComponentActivity() {
                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.selected(this@NetworkDetailActivity))
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkDetailActivity).orEmpty())
                         .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                         .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)

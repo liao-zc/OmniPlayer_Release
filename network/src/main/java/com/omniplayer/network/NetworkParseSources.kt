@@ -71,7 +71,7 @@ object NetworkParseSources {
     fun pageUrl(context: Context, id: String, episodeUrl: String): String? =
         enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
 
-    /** Enabled parser pages ordered with the user's selected source first. */
+    /** In automatic mode, preserve configured parser order; a manual choice restricts playback to that source. */
     fun fallbackWebPages(context: Context, episodeUrl: String): List<String> = fallbackWebPages(
         enabled(context), selected(context), hasExplicitSelection(context), episodeUrl
     )
@@ -83,8 +83,7 @@ object NetworkParseSources {
         episodeUrl: String
     ): List<String> {
         val available = sources.filter { it.enabled && it.kind == ParseKind.WEB_PAGE }
-        val ordered = if (explicitSelection) available.filter { it.id == selectedId }
-        else available.sortedByDescending { it.id == selectedId }
+        val ordered = if (explicitSelection) available.filter { it.id == selectedId } else available
         return ordered.map { it.pageUrl(episodeUrl) }
             .filter { address -> runCatching {
                 URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
@@ -103,9 +102,15 @@ object NetworkParseSources {
         return enabled(context).firstOrNull { it.id == saved }?.id ?: enabled(context).firstOrNull()?.id.orEmpty()
     }
 
-    fun hasExplicitSelection(context: Context): Boolean {
+    fun hasExplicitSelection(context: Context): Boolean = context
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_USER_SELECTED, false)
+
+    fun explicitlySelectedId(context: Context): String? {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return preferences.getBoolean(KEY_USER_SELECTED, preferences.getString(KEY_SELECTED, null) != null)
+        if (!preferences.getBoolean(KEY_USER_SELECTED, false)) return null
+        val savedId = preferences.getString(KEY_SELECTED, null) ?: return null
+        return enabled(context).firstOrNull { it.id == savedId }?.id
     }
 
     fun setAutomatic(context: Context) {

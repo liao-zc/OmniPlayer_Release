@@ -49,10 +49,25 @@ function Get-RegisteredRunner {
     return $null
 }
 
+if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+    $credentialRequest = "protocol=https`nhost=github.com`n`n"
+    $credentialResponse = $credentialRequest | & git credential fill
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the existing GitHub credential for the local release runner.' }
+    $credentialPassword = $credentialResponse | Where-Object { $_.StartsWith('password=',[StringComparison]::Ordinal) } | Select-Object -First 1
+    if (-not $credentialPassword) { throw 'No GitHub credential is available to manage the local release runner.' }
+    $env:GH_TOKEN = $credentialPassword.Substring(9)
+    Remove-Variable credentialRequest,credentialResponse,credentialPassword
+}
 & gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Sign in with GitHub CLI before starting the local release runner.' }
 
-if (-not (Test-Path -LiteralPath (Join-Path $runnerRoot '.runner'))) {
+$runnerConfig = Join-Path $runnerRoot '.runner'
+$existingRunner = Get-RegisteredRunner
+if (-not (Test-Path -LiteralPath $runnerConfig) -and $existingRunner) {
+    throw "GitHub already has runner '$runnerName' with status '$($existingRunner[0])', but this folder has no runner configuration. Refusing to register a duplicate; restore the existing runner installation first."
+}
+
+if (-not (Test-Path -LiteralPath $runnerConfig)) {
     if ($StartOnly) { throw 'The local OmniPlayer release runner has not been configured.' }
     New-Item -ItemType Directory -Path $runnerRoot -Force | Out-Null
     $release = Invoke-RestMethod -Headers @{ 'User-Agent'='OmniPlayer-release-runner' } -Uri 'https://api.github.com/repos/actions/runner/releases/latest'
@@ -85,7 +100,7 @@ if ($runner -and $runner[0] -eq 'online') {
 
 $runnerCmd = Join-Path $runnerRoot 'run.cmd'
 if (-not (Test-Path -LiteralPath $runnerCmd)) { throw 'The local release runner installation is incomplete.' }
-Start-Process -FilePath $env:ComSpec -ArgumentList @('/c', 'run.cmd') -WorkingDirectory $runnerRoot -WindowStyle Hidden
+Start-Process -FilePath $env:ComSpec -ArgumentList @('/c', 'set "GH_TOKEN=" && run.cmd') -WorkingDirectory $runnerRoot -WindowStyle Hidden
 
 # Keep the runner available for later release requests after sign-in or reboot.
 $startupScript = Join-Path $PSScriptRoot 'ensure_local_release_runner.ps1'

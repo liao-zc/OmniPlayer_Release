@@ -31,20 +31,38 @@ object NetworkMediaResolver {
     suspend fun resolve(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia =
         withContext(Dispatchers.IO) { resolveOfficial(site, episode) }
 
-    /** Resolve site media first, then use an enabled cloud source for a unique public episode match. */
+    /**
+     * Automatic playback probes official public media, then a matching cloud episode,
+     * and finally hands the official episode page to the ordered parser fallback flow.
+     * A manual parser choice skips automatic routes and is honored by the Web player.
+     */
     suspend fun resolve(
         context: Context,
         site: NetworkSite,
         episode: NetworkEpisode,
         seriesTitle: String
     ): ResolvedMedia {
-        val official = resolve(site, episode)
-        if (official !is ResolvedMedia.Unavailable) return official
+        if (episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)) {
+            return ResolvedMedia.Restricted("该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+        }
+
+        val selectedSource = NetworkParseSources.explicitlySelectedId(context)
+            ?.let { id -> NetworkParseSources.enabled(context).firstOrNull { it.id == id } }
+        if (selectedSource?.kind == ParseKind.WEB_PAGE) {
+            return ResolvedMedia.Unavailable(
+                pageUrl = episode.pageUrl,
+                reason = "正在使用指定解析线路提取公开媒体地址。"
+            )
+        }
+
+        val official = if (selectedSource == null) resolve(site, episode) else null
+        if (official != null && official !is ResolvedMedia.Unavailable) return official
 
         return withContext(Dispatchers.IO) {
             val enabledSources = NetworkParseSources.enabled(context)
+            val cloudEnabled = enabledSources.any { it.kind == ParseKind.CLOUD }
             val targetEpisode = NetworkCloudLibrary.currentEpisodeNumber(episode.pageUrl, episode.title)
-            if (targetEpisode > 0 && enabledSources.any { it.kind == ParseKind.CLOUD }) {
+            if (targetEpisode > 0 && cloudEnabled) {
                 val cloudEpisode = runCatching {
                     NetworkCloudLibrary.findEpisode(seriesTitle, targetEpisode)
                 }.getOrNull()
@@ -60,14 +78,11 @@ object NetworkMediaResolver {
                 }
             }
 
-            val fallbackPage = NetworkParseSources.fallbackWebPages(context, episode.pageUrl).firstOrNull()
-
-            fallbackPage?.let {
-                ResolvedMedia.Unavailable(
-                    pageUrl = it,
-                    reason = "正在从所选剧集页面提取公开媒体地址。"
-                )
-            } ?: official
+            if (selectedSource?.kind == ParseKind.CLOUD) {
+                ResolvedMedia.Unavailable(episode.pageUrl, "指定的云解析线路没有返回该集的公开媒体地址。")
+            } else {
+                official ?: ResolvedMedia.Unavailable(episode.pageUrl, "正在按顺序尝试可用解析线路。")
+            }
         }
     }
 

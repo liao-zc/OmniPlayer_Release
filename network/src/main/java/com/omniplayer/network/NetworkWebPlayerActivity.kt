@@ -74,7 +74,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
-        val selectedParserId = intent.getStringExtra(EXTRA_SELECTED_PARSE_SOURCE_ID).orEmpty()
+        val selectedParserId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
         val selectedParserUrl = NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
         val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
@@ -359,7 +359,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        val selectedId = intent.getStringExtra(EXTRA_SELECTED_PARSE_SOURCE_ID).orEmpty()
+        val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
         val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
         val target = selectedPage ?: episodeUrl
         if (target.isBlank()) return
