@@ -75,9 +75,10 @@ class NetworkPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
+        val parserPending = intent.getBooleanExtra(EXTRA_PARSER_PENDING, false)
         trackedMediaUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
-        if (!local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
+        if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
         val initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra(EXTRA_POSITION, 0L)
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
@@ -115,11 +116,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                 if (restriction.isNotBlank()) playbackRestrictionReason = restriction
             }
         })
-        player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))
-        player.prepare()
-        com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
-        player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-        NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
+        if (!parserPending) {
+            player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))
+            player.prepare()
+            com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
+            NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
+        }
+        player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
         originalOrientation = requestedOrientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Compose receives explicit system-bar insets below; edge-to-edge lets
@@ -145,9 +148,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                val parserStatus by NetworkParserUiState.message.collectAsState()
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
-                var playbackGateMessage by remember { mutableStateOf("") }
+                var playbackGateMessage by remember { mutableStateOf(if (parserPending) parserStatus else "") }
                 var episodeSwitching by remember { mutableStateOf(false) }
+                LaunchedEffect(parserStatus, parserPending) {
+                    if (parserPending) playbackGateMessage = parserStatus
+                }
                 DisposableEffect(player) {
                     val listener = object : Player.Listener {
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -268,7 +275,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                         val active = exoPlayer ?: break
                         duration = active.duration.takeIf { it > 0 } ?: duration
                         position = active.currentPosition.coerceAtLeast(0)
-                        NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                        if (!parserPending && activeMediaUrl.isNotBlank()) {
+                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                        }
                     }
                 }
                 LaunchedEffect(controlsVisible, player.isPlaying, fullScreen, floating, controlsInteraction) {
@@ -317,7 +326,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 PlayerControlsOverlay(
                                     player = player,
                                     title = currentTitle,
-                                    visible = controlsVisible && !floating,
+                                    visible = controlsVisible && !floating && !parserPending,
                                     fullscreen = fullScreen,
                                     onBack = if (!fullScreen) ({ finish() }) else null,
                                     onToggleFullscreen = { setFullScreen(!fullScreen); revealControls() },
@@ -359,21 +368,30 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     color = Color(0xE61B1B1B),
                                     shape = MaterialTheme.shapes.medium
                                 ) {
-                                    Text(
-                                        playbackGateMessage,
-                                        Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                                        color = Color.White
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        if (parserPending) {
+                                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.height(10.dp))
+                                        }
+                                        Text(playbackGateMessage, color = Color.White)
+                                        if (parserPending) {
+                                            Spacer(Modifier.height(8.dp))
+                                            TextButton(onClick = NetworkParserUiState::requestRetry) { Text("重新解析") }
+                                        }
+                                    }
                                 }
                             }
                         }
                         if (!fullScreen) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(siteName, color = Color.LightGray, modifier = Modifier.weight(1f), maxLines = 1)
-                                if (episodes.isNotEmpty() || intent.getStringExtra(EXTRA_REFERER).orEmpty().isNotBlank()) {
+                                if (!parserPending && (episodes.isNotEmpty() || intent.getStringExtra(EXTRA_REFERER).orEmpty().isNotBlank())) {
                                     TextButton(onClick = { parseSourceDialog = true }) { Text("解析源") }
                                 }
-                                if (!local) {
+                                if (!local && !parserPending) {
                                     TextButton(enabled = activeDownloadTask?.status != "completed", onClick = ::toggleDownload) {
                                         Text(when { activeDownloadTask == null -> "下载"; activeDownloadTask.status == "completed" -> "已完成"; else -> "取消下载" })
                                     }
@@ -387,7 +405,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 }
                             }
                             Text(currentTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                            if (episodes.isNotEmpty()) {
+                            if (!parserPending && episodes.isNotEmpty()) {
                                 LazyRow(
                                     modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -553,7 +571,18 @@ class NetworkPlayerActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
     override fun onPause() { if (!floating && !pipRequested) exoPlayer?.pause(); super.onPause() }
-    override fun onDestroy() { exoPlayer?.let { NetworkLibrary.updateProgress(this, trackedMediaUrl, it.currentPosition, it.duration.coerceAtLeast(0)); it.release() }; exoPlayer = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onDestroy() }
+    override fun onDestroy() {
+        exoPlayer?.let { player ->
+            if (trackedMediaUrl.isNotBlank()) {
+                NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+            }
+            player.release()
+        }
+        exoPlayer = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onDestroy()
+    }
 
     companion object {
         const val EXTRA_URL = "network-media-url"
@@ -567,6 +596,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_POSITION = "network-media-position"
         const val EXTRA_LOCAL = "network-media-local"
         const val EXTRA_TEST_HOLD = "network-media-test-hold"
+        const val EXTRA_PARSER_PENDING = "network-player-parser-pending"
         const val EXTRA_SITE_ID = "network-media-site-id"
         const val EXTRA_EPISODES = "network-media-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"

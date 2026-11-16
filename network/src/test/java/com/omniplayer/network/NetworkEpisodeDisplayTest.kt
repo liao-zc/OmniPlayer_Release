@@ -9,6 +9,20 @@ class NetworkEpisodeDisplayTest {
         assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("少年包青天", episode("31")))
     }
 
+    @Test fun chineseAndArabicEpisodeNumbersShareOneDisplayFormat() {
+        assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("少年包青天", episode("第三十一集")))
+        assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("少年包青天", episode("少年包青天 第31集")))
+        assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("", episode("少年包青天 31集")))
+    }
+
+    @Test fun mixedProviderLabelsUseTheSeriesNameEmbeddedInEpisodeTitles() {
+        val episodes = listOf(episode("少年包青天 第26集"), episode("31"), episode("32"))
+        val series = NetworkEpisodeDisplay.normalizeSeriesTitle("同步多端观看记录", episodes)
+
+        assertEquals("少年包青天", series)
+        assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title(series, episodes[1]))
+    }
+
     @Test fun seriesPrefixIsNotDuplicated() {
         assertEquals("少年包青天 - 第1集", NetworkEpisodeDisplay.title("少年包青天", episode("少年包青天 第1集")))
     }
