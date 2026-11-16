@@ -35,6 +35,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var resolvedMediaUrl: String? = null
     private var fallbackStarted = false
     @Volatile private var pagePlaybackActive = false
+    @Volatile private var lastPlaybackRequestAt = 0L
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
@@ -55,7 +56,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val resolutionTimeout = Runnable {
-        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !pagePlaybackActive) {
+        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !isPlaybackActive()) {
             val message = "解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表"
             status.text = message
             showDiagnostic(message)
@@ -115,6 +116,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
+                    if (NetworkMediaCandidates.isPlaybackTraffic(target)) {
+                        lastPlaybackRequestAt = android.os.SystemClock.elapsedRealtime()
+                    }
                     if (NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
                         requestedMediaCandidates.add(target)
                     }
@@ -307,6 +311,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val firstUrl = fallbackPageUrls.firstOrNull() ?: return
         fallbackStarted = true
         pagePlaybackActive = false
+        lastPlaybackRequestAt = 0L
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         activePageUrl = firstUrl
@@ -321,7 +326,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (currentIndex < 0) return
         if (currentIndex >= fallbackPageUrls.lastIndex) {
             fallbackHandler.postDelayed({
-                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || pagePlaybackActive || activePageUrl != currentUrl) return@postDelayed
+                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+                if (holdRouteForPlayback(currentUrl)) return@postDelayed
                 val routeNumber = NetworkParseSources.lineNumberForPage(this@NetworkWebPlayerActivity, providerEpisodeUrl, currentUrl).takeIf { it > 0 } ?: (currentIndex + 1)
                 val message = "线路${routeNumber}未发现可公开播放的媒体，可重试或返回选择其他线路"
                 status.text = message
@@ -330,14 +336,39 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         fallbackHandler.postDelayed({
-            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || pagePlaybackActive || activePageUrl != currentUrl) return@postDelayed
+            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+            if (holdRouteForPlayback(currentUrl)) return@postDelayed
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
             requestedMediaCandidates.clear()
             pagePlaybackActive = false
+            lastPlaybackRequestAt = 0L
             activePageUrl = nextUrl
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
         }, delayMs)
+    }
+
+    private fun holdRouteForPlayback(currentUrl: String): Boolean {
+        if (!isPlaybackActive()) return false
+        val message = "检测到音频仍在播放，暂不切换解析线路"
+        if (::status.isInitialized) status.text = message
+        showDiagnostic(message)
+        scheduleNextFallbackPage(currentUrl, PLAYBACK_RECHECK_MS)
+        return true
+    }
+
+    private fun isPlaybackActive(): Boolean {
+        if (pagePlaybackActive) return true
+        val recentMediaRequest = lastPlaybackRequestAt > 0L &&
+            android.os.SystemClock.elapsedRealtime() - lastPlaybackRequestAt <= MEDIA_REQUEST_RECENCY_MS
+        if (!recentMediaRequest) return false
+        // DOM playback state is unavailable for cross-origin parser frames. The
+        // system audio state still sees audible WebView playback in those frames.
+        // Require recent media traffic as well to ignore unrelated background audio.
+        return runCatching {
+            val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+            audioManager?.isMusicActive == true
+        }.getOrDefault(false)
     }
 
     private fun showDiagnostic(message: String) {
@@ -368,6 +399,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (target.isBlank()) return
         fallbackStarted = selectedPage != null
         pagePlaybackActive = false
+        lastPlaybackRequestAt = 0L
         activePageUrl = target
         status.text = "正在重试所选剧集"
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
@@ -508,6 +540,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
         private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
+        private const val PLAYBACK_RECHECK_MS = 8_000L
+        private const val MEDIA_REQUEST_RECENCY_MS = 90_000L
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"

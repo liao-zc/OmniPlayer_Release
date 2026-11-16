@@ -171,6 +171,14 @@ class NetworkCatalogTest {
         assertEquals("https://content.example/show-episode.m3u8?token=public", selected.first())
     }
 
+    @Test fun playbackTrafficRecognizesCrossOriginMediaManifestsAndSegments() {
+        assertTrue(NetworkMediaCandidates.isPlaybackTraffic("https://parser.example/master.m3u8"))
+        assertTrue(NetworkMediaCandidates.isPlaybackTraffic("https://cdn.example/segment-42.ts?token=public"))
+        assertTrue(NetworkMediaCandidates.isPlaybackTraffic("https://cdn.example/audio-42.m4s"))
+        assertFalse(NetworkMediaCandidates.isPlaybackTraffic("https://parser.example/player.js"))
+        assertFalse(NetworkMediaCandidates.isPlaybackTraffic("blob:https://parser.example/stream"))
+    }
+
     @Test fun extractsNativeVideoCardsWithTitlePosterAndCanonicalLink() {
         val page = Jsoup.parse(
             """
