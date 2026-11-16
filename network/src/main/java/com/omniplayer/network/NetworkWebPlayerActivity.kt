@@ -31,7 +31,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
-    private var pendingPlayerLaunched = false
     @Volatile private var pagePlaybackActive = false
     @Volatile private var lastPlaybackRequestAt = 0L
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
@@ -444,7 +443,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         NetworkLibrary.addToPlaylist(this, record)
         NetworkLibrary.recordHistory(this, record)
         val playerIntent = android.content.Intent(this, NetworkPlayerActivity::class.java)
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
