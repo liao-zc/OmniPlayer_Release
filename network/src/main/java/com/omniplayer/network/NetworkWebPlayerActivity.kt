@@ -34,6 +34,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
     private var fallbackStarted = false
+    @Volatile private var pagePlaybackActive = false
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
     private lateinit var status: TextView
@@ -54,7 +55,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val diagnosticHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val resolutionTimeout = Runnable {
-        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank()) {
+        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !pagePlaybackActive) {
             val message = "解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表"
             status.text = message
             showDiagnostic(message)
@@ -305,6 +306,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
         val firstUrl = fallbackPageUrls.firstOrNull() ?: return
         fallbackStarted = true
+        pagePlaybackActive = false
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         activePageUrl = firstUrl
@@ -319,7 +321,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (currentIndex < 0) return
         if (currentIndex >= fallbackPageUrls.lastIndex) {
             fallbackHandler.postDelayed({
-                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || pagePlaybackActive || activePageUrl != currentUrl) return@postDelayed
                 val routeNumber = NetworkParseSources.lineNumberForPage(this@NetworkWebPlayerActivity, providerEpisodeUrl, currentUrl).takeIf { it > 0 } ?: (currentIndex + 1)
                 val message = "线路${routeNumber}未发现可公开播放的媒体，可重试或返回选择其他线路"
                 status.text = message
@@ -328,9 +330,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         fallbackHandler.postDelayed({
-            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || pagePlaybackActive || activePageUrl != currentUrl) return@postDelayed
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
             requestedMediaCandidates.clear()
+            pagePlaybackActive = false
             activePageUrl = nextUrl
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
@@ -364,6 +367,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val target = selectedPage ?: episodeUrl
         if (target.isBlank()) return
         fallbackStarted = selectedPage != null
+        pagePlaybackActive = false
         activePageUrl = target
         status.text = "正在重试所选剧集"
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
@@ -393,6 +397,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }.getOrDefault(false)
 
     private inner class MediaCandidateBridge {
+        @JavascriptInterface
+        fun onPagePlaybackState(isPlaying: Boolean) {
+            runOnUiThread {
+                if (resolvedMediaUrl != null || isFinishing || pagePlaybackActive == isPlaying) return@runOnUiThread
+                pagePlaybackActive = isPlaying
+                if (isPlaying) {
+                    fallbackHandler.removeCallbacksAndMessages(null)
+                    val message = "解析页正在播放，继续尝试提取公开媒体地址"
+                    if (::status.isInitialized) status.text = message
+                    showDiagnostic(message)
+                } else if (activePageUrl in fallbackPageUrls) {
+                    scheduleNextFallbackPage(activePageUrl)
+                }
+            }
+        }
+
         @JavascriptInterface
         fun onCandidates(json: String) {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
@@ -546,14 +566,20 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 if(loginRequired) return;
                 var activeVideo=null,activeArea=0;
+                var pageIsPlaying=false;
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
                   var area=rect.width*rect.height;
+                  if(!v.paused&&v.currentTime>0&&v.readyState>=2) pageIsPlaying=true;
                   if(area>activeArea && style.display!=='none' && style.visibility!=='hidden'){
                     activeVideo=v.currentSrc || v.src || '';
                     activeArea=area;
                   }
                 });
+                document.querySelectorAll('audio').forEach(function(a){
+                  if(!a.paused&&a.currentTime>0&&a.readyState>=2) pageIsPlaying=true;
+                });
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
                 if(!activeVideo) return;
                 var urls=[];
                 performance.getEntriesByType('resource').forEach(function(r){
@@ -581,6 +607,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   }
                 }
                 var active=null, bestScore=-1, urls=[];
+                var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
                   if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u767b\u5f55\u540e\u89c2\u770b|\u9700\u8981\u767b\u5f55|\u4ed8\u8d39\u89c2\u770b|vip only|login required)/i.test(text)){
@@ -591,13 +618,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
                     var playing=!v.paused&&v.currentTime>0;
+                    if(playing&&v.readyState>=2) pageIsPlaying=true;
                     var score=(playing?1000000000:0)+(r.width*r.height);
                     if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';}
+                  });
+                  doc.querySelectorAll('audio').forEach(function(a){
+                    if(!a.paused&&a.currentTime>0&&a.readyState>=2) pageIsPlaying=true;
                   });
                   doc.defaultView.performance.getEntriesByType('resource').forEach(function(entry){
                     if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(entry.name)) urls.push(entry.name);
                   });
                 });
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
                 if(active&&window.OmniMediaResolver){
                   window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,activeVideo:active,resources:urls}));
                 }

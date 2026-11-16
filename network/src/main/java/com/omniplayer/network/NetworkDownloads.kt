@@ -77,6 +77,12 @@ object NetworkDownloads {
         saveRows(context, TRASH_KEY, emptyList())
     }
 
+    fun purgeTrash(context: Context, id: String) {
+        val removed = trash(context).firstOrNull { it.id == id } ?: return
+        deleteTarget(context, removed.path)
+        saveRows(context, TRASH_KEY, trash(context).filterNot { it.id == id })
+    }
+
     fun enqueue(context: Context, video: NetworkVideo, siteName: String): String {
         val old = list(context).firstOrNull { it.url == video.mediaUrl }
         if (old != null) { resume(context, old.id); return old.id }
