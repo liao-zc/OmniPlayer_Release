@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import org.json.JSONObject
+import com.omniplayer.network.model.NetworkEpisode
 import org.jsoup.nodes.Document
 
 /** Shared access-label parsing for provider search and episode payloads. */
@@ -78,4 +79,15 @@ internal object NetworkAccessMetadata {
         }
         else -> false
     }
+}
+
+/** The playback branch for episodes marked as VIP by the provider or title. */
+internal object NetworkVipVideoProcessor {
+    fun isVipVideo(episode: NetworkEpisode): Boolean =
+        episode.vipRequired || NetworkAccessMetadata.requiresVip(episode.title)
+
+    fun processVipVideo(): ResolvedMedia.Restricted =
+        ResolvedMedia.Restricted(
+            "\u8be5\u5267\u96c6\u9700\u8981\u89c6\u9891\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u539f\u7ad9\u6309\u8981\u6c42\u767b\u5f55\u6216\u5f00\u901a\u4f1a\u5458\uff1b\u5e94\u7528\u4e0d\u4f1a\u7ed5\u8fc7\u4f1a\u5458\u6216 DRM \u9650\u5236\u3002"
+        )
 }

@@ -78,6 +78,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val parserPending = intent.getBooleanExtra(EXTRA_PARSER_PENDING, false)
+        val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
+        val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
         trackedMediaUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
@@ -125,7 +127,7 @@ class NetworkPlayerActivity : ComponentActivity() {
             NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         }
         player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-        if (parserPending) lifecycleScope.launch {
+        if (parserPending && !resolutionTerminal) lifecycleScope.launch {
             NetworkParserUiState.webPlaybackVisible.collect { visible ->
                 if (visible && !isFinishing) finish()
             }
@@ -157,10 +159,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
-                var playbackGateMessage by remember { mutableStateOf(if (parserPending) parserStatus else "") }
+                var playbackGateMessage by remember { mutableStateOf(resolutionMessage.ifBlank { if (parserPending) parserStatus else "" }) }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 LaunchedEffect(parserStatus, parserPending) {
-                    if (parserPending) playbackGateMessage = parserStatus
+                    if (parserPending && !resolutionTerminal) playbackGateMessage = parserStatus
                 }
                 DisposableEffect(player) {
                     val listener = object : Player.Listener {
@@ -191,11 +193,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 }.getOrNull()
                             }
-                            val requiresMembership = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)
+                            val requiresMembership = NetworkVipVideoProcessor.isVipVideo(episode)
                             if (resolved is ResolvedMedia.Restricted) {
                                 playbackGateMessage = resolved.reason
                             } else if (requiresMembership) {
-                                playbackGateMessage = "该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。"
+                                playbackGateMessage = NetworkVipVideoProcessor.processVipVideo().reason
                             } else if (resolved == null) {
                                 playbackGateMessage = "未解析到可公开播放的媒体地址。"
                             } else if (resolved is ResolvedMedia.Unavailable) {
@@ -374,14 +376,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (parserPending) {
+                                        if (parserPending && !resolutionTerminal) {
                                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.height(10.dp))
                                         }
                                         Text(playbackGateMessage, color = Color.White)
                                         if (parserPending) {
                                             Spacer(Modifier.height(8.dp))
-                                            TextButton(onClick = NetworkParserUiState::requestRetry) { Text("重新解析") }
+                                            if (!resolutionTerminal) TextButton(onClick = NetworkParserUiState::requestRetry) { Text("重新解析") }
                                             TextButton(onClick = { finish() }) { Text("返回剧集列表") }
                                         }
                                     }
@@ -600,6 +602,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_LOCAL = "network-media-local"
         const val EXTRA_TEST_HOLD = "network-media-test-hold"
         const val EXTRA_PARSER_PENDING = "network-player-parser-pending"
+        const val EXTRA_RESOLUTION_MESSAGE = "network-player-resolution-message"
+        const val EXTRA_RESOLUTION_TERMINAL = "network-player-resolution-terminal"
         const val EXTRA_SITE_ID = "network-media-site-id"
         const val EXTRA_EPISODES = "network-media-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"

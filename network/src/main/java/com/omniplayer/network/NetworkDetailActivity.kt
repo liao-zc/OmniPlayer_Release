@@ -224,8 +224,10 @@ class NetworkDetailActivity : ComponentActivity() {
         onBusy: (Boolean) -> Unit,
         onMessage: (String) -> Unit
     ) {
-        if (episode.vipRequired) {
-            onMessage("该剧集需要视频网站会员权限，无法作为公开媒体在内置播放器中播放。")
+        if (NetworkVipVideoProcessor.isVipVideo(episode)) {
+            val restriction = NetworkVipVideoProcessor.processVipVideo()
+            if (download) onMessage(restriction.reason)
+            else showPlaybackMessage(restriction.reason, episode, seriesTitle)
             return
         }
         val token = ++resolveToken
@@ -240,7 +242,8 @@ class NetworkDetailActivity : ComponentActivity() {
             }
             if (token != resolveToken) return
             if (resolved is ResolvedMedia.Restricted) {
-                onMessage(resolved.reason)
+                if (download) onMessage(resolved.reason)
+                else showPlaybackMessage(resolved.reason, episode, seriesTitle)
                 return
             }
             val title = NetworkEpisodeDisplay.title(seriesTitle, episode)
@@ -301,6 +304,22 @@ class NetworkDetailActivity : ComponentActivity() {
         } finally {
             if (token == resolveToken) onBusy(false)
         }
+    }
+
+    private fun showPlaybackMessage(reason: String, episode: NetworkEpisode, seriesTitle: String) {
+        val site = siteForIntent()
+        startActivity(Intent(this, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "")
+            .putExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, true)
+            .putExtra(NetworkPlayerActivity.EXTRA_RESOLUTION_MESSAGE, reason)
+            .putExtra(NetworkPlayerActivity.EXTRA_RESOLUTION_TERMINAL, true)
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+            .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
+            .putExtra(NetworkPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+            .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(emptyList())))
     }
 
     /** 云端资源库命中多个结果时暂停解析，等待用户在弹窗中选择（对应脚本的 askChoice 面板）。 */

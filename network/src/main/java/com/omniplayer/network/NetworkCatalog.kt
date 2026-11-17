@@ -334,7 +334,7 @@ object NetworkCatalog {
     }
 
     internal fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution {
-        if (episode.vipRequired || isVipRequired(episode.title)) return EpisodeMediaResolution()
+        if (NetworkVipVideoProcessor.isVipVideo(episode)) return EpisodeMediaResolution()
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
