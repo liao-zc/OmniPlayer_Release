@@ -35,7 +35,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var webPlaybackVisible = false
     private var customPlaybackView: View? = null
     private var customPlaybackCallback: WebChromeClient.CustomViewCallback? = null
-    private var webFrameRendered = false
     private var scriptResolutionFallbackActive = false
     private var scriptResolutionInFlight = false
     private var scriptResolutionAttempted = false
@@ -214,10 +213,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     }
                 }
 
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    super.onPageStarted(view, url, favicon)
-                    webFrameRendered = false
-                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
@@ -420,6 +415,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         scriptResolutionInFlight = true
         scriptResolutionAttempted = true
         fallbackHandler.removeCallbacksAndMessages(null)
+        // Bound the whole attempt, including a slow userscript download.
+        // Otherwise the seven parser pages may never be reached before timeout.
+        fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS)
         try {
             showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
             val code = try {
@@ -428,7 +426,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 Log.w(TAG, "userscript load failed", error)
                 null
             }
+            if (scriptResolutionFallbackActive || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
             if (code == null) {
+                fallbackHandler.removeCallbacks(scriptResolutionFallback)
                 scriptResolutionFallbackActive = true
                 scanHandler.removeCallbacks(scanRunnable)
                 scanHandler.post(scanRunnable)
@@ -442,8 +442,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             }
             runtime?.start(code, scriptSourceName)
             webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-            fallbackHandler.removeCallbacks(scriptResolutionFallback)
-            fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS)
         } finally {
             scriptResolutionInFlight = false
         }
@@ -528,7 +526,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fun onRenderedWebFrame() {
             runOnUiThread {
                 if (isFinishing || resolvedMediaUrl != null) return@runOnUiThread
-                webFrameRendered = true
                 revealWebPlayback()
             }
         }
@@ -541,9 +538,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank)
             val urls = if (usesSiteScriptFirst) {
                 // A resource request alone may be an advert or another episode.
-                // Only promote the selected video element while the site script has priority.
-                // Its URL can recover playback when audio starts before a frame renders.
-                if (!webFrameRendered && !payload.optBoolean("selectedPagePlaying")) return
+                // A short pre-roll advert is not the selected episode. Only
+                // promote a playing long-form element while the script has priority.
+                if (!payload.optBoolean("selectedPagePlaying") || !payload.optBoolean("selectedPageLongForm")) return
                 NetworkMediaCandidates.select(activeVideo, emptyList())
             } else NetworkMediaCandidates.select(
                 activeVideo,
@@ -644,7 +641,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
-        private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 30_000L
+        private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
         private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
@@ -703,7 +700,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   }
                 });
                 if(loginRequired) return;
-                var activeVideo=null,activeArea=0,selectedPagePlaying=false;
+                var activeVideo=null,activeArea=0,selectedPagePlaying=false,selectedPageLongForm=false;
                 var pageIsPlaying=false;
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
@@ -722,6 +719,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     activeVideo=v.currentSrc || v.src || '';
                     activeArea=area;
                     selectedPagePlaying=!v.paused&&v.currentTime>0;
+                    selectedPageLongForm=v.duration>=120||v.duration===Infinity;
                   }
                 });
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
@@ -732,7 +730,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
-                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:!!activeVideo,selectedPagePlaying:selectedPagePlaying,activeVideo:activeVideo,resources:urls}));
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:!!activeVideo,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:activeVideo,resources:urls}));
               } catch(e) {}
             })();
         """
@@ -751,7 +749,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     try { if(frames[f].contentDocument) docs.push(frames[f].contentDocument); } catch(e) {}
                   }
                 }
-                var active=null, bestScore=-1, selectedPagePlaying=false, urls=[];
+                var active=null, bestScore=-1, selectedPagePlaying=false, selectedPageLongForm=false, urls=[];
                 var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
@@ -774,7 +772,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                       else if(window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame();}
                     }
                     var score=(playing?1000000000:0)+(r.width*r.height);
-                    if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';selectedPagePlaying=playing;}
+                    if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';selectedPagePlaying=playing;selectedPageLongForm=v.duration>=120||v.duration===Infinity;}
                   });
                   doc.defaultView.performance.getEntriesByType('resource').forEach(function(entry){
                     if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(entry.name)) urls.push(entry.name);
@@ -782,7 +780,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
                 if(active&&window.OmniMediaResolver){
-                  window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,activeVideo:active,resources:urls}));
+                  window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:active,resources:urls}));
                 }
               } catch(e) {}
             })();
