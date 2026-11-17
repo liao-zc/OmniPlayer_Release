@@ -31,6 +31,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
+    private var scriptResolutionFallbackActive = false
+    private var scriptResolutionInFlight = false
+    private var scriptResolutionAttempted = false
     private var scriptSourceName = "default"
     private val playbackActivityMonitor = NetworkPlaybackActivityMonitor()
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
@@ -47,6 +50,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
     }
     private val scriptFirstProvider by lazy { providerSite?.id in SCRIPT_FIRST_SITE_IDS }
+    private val usesSiteScriptFirst get() = scriptFirstProvider && !scriptResolutionFallbackActive
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val resolutionTimeout = Runnable {
         if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !isPlaybackActive()) {
@@ -56,7 +60,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
     private val scanRunnable = object : Runnable {
         override fun run() {
-            if (isFinishing || resolvedMediaUrl != null || scriptFirstProvider || !::webView.isInitialized) return
+            if (isFinishing || resolvedMediaUrl != null || usesSiteScriptFirst || !::webView.isInitialized) return
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
@@ -79,7 +83,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
         val selectedParserId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
-        val selectedParserUrl = if (scriptFirstProvider) null else NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
+        val selectedParserUrl = NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
+            .takeUnless { scriptFirstProvider && selectedParserId.isBlank() }
         val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
         } ?: fallbackEntryUrl
@@ -89,6 +94,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
         activePageUrl = initialUrl
         fallbackStarted = selectedParserUrl != null
+        scriptResolutionFallbackActive = scriptFirstProvider && selectedParserUrl != null
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -119,7 +125,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
-                    if (!scriptFirstProvider && NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
+                    if (!usesSiteScriptFirst && NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
                         requestedMediaCandidates.add(target)
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -128,7 +134,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
                     if (request.isForMainFrame && isOfficialProviderPage(target)) activePageUrl = target
-                    if (!scriptFirstProvider && NetworkMediaCandidates.isPublicMedia(target)) {
+                    if (!usesSiteScriptFirst && NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
                     }
@@ -175,7 +181,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
-                    if (scriptFirstProvider) {
+                    if (usesSiteScriptFirst) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     } else {
                         view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
@@ -275,9 +281,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun startFallbackPages() {
         if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
-        if (scriptFirstProvider) {
-            lifecycleScope.launch { startScriptResolution() }
-            return
+        if (scriptFirstProvider && !scriptResolutionFallbackActive) {
+            if (!scriptResolutionAttempted) {
+                lifecycleScope.launch { startScriptResolution() }
+                return
+            }
+            if (scriptResolutionInFlight) return
+            scriptResolutionFallbackActive = true
         }
         val firstUrl = fallbackPageUrls.firstOrNull() ?: return
         fallbackStarted = true
@@ -334,7 +344,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private suspend fun continueResolutionAfterProbe() {
         if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
-        if (scriptFirstProvider) {
+        if (scriptFirstProvider && !scriptResolutionFallbackActive) {
             startScriptResolution()
             return
         }
@@ -354,16 +364,33 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private suspend fun startScriptResolution() {
-        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || scriptResolutionInFlight) return
+        scriptResolutionInFlight = true
+        scriptResolutionAttempted = true
         fallbackHandler.removeCallbacksAndMessages(null)
-        showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
-        val code = NetworkScriptLoader.load(this)
-        if (code == null) {
-            showDiagnostic("站点脚本暂不可用，请在解析设置中配置脚本或检查网络；会员或 DRM 内容仍按网站要求访问")
-            return
+        try {
+            showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
+            val code = try {
+                NetworkScriptLoader.load(this)
+            } catch (error: Exception) {
+                Log.w(TAG, "userscript load failed", error)
+                null
+            }
+            if (code == null) {
+                scriptResolutionFallbackActive = true
+                if (fallbackPageUrls.isNotEmpty()) {
+                    showDiagnostic("站点脚本暂不可用，正在尝试已启用的辅助解析线路；登录、会员或 DRM 内容仍按网站要求访问")
+                    startFallbackPages()
+                } else {
+                    showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置；登录、会员或 DRM 内容仍按网站要求访问")
+                }
+                return
+            }
+            runtime?.start(code, scriptSourceName)
+            webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+        } finally {
+            scriptResolutionInFlight = false
         }
-        runtime?.start(code, scriptSourceName)
-        webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
     }
 
     private fun retryPlaybackRoute() {
@@ -373,16 +400,21 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        if (scriptFirstProvider) {
+        val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
+        val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
+        if (scriptFirstProvider && selectedPage == null) {
             resolvedMediaUrl = null
+            scriptResolutionFallbackActive = false
+            fallbackStarted = false
+            scriptResolutionAttempted = false
+            activePageUrl = episodeUrl
             webView.loadUrl(episodeUrl)
             lifecycleScope.launch { startScriptResolution() }
             return
         }
-        val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
-        val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
         val target = selectedPage ?: episodeUrl
         if (target.isBlank()) return
+        scriptResolutionFallbackActive = scriptFirstProvider && selectedPage != null
         fallbackStarted = selectedPage != null
         resolvedMediaUrl = null
         activePageUrl = target
@@ -437,7 +469,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun onCandidates(json: String) {
-            if (scriptFirstProvider) return
+            if (usesSiteScriptFirst) return
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
             if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return

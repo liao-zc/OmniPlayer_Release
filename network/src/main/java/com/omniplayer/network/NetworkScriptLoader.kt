@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -17,6 +18,7 @@ import java.security.MessageDigest
 object NetworkScriptLoader {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val TIMEOUT_MS = 12_000
+    private const val MIRROR_TIMEOUT_MS = 8_000
     private const val DIRECTORY = "network-scripts"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
@@ -50,33 +52,50 @@ object NetworkScriptLoader {
     }.getOrNull()
 
     private fun download(context: Context, address: String): String? {
-        val cache = cacheFile(context, address)
-        val fresh = runCatching { fetch(address) }.getOrNull()
-        if (fresh != null) {
-            runCatching {
-                val temporary = File(cache.parentFile, "${cache.name}.tmp")
-                temporary.writeText(fresh, Charsets.UTF_8)
-                if (!temporary.renameTo(cache)) {
-                    temporary.copyTo(cache, overwrite = true)
-                    temporary.delete()
-                }
+        val candidates = remoteCandidates(address)
+        for ((index, candidate) in candidates.withIndex()) {
+            val timeoutMs = if (index == 0) TIMEOUT_MS else MIRROR_TIMEOUT_MS
+            val fresh = runCatching { fetch(candidate, timeoutMs) }.getOrNull()
+            if (fresh != null) {
+                writeCache(cacheFile(context, candidate), fresh)
+                if (candidate != address) writeCache(cacheFile(context, address), fresh)
+                return fresh
             }
-            return fresh
+            Log.w(TAG, "userscript fetch failed host=${runCatching { URL(candidate).host }.getOrDefault("unknown")}")
         }
-        return runCatching {
-            cache.takeIf { it.isFile && it.length() in 1..MAX_BYTES.toLong() }
-                ?.readText(Charsets.UTF_8)
-                ?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+        return candidates.asSequence()
+            .map { cacheFile(context, it) }
+            .mapNotNull(::readCache)
+            .firstOrNull()
     }
 
-    private fun fetch(address: String): String? {
+    internal fun remoteCandidates(address: String): List<String> =
+        if (address == NetworkScriptConfig.DEFAULT_URL) listOf(address) + DEFAULT_MIRRORS else listOf(address)
+
+    private fun writeCache(cache: File, code: String) {
+        runCatching {
+            val temporary = File(cache.parentFile, "${cache.name}.tmp")
+            temporary.writeText(code, Charsets.UTF_8)
+            if (!temporary.renameTo(cache)) {
+                temporary.copyTo(cache, overwrite = true)
+                temporary.delete()
+            }
+        }
+    }
+
+    private fun readCache(cache: File): String? = runCatching {
+        cache.takeIf { it.isFile && it.length() in 1..MAX_BYTES.toLong() }
+            ?.readText(Charsets.UTF_8)
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun fetch(address: String, timeoutMs: Int): String? {
         val url = runCatching { URL(address) }.getOrNull() ?: return null
         if (url.protocol != "http" && url.protocol != "https") return null
         val connection = runCatching { url.openConnection() as HttpURLConnection }.getOrNull() ?: return null
         return try {
-            connection.connectTimeout = TIMEOUT_MS
-            connection.readTimeout = TIMEOUT_MS
+            connection.connectTimeout = timeoutMs
+            connection.readTimeout = timeoutMs
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", AGENT)
             connection.setRequestProperty("Accept", "application/javascript,text/javascript,*/*")
@@ -109,4 +128,10 @@ object NetworkScriptLoader {
             .joinToString("") { "%02x".format(it) }
         return File(directory, "cache-$digest.js")
     }
+
+    private const val TAG = "NetworkScriptLoader"
+    private val DEFAULT_MIRRORS = listOf(
+        "https://fastly.jsdelivr.net/gh/88lin/video_vip@main/video_vip.user.js",
+        "https://raw.githubusercontent.com/88lin/video_vip/main/video_vip.user.js"
+    )
 }
