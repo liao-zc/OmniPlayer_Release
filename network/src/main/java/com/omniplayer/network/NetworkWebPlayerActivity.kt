@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class NetworkWebPlayerActivity : ComponentActivity() {
@@ -31,6 +32,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
+    private var webPlaybackVisible = false
+    private var customPlaybackView: View? = null
+    private var customPlaybackCallback: WebChromeClient.CustomViewCallback? = null
+    private var webFrameRendered = false
     private var scriptResolutionFallbackActive = false
     private var scriptResolutionInFlight = false
     private var scriptResolutionAttempted = false
@@ -54,7 +59,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scriptResolutionFallback = Runnable {
         if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() ||
-            !scriptFirstProvider || scriptResolutionFallbackActive
+            !scriptFirstProvider || scriptResolutionFallbackActive || webPlaybackVisible
         ) return@Runnable
         scriptResolutionFallbackActive = true
         fallbackStarted = false
@@ -79,7 +84,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
     private val scanRunnable = object : Runnable {
         override fun run() {
-            if (isFinishing || resolvedMediaUrl != null || usesSiteScriptFirst || !::webView.isInitialized) return
+            if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
@@ -144,7 +149,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
-                    if (!usesSiteScriptFirst && NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
+                    if (NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
                         requestedMediaCandidates.add(target)
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -200,16 +205,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
-                    if (usesSiteScriptFirst) {
-                        view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-                    } else {
-                        view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                        view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
-                    }
+                    if (usesSiteScriptFirst) view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                    view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                     if (url in fallbackPageUrls) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                         scheduleNextFallbackPage(url.orEmpty())
                     }
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    webFrameRendered = false
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -225,14 +232,26 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 }
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    callback?.onCustomViewHidden()
-                    showDiagnostic("正在启动所选剧集并提取公开播放地址")
-                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                    this@NetworkWebPlayerActivity.webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+                    if (view == null || customPlaybackView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customPlaybackView = view
+                    customPlaybackCallback = callback
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    root.addView(view, FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                    ))
+                    revealWebPlayback()
+                    webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                    webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                 }
 
-                override fun onHideCustomView() = Unit
+                override fun onHideCustomView() {
+                    customPlaybackView?.let(root::removeView)
+                    customPlaybackView = null
+                    customPlaybackCallback = null
+                }
             }
         }
         root.addView(
@@ -274,7 +293,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (pendingPlayerCovered && !isFinishing) {
+        if (pendingPlayerCovered && !webPlaybackVisible && !isFinishing) {
             NetworkParserUiState.clear()
             finish()
         }
@@ -300,7 +319,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun startFallbackPages() {
-        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || webPlaybackVisible) return
         if (scriptFirstProvider && !scriptResolutionFallbackActive) {
             if (!scriptResolutionAttempted) {
                 lifecycleScope.launch { startScriptResolution() }
@@ -353,9 +372,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun isPlaybackActive(): Boolean {
-        return playbackActivityMonitor.shouldHoldRoute(
+        return webPlaybackVisible || playbackActivityMonitor.shouldHoldRoute(
             now = android.os.SystemClock.elapsedRealtime()
         )
+    }
+
+    private fun revealWebPlayback() {
+        if (webPlaybackVisible || isFinishing || resolvedMediaUrl != null) return
+        webPlaybackVisible = true
+        webView.alpha = 1f
+        webView.isClickable = true
+        webView.isFocusable = true
+        webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        fallbackHandler.removeCallbacksAndMessages(null)
+        timeoutHandler.removeCallbacks(resolutionTimeout)
+        showDiagnostic("网页视频已显示，继续尝试提取内置播放器地址")
+        NetworkParserUiState.showWebPlayback()
     }
 
     private fun showDiagnostic(message: String) {
@@ -493,13 +525,28 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun onRenderedWebFrame() {
+            runOnUiThread {
+                if (isFinishing || resolvedMediaUrl != null) return@runOnUiThread
+                webFrameRendered = true
+                revealWebPlayback()
+            }
+        }
+
+        @JavascriptInterface
         fun onCandidates(json: String) {
-            if (usesSiteScriptFirst) return
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
             if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return
-            val urls = NetworkMediaCandidates.select(
-                payload.optString("activeVideo").takeIf(String::isNotBlank),
+            val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank)
+            val urls = if (usesSiteScriptFirst) {
+                // A resource request alone may be an advert or another episode.
+                // Only promote the selected video element while the site script has priority.
+                // Its URL can recover playback when audio starts before a frame renders.
+                if (!webFrameRendered && !payload.optBoolean("selectedPagePlaying")) return
+                NetworkMediaCandidates.select(activeVideo, emptyList())
+            } else NetworkMediaCandidates.select(
+                activeVideo,
                 (0 until resources.length()).map { resources.optString(it) } + requestedMediaCandidates.toList()
             )
             if (urls.isEmpty()) return
@@ -572,6 +619,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }.getOrDefault("unknown")
 
     override fun onDestroy() {
+        customPlaybackView?.let(root::removeView)
+        customPlaybackCallback?.onCustomViewHidden()
+        customPlaybackView = null
+        customPlaybackCallback = null
         scanHandler.removeCallbacksAndMessages(null)
         fallbackHandler.removeCallbacks(scriptResolutionFallback)
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -652,15 +703,25 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   }
                 });
                 if(loginRequired) return;
-                var activeVideo=null,activeArea=0;
+                var activeVideo=null,activeArea=0,selectedPagePlaying=false;
                 var pageIsPlaying=false;
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
                   var area=rect.width*rect.height;
                   if(!v.paused&&v.currentTime>0&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
+                  if(area>0&&style.display!=='none'&&style.visibility!=='hidden'&&!v.paused&&v.videoWidth>0&&v.videoHeight>0&&!v.__omniFrameObservationPending&&!v.__omniFrameObserved){
+                    v.__omniFrameObservationPending=true;
+                    if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
+                      v.__omniFrameObservationPending=false;
+                      v.__omniFrameObserved=true;
+                      if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame();
+                    });
+                    else if(v.currentTime>0&&window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame();}
+                  }
                   if(area>activeArea && style.display!=='none' && style.visibility!=='hidden'){
                     activeVideo=v.currentSrc || v.src || '';
                     activeArea=area;
+                    selectedPagePlaying=!v.paused&&v.currentTime>0;
                   }
                 });
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
@@ -671,7 +732,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var seen=Object.create(null);
                 urls=urls.filter(function(u){return u && !seen[u] && (seen[u]=1)});
-                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:!!activeVideo,activeVideo:activeVideo,resources:urls}));
+                if(window.OmniMediaResolver) window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:!!activeVideo,selectedPagePlaying:selectedPagePlaying,activeVideo:activeVideo,resources:urls}));
               } catch(e) {}
             })();
         """
@@ -690,7 +751,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     try { if(frames[f].contentDocument) docs.push(frames[f].contentDocument); } catch(e) {}
                   }
                 }
-                var active=null, bestScore=-1, urls=[];
+                var active=null, bestScore=-1, selectedPagePlaying=false, urls=[];
                 var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
@@ -703,8 +764,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
                     var playing=!v.paused&&v.currentTime>0;
                     if(playing&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
+                    if(playing&&v.videoWidth>0&&v.videoHeight>0&&!v.__omniFrameObservationPending&&!v.__omniFrameObserved){
+                      v.__omniFrameObservationPending=true;
+                      if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
+                        v.__omniFrameObservationPending=false;
+                        v.__omniFrameObserved=true;
+                        if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame();
+                      });
+                      else if(window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame();}
+                    }
                     var score=(playing?1000000000:0)+(r.width*r.height);
-                    if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';}
+                    if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';selectedPagePlaying=playing;}
                   });
                   doc.defaultView.performance.getEntriesByType('resource').forEach(function(entry){
                     if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(entry.name)) urls.push(entry.name);
@@ -712,7 +782,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
                 if(active&&window.OmniMediaResolver){
-                  window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,activeVideo:active,resources:urls}));
+                  window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,activeVideo:active,resources:urls}));
                 }
               } catch(e) {}
             })();

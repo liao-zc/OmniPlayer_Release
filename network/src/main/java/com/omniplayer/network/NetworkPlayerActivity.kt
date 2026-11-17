@@ -10,6 +10,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -123,6 +125,11 @@ class NetworkPlayerActivity : ComponentActivity() {
             NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         }
         player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+        if (parserPending) lifecycleScope.launch {
+            NetworkParserUiState.webPlaybackVisible.collect { visible ->
+                if (visible && !isFinishing) finish()
+            }
+        }
         originalOrientation = requestedOrientation
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Compose receives explicit system-bar insets below; edge-to-edge lets

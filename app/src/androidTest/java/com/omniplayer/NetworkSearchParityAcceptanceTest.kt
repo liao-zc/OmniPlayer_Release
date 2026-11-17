@@ -227,6 +227,9 @@ class NetworkSearchParityAcceptanceTest {
             else instrumentation.runOnMainSync(action)
         }
         fun observePlayer(activity: NetworkPlayerActivity) {
+            // The resolver first opens a placeholder player while it searches.
+            // Observe only the later player that actually receives a media URL.
+            if (activity.intent.getBooleanExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, false)) return
             if (!observedPlayer.compareAndSet(null, activity)) return
             onMain {
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
