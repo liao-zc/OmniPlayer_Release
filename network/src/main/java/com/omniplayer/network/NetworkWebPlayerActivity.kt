@@ -46,6 +46,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         NetworkSites.load(this).firstOrNull { it.id == siteId }
             ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
     }
+    private val scriptFirstProvider by lazy { providerSite?.id in SCRIPT_FIRST_SITE_IDS }
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val resolutionTimeout = Runnable {
         if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !isPlaybackActive()) {
@@ -55,7 +56,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
     private val scanRunnable = object : Runnable {
         override fun run() {
-            if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
+            if (isFinishing || resolvedMediaUrl != null || scriptFirstProvider || !::webView.isInitialized) return
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
@@ -78,7 +79,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
         val selectedParserId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
-        val selectedParserUrl = NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
+        val selectedParserUrl = if (scriptFirstProvider) null else NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
         val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
         } ?: fallbackEntryUrl
@@ -118,10 +119,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                     val target = request?.url?.toString().orEmpty()
-                    if (NetworkMediaCandidates.isPlaybackTraffic(target)) {
-                        playbackActivityMonitor.recordMediaRequest(android.os.SystemClock.elapsedRealtime())
-                    }
-                    if (NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
+                    if (!scriptFirstProvider && NetworkMediaCandidates.isPublicMedia(target) && requestedMediaCandidates.size < MAX_CAPTURED_MEDIA_CANDIDATES) {
                         requestedMediaCandidates.add(target)
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -130,7 +128,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
                     if (request.isForMainFrame && isOfficialProviderPage(target)) activePageUrl = target
-                    if (NetworkMediaCandidates.isPublicMedia(target)) {
+                    if (!scriptFirstProvider && NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
                     }
@@ -177,8 +175,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
-                    view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
-                    view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+                    if (scriptFirstProvider) {
+                        view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                    } else {
+                        view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
+                        view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+                    }
                     if (url in fallbackPageUrls) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                         scheduleNextFallbackPage(url.orEmpty())
@@ -226,10 +228,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         scanHandler.post(scanRunnable)
         launchPendingNativePlayer()
         lifecycleScope.launch {
-            // Give the selected provider page time to expose a public media element
-            // before invoking the optional script-assisted episode discovery path.
-            kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
-            continueResolutionAfterProbe()
+            if (scriptFirstProvider) startScriptResolution()
+            else {
+                kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
+                continueResolutionAfterProbe()
+            }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -272,6 +275,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun startFallbackPages() {
         if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (scriptFirstProvider) {
+            lifecycleScope.launch { startScriptResolution() }
+            return
+        }
         val firstUrl = fallbackPageUrls.firstOrNull() ?: return
         fallbackStarted = true
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -316,12 +323,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun isPlaybackActive(): Boolean {
-        val systemAudioActive = runCatching {
-            val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
-            audioManager?.isMusicActive == true
-        }.getOrDefault(false)
         return playbackActivityMonitor.shouldHoldRoute(
-            systemAudioActive = systemAudioActive,
             now = android.os.SystemClock.elapsedRealtime()
         )
     }
@@ -332,6 +334,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private suspend fun continueResolutionAfterProbe() {
         if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (scriptFirstProvider) {
+            startScriptResolution()
+            return
+        }
         if (fallbackPageUrls.isNotEmpty()) {
             startFallbackPages()
             return
@@ -347,6 +353,19 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun startScriptResolution() {
+        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        fallbackHandler.removeCallbacksAndMessages(null)
+        showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
+        val code = NetworkScriptLoader.load(this)
+        if (code == null) {
+            showDiagnostic("站点脚本暂不可用，请在解析设置中配置脚本或检查网络；会员或 DRM 内容仍按网站要求访问")
+            return
+        }
+        runtime?.start(code, scriptSourceName)
+        webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+    }
+
     private fun retryPlaybackRoute() {
         if (accessRestrictionReason.isNotBlank() || isFinishing) return
         timeoutHandler.removeCallbacks(resolutionTimeout)
@@ -354,6 +373,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        if (scriptFirstProvider) {
+            resolvedMediaUrl = null
+            webView.loadUrl(episodeUrl)
+            lifecycleScope.launch { startScriptResolution() }
+            return
+        }
         val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
         val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
         val target = selectedPage ?: episodeUrl
@@ -412,6 +437,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun onCandidates(json: String) {
+            if (scriptFirstProvider) return
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
             if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return
@@ -508,6 +534,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
+        private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"
@@ -570,14 +597,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
                   var area=rect.width*rect.height;
-                  if(!v.paused&&v.currentTime>0&&v.readyState>=2) pageIsPlaying=true;
+                  if(!v.paused&&v.currentTime>0&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
                   if(area>activeArea && style.display!=='none' && style.visibility!=='hidden'){
                     activeVideo=v.currentSrc || v.src || '';
                     activeArea=area;
                   }
-                });
-                document.querySelectorAll('audio').forEach(function(a){
-                  if(!a.paused&&a.currentTime>0&&a.readyState>=2) pageIsPlaying=true;
                 });
                 if(window.OmniMediaResolver) window.OmniMediaResolver.onPagePlaybackState(pageIsPlaying);
                 if(!activeVideo) return;
@@ -618,12 +642,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
                     var playing=!v.paused&&v.currentTime>0;
-                    if(playing&&v.readyState>=2) pageIsPlaying=true;
+                    if(playing&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
                     var score=(playing?1000000000:0)+(r.width*r.height);
                     if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';}
-                  });
-                  doc.querySelectorAll('audio').forEach(function(a){
-                    if(!a.paused&&a.currentTime>0&&a.readyState>=2) pageIsPlaying=true;
                   });
                   doc.defaultView.performance.getEntriesByType('resource').forEach(function(entry){
                     if(/\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|avi|flv|ogv|3gp)(?:$|[?#])/i.test(entry.name)) urls.push(entry.name);

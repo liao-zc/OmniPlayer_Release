@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.27 网播架构检查</title></head><body>
 <h1>网播架构检查</h1>
 <p>网络播放独立于磁力播放和电视直播，由 app 壳组合，并从 core 复用通用播放能力。</p>
-<ul><li>站点、视频、剧集、分组和历史模型集中放在 network.model。</li><li>各站点的搜索、详情、剧集与公开媒体解析由独立适配器处理。</li><li>公开媒体交由 App 内 Media3 播放器；VIP、登录和 DRM 限制按站点要求显示。</li></ul>
-<p>直链未解析时，应用只打开所选站点自己的 HTTPS 剧集页；页面视频实际开始播放后，才把公开媒体交给 Media3。可见弹窗只自动点击关闭、取消或稍后控件，不提交登录或会员表单。</p>
+<ul><li>站点、视频、剧集、分组和历史模型集中放在 network.model。</li><li>各站点的搜索、详情和剧集解析由独立适配器处理；优酷、爱奇艺、腾讯视频和芒果 TV 默认使用站点脚本解析。</li><li>公开媒体交由 App 内 Media3 播放器；VIP、登录和 DRM 限制按站点要求显示。</li></ul>
+<p>对其余支持公开媒体的站点，直链未解析时应用只打开所选站点自己的 HTTPS 剧集页；视频实际开始播放后，才把公开媒体交给 Media3。可见弹窗只自动点击关闭、取消或稍后控件，不提交登录或会员表单。</p>
 <p>本地网播单元测试、源码检查和 APK 组装已通过；五站、三个关键词的真实搜索与逐集首帧验收待远程 CI。</p>
 <p><a href="network-provider-integration.html">站点接入说明</a> | <a href="report.html">总点检报告</a></p>
 </body></html>
