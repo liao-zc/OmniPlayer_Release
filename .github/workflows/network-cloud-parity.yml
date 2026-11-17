@@ -41,6 +41,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          NETWORK_SITE: ${{ inputs.site }}
+          NETWORK_QUERY: ${{ inputs.query }}
         with:
           api-level: 35
           target: default
@@ -53,14 +56,21 @@ jobs:
             set -e
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            failures=0
             for site in youku iqiyi tencent mango bilibili; do
-              if [ -n '${{ inputs.site }}' ] && [ "$site" != '${{ inputs.site }}' ]; then continue; fi
+              if [ -n "$NETWORK_SITE" ] && [ "$site" != "$NETWORK_SITE" ]; then continue; fi
               for query in boy-detective singer voice; do
-                if [ -n '${{ inputs.query }}' ] && [ "$query" != '${{ inputs.query }}' ]; then continue; fi
+                if [ -n "$NETWORK_QUERY" ] && [ "$query" != "$NETWORK_QUERY" ]; then continue; fi
                 adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"
-                grep -q 'INSTRUMENTATION_CODE: -1' "network-$site-$query.log"
+                if grep -q 'INSTRUMENTATION_CODE: -1' "network-$site-$query.log"; then
+                  echo "PASS $site $query"
+                else
+                  echo "FAIL $site $query"
+                  failures=$((failures + 1))
+                fi
               done
             done
+            test "$failures" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
