@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.RandomAccessFile
@@ -19,7 +20,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** HTTP Range based updater. Partial data is retained across pause, errors, and process restarts. */
 class UpdateTransferService : Service() {
-    companion object { const val ACTION_START = "com.omniplayer.UPDATE_START"; private const val CHANNEL = "app_updates" }
+    companion object {
+        const val ACTION_START = "com.omniplayer.UPDATE_START"
+        private const val CHANNEL = "app_updates"
+        private const val BUFFER_SIZE = 1024 * 1024
+    }
     private val running = AtomicBoolean(false)
     @Volatile private var connection: HttpURLConnection? = null
 
@@ -70,8 +75,9 @@ class UpdateTransferService : Service() {
                         val writeOffset = part.length()
                         if (writeOffset != plan.writeOffset) error("续传位置发生变化，请重新开始下载")
                         file.seek(writeOffset)
+                        var lastProgressAt = SystemClock.elapsedRealtime()
                         request.inputStream.buffered().use { input ->
-                            val buffer = ByteArray(128 * 1024)
+                            val buffer = ByteArray(BUFFER_SIZE)
                             while (true) {
                                 val transferState = prefs.getString("update-state", "")
                                 if (transferState == "paused") {
@@ -82,11 +88,14 @@ class UpdateTransferService : Service() {
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 file.write(buffer, 0, read)
-                                val bytes = file.filePointer
-                                prefs.edit().putLong("update-bytes", bytes).apply()
-                                getSystemService(NotificationManager::class.java).notify(41, notification("正在下载更新：${formatBytes(bytes)}${if (total > 0) " / ${formatBytes(total)}" else ""}"))
+                                val now = SystemClock.elapsedRealtime()
+                                if (UpdateTransferPolicy.shouldPublishProgress(now, lastProgressAt)) {
+                                    publishProgress(prefs, file.filePointer, total)
+                                    lastProgressAt = now
+                                }
                             }
                         }
+                        publishProgress(prefs, file.filePointer, total)
                     }
                     if (total > 0L && part.length() != total) throw IOException("下载暂时中断，已保存 ${formatBytes(part.length())}，将继续续传")
                     completed = true
@@ -141,6 +150,14 @@ class UpdateTransferService : Service() {
     }
 
     private class RetryableUpdateHttpException(message: String, val statusCode: Int) : IOException(message)
+
+    private fun publishProgress(prefs: android.content.SharedPreferences, bytes: Long, total: Long) {
+        prefs.edit().putLong("update-bytes", bytes).apply()
+        getSystemService(NotificationManager::class.java).notify(
+            41,
+            notification("\u6b63\u5728\u4e0b\u8f7d\u66f4\u65b0\uff1a${formatBytes(bytes)}${if (total > 0) " / ${formatBytes(total)}" else ""}")
+        )
+    }
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(

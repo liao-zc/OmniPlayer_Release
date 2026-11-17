@@ -52,6 +52,21 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val scriptFirstProvider by lazy { providerSite?.id in SCRIPT_FIRST_SITE_IDS }
     private val usesSiteScriptFirst get() = scriptFirstProvider && !scriptResolutionFallbackActive
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scriptResolutionFallback = Runnable {
+        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() ||
+            !scriptFirstProvider || scriptResolutionFallbackActive
+        ) return@Runnable
+        scriptResolutionFallbackActive = true
+        fallbackStarted = false
+        requestedMediaCandidates.clear()
+        Log.i(TAG, "site script produced no public media; resuming built-in discovery")
+        if (fallbackPageUrls.isNotEmpty()) {
+            startFallbackPages()
+        } else {
+            showDiagnostic("??????????????????????")
+            scanHandler.post(scanRunnable)
+        }
+    }
     private val resolutionTimeout = Runnable {
         if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !isPlaybackActive()) {
             val message = "解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表"
@@ -234,8 +249,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         scanHandler.post(scanRunnable)
         launchPendingNativePlayer()
         lifecycleScope.launch {
-            if (scriptFirstProvider) startScriptResolution()
-            else {
+            if (scriptFirstProvider && !scriptResolutionFallbackActive) {
+                startScriptResolution()
+            } else if (!scriptResolutionFallbackActive) {
                 kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
                 continueResolutionAfterProbe()
             }
@@ -383,11 +399,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     startFallbackPages()
                 } else {
                     showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置；登录、会员或 DRM 内容仍按网站要求访问")
+                    scanHandler.post(scanRunnable)
                 }
                 return
             }
             runtime?.start(code, scriptSourceName)
             webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+            fallbackHandler.removeCallbacks(scriptResolutionFallback)
+            fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS)
         } finally {
             scriptResolutionInFlight = false
         }
@@ -431,6 +450,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun reportAccessRestriction(reason: String) {
         accessRestrictionReason = reason
         timeoutHandler.removeCallbacks(resolutionTimeout)
+        fallbackHandler.removeCallbacks(scriptResolutionFallback)
         fallbackHandler.removeCallbacksAndMessages(null)
         Log.i(TAG, "access-restricted")
         showDiagnostic(reason)
@@ -496,6 +516,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
         timeoutHandler.removeCallbacks(resolutionTimeout)
+        fallbackHandler.removeCallbacks(scriptResolutionFallback)
         fallbackHandler.removeCallbacksAndMessages(null)
         logPlaybackRoute("native-player-start", mediaUrl)
         scanHandler.removeCallbacks(scanRunnable)
@@ -547,6 +568,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         scanHandler.removeCallbacksAndMessages(null)
+        fallbackHandler.removeCallbacks(scriptResolutionFallback)
         fallbackHandler.removeCallbacksAndMessages(null)
         timeoutHandler.removeCallbacksAndMessages(null)
         runtime?.release()
@@ -566,6 +588,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MAX_RESOLUTION_TIME_MS = 90_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
+        private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 30_000L
         private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64

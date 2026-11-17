@@ -2,6 +2,11 @@ package com.omniplayer.core
 
 /** Validates HTTP range responses before bytes are appended to an update package. */
 object UpdateTransferPolicy {
+    private const val PROGRESS_INTERVAL_MS = 500L
+
+    fun shouldPublishProgress(nowMs: Long, lastPublishedMs: Long): Boolean =
+        nowMs - lastPublishedMs >= PROGRESS_INTERVAL_MS
+
     data class ResponsePlan(val writeOffset: Long, val totalBytes: Long, val restartFromZero: Boolean = false)
 
     fun plan(statusCode: Int, requestedOffset: Long, contentRange: String?, contentLength: Long): ResponsePlan {

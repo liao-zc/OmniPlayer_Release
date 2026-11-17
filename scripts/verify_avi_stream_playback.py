@@ -20,7 +20,7 @@ assert "CachePlaybackPolicy.deferStartupTailRange" in stream and "Content-Range:
 assert "networkAviTailIndexRangeIsDeferredOnlyUntilStartupFrame" in android_test, "HTTP integration must reject only the pre-frame AVI tail probe and restore ranges after startup"
 tasks = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt").read_text(encoding="utf-8")
 assert "task.renderedFrameAt > 0L) task.sequentialStartupActive = false" in tasks, "Startup priority window must remain active until a video frame renders"
-assert 'in setOf("avi", "divx") -> 8_000' in player and '"--drop-late-frames"' in player, "Streaming AVI needs a deeper jitter buffer and late-frame dropping"
+assert 'private val networkCachingMs = 250' in player and '"--drop-late-frames"' in player, "Verified-piece torrent reads use a short network cache and drop late frames"
 assert 'media.addOption(if (readVerifiedLocalFile) ":demux=avformat" else ":demux=avi")' in player, "Network AVI uses streaming demux while complete local playback retains indexed seeking"
 assert "publishVideoSizeFromSelectedTrack()" in player and "lastVoutCount <= 0" in player and "> 120_000" in player, "AVI Vout dimensions must survive missing layout callbacks without a 10-second false error"
 assert "AVI must render video instead of accepting an audio-only/decode failure" in android_test and "playbackEnded.await(25, TimeUnit.SECONDS)" in android_test and "player.duration - player.currentPosition in 0L..1_000L" in android_test, "Controlled AVI regression must play to end-of-file"

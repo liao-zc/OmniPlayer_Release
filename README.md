@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.44</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.45</title></head>
 <body>
-<h1>OmniPlayer 0.5.44</h1>
+<h1>OmniPlayer 0.5.45</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -21,7 +21,7 @@
 <ul>
 <li>搜索优酷、爱奇艺、腾讯视频、芒果 TV 和 bilibili 的公开视频内容。</li>
 <li>查看站点详情和逐集列表；统一剧集名称显示，并在 VIP 剧集末尾标注 VIP。</li>
-<li>修复四个站点在默认脚本暂时下载失败时停留在解析等待页的回归；默认脚本增加 jsDelivr 备用节点、GitHub 原源镜像与缓存回退，脚本仍不可用时自动继续尝试已启用的解析线路，不阻断以前的播放能力。</li>
+<li>优酷、爱奇艺、腾讯和芒果优先使用站点脚本；脚本加载后 30 秒内没有提交公开媒体时，恢复媒体探测和已启用的备用解析线路；脚本下载保留 jsDelivr、GitHub 原源和本地缓存回退。</li>
 <li>剧集详情收藏统一汇总到任务收藏列表；播放器提供下载和取消下载入口。</li>
 <li>网播下载在后台继续运行，应用再次打开时自动恢复未完成任务；已完成且删除的下载可在回收站恢复或清空。</li>
 <li>网播设置包含网站管理、下载位置、脚本配置和解析源设置。</li>
@@ -31,7 +31,7 @@
 <h3>通用功能</h3>
 <ul>
 <li>独立的磁播、直播、网播设置以及统一的通用设置。</li>
-<li>应用内文件和文件夹选择、主题与字体设置、软件更新。</li>
+<li>应用内文件和文件夹选择、主题与字体设置、软件更新（支持断点续传，进度轻量刷新）。</li>
 <li>下载、收藏、设置和历史保存在应用数据目录；同一应用身份升级时保留用户数据。</li>
 </ul>
 <h2>下载与项目资料</h2>

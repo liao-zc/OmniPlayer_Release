@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not save successful static check fingerp
 if ($plan.run_groups.Count -gt 0 -and -not $plan.run_android) {
     $unitTargets = @()
     if ($plan.full_suite) { $unitTargets += 'testDebugUnitTest' }
-    else { foreach ($group in $plan.run_groups) { $unitTargets += ":$group:testDebugUnitTest" } }
+    else { foreach ($group in $plan.run_groups) { $unitTargets += ":${group}:testDebugUnitTest" } }
     Write-Host ("Running only JVM unit tests for: {0}" -f ($plan.run_groups -join ','))
     & $gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' @unitTargets
     if ($LASTEXITCODE -ne 0) { throw 'Scoped Gradle unit tests failed.' }
@@ -79,7 +79,7 @@ if ($plan.run_android) {
     $gradleTargets = @('assembleDebug')
     $gradleTargets += @('assembleDebugAndroidTest')
     if ($plan.full_suite) { $gradleTargets += @('testDebugUnitTest') }
-    else { foreach ($group in $plan.run_groups) { $gradleTargets += ":$group:testDebugUnitTest" } }
+    else { foreach ($group in $plan.run_groups) { $gradleTargets += ":${group}:testDebugUnitTest" } }
     $gradleTargets += ':ui-inspector:assembleDebug'
     & $gradle --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' @gradleTargets
     if ($LASTEXITCODE -ne 0) { throw 'Local Gradle build failed.' }
