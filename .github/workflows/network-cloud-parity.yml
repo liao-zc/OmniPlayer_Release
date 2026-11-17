@@ -1,0 +1,68 @@
+name: Five site network playback parity (GitHub hosted)
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Commit or tag to test (for example v0.5.40)
+        required: true
+        type: string
+      site:
+        description: Optional site ID for a focused run
+        required: false
+        type: string
+      query:
+        description: Optional query ID for a focused run
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build network acceptance APKs
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 600
+          disable-animations: true
+          script: |
+            set -e
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            for site in youku iqiyi tencent mango bilibili; do
+              if [ -n '${{ inputs.site }}' ] && [ "$site" != '${{ inputs.site }}' ]; then continue; fi
+              for query in boy-detective singer voice; do
+                if [ -n '${{ inputs.query }}' ] && [ "$query" != '${{ inputs.query }}' ]; then continue; fi
+                adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"
+                grep -q 'INSTRUMENTATION_CODE: -1' "network-$site-$query.log"
+              done
+            done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: network-parity-${{ inputs.source_ref }}
+          path: network-*.log

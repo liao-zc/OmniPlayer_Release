@@ -60,11 +60,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackStarted = false
         requestedMediaCandidates.clear()
         Log.i(TAG, "site script produced no public media; resuming built-in discovery")
+        // The periodic scanner stopped while the site script had priority.
+        // Restart it before loading a parser page so that page and frame media
+        // remain discoverable throughout the fallback rotation.
+        scanHandler.removeCallbacks(scanRunnable)
+        scanHandler.post(scanRunnable)
         if (fallbackPageUrls.isNotEmpty()) {
             startFallbackPages()
         } else {
-            showDiagnostic("??????????????????????")
-            scanHandler.post(scanRunnable)
+            showDiagnostic("站点脚本尚未发现媒体，继续检查当前页面的公开播放地址")
         }
     }
     private val resolutionTimeout = Runnable {
@@ -394,12 +398,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             }
             if (code == null) {
                 scriptResolutionFallbackActive = true
+                scanHandler.removeCallbacks(scanRunnable)
+                scanHandler.post(scanRunnable)
                 if (fallbackPageUrls.isNotEmpty()) {
                     showDiagnostic("站点脚本暂不可用，正在尝试已启用的辅助解析线路；登录、会员或 DRM 内容仍按网站要求访问")
                     startFallbackPages()
                 } else {
                     showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置；登录、会员或 DRM 内容仍按网站要求访问")
-                    scanHandler.post(scanRunnable)
                 }
                 return
             }
