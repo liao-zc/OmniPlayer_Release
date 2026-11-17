@@ -54,7 +54,11 @@ object SearchEngineStore {
                     (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
                 }.getOrDefault(false)
                 val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
-                val migratedDefault = upgraded.firstOrNull { it.name == savedDefault || (savedDefault == "clg63.top" && it.name == "clg.im") }?.name
+                val migratedDefault = upgraded.firstOrNull {
+                    it.name == savedDefault ||
+                        (savedDefault == "clg63.top" && it.name == "clg.im") ||
+                        (savedDefault == "BT搜索（dobt）" && it.name == "磁力狗")
+                }?.name
                     ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
                     ?: upgraded.first().name
                 if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault || shouldRepairLegacyNames) save(context, upgraded, migratedDefault)
@@ -93,9 +97,15 @@ object SearchEngineStore {
 
     private fun migrateLegacySearchProvider(engine: SearchProvider): SearchProvider {
         val host = runCatching { Uri.parse(engine.homepage).host.orEmpty().lowercase() }.getOrDefault("")
-        if (host != "clg63.top" && !host.endsWith(".clg63.top")) return engine
-        val newName = if (engine.name == "clg63.top") "clg.im" else engine.name
-        return engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = null)
+        if (host == "clg63.top" || host.endsWith(".clg63.top")) {
+            val newName = if (engine.name == "clg63.top") "clg.im" else engine.name
+            return engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = null)
+        }
+        if (host == "mg.dobt.cc" || host.endsWith(".mg.dobt.cc")) {
+            val newName = if (engine.name == "BT搜索（dobt）") "磁力狗" else engine.name
+            return engine.copy(name = newName, homepage = "https://ciliduo.org/", queryUrl = null)
+        }
+        return engine
     }
 
     private fun isRemovedEngine(url: String): Boolean = runCatching {

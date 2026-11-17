@@ -111,6 +111,14 @@ class MainActivity : ComponentActivity() {
     private var searchNavigationPending = false
     private var pendingSearchUrl = ""
 
+    private fun isCiliduoHost(host: String): Boolean =
+        host.lowercase().removePrefix("www.") in setOf("ciliduo.org", "ciliduo.cyou", "ciliduo.de")
+
+    private fun isSiteNativePager(homepage: String): Boolean {
+        val host = Uri.parse(homepage).host.orEmpty()
+        return host.equals("clg.im", true) || isCiliduoHost(host)
+    }
+
     private fun matchesExpectedSearchNavigation(rawUrl: String?): Boolean {
         val expected = pendingSearchUrl
         val actual = rawUrl.orEmpty()
@@ -118,8 +126,12 @@ class MainActivity : ComponentActivity() {
         if (actual == expected) return true
         val expectedHost = Uri.parse(expected).host.orEmpty().removePrefix("www.")
         val actualHost = Uri.parse(actual).host.orEmpty().removePrefix("www.")
-        if (expectedHost == "clg.im" && Regex("clg\\d+\\.top", RegexOption.IGNORE_CASE).matches(actualHost)) return true
-        return expectedHost.isNotBlank() && expectedHost == actualHost
+        val mirrorLabel = actualHost.removePrefix("clg").removeSuffix(".top")
+        val isClgMirror = actualHost.startsWith("clg", true) && actualHost.endsWith(".top", true) &&
+            mirrorLabel.isNotEmpty() && mirrorLabel.all(Char::isDigit)
+        if (expectedHost.equals("clg.im", true) && isClgMirror) return true
+        if (expectedHost.equals("ciliduo.org", true) && isCiliduoHost(actualHost)) return true
+        return expectedHost.isNotBlank() && expectedHost.equals(actualHost, true)
     }
 
     private suspend fun initializeTorrentTasks() = withContext(Dispatchers.IO) {
@@ -382,11 +394,12 @@ class MainActivity : ComponentActivity() {
                     firstPageLoad = false; searchNeedsFormSubmit = false
                     searchState = if (results.isEmpty()) "loading" else "results"
                     searchComplete = false; scannerReady = false; searchMessage = "搜索中"
-                    if (url.startsWith("javascript:", ignoreCase = true)) {
-                        searchNavigationPending = false
-                        pendingSearchUrl = ""
-                        // Some source sites (including dobt) paginate through an
-                        // in-page JavaScript handler instead of a navigable URL.
+                    val providerHomepage = searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()
+                    if (url.startsWith("javascript:", ignoreCase = true) || isSiteNativePager(providerHomepage)) {
+                        searchNavigationPending = true
+                        pendingSearchUrl = url.takeUnless { it.startsWith("javascript:", true) }.orEmpty()
+                        // These sites require their own pagination handler; loading the
+                        // advertised URL directly can return a challenge or shell page.
                         val ticket = ++completionTicket
                         magnetWebView?.evaluateJavascript("window.__fmpNavigateSourcePage($number)") { clicked ->
                             if (clicked != "true" && pageNumber == number && !searchComplete) {
@@ -659,7 +672,7 @@ class MainActivity : ComponentActivity() {
                                      } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
                                             val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("clg.im", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
+                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("ciliduo.", true) || providerHost.contains("clg.im", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
                                             if (pageUrl == magnetWebView?.url && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.ifBlank { magnetTitle(link) }

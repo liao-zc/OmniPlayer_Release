@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
-    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null)
+    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null)
 
     @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
         val fixtures = listOf(
@@ -31,6 +31,21 @@ class SearchAdapterWebViewTest {
                 "clg.im", "https://clg.im/search?q=demo",
                 """<div class="pagebar"><a class="current" href="?q=demo&page=1">1</a><a href="?q=demo&page=2">2</a><a class="next" href="?q=demo&page=2">下一页</a></div><div class="result"><h3 class="file-title">Nezha.2025.1080p.mkv</h3><span>大小：2.3GB</span><a href="magnet:?xt=urn:btih:9999999999999999999999999999999999999999">磁力链接</a></div>""",
                 "", listOf(Expected("Nezha.2025.1080p.mkv", "2.3GB")), expectedNextPage = "page=2"
+            ),
+            Fixture(
+                "clg.im", "https://clg.im/search?q=demo",
+                """<div class="pagebar"><a class="current" href="?q=demo&page=1">1</a><a class="next" href="javascript:void(0)" onclick="window.__sourcePageClicked=2;return false">下一页</a></div><div class="result"><h3 class="file-title">Example.Movie.2026.1080p.mkv</h3><span>大小：1.4GB</span><a href="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb">磁力链接</a></div>""",
+                "", listOf(Expected("Example.Movie.2026.1080p.mkv", "1.4GB")), expectedNativeClick = true
+            ),
+            Fixture(
+                "ciliduo.org", "https://ciliduo.org/",
+                """<main><h1>磁力多 地址发布</h1><a href="https://ciliduo.cyou">https://ciliduo.cyou</a></main>""",
+                "", emptyList(), expectedLandingRedirect = "https://ciliduo.cyou"
+            ),
+            Fixture(
+                "ciliduo.de", "https://ciliduo.de/search?wd=demo",
+                """<div class="pagination"><a class="active" href="?wd=demo&page=1">1</a><a href="?wd=demo&page=2">2</a><a rel="next" href="?wd=demo&page=2">下一页</a></div><div class="result-card"><h3 class="file-title">Example.Movie.2026.1080p.mkv</h3><span>大小：1.4GB</span><a href="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">磁力链接</a></div>""",
+                "", listOf(Expected("Example.Movie.2026.1080p.mkv", "1.4GB")), expectedNextPage = "page=2"
             ),
             Fixture(
                 "www.bdflixs.com", "https://www.bdflixs.com/?s=%E8%9C%98%E8%9B%9B%E4%BE%A0",
@@ -72,6 +87,8 @@ class SearchAdapterWebViewTest {
         val pageInfoDone = CountDownLatch(1)
         val rows = Collections.synchronizedList(mutableListOf<JSONObject>())
         val pageInfo = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
+        val redirectDone = CountDownLatch(1)
+        val landingRedirect = java.util.concurrent.atomic.AtomicReference("")
         val web = arrayOfNulls<WebView>(1)
         val bridge = object {
             @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) {
@@ -101,6 +118,15 @@ class SearchAdapterWebViewTest {
                 view.settings.javaScriptEnabled = true
                 view.addJavascriptInterface(bridge, "FreeMagnetResults")
                 view.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                        val target = request.url.toString()
+                        if (fixture.expectedLandingRedirect != null) {
+                            landingRedirect.set(target)
+                            redirectDone.countDown()
+                            return true
+                        }
+                        return false
+                    }
                     override fun onPageFinished(view: WebView, url: String) {
                         view.evaluateJavascript(fetchStub + script, null)
                     }
@@ -110,6 +136,10 @@ class SearchAdapterWebViewTest {
         }
         try {
             assertTrue("${fixture.provider} WebView parser timed out; got=$rows", done.await(12, TimeUnit.SECONDS))
+            fixture.expectedLandingRedirect?.let { expected ->
+                assertTrue("${fixture.provider} did not follow its published search address", redirectDone.await(3, TimeUnit.SECONDS))
+                assertTrue("${fixture.provider} followed an unexpected address: ${landingRedirect.get()}", landingRedirect.get().startsWith(expected))
+            }
             fixture.expectedNextPage?.let { expected ->
                 // Result delivery and page diagnostics are separate JavaScript
                 // bridge callbacks. Do not race the diagnostics callback after
@@ -119,6 +149,23 @@ class SearchAdapterWebViewTest {
                 assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
                 assertEquals("${fixture.provider} app page must match source page; info=$info", 1, info?.optInt("page"))
                 assertTrue("${fixture.provider} page count must include the next source page", (info?.optInt("totalPages") ?: 0) >= 2)
+            }
+            if (fixture.expectedNativeClick) {
+                assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))
+                val clickDone = CountDownLatch(1)
+                val clickResult = java.util.concurrent.atomic.AtomicReference<String>()
+                instrumentation.runOnMainSync {
+                    web[0]?.evaluateJavascript("window.__fmpNavigateSourcePage(2)") { value -> clickResult.set(value); clickDone.countDown() }
+                }
+                assertTrue("${fixture.provider} native next-page click timed out", clickDone.await(3, TimeUnit.SECONDS))
+                assertEquals("true", clickResult.get())
+                val sourceClickDone = CountDownLatch(1)
+                val sourceClick = java.util.concurrent.atomic.AtomicReference<String>()
+                instrumentation.runOnMainSync {
+                    web[0]?.evaluateJavascript("String(window.__sourcePageClicked||'')") { value -> sourceClick.set(value.trim('"')); sourceClickDone.countDown() }
+                }
+                assertTrue("${fixture.provider} source click result timed out", sourceClickDone.await(3, TimeUnit.SECONDS))
+                assertEquals("2", sourceClick.get())
             }
             return synchronized(rows) { rows.toList() }
         } finally {

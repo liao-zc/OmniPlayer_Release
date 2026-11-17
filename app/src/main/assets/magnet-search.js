@@ -4,8 +4,8 @@
   const provider = __PROVIDER_JSON__;
   const searchQuery = __QUERY_JSON__;
   const articleProvider = /(bdflixs\.com|pomo\.mom|hdzu\.org)/i.test(provider);
-  const sourceNativeProvider = /(mg\.dobt\.cc|clg\.im)/i.test(provider);
-  const directProvider = /dobt\.cc/i.test(provider);
+  const sourceNativeProvider = /(mg\.dobt\.cc|clg\.im|ciliduo\.(?:org|cyou|de))/i.test(provider);
+  const directProvider = /(dobt\.cc|ciliduo\.(?:org|cyou|de))/i.test(provider);
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
   function dismissAds() {
     const closeLabel = /^(close|dismiss|skip(?:\s+ad)?|×|✕|✖|关闭|關閉|跳过广告|跳過廣告|关闭广告|關閉廣告)$/i;
@@ -183,6 +183,14 @@
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
     window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
   }
+  function ciliduoAddressPageUrl(){
+    const normalizeHost=host=>host.toLowerCase().startsWith('www.')?host.slice(4).toLowerCase():host.toLowerCase();
+    if(normalizeHost(location.hostname)!=='ciliduo.org'||!provider.toLowerCase().includes('ciliduo.org'))return '';
+    const link=[...document.querySelectorAll('a[href]')].find(a=>{
+      try{const target=new URL(a.href);return target.protocol==='https:'&&['ciliduo.cyou','ciliduo.de'].includes(normalizeHost(target.hostname));}catch(_){return false;}
+    });
+    return link?link.href:'';
+  }
   function withAppPage(raw,page){const u=new URL(raw,location.href);u.searchParams.set('__fmp_app_page',String(page));return u.href;}
   function siteArticleLinks(doc){
     let rows=[];
@@ -269,7 +277,10 @@
     while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document||articleProvider||sourceNativeProvider);}}
   }
   window.__fmpScan=function(){
-    if(window.__fmpStopped)return;dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;
+    if(window.__fmpStopped)return;
+    const addressPage=ciliduoAddressPageUrl();
+    if(addressPage){window.location.replace(addressPage);return;}
+    dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;
     if(articleProvider){
       const appPage=parseInt(new URL(location.href).searchParams.get('__fmp_app_page')||'1',10)||1;
       const articles=siteArticleLinks(document), index=(appPage-1)%10, selected=articles[index];

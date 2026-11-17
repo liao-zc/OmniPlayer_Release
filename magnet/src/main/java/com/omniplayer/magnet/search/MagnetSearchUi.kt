@@ -77,7 +77,7 @@ data class MagnetResult(val title: String, val magnet: String, val bytes: Long =
 
 val builtInProviders = listOf(
     SearchProvider("clg.im", "https://clg.im/"),
-    SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/"),
+    SearchProvider("磁力狗", "https://ciliduo.org/"),
     SearchProvider("BD电影首发站", "https://www.bdflixs.com/", "https://www.bdflixs.com/?s=%s"),
     SearchProvider("Pomo", "https://pomo.mom/", "https://pomo.mom/?keyword=%s"),
     SearchProvider("高清族", "https://hdzu.org/", "https://hdzu.org/movie/filter?act=title&wd=%s")

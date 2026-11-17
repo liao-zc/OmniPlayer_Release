@@ -1,8 +1,8 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.45 需求与 CI 测试</title></head><body>
-<h1>OmniPlayer 0.5.45 需求与 CI 测试</h1>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.46 需求与 CI 测试</title></head><body>
+<h1>OmniPlayer 0.5.46 需求与 CI 测试</h1>
 <p>完整需求与原子测试点按功能模块放在 Excel 工作表中；每个测试点独立成行，包含测试方法、验收标准、结果和失败原因。</p>
 <p>当前清单包含 202 个需求标识、673 个原子测试点、21 个功能模块工作表和 174 个测试组。</p>
-<p>N65 / CI-172 覆盖站点剧集页与内播交接；N66 / CI-173 覆盖站点广告、下载应用和登录提示等弹窗关闭，只点击关闭、取消或稍后控件，不自动提交账号、会员或付费操作。</p>
+<p>M46 覆盖 clg.im 与 ciliduo.org 原生分页、ciliduo 新入口识别和旧搜索引擎配置迁移；对应 SearchAdapterWebViewTest 与 SearchEngineStoreTest。N65 / CI-172 覆盖站点剧集页与内播交接；N66 / CI-173 覆盖站点广告、下载应用和登录提示等弹窗关闭，只点击关闭、取消或稍后控件，不自动提交账号、会员或付费操作。</p>
 <p>&#x65B0;&#x589E;&#x20;&#x4D;&#x34;&#x33;&#x2013;&#x4D;&#x34;&#x35;&#xFF1A;&#x78C1;&#x64AD;&#x63A7;&#x5236;&#x6761;&#x5C4F;&#x5E45;&#x81EA;&#x9002;&#x5E94;&#x3001;&#x64AD;&#x653E;&#x4FE1;&#x606F;&#x5361;&#x7247;&#x6837;&#x5F0F;&#x3001;&#x4E0B;&#x8F7D;&#x8282;&#x70B9;&#x6570;&#xFF1B;&#x5BF9;&#x5E94;&#x20;&#x43;&#x49;&#x2D;&#x31;&#x37;&#x34;&#x2013;&#x43;&#x49;&#x2D;&#x31;&#x37;&#x36;&#x3002;</p><h2>CI 执行范围</h2>
 <p>CI 按本次变更的文件和功能选择最小相关测试：单个功能模块只运行该模块受影响的检查；单个测试文件只运行对应测试；纯文档修改只运行文档检查。只有共享核心、构建配置、模块边界或 CI 规划规则变化时，才扩大到所有受影响功能回归。</p>
 <p>只有源码、测试和明确依赖的 SHA-256 指纹都未变化，且此前结果为通过时，才复用已通过记录；指纹变化、失败或没有记录的测试必须重新运行。CI 路由与缓存细则见 <a href="ci-selection.html">CI 精细选择规则</a>。</p>

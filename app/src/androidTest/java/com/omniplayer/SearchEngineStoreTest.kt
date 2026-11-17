@@ -49,6 +49,25 @@ class SearchEngineStoreTest {
         }
     }
 
+    @Test fun migratesLegacyDobtEngineAndSelectedDefaultToCiliduo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val original = SearchEngineStore.load(context)
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        try {
+            val legacy = original.filterNot { it.name == "磁力狗" } + SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/")
+            SearchEngineStore.save(context, legacy, "BT搜索（dobt）")
+            val upgraded = SearchEngineStore.load(context)
+            val migrated = upgraded.single { it.name == "磁力狗" }
+            assertEquals("https://ciliduo.org/", migrated.homepage)
+            assertEquals("磁力狗", prefs.getString("search-name", null))
+            assertEquals("https://ciliduo.org/", prefs.getString("search-url", null))
+            org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("mg.dobt.cc", true) })
+        } finally {
+            SearchEngineStore.save(context, original, originalDefault)
+        }
+    }
+
     @Test fun keepsEnginesAndSupportsEditDeleteAndTenEngineLimit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
@@ -57,6 +76,8 @@ class SearchEngineStoreTest {
         try {
             org.junit.Assert.assertTrue(original.size >= 5)
             org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("clg.im", true) })
+            org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("ciliduo.org", true) })
+            org.junit.Assert.assertTrue(original.none { it.homepage.contains("mg.dobt.cc", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("clg63.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })
             assertEquals("BD电影首发站", SearchEngineStore.defaultName())
