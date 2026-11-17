@@ -90,4 +90,20 @@ internal object NetworkVipVideoProcessor {
         ResolvedMedia.Restricted(
             "\u8be5\u5267\u96c6\u9700\u8981\u89c6\u9891\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u539f\u7ad9\u6309\u8981\u6c42\u767b\u5f55\u6216\u5f00\u901a\u4f1a\u5458\uff1b\u5e94\u7528\u4e0d\u4f1a\u7ed5\u8fc7\u4f1a\u5458\u6216 DRM \u9650\u5236\u3002"
         )
+
+    fun classifyPublicAccessFailure(error: androidx.media3.common.PlaybackException): String {
+        val responseCode = generateSequence(error.cause) { it.cause }
+            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+        if (responseCode in setOf(401, 402, 403)) {
+            return "视频站点拒绝了公开播放请求（HTTP $responseCode），该内容可能需要登录、会员或站点授权。"
+        }
+        return when (error.errorCode) {
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
+                "视频站点要求 DRM 授权，当前无法通过公开媒体地址播放。"
+            else -> ""
+        }
+    }
 }

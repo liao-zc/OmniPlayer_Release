@@ -116,7 +116,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         exoPlayer = player
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                val restriction = classifyPublicAccessFailure(error)
+                val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
                 if (restriction.isNotBlank()) playbackRestrictionReason = restriction
             }
         })
@@ -167,7 +167,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 DisposableEffect(player) {
                     val listener = object : Player.Listener {
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            val restriction = classifyPublicAccessFailure(error)
+                            val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
                             if (restriction.isNotBlank()) {
                                 playbackRestrictionReason = restriction
                                 playbackGateMessage = restriction
@@ -609,21 +609,6 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"
     }
 
-    private fun classifyPublicAccessFailure(error: androidx.media3.common.PlaybackException): String {
-        val responseCode = generateSequence(error.cause) { it.cause }
-            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
-            .firstOrNull()?.responseCode
-        if (responseCode == 401 || responseCode == 403) {
-            return "视频站点拒绝了公开播放请求（HTTP $responseCode），该内容可能需要登录、会员或站点授权。"
-        }
-        return when (error.errorCode) {
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
-                "视频站点要求 DRM 授权，当前无法通过公开媒体地址播放。"
-            else -> ""
-        }
-    }
 }
 
 @Composable
