@@ -28,12 +28,12 @@ import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 
-/** 5 official search backends x 3 requested phrases x 3 independent acceptance checks = 45 checks. */
+/** Verify search, episode identity and real playback for five providers and three phrases. */
 @RunWith(AndroidJUnit4::class)
 class NetworkSearchParityAcceptanceTest {
     private val queries = listOf("\u5c11\u5e74\u5305\u9752\u5929", "\u6211\u662f\u6b4c\u624b", "\u4e2d\u56fd\u597d\u58f0\u97f3")
 
-    @Test fun all45SiteQueryChecksMatchOrExceedV0540() = runBlocking {
+    @Test fun selectedProviderPublicEpisodeRendersAndAdvances() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         // Local CI forwards this port with `adb reverse` when the AVD has no external NAT route.
         InstrumentationRegistry.getArguments().getString("networkProxyPort")?.toIntOrNull()?.let { port ->
@@ -137,6 +137,7 @@ class NetworkSearchParityAcceptanceTest {
                     if (match == null) {
                         val checkedCandidates = candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)
                         if (checkedCandidates.isNotEmpty() && checkedCandidates.all { it.id in accessRestrictedCandidates }) {
+                            android.util.Log.w("NetworkPlaybackEvidence", "${site.id}|$query|restricted by provider; no public episode was played")
                             completed++
                             return@forEach
                         }
@@ -150,12 +151,8 @@ class NetworkSearchParityAcceptanceTest {
                                 completeEpisodeLists += PlaybackCase(site, query, candidate, partial)
                             }
                         }
-                        val baselineMinimum = baselineYoukuIncomplete[query]
-                        val matchesBaseline = site.id == "youku" && baselineMinimum != null &&
-                            candidates.any { it.episodeCount >= baselineMinimum.first && it.episodes.size >= baselineMinimum.second }
                         val diagnostic = "${site.name} / $query: no matching complete episode list; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
-                        if (matchesBaseline) android.util.Log.w("NetworkParityLimit", diagnostic)
-                        else pairFailures += diagnostic
+                        pairFailures += diagnostic
                         completed++
                         return@forEach
                     }
@@ -180,20 +177,19 @@ class NetworkSearchParityAcceptanceTest {
                         "no public non-VIP episode to verify"
                     }
                     val diagnostic = "${site.name} / ${show.title}: $restriction"
-                    if ("${site.id}|$query" in baselineUnplayablePairs && detail.episodes.all { it.vipRequired }) {
-                        android.util.Log.w("NetworkParityLimit", diagnostic)
+                    if (detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }) {
+                        android.util.Log.w("NetworkPlaybackEvidence", "${site.id}|$query|$diagnostic")
                     } else playbackFailures += diagnostic
                 } else {
                     runCatching { assertBuiltInPlayback(instrumentation, context, site, show, episode) }
                         .onFailure {
                             val diagnostic = "${site.name} / ${show.title} / ${episode.title}: ${it.message.orEmpty()}"
-                            if ("${site.id}|$query" in baselineUnplayablePairs) android.util.Log.w("NetworkParityLimit", diagnostic)
-                            else playbackFailures += diagnostic
+                            playbackFailures += diagnostic
                         }
                 }
             }
             assertTrue(
-                "All ${testSites.size * testQueries.size} provider/query pairs must match or exceed the measured v0.5.40 baseline. " +
+                "All ${testSites.size * testQueries.size} provider/query pairs must yield a matching public episode with rendered playback. " +
                     "Incomplete lists: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
                 pairFailures.isEmpty() && playbackFailures.isEmpty()
             )
@@ -210,25 +206,6 @@ class NetworkSearchParityAcceptanceTest {
     )
 
     private companion object {
-        // Device acceptance on 2026-11-17: v0.5.40 returned these Youku
-        // previews but could not collect the declared full series lists.
-        val baselineYoukuIncomplete = mapOf(
-            "少年包青天" to (50 to 5),
-            "我是歌手" to (22 to 0),
-            "中国好声音" to (12 to 0)
-        )
-        // Same-device v0.5.40 playback run on 2026-11-17. Each entry
-        // lacked a rendered frame with advancing position or was VIP gated.
-        // Baseline-success pairs remain hard playback assertions; failures
-        // here are logged so a later improvement is visible without claiming
-        // that the provider's restricted content was played.
-        val baselineUnplayablePairs = setOf(
-            "youku|少年包青天", "youku|我是歌手", "youku|中国好声音",
-            "iqiyi|少年包青天", "iqiyi|我是歌手", "iqiyi|中国好声音",
-            "tencent|少年包青天", "tencent|我是歌手", "tencent|中国好声音",
-            "mango|少年包青天", "mango|我是歌手", "mango|中国好声音",
-            "bilibili|中国好声音"
-        )
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
         const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 90_000L
     }
@@ -381,6 +358,7 @@ class NetworkSearchParityAcceptanceTest {
             }
             assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
             assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; ${playbackState.get()}", position.get() >= 500L)
+            android.util.Log.i("NetworkPlaybackEvidence", "${site.id}|${show.title}|${episode.title}|frame=true|position=${position.get()}|${playbackState.get()}")
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
             scenario?.close()
