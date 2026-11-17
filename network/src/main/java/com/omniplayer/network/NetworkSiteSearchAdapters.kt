@@ -157,12 +157,23 @@ internal object NetworkSiteSearchAdapters {
     internal fun fetchYoukuEpisodes(video: NetworkVideo): List<NetworkEpisode> = fetchYoukuEpisodeLookup(video).episodes
 
     internal fun fetchYoukuEpisodeLookup(video: NetworkVideo): EpisodeLookup {
-        // The public episode page contains the complete series list in its hydration JSON.
-        // Search HTML is challenge-protected, so use the official detail URL already returned
-        // by the public JSON search API instead of scraping the search page.
         if (!video.url.startsWith("https://v.youku.com/v_show/") &&
             !video.url.startsWith("https://www.youku.com/show_page/")) return EpisodeLookup()
-        val document = Jsoup.connect(video.url).userAgent(youkuPageAgent)
+        // The public detail endpoint intermittently returns an empty shell. A
+        // successful partial response is kept while the next attempt uses the
+        // other browser agent; never replace it with a smaller episode list.
+        var best = EpisodeLookup()
+        for (userAgent in listOf(youkuPageAgent, agent, youkuPageAgent, agent)) {
+            val result = runCatching { fetchYoukuEpisodePage(video, userAgent) }.getOrDefault(EpisodeLookup())
+            if (result.accessRestriction.isNotBlank()) return result
+            if (result.episodes.size > best.episodes.size) best = result
+            if (video.episodeCount > 0 && best.episodes.size >= video.episodeCount) break
+        }
+        return best
+    }
+
+    private fun fetchYoukuEpisodePage(video: NetworkVideo, userAgent: String): EpisodeLookup {
+        val document = Jsoup.connect(video.url).userAgent(userAgent)
             .header("Referer", "https://www.youku.com/").timeout(20_000).followRedirects(true).get()
         val accessRestriction = NetworkAccessMetadata.restriction(document)
         if (accessRestriction.isNotBlank()) return EpisodeLookup(accessRestriction = accessRestriction)
@@ -172,9 +183,6 @@ internal object NetworkSiteSearchAdapters {
         val hydrationEpisodes = script?.let {
             parseYoukuEpisodeScript(it.data().ifBlank { it.html() }, video.title, video.episodeCollectionId)
         }.orEmpty()
-        // Some official show pages render the requested show's episode anchors but
-        // omit the old __INITIAL_DATA__ blob. Parse those same-page links and only
-        // accept a complete declared collection, so adjacent seasons cannot leak in.
         val pageEpisodes = runCatching {
             NetworkCatalog.parseDetail(NetworkSites.defaults.first { it.id == "youku" }, video, document).episodes
                 .filter { isYoukuPage(it.pageUrl) }

@@ -701,7 +701,14 @@ class MainActivity : ComponentActivity() {
                                     settings.javaScriptCanOpenWindowsAutomatically = false
                                     settings.setSupportMultipleWindows(false)
                                     settings.loadsImagesAutomatically = false
-                                    settings.userAgentString = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                                    val searchHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
+                                    // The published CiliDuo intermediate page sends mobile browsers
+                                    // to a parked address. Its desktop route leads to the live search.
+                                    settings.userAgentString = if (searchHost.equals("ciliduo.org", true)) {
+                                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                                    } else {
+                                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                                    }
                                     addJavascriptInterface(searchBridge!!, "FreeMagnetResults")
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
@@ -780,9 +787,13 @@ class MainActivity : ComponentActivity() {
                                                     if (value == "true") searchMessage = "网站要求确认访问，正在等待验证返回…"
                                                 }
                                             }
-                                            // Wrapper sites host the actual search page in an iframe.
-                                            if (searchProviders.firstOrNull { it.name == activeProvider }?.homepage?.contains("mg.dobt.cc", true) == true &&
-                                                Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true) && !dobtFrameNavigated) {
+                                            // The published destination may wrap its actual search
+                                            // page in an iframe. Follow the observed frame URL rather
+                                            // than assuming the destination keeps the same hostname.
+                                            val isCiliduoSearch = selectedHost.equals("ciliduo.org", true)
+                                            val isLegacyDobtWrapper = selectedHost.equals("mg.dobt.cc", true) &&
+                                                Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true)
+                                            if ((isCiliduoSearch || isLegacyDobtWrapper) && !dobtFrameNavigated) {
                                                 view?.evaluateJavascript("Array.from(document.querySelectorAll('iframe[src]')).map(x=>x.src).find(x=>/^https?:/.test(x))||''") { value ->
                                                     val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
                                                     if (frame.isNotBlank() && frame != url && !dobtFrameNavigated) {

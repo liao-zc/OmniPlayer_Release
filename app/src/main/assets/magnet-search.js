@@ -181,15 +181,22 @@
       : 0;
     const totalPages=mappedTotal||sourceTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
     const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
-    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame}));
+    const waitingForCiliduoRoute=/ciliduo\.org/i.test(provider)&&
+      (location.hostname.toLowerCase()==='ciliduo.org'||!!document.querySelector('iframe')||/加载中/i.test(document.title));
+    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame&&!waitingForCiliduoRoute}));
   }
   function ciliduoAddressPageUrl(){
-    const normalizeHost=host=>host.toLowerCase().startsWith('www.')?host.slice(4).toLowerCase():host.toLowerCase();
+    const normalizeHost=host=>host.toLowerCase().replace(/^www\./,'');
     if(normalizeHost(location.hostname)!=='ciliduo.org'||!provider.toLowerCase().includes('ciliduo.org'))return '';
-    const link=[...document.querySelectorAll('a[href]')].find(a=>{
-      try{const target=new URL(a.href);return target.protocol==='https:'&&['ciliduo.cyou','ciliduo.de'].includes(normalizeHost(target.hostname));}catch(_){return false;}
-    });
-    return link?link.href:'';
+    // The publication page initially renders an old parked domain, then sets
+    // the confirmation link to its current destination. Wait for that update.
+    const link=document.querySelector('a.jump[href]');
+    if(!link)return '';
+    try{
+      const target=new URL(link.href,location.href);
+      return target.protocol==='https:' && normalizeHost(target.hostname)!=='ciliduo.cyou' &&
+        normalizeHost(target.hostname)!=='ciliduo.org' ? target.href : '';
+    }catch(_){return '';}
   }
   function withAppPage(raw,page){const u=new URL(raw,location.href);u.searchParams.set('__fmp_app_page',String(page));return u.href;}
   function siteArticleLinks(doc){
@@ -327,7 +334,9 @@
     // number and their own next link to the native pager.
     window.__fmpAppPage=target;
     button.click();
-    setTimeout(()=>{if(!window.__fmpStopped){window.__fmpScan();info();}},250);
+    // Wait for the site's navigation or DOM mutation. Scanning the old page
+    // on a fixed timer can mark the requested page complete with zero rows
+    // before its real results arrive.
     return true;
   };
   window.__fmpScan();

@@ -506,7 +506,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onPagePlaybackState(isPlaying: Boolean) {
             runOnUiThread {
-                if (resolvedMediaUrl != null || isFinishing) return@runOnUiThread
+                if (resolvedMediaUrl != null || isFinishing || usesSiteScriptFirst) return@runOnUiThread
                 val changed = playbackActivityMonitor.updatePagePlayback(
                     isPlaying,
                     android.os.SystemClock.elapsedRealtime()
@@ -523,9 +523,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun onRenderedWebFrame() {
+        fun onRenderedWebFrame(isLongForm: Boolean) {
             runOnUiThread {
-                if (isFinishing || resolvedMediaUrl != null) return@runOnUiThread
+                if (isFinishing || resolvedMediaUrl != null || (usesSiteScriptFirst && !isLongForm)) return@runOnUiThread
                 revealWebPlayback()
             }
         }
@@ -711,9 +711,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
                       v.__omniFrameObservationPending=false;
                       v.__omniFrameObserved=true;
-                      if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame();
+                      if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame(v.duration>=120||v.duration===Infinity);
                     });
-                    else if(v.currentTime>0&&window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame();}
+                    else if(v.currentTime>0&&window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame(v.duration>=120||v.duration===Infinity);}
                   }
                   if(area>activeArea && style.display!=='none' && style.visibility!=='hidden'){
                     activeVideo=v.currentSrc || v.src || '';
@@ -767,9 +767,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                       if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
                         v.__omniFrameObservationPending=false;
                         v.__omniFrameObserved=true;
-                        if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame();
+                        if(window.OmniMediaResolver) window.OmniMediaResolver.onRenderedWebFrame(v.duration>=120||v.duration===Infinity);
                       });
-                      else if(window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame();}
+                      else if(window.OmniMediaResolver){v.__omniFrameObserved=true;window.OmniMediaResolver.onRenderedWebFrame(v.duration>=120||v.duration===Infinity);}
                     }
                     var score=(playing?1000000000:0)+(r.width*r.height);
                     if(score>bestScore){bestScore=score;active=v.currentSrc||v.src||'';selectedPagePlaying=playing;selectedPageLongForm=v.duration>=120||v.duration===Infinity;}

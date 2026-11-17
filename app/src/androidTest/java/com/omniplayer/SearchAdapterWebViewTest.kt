@@ -39,8 +39,8 @@ class SearchAdapterWebViewTest {
             ),
             Fixture(
                 "ciliduo.org", "https://ciliduo.org/",
-                """<main><h1>磁力多 地址发布</h1><a href="https://ciliduo.cyou">https://ciliduo.cyou</a></main>""",
-                "", emptyList(), expectedLandingRedirect = "https://ciliduo.cyou"
+                """<main><h1>磁力多 地址发布</h1><a class="jump" href="https://ciliduo.cyou">https://ciliduo.cyou</a></main><script>document.querySelector('a.jump').href='https://cd.link5.top/'</script>""",
+                "", emptyList(), expectedLandingRedirect = "https://cd.link5.top/"
             ),
             Fixture(
                 "ciliduo.de", "https://ciliduo.de/search?wd=demo",
