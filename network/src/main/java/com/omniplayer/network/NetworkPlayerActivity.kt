@@ -279,7 +279,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
-                    val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: return@LaunchedEffect
+                    val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: run {
+                        Log.i(TAG, "parser-result-wait session=$parserSessionId result=${parserResult?.sessionId}")
+                        return@LaunchedEffect
+                    }
+                    Log.i(TAG, "parser-result-received session=$parserSessionId result=${result::class.simpleName}")
                     when (val extractedMedia = NetworkMediaResolver.completeScriptExtraction(result)) {
                         is ResolvedMedia.Empty -> {
                             showEmptyMedia(extractedMedia.reason)
