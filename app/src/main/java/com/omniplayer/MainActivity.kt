@@ -994,7 +994,36 @@ class MainActivity : ComponentActivity() {
 
     private fun injectSearch(view: WebView?, query: String) {
         val quoted = JSONObject.quote(query)
-        val script = """(function(){var q=$quoted,n=0,t=setInterval(function(){var a=[...document.querySelectorAll('input[type=search],input[name=q],input[name=k],input[name=keyword],input[name=title],input[type=text]')].find(x=>x.offsetWidth>0&&!x.disabled);if(a){clearInterval(t);var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;setter.call(a,q);a.dispatchEvent(new Event('input',{bubbles:true}));a.dispatchEvent(new Event('change',{bubbles:true}));var b=a.form&&a.form.querySelector('button[type=submit],input[type=submit],button[lay-submit]');if(b)b.click();else if(a.form){a.form.requestSubmit?a.form.requestSubmit():a.form.submit();}else a.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}if(++n>50)clearInterval(t);},250);})()"""
+        val script = """(function() {
+            const query = $quoted;
+            let attempts = 0;
+            const timer = setInterval(function() {
+                if (++attempts > 50) { clearInterval(timer); return; }
+                const input = [...document.querySelectorAll(
+                    'input[type=search],input[name=q],input[name=k],input[name=keyword],input[name=title],input[type=text]'
+                )].find(element => element.offsetWidth > 0 && !element.disabled);
+                if (!input) return;
+                const form = input.form;
+                // Some publisher pages use an unnamed input and build the search
+                // address in onSubmit. Native form submission would send /search?.
+                if (form && !input.name && form.hasAttribute('onsubmit') &&
+                    typeof window.onSubmit !== 'function') return;
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                setter.call(input, query);
+                input.dispatchEvent(new Event('input', {bubbles: true}));
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+                if (input.value !== query) return;
+                clearInterval(timer);
+                const button = form && form.querySelector(
+                    'button[type=submit],input[type=submit],button[lay-submit],button:not([type])'
+                );
+                if (button) button.click();
+                else if (form) {
+                    if (form.requestSubmit) form.requestSubmit();
+                    else form.submit();
+                } else input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+            }, 250);
+        })()"""
         view?.evaluateJavascript(script, null)
     }
 

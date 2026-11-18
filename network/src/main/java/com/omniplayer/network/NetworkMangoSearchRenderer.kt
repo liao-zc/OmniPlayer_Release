@@ -59,10 +59,12 @@ internal class NetworkOfficialSearchRenderer(
             var finished = false
             var deadline = 0L
             lateinit var poll: Runnable
+            lateinit var timeout: Runnable
             fun cleanup(result: List<NetworkVideo>) {
                 if (finished) return
                 finished = true
                 handler.removeCallbacks(poll)
+                handler.removeCallbacks(timeout)
                 webView.stopLoading()
                 container.removeView(webView)
                 webView.destroy()
@@ -88,6 +90,8 @@ internal class NetworkOfficialSearchRenderer(
                     else handler.postDelayed(poll, 400)
                 }
             }
+            timeout = Runnable { cleanup(emptyList()) }
+            handler.postDelayed(timeout, 25_000L)
             webView.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean =
                     request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false
@@ -101,6 +105,7 @@ internal class NetworkOfficialSearchRenderer(
                     if (!finished) {
                         finished = true
                         handler.removeCallbacks(poll)
+                        handler.removeCallbacks(timeout)
                         webView.stopLoading()
                         container.removeView(webView)
                         webView.destroy()
