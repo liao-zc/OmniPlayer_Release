@@ -674,7 +674,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun finishWithoutVideo(reason: String) {
-        if (extractionFinished || resolvedMediaUrl != null || isFinishing) return
+        if (extractionFinished || resolvedMediaUrl != null || isFinishing) {
+            Log.w(TAG, "empty-result-skipped session=$extractionSessionId finished=$extractionFinished resolved=${resolvedMediaUrl != null} finishing=$isFinishing")
+            return
+        }
         extractionFinished = true
         scanHandler.removeCallbacksAndMessages(null)
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -685,6 +688,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
         showDiagnostic(reason)
         NetworkParserUiState.complete(ScriptExtractionResult.Empty(extractionSessionId, reason))
+        Log.i(TAG, "empty-result-published session=$extractionSessionId")
     }
 
     private fun isOfficialProviderPage(pageUrl: String): Boolean {

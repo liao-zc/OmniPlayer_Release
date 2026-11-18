@@ -4,7 +4,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
-import android.util.Log
 
 /** Final result of asynchronous script extraction. Pending progress stays in [message]. */
 internal sealed interface ScriptExtractionResult {
@@ -30,7 +29,6 @@ internal object NetworkParserUiState {
     val result = mutableResult.asStateFlow()
 
     fun beginExtraction(): Long = sessionIds.incrementAndGet().also {
-        Log.i(TAG, "begin session=$it")
         mutableResult.value = null
         clear()
     }
@@ -40,10 +38,7 @@ internal object NetworkParserUiState {
     }
 
     fun complete(result: ScriptExtractionResult) {
-        val activeSession = sessionIds.get()
-        val accepted = result.sessionId == activeSession && mutableResult.value == null
-        Log.i(TAG, "complete session=${result.sessionId} active=$activeSession accepted=$accepted result=${result::class.simpleName}")
-        if (accepted) {
+        if (result.sessionId == sessionIds.get() && mutableResult.value == null) {
             mutableResult.value = result
         }
     }
@@ -65,6 +60,4 @@ internal object NetworkParserUiState {
     fun clear() {
         mutableMessage.value = ""
     }
-
-    private const val TAG = "NetworkParserState"
 }
