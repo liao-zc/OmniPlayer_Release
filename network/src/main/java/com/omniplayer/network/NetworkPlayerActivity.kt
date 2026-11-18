@@ -5,6 +5,7 @@ import com.omniplayer.network.model.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.WindowManager
@@ -123,8 +124,15 @@ class NetworkPlayerActivity : ComponentActivity() {
         ).build()
         exoPlayer = player
         player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!local && trackedMediaUrl.isNotBlank()) {
+                    Log.i(TAG, "playback-state host=${mediaHost(trackedMediaUrl)} state=$playbackState isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
+                }
+            }
+
             override fun onRenderedFirstFrame() {
                 renderedVideoFrame = true
+                if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)}")
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -139,6 +147,12 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val responseCode = generateSequence(error.cause) { it.cause }
+                    .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()?.responseCode
+                val causeType = generateSequence(error.cause) { it.cause }
+                    .firstOrNull()?.javaClass?.simpleName.orEmpty()
+                Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
                         error,
                         intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false),
@@ -251,6 +265,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
                     delay(VIDEO_FRAME_TIMEOUT_MS)
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
+                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
                     player.pause()
                     playbackGateMessage = "播放器一直未显示视频画面。请重试，或返回剧集列表选择其他线路。"
                     launchNextParser()
@@ -711,6 +726,10 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "NetworkNativePlayer"
+
+        private fun mediaHost(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
+
         private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"

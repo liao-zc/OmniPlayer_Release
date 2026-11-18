@@ -75,6 +75,18 @@ class NetworkMediaResolverTest {
         )), result)
     }
 
+    @Test fun parserMediaUsesParserPageAsReferer() {
+        assertEquals("https://parser.example/play/123",
+            NetworkNormalVideoProcessor.mediaReferer(
+                episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = true))
+    }
+
+    @Test fun officialScriptMediaKeepsSelectedEpisodeAsReferer() {
+        assertEquals(episode.pageUrl,
+            NetworkNormalVideoProcessor.mediaReferer(
+                episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = false))
+    }
+
     @Test fun scriptExtractionWithoutPublicMediaReturnsAPlayerMessage() {
         val invalid = NetworkNormalVideoProcessor.finishScriptExtraction(
             ScriptExtractionResult.Video(1L, "blob:https://video.example/episode", episode.pageUrl,

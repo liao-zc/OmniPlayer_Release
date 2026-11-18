@@ -655,10 +655,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         logPlaybackRoute("native-player-start", mediaUrl)
         scanHandler.removeCallbacks(scanRunnable)
         showDiagnostic("已提取播放地址，正在打开内置播放器")
-        val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        val referer = officialEpisodePageUrl.takeIf(::isOfficialProviderPage)
-            ?: webView.url.orEmpty().ifBlank { officialEpisodePageUrl }
         val attemptedPage = fallbackPageUrls.indexOf(activePageUrl)
+        val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val referer = NetworkNormalVideoProcessor.mediaReferer(
+            officialEpisodePageUrl,
+            activePageUrl.ifBlank { webView.url.orEmpty() },
+            attemptedPage >= 0
+        )
         val remainingPages = if (attemptedPage < 0) fallbackPageUrls else fallbackPageUrls.drop(attemptedPage + 1)
         NetworkParserUiState.complete(ScriptExtractionResult.Video(
             sessionId = extractionSessionId,
@@ -925,6 +928,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
 /** Resolves only the selected provider's selected episode and public media. */
 internal object NetworkNormalVideoProcessor {
+    internal fun mediaReferer(providerEpisodeUrl: String, activePageUrl: String, fromFallbackPage: Boolean): String =
+        if (fromFallbackPage && (activePageUrl.startsWith("http://", true) || activePageUrl.startsWith("https://", true))) {
+            activePageUrl
+        } else providerEpisodeUrl.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            ?: activePageUrl
+
     internal fun isClearHlsManifest(body: String): Boolean {
         val content = body.trimStart('\uFEFF', '\r', '\n')
         return content.startsWith("#EXTM3U") &&
