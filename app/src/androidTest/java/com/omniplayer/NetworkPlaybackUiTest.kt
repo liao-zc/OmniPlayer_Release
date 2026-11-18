@@ -221,6 +221,8 @@ class NetworkPlaybackUiTest {
                 }
                 assertEquals("Script media reaches the existing native player", mediaUrl,
                     player.get()?.intent?.getStringExtra(NetworkPlayerActivity.EXTRA_URL))
+                assertNotNull("Parser selection returns after extraction finishes",
+                    awaitNode(InstrumentationRegistry.getInstrumentation().uiAutomation, "解析源"))
             } finally {
                 ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(monitor)
                 player.get()?.let { InstrumentationRegistry.getInstrumentation().runOnMainSync { it.finish() } }

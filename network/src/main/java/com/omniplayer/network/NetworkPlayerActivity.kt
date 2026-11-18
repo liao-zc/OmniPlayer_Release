@@ -79,7 +79,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
-        val parserPending = intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank()
+        var parserPending by mutableStateOf(intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank())
         val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
         val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
         val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
@@ -143,7 +143,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
         if (parserPending && !resolutionTerminal) lifecycleScope.launch {
             NetworkParserUiState.webPlaybackVisible.collect { visible ->
-                if (visible && !isFinishing) finish()
+                if (parserPending && visible && !isFinishing) finish()
             }
         }
         originalOrientation = requestedOrientation
@@ -208,6 +208,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                             NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
                             NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                            parserPending = false
                         }
                         null -> Unit
                     }
