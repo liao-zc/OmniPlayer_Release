@@ -69,6 +69,12 @@ class CachePlaybackPolicyTest {
         assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 221))
         assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 220))
         assertFalse(CachePlaybackPolicy.isStartupTailRead(212, 221, 219))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.mp4", 212, false, 221))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.mkv", 212, false, 217))
+        assertFalse(CachePlaybackPolicy.prioritizeReadPiece("movie.avi", 212, false, 221))
+        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.avi", 212, false, 213))
+        assertFalse(CachePlaybackPolicy.isStartupTailRead("movie.mp4", 212, 221, 221))
+        assertTrue(CachePlaybackPolicy.isStartupTailRead("movie.avi", 212, 221, 221))
         assertEquals(213, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 212))
         assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.mkv", 212, 221, 212))
         assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 213))
@@ -103,6 +109,12 @@ class CachePlaybackPolicyTest {
         assertEquals(0, TrackPreferenceStore.resolveIndex(savedAudio, audioSignatures))
         assertEquals(2, TrackPreferenceStore.resolveIndex(savedAudio, listOf(audioSignatures[2], audioSignatures[1], audioSignatures[0])))
         assertEquals(-1, TrackPreferenceStore.resolveIndex(savedAudio, emptyList()))
+        assertEquals(0, TrackPreferenceStore.resolveAudioTrackIndex(null, -1, audioSignatures))
+        assertEquals(2, TrackPreferenceStore.resolveAudioTrackIndex(null, 2, audioSignatures))
+        assertEquals(1, TrackPreferenceStore.resolveAudioTrackIndex(
+            TrackPreferenceStore.Preference("missing-track", 1, "select"), -1, audioSignatures
+        ))
+        assertEquals(-1, TrackPreferenceStore.resolveAudioTrackIndex(null, -1, emptyList()))
     }
 
     @Test fun completedNetworkPlaybackCanSwitchToLocalCopyWithoutChangingRequestedPlayState() {

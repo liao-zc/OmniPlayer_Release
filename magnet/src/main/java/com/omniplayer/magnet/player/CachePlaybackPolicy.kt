@@ -2,6 +2,9 @@ package com.omniplayer.magnet
 
 /** Select disk playback only after the complete file was piece-verified and persisted. */
 object CachePlaybackPolicy {
+    private fun isAvi(fileName: String): Boolean =
+        fileName.substringAfterLast('.', "").lowercase() in setOf("avi", "divx")
+
     fun useVerifiedLocalFile(expectedSize: Long, verifiedBytes: Long, fileExists: Boolean, physicalBytes: Long): Boolean =
         expectedSize > 0 && verifiedBytes >= expectedSize && fileExists && physicalBytes >= expectedSize
 
@@ -20,6 +23,14 @@ object CachePlaybackPolicy {
     /** AVI readers need the final index piece before their first decoded frame. */
     fun isStartupTailRead(startupRangeStart: Int?, startupRangeEnd: Int?, piece: Int): Boolean =
         startupRangeStart != null && startupRangeEnd != null && piece > startupRangeStart + 1 && piece >= startupRangeEnd - 1
+
+    /** Keep AVI startup sequential, but urgently fetch every random-access read for other containers. */
+    fun prioritizeReadPiece(fileName: String, startupRangeStart: Int?, frameRendered: Boolean, piece: Int): Boolean =
+        if (isAvi(fileName)) prioritizeReadPiece(startupRangeStart, frameRendered, piece) else true
+
+    /** Limit speculative startup-tail reads to AVI demuxers that probe the OpenDML index. */
+    fun isStartupTailRead(fileName: String, startupRangeStart: Int?, startupRangeEnd: Int?, piece: Int): Boolean =
+        isAvi(fileName) && isStartupTailRead(startupRangeStart, startupRangeEnd, piece)
 
     /** Pipeline only the immediately following AVI piece; broad read-ahead scatters slow swarms. */
     fun aviStartupReadAheadPiece(fileName: String, startupStart: Int?, startupEnd: Int?, piece: Int): Int? =

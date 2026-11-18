@@ -237,9 +237,14 @@ class PlayerActivity : ComponentActivity() {
                                     TorrentTasks.playFile(current, requestedVideo.index)
                                 }
                                 if (waitForAviFirstPiece && player == null) {
-                                    playerMessage = "AVI 正在等待首个有效分片；校验完成后立即开始播放"
-                                } else if (playerMessage.startsWith("AVI 正在等待首个有效分片")) {
+                                    playerMessage = waitingPlaybackMessage(current, requestedVideo, renderedFrame = false)
+                                } else if (playerMessage.startsWith("正在等待首个可读分片")) {
                                     playerMessage = ""
+                                }
+                                val bufferingPlayer = player
+                                if (bufferingPlayer != null && bufferingPlayer.playWhenReady &&
+                                    bufferingPlayer.playbackState == Player.STATE_BUFFERING) {
+                                    playerMessage = waitingPlaybackMessage(current, requestedVideo, current.renderedFrameAt > 0L)
                                 }
                                 val activePlayer = player
                                 if (attached && requested && activePlayer != null && requestedVideo != null &&
@@ -251,6 +256,7 @@ class PlayerActivity : ComponentActivity() {
                                     )) {
                                     // Keep playback alive through the final AVI index/tail reads. Once every
                                     // piece is verified on disk, stop depending on the HTTP/BT range server.
+                                    preserveSelectedAudioTrack(activePlayer, current, requestedVideo)
                                     savedPosition = activePlayer.currentPosition.coerceAtLeast(0L)
                                     autoPlay = activePlayer.playWhenReady
                                     TorrentTasks.playLocalFile(current, requestedVideo.index)
@@ -337,7 +343,9 @@ class PlayerActivity : ComponentActivity() {
                         if ((player == null || current?.renderedFrameAt == 0L) && !floating) Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (requested) CircularProgressIndicator(color = Color.White)
                             else TextButton(onClick = { requestPlayback(true) }) { Text("重试播放", color = Color.White) }
-                            Text(current?.unplayableReason.orEmpty().ifBlank { playerMessage.ifBlank { "正在等待首个可读分片…" } }, color = if (current?.unplayableReason.orEmpty().isNotBlank()) Color(0xFFFF8A80) else Color.White)
+                            Text(current?.unplayableReason.orEmpty().ifBlank {
+                                playerMessage.ifBlank { waitingPlaybackMessage(current, activeFile, current?.renderedFrameAt?.let { it > 0L } == true) }
+                            }, color = if (current?.unplayableReason.orEmpty().isNotBlank()) Color(0xFFFF8A80) else Color.White)
                             activeFile?.let { file ->
                                 val knownFacts = mediaFactsFor(StoredVideos.fileSource(current!!, file), current, file)
                                 val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
@@ -368,8 +376,7 @@ class PlayerActivity : ComponentActivity() {
                             VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         } else {
                             Card(Modifier.fillMaxWidth().height(playbackSurfaceHeight)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(if (current.cancelled) "任务已取消" else if (requested) "正在等待首个可读分片…" else "选择视频后播放或下载")
-                                Text(playerMessage, style = MaterialTheme.typography.bodySmall)
+                                Text(if (current.cancelled) "任务已取消" else if (requested) waitingPlaybackMessage(current, activeFile, current.renderedFrameAt > 0L) else "选择视频后播放或下载")
                             } }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -636,7 +643,18 @@ class PlayerActivity : ComponentActivity() {
                 durationCacheKey = ""
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (player === media && playedOnce && playbackState == Player.STATE_BUFFERING) task.rebufferCount++
+                if (player !== media) return
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        if (playedOnce) task.rebufferCount++
+                        if (media.playWhenReady) {
+                            playerMessage = waitingPlaybackMessage(task, file, task.renderedFrameAt > 0L)
+                        }
+                    }
+                    Player.STATE_READY -> if (media.playWhenReady && task.renderedFrameAt > 0L) {
+                        playerMessage = "正在播放：${file.path}"
+                    }
+                }
             }
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
@@ -919,6 +937,15 @@ class PlayerActivity : ComponentActivity() {
                         if (view.player !== player) view.player = player
                         if (player is VlcTorrentPlayer) view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
                     }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
+                    if (active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
+                        val message = playerMessage.ifBlank {
+                            waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)
+                        }
+                        Box(Modifier.align(Alignment.Center).padding(20.dp).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                     PlayerControlsOverlay(
                         player = active,
                         title = overlayTitle,
@@ -1074,6 +1101,50 @@ class PlayerActivity : ComponentActivity() {
         exo.trackSelectionParameters = builder.build()
         return true
     }
+    private fun preserveSelectedAudioTrack(media: Player, task: TorrentTask, file: TaskFile) {
+        if (media is ExoPlayer) {
+            val audioGroups = media.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            var audioIndex = 0
+            for (group in audioGroups) {
+                for (trackIndex in 0 until group.length) {
+                    if (!group.isTrackSupported(trackIndex)) continue
+                    if (group.isTrackSelected(trackIndex)) {
+                        TrackPreferenceStore.save(this, task.id, file.index, C.TRACK_TYPE_AUDIO,
+                            TrackPreferenceStore.signature(group.getTrackFormat(trackIndex)), audioIndex)
+                        return
+                    }
+                    audioIndex++
+                }
+            }
+        } else if (media is VlcTorrentPlayer) {
+            val tracks = media.audioTrackChoices()
+            val selectedIndex = tracks.indexOfFirst { it.selected }
+            if (selectedIndex >= 0) {
+                TrackPreferenceStore.save(this, task.id, file.index, C.TRACK_TYPE_AUDIO,
+                    TrackPreferenceStore.signature(tracks[selectedIndex].label), selectedIndex)
+            }
+        }
+    }
+
+    private fun waitingPlaybackMessage(target: TorrentTask?, file: TaskFile?, renderedFrame: Boolean): String {
+        if (target == null) return "正在连接磁力资源，准备播放"
+        target.unplayableReason.takeIf(String::isNotBlank)?.let { return it }
+        val prefix = if (renderedFrame) "播放缓冲中，等待播放位置附近的已校验分片" else "正在等待首个可读分片"
+        val progress = file?.let {
+            val percent = (it.done.toDouble() * 100.0 / it.size.coerceAtLeast(1L)).coerceIn(0.0, 100.0)
+            "已下载 ${"%.1f".format(percent)}%"
+        }
+        val connection = when {
+            target.cancelled -> "任务已取消"
+            target.paused -> "任务已暂停"
+            target.queued -> "任务排队中"
+            target.complete -> "文件已完整校验"
+            target.peers == 0 -> "等待可用节点连接"
+            else -> "连接节点 ${target.peers} 个"
+        }
+        return listOfNotNull(prefix, progress, connection, "${bytes(target.payloadRate.toLong())}/秒").joinToString(" · ")
+    }
+
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {
         if (durationCacheKey != source) {
             durationCacheKey = source

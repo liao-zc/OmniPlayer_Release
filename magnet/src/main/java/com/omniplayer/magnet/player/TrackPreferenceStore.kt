@@ -40,6 +40,13 @@ object TrackPreferenceStore {
             ?: preference.index.takeIf { it in signatures.indices }
             ?: -1
 
+    /** Never leave audio disabled when a saved track disappeared from the completed local copy. */
+    fun resolveAudioTrackIndex(preference: Preference?, currentIndex: Int, signatures: List<String>): Int {
+        if (signatures.isEmpty()) return -1
+        if (preference == null || preference.mode == "auto") return currentIndex.takeIf { it in signatures.indices } ?: 0
+        return resolveIndex(preference, signatures).takeIf { it in signatures.indices } ?: 0
+    }
+
     fun signature(label: String, language: String = "", codecs: String = "", channels: Int = -1, sampleRate: Int = -1): String =
         listOf(label, language, codecs, channels.toString(), sampleRate.toString())
             .joinToString("~") { it.trim().lowercase().replace(Regex("\\s+"), " ") }

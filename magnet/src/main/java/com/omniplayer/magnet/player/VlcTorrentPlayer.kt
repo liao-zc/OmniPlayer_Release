@@ -82,24 +82,20 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         } }
     }
     private fun restoreSavedTracks() {
+        val currentAudioChoices = decoder.audioTracks.orEmpty().filter { it.id >= 0 }
+        if (audioPreferenceApplied && currentAudioChoices.isNotEmpty() && currentAudioChoices.none { it.id == decoder.audioTrack }) {
+            audioPreferenceApplied = false
+        }
         if (!audioPreferenceApplied) {
+            val choices = currentAudioChoices
             val saved = TrackPreferenceStore.read(libraryContext, torrentTask.id, file.index, C.TRACK_TYPE_AUDIO)
-            if (saved == null || saved.mode == "auto") {
-                // LibVLC uses -1 for the disabled track. Keep its selected
-                // audio track, or choose the first real one when demux adds it.
-                if (decoder.audioTrack >= 0) audioPreferenceApplied = true
-                else if (decoder.audioTracksCount > 0) {
-                    decoder.audioTracks.orEmpty().firstOrNull { it.id >= 0 }?.let {
-                        decoder.setAudioTrack(it.id)
-                        audioPreferenceApplied = true
-                    }
-                }
-            } else if (decoder.audioTracksCount > 0) {
-                val choices = decoder.audioTracks.orEmpty().filter { it.id >= 0 }
-                val choice = choices.getOrNull(TrackPreferenceStore.resolveIndex(
-                    saved, choices.map { TrackPreferenceStore.signature(it.name.orEmpty()) }
-                ))
-                if (choice != null) { decoder.setAudioTrack(choice.id); audioPreferenceApplied = true }
+            val signatures = choices.map { TrackPreferenceStore.signature(it.name.orEmpty()) }
+            val currentIndex = choices.indexOfFirst { it.id == decoder.audioTrack }
+            val selectedIndex = TrackPreferenceStore.resolveAudioTrackIndex(saved, currentIndex, signatures)
+            if (selectedIndex >= 0) {
+                val selected = choices[selectedIndex]
+                if (selected.id != decoder.audioTrack) decoder.setAudioTrack(selected.id)
+                audioPreferenceApplied = true
             }
         }
         if (!subtitlePreferenceApplied) {

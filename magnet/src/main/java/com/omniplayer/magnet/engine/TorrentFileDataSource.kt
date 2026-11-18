@@ -18,6 +18,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
     private var position = 0L
     private var remaining = 0L
     private var torrentOffset = 0L
+    private var fileName = ""
     private var opened = false
     @Volatile private var closed = false
     private var pieceLength = 0L
@@ -51,6 +52,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         position = dataSpec.position
         remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
         uri = dataSpec.uri
+        fileName = local.name
         // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
         if (position < size) {
             val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
@@ -100,10 +102,10 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     val startupStart = startupRangeStart()
                     // AVI demuxers probe their tail index before decoding frame 1.
                     // Keep those speculative reads from overriding sequential startup.
-                    if (CachePlaybackPolicy.prioritizeReadPiece(startupStart, startupStart == null, piece)) {
+                    if (CachePlaybackPolicy.prioritizeReadPiece(fileName, startupStart, startupStart == null, piece)) {
                         handle.piecePriority(piece, Priority.TOP_PRIORITY)
                         handle.setPieceDeadline(piece, 0)
-                    } else if (CachePlaybackPolicy.isStartupTailRead(startupStart, startupRangeEnd(), piece)) {
+                    } else if (CachePlaybackPolicy.isStartupTailRead(fileName, startupStart, startupRangeEnd(), piece)) {
                         // Preserve immediate head priority while fetching AVI's end index
                         // in parallel with the sequential startup data.
                         handle.setPieceDeadline(piece, 10_000)
