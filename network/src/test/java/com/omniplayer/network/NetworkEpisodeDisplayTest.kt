@@ -2,9 +2,18 @@ package com.omniplayer.network
 
 import com.omniplayer.network.model.NetworkEpisode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkEpisodeDisplayTest {
+    @Test fun fourScriptFirstProvidersSkipSlowPageAndCloudProbesInAutomaticMode() {
+        listOf("youku", "iqiyi", "tencent", "mango").forEach { siteId ->
+            assertTrue(NetworkNormalVideoProcessor.prefersSiteScriptFirst(siteId))
+        }
+        assertFalse(NetworkNormalVideoProcessor.prefersSiteScriptFirst("bilibili"))
+    }
+
     @Test fun numericEpisodeLabelsUseTheStandardChineseFormat() {
         assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title("少年包青天", episode("31")))
     }

@@ -231,8 +231,22 @@ class NetworkDetailActivity : ComponentActivity() {
         // that playback session. New selections start with automatic routing.
         NetworkParseSources.setAutomatic(this@NetworkDetailActivity)
         try {
+            val site = siteForIntent()
+            if (!download && !NetworkVipVideoProcessor.isVipVideo(episode)) {
+                startActivity(
+                    networkEpisodePlayerIntent(
+                        context = this@NetworkDetailActivity,
+                        site = site,
+                        episode = episode,
+                        seriesTitle = seriesTitle,
+                        episodes = allEpisodes,
+                        poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
+                    )
+                )
+                return
+            }
             val resolved = withContext(Dispatchers.IO) {
-                NetworkMediaResolver.resolve(this@NetworkDetailActivity, siteForIntent(), episode, seriesTitle)
+                NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)
             }
             if (token != resolveToken) return
             if (resolved is ResolvedMedia.Empty) {

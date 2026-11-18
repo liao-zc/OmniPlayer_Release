@@ -6,6 +6,7 @@ import android.os.Bundle
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
+import com.omniplayer.network.NetworkScriptLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CompletableDeferred
@@ -29,6 +30,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
         // large imported font/playlist files and directory moves stay async.
         runCatching { UserDataBackup.restorePreferencesIfNeeded(this) }
             .onFailure { android.util.Log.e("OmniPlayer", "Preference restore failed", it) }
+        NetworkScriptLoader.preload(this)
         registerActivityLifecycleCallbacks(this)
         // Directory migration may hash and copy large downloads if renameTo is
         // rejected by scoped storage. Never do that before the first frame.

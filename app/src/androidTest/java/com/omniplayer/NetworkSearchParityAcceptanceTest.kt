@@ -6,13 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkCatalog
 import com.omniplayer.network.NetworkHomeActivity
-import com.omniplayer.network.NetworkMediaResolver
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkParseSources
 import com.omniplayer.network.NetworkWebPlayerActivity
 import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkSites
-import com.omniplayer.network.ResolvedMedia
 import com.omniplayer.network.model.NetworkDetail
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkVideo
@@ -225,13 +223,10 @@ class NetworkSearchParityAcceptanceTest {
         show: NetworkVideo,
         episode: NetworkEpisode
     ) {
-        val resolved = kotlinx.coroutines.runBlocking {
-            NetworkMediaResolver.resolve(context, site, episode, show.title)
-        }
-        if (resolved is ResolvedMedia.Empty) {
-            throw AssertionError("${site.name} / ${episode.title}: no public media URL was resolved; restriction=${resolved.reason}")
-        }
+        NetworkParseSources.setAutomatic(context)
+        val playbackStartedAt = android.os.SystemClock.elapsedRealtime()
         val firstFrame = AtomicBoolean(false)
+        val firstFrameElapsedMs = AtomicLong(-1L)
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
@@ -258,7 +253,15 @@ class NetworkSearchParityAcceptanceTest {
                         eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                         output: Any,
                         renderTimeMs: Long
-                    ) { if (observedPlayer.get() === activity) firstFrame.set(true) }
+                    ) {
+                        if (observedPlayer.get() === activity) {
+                            firstFrameElapsedMs.compareAndSet(
+                                -1L,
+                                android.os.SystemClock.elapsedRealtime() - playbackStartedAt
+                            )
+                            firstFrame.set(true)
+                        }
+                    }
                 })
                 player.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
@@ -287,34 +290,31 @@ class NetworkSearchParityAcceptanceTest {
         var scenario: ActivityScenario<out android.app.Activity>? = null
         try {
             val playTitle = "${show.title} - ${episode.title}"
-            when (resolved) {
-                is ResolvedMedia.Direct -> scenario = ActivityScenario.launch<NetworkPlayerActivity>(
-                    Intent(context, NetworkPlayerActivity::class.java)
-                        .putExtra(NetworkPlayerActivity.EXTRA_URL, resolved.url)
-                        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, playTitle)
-                        .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
-                        .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
-                        .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-                        .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
-                )
-                is ResolvedMedia.NeedsScript -> scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
-                    Intent(context, NetworkWebPlayerActivity::class.java)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, show.poster)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
-                        .putStringArrayListExtra(
-                            NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
-                            ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl))
-                        )
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
-                )
-                is ResolvedMedia.Empty -> error("Provider restrictions fail the public playback acceptance")
-            }
+            val episodeList = org.json.JSONArray().put(
+                org.json.JSONObject()
+                    .put("id", episode.id)
+                    .put("title", episode.title)
+                    .put("url", episode.pageUrl)
+                    .put("vipRequired", episode.vipRequired)
+            )
+            scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
+                Intent(context, NetworkWebPlayerActivity::class.java)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, show.title)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, show.poster)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, episodeList.toString())
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+                    .putStringArrayListExtra(
+                        NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
+                        ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl))
+                    )
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
+            )
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.
             val deadline = System.currentTimeMillis() + MAX_PUBLIC_RESOLUTION_WAIT_MS
@@ -362,7 +362,9 @@ class NetworkSearchParityAcceptanceTest {
             }
             assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
             assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; ${playbackState.get()}", position.get() >= 500L)
-            android.util.Log.i("NetworkPlaybackEvidence", "${site.id}|${show.title}|${episode.title}|frame=true|position=${position.get()}|${playbackState.get()}")
+            val ttffMs = firstFrameElapsedMs.get()
+            assertTrue("${site.name} / ${episode.title}: first frame took ${ttffMs}ms; target <= 30000ms", ttffMs in 1L..30_000L)
+            android.util.Log.i("NetworkPlaybackEvidence", "${site.id}|${show.title}|${episode.title}|frame=true|ttffMs=$ttffMs|position=${position.get()}|${playbackState.get()}")
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
             scenario?.close()

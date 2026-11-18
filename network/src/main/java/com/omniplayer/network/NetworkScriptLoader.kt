@@ -2,13 +2,23 @@ package com.omniplayer.network
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CancellableContinuation
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
 
 /**
  * 按“脚本与解析设置”加载 userscript。
@@ -24,19 +34,67 @@ object NetworkScriptLoader {
 
     private var cachedKey: String? = null
     private var cachedCode: String? = null
+    private var refreshKey: String? = null
+    private val inFlightLoads = mutableMapOf<String, CompletableDeferred<String?>>()
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    suspend fun load(context: Context): String? = withContext(Dispatchers.IO) {
-        val source = NetworkScriptConfig.load(context)
+    /** Warm the configured userscript while the user browses, before playback is requested. */
+    fun preload(context: Context) {
+        refreshScope.launch { runCatching { load(context.applicationContext) } }
+    }
+
+    suspend fun load(context: Context): String? {
+        val appContext = context.applicationContext
+        val source = withContext(Dispatchers.IO) { NetworkScriptConfig.load(appContext) }
         val key = if (source.useLocalFile) source.localFilePath else source.remoteUrl
-        if (key.isBlank()) return@withContext null
-        if (cachedKey == key) cachedCode?.let { return@withContext it }
-        val code = if (source.useLocalFile) readLocal(key) else download(context, key)
-        val valid = code?.takeIf { it.isNotBlank() }
-        if (valid != null) {
-            cachedKey = key
-            cachedCode = valid
+        if (key.isBlank()) return null
+        if (cachedKey == key) cachedCode?.let { return it }
+
+        var ownsLoad = false
+        val pending = synchronized(this) {
+            inFlightLoads[key] ?: CompletableDeferred<String?>().also {
+                inFlightLoads[key] = it
+                ownsLoad = true
+            }
         }
-        valid
+        if (ownsLoad) {
+            refreshScope.launch {
+                try {
+                    val code = loadConfigured(appContext, source, key)
+                    synchronized(this@NetworkScriptLoader) {
+                        cachedKey = key
+                        cachedCode = code
+                    }
+                    pending.complete(code)
+                } catch (error: Exception) {
+                    Log.w(TAG, "userscript load failed", error)
+                    pending.complete(null)
+                } finally {
+                    synchronized(this@NetworkScriptLoader) { inFlightLoads.remove(key, pending) }
+                }
+            }
+        }
+        return pending.await()
+    }
+
+    private suspend fun loadConfigured(
+        context: Context,
+        source: NetworkScriptSource,
+        key: String
+    ): String? = withContext(Dispatchers.IO) {
+        if (source.useLocalFile) {
+            val local = readLocal(key)?.takeIf { it.isNotBlank() }
+            return@withContext local
+        }
+
+        val candidates = remoteCandidates(key)
+        val diskCache = candidates.asSequence().map { cacheFile(context, it) }.mapNotNull(::readCache).firstOrNull()
+        if (diskCache != null) {
+            refreshCacheInBackground(context.applicationContext, key)
+            return@withContext diskCache
+        }
+
+        download(context, key)?.takeIf { it.isNotBlank() }
     }
 
     /** 设置发生变化后丢弃内存缓存，下一次使用时重新读取或下载。 */
@@ -45,28 +103,57 @@ object NetworkScriptLoader {
         cachedCode = null
     }
 
+    private fun refreshCacheInBackground(context: Context, address: String) {
+        synchronized(this) {
+            if (refreshKey == address) return
+            refreshKey = address
+        }
+        refreshScope.launch {
+            try {
+                val fresh = download(context, address)?.takeIf { it.isNotBlank() } ?: return@launch
+                synchronized(this@NetworkScriptLoader) {
+                    if (cachedKey == address) cachedCode = fresh
+                }
+            } finally {
+                synchronized(this@NetworkScriptLoader) {
+                    if (refreshKey == address) refreshKey = null
+                }
+            }
+        }
+    }
+
     private fun readLocal(path: String): String? = runCatching {
         val file = File(path)
         if (!file.isFile || file.length() !in 1..MAX_BYTES.toLong()) return null
         file.readText(Charsets.UTF_8).takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun download(context: Context, address: String): String? {
+    private suspend fun download(context: Context, address: String): String? = coroutineScope {
         val candidates = remoteCandidates(address)
-        for ((index, candidate) in candidates.withIndex()) {
+        val firstResult = CompletableDeferred<Pair<String, String>>()
+        val jobs = candidates.mapIndexed { index, candidate ->
             val timeoutMs = if (index == 0) TIMEOUT_MS else MIRROR_TIMEOUT_MS
-            val fresh = runCatching { fetch(candidate, timeoutMs) }.getOrNull()
-            if (fresh != null) {
-                writeCache(cacheFile(context, candidate), fresh)
-                if (candidate != address) writeCache(cacheFile(context, address), fresh)
-                return fresh
+            launch {
+                val fresh = runCatching { fetch(candidate, timeoutMs) }.getOrNull()
+                if (fresh != null) {
+                    firstResult.complete(candidate to fresh)
+                } else {
+                    Log.w(TAG, "userscript fetch failed host=${runCatching { URL(candidate).host }.getOrDefault("unknown")}")
+                }
             }
-            Log.w(TAG, "userscript fetch failed host=${runCatching { URL(candidate).host }.getOrDefault("unknown")}")
         }
-        return candidates.asSequence()
-            .map { cacheFile(context, it) }
-            .mapNotNull(::readCache)
-            .firstOrNull()
+        val winner = withTimeoutOrNull(TIMEOUT_MS.toLong()) { firstResult.await() }
+        jobs.forEach { it.cancel() }
+        if (winner == null) {
+            return@coroutineScope candidates.asSequence()
+                .map { cacheFile(context, it) }
+                .mapNotNull(::readCache)
+                .firstOrNull()
+        }
+        val (candidate, code) = winner
+        writeCache(cacheFile(context, candidate), code)
+        if (candidate != address) writeCache(cacheFile(context, address), code)
+        code
     }
 
     internal fun remoteCandidates(address: String): List<String> =
@@ -89,11 +176,27 @@ object NetworkScriptLoader {
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun fetch(address: String, timeoutMs: Int): String? {
+    private suspend fun fetch(address: String, timeoutMs: Int): String? = suspendCancellableCoroutine { continuation ->
+        val connectionRef = AtomicReference<HttpURLConnection?>()
+        continuation.invokeOnCancellation { connectionRef.get()?.disconnect() }
+        Dispatchers.IO.dispatch(continuation.context) {
+            val result = fetchBlocking(address, timeoutMs, connectionRef, continuation)
+            if (continuation.isActive) continuation.resume(result)
+        }
+    }
+
+    private fun fetchBlocking(
+        address: String,
+        timeoutMs: Int,
+        connectionRef: AtomicReference<HttpURLConnection?>,
+        continuation: CancellableContinuation<String?>
+    ): String? {
         val url = runCatching { URL(address) }.getOrNull() ?: return null
         if (url.protocol != "http" && url.protocol != "https") return null
         val connection = runCatching { url.openConnection() as HttpURLConnection }.getOrNull() ?: return null
+        connectionRef.set(connection)
         return try {
+            if (!continuation.isActive) return null
             connection.connectTimeout = timeoutMs
             connection.readTimeout = timeoutMs
             connection.instanceFollowRedirects = true
@@ -118,6 +221,7 @@ object NetworkScriptLoader {
             null
         } finally {
             runCatching { connection.disconnect() }
+            connectionRef.compareAndSet(connection, null)
         }
     }
 

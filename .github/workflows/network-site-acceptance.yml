@@ -180,8 +180,8 @@ jobs:
               break
             }
           }
-          & git clone --shared --branch omni-sync-main $source $destination
-          if ($LASTEXITCODE -ne 0) { throw 'Could not make the local, read-only Actions checkout.' }
+          & git -C $source worktree add --detach $destination $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not make the exact-commit Actions worktree.' }
           if ($reuseBuild) {
             $mainOutput = Join-Path $destination 'app\build\outputs\apk\debug'
             $testOutput = Join-Path $destination 'app\build\outputs\apk\androidTest\debug'

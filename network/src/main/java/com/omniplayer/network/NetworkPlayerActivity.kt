@@ -306,6 +306,22 @@ class NetworkPlayerActivity : ComponentActivity() {
                         try {
                             val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
                                 ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
+                            if (selectedSite != null && !NetworkVipVideoProcessor.isVipVideo(episode)) {
+                                startActivity(
+                                    networkEpisodePlayerIntent(
+                                        context = this@NetworkPlayerActivity,
+                                        site = selectedSite,
+                                        episode = episode,
+                                        seriesTitle = seriesTitle,
+                                        episodes = episodes,
+                                        poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
+                                        selectedParserSourceId = NetworkParseSources.explicitlySelectedId(this@NetworkPlayerActivity).orEmpty(),
+                                        testHold = intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+                                    )
+                                )
+                                finish()
+                                return@launch
+                            }
                             val resolved = selectedSite?.let {
                                 runCatching {
                                     withContext(kotlinx.coroutines.Dispatchers.IO) {

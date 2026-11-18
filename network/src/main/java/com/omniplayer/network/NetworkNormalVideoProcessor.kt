@@ -4,6 +4,7 @@ import com.omniplayer.network.model.NetworkRecord
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkSite
 import android.content.Context
+import android.content.Intent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
@@ -30,6 +31,33 @@ import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+
+internal fun networkEpisodePlayerIntent(
+    context: Context,
+    site: NetworkSite,
+    episode: NetworkEpisode,
+    seriesTitle: String,
+    episodes: List<NetworkEpisode>,
+    poster: String,
+    selectedParserSourceId: String = "",
+    testHold: Boolean = false
+): Intent = Intent(context, NetworkWebPlayerActivity::class.java)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+    .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, selectedParserSourceId)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, poster)
+    .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+    .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+    .putStringArrayListExtra(
+        NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
+        ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl))
+    )
+    .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, testHold)
 
 class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
@@ -65,7 +93,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         NetworkSites.load(this).firstOrNull { it.id == siteId }
             ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
     }
-    private val scriptFirstProvider by lazy { providerSite?.id in SCRIPT_FIRST_SITE_IDS }
+    private val scriptFirstProvider by lazy { NetworkNormalVideoProcessor.prefersSiteScriptFirst(providerSite?.id.orEmpty()) }
     private val usesSiteScriptFirst get() = scriptFirstProvider && !scriptResolutionFallbackActive
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scriptResolutionFallback = Runnable {
@@ -325,11 +353,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         ).also { it.install() }
         setContentView(root)
         showDiagnostic("正在连接视频网站并检查公开播放地址")
+        val selectedEpisode = selectedEpisodeForResolution()
+        if (selectedEpisode != null && NetworkVipVideoProcessor.isVipVideo(selectedEpisode)) {
+            launchPendingNativePlayer()
+            reportAccessRestriction(NetworkVipVideoProcessor.processVipVideo().reason)
+            return
+        }
         timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
         webView.loadUrl(initialUrl)
         if (initialUrl in fallbackPageUrls) scheduleNextFallbackPage(initialUrl)
         scanHandler.post(scanRunnable)
         launchPendingNativePlayer()
+        startBackgroundMediaResolution()
         lifecycleScope.launch {
             if (scriptFirstProvider && !scriptResolutionFallbackActive) {
                 startScriptResolution()
@@ -377,6 +412,36 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 .putExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, true)
                 .putExtra(NetworkPlayerActivity.EXTRA_PARSER_SESSION_ID, extractionSessionId)
         )
+    }
+
+    /** Keep public API and cloud probes off the click path; race them against page extraction. */
+    private fun startBackgroundMediaResolution() {
+        val site = providerSite ?: return
+        val episode = selectedEpisodeForResolution() ?: return
+        val seriesTitle = intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                NetworkMediaResolver.resolve(this@NetworkWebPlayerActivity, site, episode, seriesTitle)
+            }
+            when (result) {
+                is ResolvedMedia.Direct -> openNativePlayer(result)
+                is ResolvedMedia.Empty -> reportAccessRestriction(result.reason)
+                is ResolvedMedia.NeedsScript -> Unit
+            }
+        }
+    }
+
+    private fun selectedEpisodeForResolution(): NetworkEpisode? {
+        val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        if (episodeUrl.isBlank()) return null
+        val episodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty()
+        return NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES))
+            .firstOrNull { it.id == episodeId }
+            ?: NetworkEpisode(
+                id = episodeId.ifBlank { episodeUrl },
+                title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+                pageUrl = episodeUrl
+            )
     }
 
     private fun startFallbackPages() {
@@ -684,7 +749,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun openNativePlayer(mediaUrl: String) {
+    private fun openNativePlayer(mediaUrl: String) = openNativePlayer(mediaUrl, emptyMap())
+
+    private fun openNativePlayer(media: ResolvedMedia.Direct) = openNativePlayer(media.url, media.headers)
+
+    private fun openNativePlayer(mediaUrl: String, mediaHeaders: Map<String, String>) {
         if (resolvedMediaUrl != null || extractionFinished || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         if (NetworkMediaCandidates.isYoukuManifest(mediaUrl) && validatedYoukuManifestUrl != mediaUrl) return
         resolvedMediaUrl = mediaUrl
@@ -696,7 +765,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         showDiagnostic("已提取播放地址，正在打开内置播放器")
         val attemptedPage = fallbackPageUrls.indexOf(activePageUrl)
         val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        val referer = NetworkNormalVideoProcessor.mediaReferer(
+        val referer = mediaHeaders["Referer"] ?: NetworkNormalVideoProcessor.mediaReferer(
             officialEpisodePageUrl,
             activePageUrl.ifBlank { webView.url.orEmpty() },
             attemptedPage >= 0
@@ -706,9 +775,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             sessionId = extractionSessionId,
             url = mediaUrl,
             referer = referer,
-            cookie = CookieManager.getInstance().getCookie(mediaUrl)
+            cookie = mediaHeaders["Cookie"] ?: CookieManager.getInstance().getCookie(mediaUrl)
                 ?: CookieManager.getInstance().getCookie(referer).orEmpty(),
-            userAgent = webView.settings.userAgentString,
+            userAgent = mediaHeaders["User-Agent"] ?: webView.settings.userAgentString,
             remainingPages = remainingPages,
             fromFallbackPage = attemptedPage >= 0
         ))
@@ -759,7 +828,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
         private const val PROVIDER_PAGE_LOAD_GRACE_MS = 8_000L
-        private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"
@@ -1002,6 +1070,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
 /** Resolves only the selected provider's selected episode and public media. */
 internal object NetworkNormalVideoProcessor {
+    private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
+
     internal fun mediaReferer(providerEpisodeUrl: String, activePageUrl: String, fromFallbackPage: Boolean): String =
         if (fromFallbackPage && (activePageUrl.startsWith("http://", true) || activePageUrl.startsWith("https://", true))) {
             activePageUrl
@@ -1078,6 +1148,13 @@ internal object NetworkNormalVideoProcessor {
             )
         }
 
+        if (selectedSource == null && prefersSiteScriptFirst(site.id)) {
+            return ResolvedMedia.NeedsScript(
+                pageUrl = episode.pageUrl,
+                reason = "姝ｅ湪浣跨敤绔欑偣鑴氭湰鎻愬彇鍏紑瑙嗛銆?"
+            )
+        }
+
         val official = if (selectedSource == null) resolveOfficialMedia(site, episode) else null
         if (official != null && official !is ResolvedMedia.NeedsScript) return official
 
@@ -1108,6 +1185,8 @@ internal object NetworkNormalVideoProcessor {
             }
         }
     }
+
+    internal fun prefersSiteScriptFirst(siteId: String): Boolean = siteId in SCRIPT_FIRST_SITE_IDS
 
     private fun resolveOfficial(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia {
         val resolution = runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
