@@ -7,6 +7,7 @@ import java.net.URI
 
 /** Infer adaptive-stream MIME from the path, even when a signed URL has a query string. */
 internal fun networkMediaMimeType(url: String): String? {
+    if (NetworkMediaCandidates.isYoukuManifest(url)) return androidx.media3.common.MimeTypes.APPLICATION_M3U8
     val path = runCatching { URI(url).path.orEmpty() }.getOrDefault("").lowercase()
     return when {
         path.endsWith(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
@@ -36,6 +37,10 @@ object NetworkMediaResolver {
         return if (isVipVideo) NetworkVipVideoProcessor.processVipVideo()
         else NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)
     }
+
+    /** The page parser is asynchronous; only its final video or empty result reaches the player. */
+    internal fun completeScriptExtraction(result: ScriptExtractionResult): ResolvedMedia =
+        NetworkNormalVideoProcessor.finishScriptExtraction(result)
 
     internal fun classifyResolution(
         site: NetworkSite,

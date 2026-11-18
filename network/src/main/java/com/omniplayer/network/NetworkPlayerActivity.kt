@@ -191,6 +191,62 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                fun showEmptyMedia(reason: String) {
+                    player.pause()
+                    player.clearMediaItems()
+                    activeMediaUrl = ""
+                    trackedMediaUrl = ""
+                    playbackGateMessage = reason
+                    parserPending = true
+                    resolutionTerminal = true
+                    intent.putExtra(EXTRA_URL, "")
+                        .putExtra(EXTRA_PARSER_PENDING, true)
+                        .putExtra(EXTRA_RESOLUTION_TERMINAL, true)
+                        .putExtra(EXTRA_RESOLUTION_MESSAGE, reason)
+                }
+                fun playResolvedMedia(media: ResolvedMedia.Direct, episode: NetworkEpisode? = null,
+                                      scriptResult: ScriptExtractionResult.Video? = null) {
+                    val referer = media.headers["Referer"] ?: episode?.pageUrl.orEmpty()
+                    requestHeaders.remove("Cookie")
+                    requestHeaders.remove("Origin")
+                    requestHeaders.remove("Referer")
+                    requestHeaders.putAll(media.headers)
+                    runCatching { URL(referer).let { "${it.protocol}://${it.host}" } }
+                        .getOrNull()?.let { requestHeaders["Origin"] = it }
+                    // Keep provider request context tied to the selected episode.
+                    httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it) } ?: currentTitle
+                    val episodeId = episode?.id ?: currentEpisodeId
+                    player.setMediaItem(buildNetworkMediaItem(Uri.parse(media.url), media.url))
+                    player.prepare()
+                    player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+                    currentEpisodeId = episodeId
+                    currentTitle = episodeTitle
+                    activeMediaUrl = media.url
+                    trackedMediaUrl = media.url
+                    position = 0L
+                    duration = 0L
+                    playbackGateMessage = ""
+                    parserPending = false
+                    resolutionTerminal = false
+                    intent.putExtra(EXTRA_URL, media.url)
+                        .putExtra(EXTRA_TITLE, episodeTitle)
+                        .putExtra(EXTRA_REFERER, referer)
+                        .putExtra(EXTRA_USER_AGENT, media.headers["User-Agent"].orEmpty())
+                        .putExtra(EXTRA_COOKIE, media.headers["Cookie"].orEmpty())
+                        .putExtra(EXTRA_PARSER_PENDING, false)
+                        .putExtra(EXTRA_RESOLUTION_TERMINAL, false)
+                        .putExtra(EXTRA_RESOLUTION_MESSAGE, "")
+                        .putExtra(EXTRA_FROM_FALLBACK_PAGE, scriptResult?.fromFallbackPage ?: false)
+                    episode?.let { intent.putExtra(EXTRA_PROVIDER_EPISODE_URL, it.pageUrl) }
+                    val remainingPages = scriptResult?.remainingPages
+                        ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl) }
+                    remainingPages?.let { intent.putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(it)) }
+                    val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
+                        siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                    NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
+                    NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
                     if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
                     delay(VIDEO_FRAME_TIMEOUT_MS)
@@ -209,55 +265,17 @@ class NetworkPlayerActivity : ComponentActivity() {
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
                     val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: return@LaunchedEffect
-                    when (val extractedMedia = NetworkNormalVideoProcessor.finishScriptExtraction(result)) {
+                    when (val extractedMedia = NetworkMediaResolver.completeScriptExtraction(result)) {
                         is ResolvedMedia.Empty -> {
-                            player.pause()
-                            playbackGateMessage = extractedMedia.reason
+                            showEmptyMedia(extractedMedia.reason)
                         }
                         is ResolvedMedia.Direct -> {
-                            val video = result as ScriptExtractionResult.Video
-                            requestHeaders.remove("Cookie")
-                            requestHeaders.remove("Origin")
-                            requestHeaders.putAll(extractedMedia.headers)
-                            runCatching { URL(video.referer).let { "${it.protocol}://${it.host}" } }
-                                .getOrNull()?.let { requestHeaders["Origin"] = it }
-                            httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                            playbackGateMessage = ""
-                            intent.putExtra(EXTRA_URL, extractedMedia.url)
-                                .putExtra(EXTRA_REFERER, video.referer)
-                                .putExtra(EXTRA_COOKIE, video.cookie)
-                                .putExtra(EXTRA_USER_AGENT, video.userAgent)
-                                .putExtra(EXTRA_PARSER_PENDING, false)
-                                .putExtra(EXTRA_FROM_FALLBACK_PAGE, video.fromFallbackPage)
-                                .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(video.remainingPages))
-                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(extractedMedia.url), extractedMedia.url))
-                            player.prepare()
-                            player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-                            activeMediaUrl = extractedMedia.url
-                            trackedMediaUrl = extractedMedia.url
-                            val record = NetworkRecord(initialEpisodeId.ifBlank { extractedMedia.url }, title, extractedMedia.url,
-                                siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                            NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
-                            NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
-                            parserPending = false
+                            playResolvedMedia(extractedMedia, scriptResult = result as ScriptExtractionResult.Video)
                         }
                         is ResolvedMedia.NeedsScript -> Unit
                     }
                 }
                 val playerScope = rememberCoroutineScope()
-                fun showEmptyMedia(reason: String) {
-                    player.pause()
-                    player.clearMediaItems()
-                    activeMediaUrl = ""
-                    trackedMediaUrl = ""
-                    playbackGateMessage = reason
-                    parserPending = true
-                    resolutionTerminal = true
-                    intent.putExtra(EXTRA_URL, "")
-                        .putExtra(EXTRA_PARSER_PENDING, true)
-                        .putExtra(EXTRA_RESOLUTION_TERMINAL, true)
-                        .putExtra(EXTRA_RESOLUTION_MESSAGE, reason)
-                }
                 fun selectEpisode(episode: NetworkEpisode, force: Boolean = false) {
                     if ((!force && episode.id == currentEpisodeId) || episodeSwitching) return
                     playerScope.launch {
@@ -309,45 +327,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 )
                                 finish()
                             } else if (resolved is ResolvedMedia.Direct) {
-                                parserPending = false
-                                resolutionTerminal = false
-                                intent.putExtra(EXTRA_PARSER_PENDING, false)
-                                    .putExtra(EXTRA_RESOLUTION_TERMINAL, false)
-                                    .putExtra(EXTRA_RESOLUTION_MESSAGE, "")
-                                val media = resolved.url
-                                val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
-                                val mediaHeaders = resolved.headers
-                                requestHeaders.remove("Cookie")
-                                requestHeaders.remove("Origin")
-                                requestHeaders.remove("Referer")
-                                requestHeaders.putAll(mediaHeaders)
-                                runCatching {
-                                    val origin = URL(episode.pageUrl).let { "${it.protocol}://${it.host}" }
-                                    requestHeaders["Origin"] = origin
-                                }
-                                // Keep provider request context tied to the selected episode.
-                                httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                                player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))
-                                player.prepare()
-                                player.playWhenReady = true
-                                playbackGateMessage = ""
-                                currentEpisodeId = episode.id
-                                currentTitle = episodeTitle
-                                activeMediaUrl = media
-                                trackedMediaUrl = media
-                                intent.putExtra(EXTRA_URL, media)
-                                    .putExtra(EXTRA_TITLE, episodeTitle)
-                                    .putExtra(EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                                    .putExtra(EXTRA_REFERER, episode.pageUrl)
-                                    .putExtra(EXTRA_FROM_FALLBACK_PAGE, false)
-                                    .putStringArrayListExtra(
-                                        EXTRA_FALLBACK_URLS,
-                                        ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
-                                    )
-                                position = 0L
-                                duration = 0L
-                                NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                playResolvedMedia(resolved, episode = episode)
                             }
                         } catch (error: Exception) {
                             showEmptyMedia(error.localizedMessage ?: "切换剧集失败，请重试或返回剧集列表")

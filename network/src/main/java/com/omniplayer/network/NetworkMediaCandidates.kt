@@ -29,11 +29,21 @@ internal object NetworkMediaCandidates {
     fun isPublicMedia(raw: String): Boolean {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return false
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return false
+        if (isYoukuManifest(uri)) return true
         val extension = uri.path.orEmpty().substringAfterLast('/').substringAfterLast('.', "").lowercase()
         return extension in manifestExtensions || extension in progressiveExtensions
     }
 
+    fun isYoukuManifest(raw: String): Boolean = runCatching { isYoukuManifest(URI(raw)) }
+        .getOrDefault(false)
+
+    private fun isYoukuManifest(uri: URI): Boolean =
+        uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.orEmpty().lowercase().matches(Regex("pl-[a-z0-9-]+\\.youku\\.com")) &&
+            uri.path == "/playlist/m3u8"
+
     private fun priority(raw: String): Int {
+        if (isYoukuManifest(raw)) return 0
         val extension = URI(raw).path.orEmpty().substringAfterLast('/').substringAfterLast('.', "").lowercase()
         return when {
             extension in manifestExtensions -> 0

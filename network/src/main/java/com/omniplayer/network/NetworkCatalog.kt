@@ -190,7 +190,12 @@ object NetworkCatalog {
                 isOfficialSitePage(site, episode.pageUrl) &&
                 episode.pageUrl.contains("/v_")
         }
-        return if (exactAlbumVideos && preview.size > providerEpisodes.size) preview else providerEpisodes
+        return if (exactAlbumVideos && preview.size > providerEpisodes.size) {
+            preview.sortedWith(compareBy { episode ->
+                Regex("第\\s*(\\d{1,3})\\s*[集期]").find(episode.title)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+            })
+        } else providerEpisodes
     }
 
     private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {

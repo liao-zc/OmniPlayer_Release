@@ -123,14 +123,16 @@ class NetworkCatalogTest {
 
     @Test fun iqiyiExactAlbumPreviewBeatsAOneRowNavigationResponse() {
         val provider = NetworkSites.defaults.first { it.id == "iqiyi" }
-        val preview = (1..8).map { number ->
+        val numbered = (1..8).map { number ->
             NetworkEpisode("iqiyi:album:$number", "中国好声音精编版 第${number}期", "https://www.iqiyi.com/v_$number.html")
         }
+        val special = NetworkEpisode("iqiyi:album:special", "中国好声音精编版 澳门演唱会", "https://www.iqiyi.com/v_special.html")
+        val preview = listOf(special) + numbered.reversed()
         val album = NetworkVideo("iqiyi:album", "中国好声音精编版", "https://www.iqiyi.com/a_album.html",
             siteId = "iqiyi", episodes = preview)
         val navigation = listOf(NetworkEpisode("iqiyi:album:navigation", "专辑首页", album.url))
 
-        assertEquals(preview, NetworkCatalog.selectIqiyiEpisodeCandidates(provider, album, navigation))
+        assertEquals(numbered + special, NetworkCatalog.selectIqiyiEpisodeCandidates(provider, album, navigation))
         assertEquals(navigation, NetworkCatalog.selectIqiyiEpisodeCandidates(provider,
             album.copy(episodes = preview.map { it.copy(pageUrl = "https://other.example/v_1.html") }), navigation))
     }

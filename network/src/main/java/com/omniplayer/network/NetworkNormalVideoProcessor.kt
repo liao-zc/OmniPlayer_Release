@@ -7,6 +7,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
+import org.jsoup.Jsoup
 
 import android.annotation.SuppressLint
 import android.graphics.Color
@@ -35,6 +36,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
+    private var validatedYoukuManifestUrl: String? = null
     private var extractionSessionId = 0L
     private var extractionFinished = false
     private var fallbackStarted = false
@@ -68,6 +70,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() ||
             !scriptFirstProvider || scriptResolutionFallbackActive
         ) return@Runnable
+        lifecycleScope.launch {
+            val clearManifest = findClearSelectedYoukuManifest()
+            if (clearManifest != null) openNativePlayer(clearManifest)
+            else resumeAfterSiteScript()
+        }
+    }
+
+    private fun resumeAfterSiteScript() {
+        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || scriptResolutionFallbackActive) return
         scriptResolutionFallbackActive = true
         fallbackStarted = false
         requestedMediaCandidates.clear()
@@ -82,6 +93,25 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         } else {
             showDiagnostic("站点脚本尚未发现媒体，继续检查当前页面的公开播放地址")
         }
+    }
+
+    private suspend fun findClearSelectedYoukuManifest(): String? {
+        if (providerSite?.id != "youku") return null
+        val manifest = requestedMediaCandidates.firstOrNull { candidate ->
+            NetworkNormalVideoProcessor.isYoukuManifestForEpisode(candidate, providerEpisodeUrl)
+        } ?: return null
+        val userAgent = webView.settings.userAgentString
+        val cookie = CookieManager.getInstance().getCookie(manifest).orEmpty()
+        val clear = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Jsoup.connect(manifest).userAgent(userAgent)
+                    .header("Referer", providerEpisodeUrl).ignoreContentType(true)
+                    .maxBodySize(512_000).timeout(8_000)
+                if (cookie.isNotBlank()) request.header("Cookie", cookie)
+                NetworkNormalVideoProcessor.isClearHlsManifest(request.execute().body())
+            }.getOrDefault(false)
+        }
+        return manifest.takeIf { clear }?.also { validatedYoukuManifestUrl = it }
     }
     private val resolutionTimeout = Runnable {
         if (!isFinishing && resolvedMediaUrl == null && !extractionFinished) {
@@ -474,6 +504,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun retryPlaybackRoute() {
         if (isFinishing) return
         accessRestrictionReason = ""
+        validatedYoukuManifestUrl = null
         extractionFinished = false
         playbackActivityMonitor.reset()
         NetworkParserUiState.retryExtraction(extractionSessionId)
@@ -606,6 +637,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun openNativePlayer(mediaUrl: String) {
         if (resolvedMediaUrl != null || extractionFinished || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
+        if (NetworkMediaCandidates.isYoukuManifest(mediaUrl) && validatedYoukuManifestUrl != mediaUrl) return
         resolvedMediaUrl = mediaUrl
         timeoutHandler.removeCallbacks(resolutionTimeout)
         fallbackHandler.removeCallbacks(scriptResolutionFallback)
@@ -882,6 +914,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
 /** Resolves only the selected provider's selected episode and public media. */
 internal object NetworkNormalVideoProcessor {
+    internal fun isClearHlsManifest(body: String): Boolean {
+        val content = body.trimStart('\uFEFF', '\r', '\n')
+        return content.startsWith("#EXTM3U") &&
+            !Regex("(?m)^#EXT-X-(?:SESSION-)?KEY\\b").containsMatchIn(content)
+    }
+
+    internal fun isYoukuManifestForEpisode(manifestUrl: String, episodeUrl: String): Boolean {
+        if (!NetworkMediaCandidates.isYoukuManifest(manifestUrl)) return false
+        val episodeId = Regex("/v_show/id_(X[A-Za-z0-9=]+)\\.html")
+            .find(episodeUrl)?.groupValues?.getOrNull(1) ?: return false
+        val manifestId = runCatching { URI(manifestUrl).rawQuery.orEmpty() }.getOrDefault("")
+            .split('&').firstOrNull { it.startsWith("vid=") }
+            ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }
+        return episodeId == manifestId
+    }
+
     /** Script extraction has only two final outcomes; the native player consumes both. */
     internal fun finishScriptExtraction(result: ScriptExtractionResult): ResolvedMedia = when (result) {
         is ScriptExtractionResult.Empty -> ResolvedMedia.Empty(result.reason)
