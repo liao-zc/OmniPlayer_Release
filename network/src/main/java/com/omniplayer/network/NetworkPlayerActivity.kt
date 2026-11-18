@@ -206,6 +206,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 fun showEmptyMedia(reason: String) {
+                    Log.i(TAG, "empty-media session=$parserSessionId reason=$reason")
                     player.pause()
                     player.clearMediaItems()
                     activeMediaUrl = ""
@@ -217,6 +218,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                         .putExtra(EXTRA_PARSER_PENDING, true)
                         .putExtra(EXTRA_RESOLUTION_TERMINAL, true)
                         .putExtra(EXTRA_RESOLUTION_MESSAGE, reason)
+                }
+                LaunchedEffect(playbackGateMessage, resolutionTerminal) {
+                    Log.i(TAG, "gate-render session=$parserSessionId terminal=$resolutionTerminal message=$playbackGateMessage")
                 }
                 fun playResolvedMedia(media: ResolvedMedia.Direct, episode: NetworkEpisode? = null,
                                       scriptResult: ScriptExtractionResult.Video? = null) {
