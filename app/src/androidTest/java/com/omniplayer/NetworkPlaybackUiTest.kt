@@ -205,7 +205,7 @@ class NetworkPlaybackUiTest {
     @Test fun scriptVideoReturnsToTheWaitingNativePlayer() {
         withLocalResolverPage { pageUrl ->
             val mediaUrl = pageUrl.replace("/page", "/media.mp4")
-            "OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,resources:['$mediaUrl']}))"
+            "OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,activeVideo:'$mediaUrl',resources:['$mediaUrl']}))"
         }.use { page ->
             val player = AtomicReference<NetworkPlayerActivity?>()
             val monitor = ActivityLifecycleCallback { activity, stage ->

@@ -562,7 +562,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
             if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return
-            val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank)
+            val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return
             val urls = if (usesSiteScriptFirst) {
                 // A resource request alone may be an advert or another episode.
                 // A short pre-roll advert is not the selected episode. Only

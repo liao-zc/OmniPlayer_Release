@@ -96,7 +96,8 @@ SOURCE_ANDROID_TESTS = {
         "NetworkHomeActivity.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
         "NetworkMediaResolver.kt": ("NetworkBilibiliLiveAcceptanceTest",),
         "NetworkPlayerActivity.kt": ("NetworkPlaybackUiTest", "NetworkBilibiliLiveAcceptanceTest"),
-        "NetworkWebPlayerActivity.kt": ("NetworkPlaybackUiTest",),
+        "NetworkNormalVideoProcessor.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
+        "NetworkVipVideoProcessor.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
         "NetworkSettingsActivity.kt": ("NetworkPlaybackUiTest",),
         "network_player_view.xml": ("NetworkPlaybackUiTest",),
         "NetworkScriptConfig.kt": ("NetworkPlaybackUiTest",),
@@ -681,6 +682,16 @@ def self_test() -> int:
     if network_search != ["com.omniplayer.NetworkSearchParityAcceptanceTest"]:
         print(f"FAIL network search selected unrelated Android tests: {network_search}")
         return 1
+    for source in ("NetworkNormalVideoProcessor.kt", "NetworkVipVideoProcessor.kt"):
+        processor_tests = select_android_tests(
+            [f"network/src/main/java/com/omniplayer/network/{source}"], ["network"], False
+        )
+        if set(processor_tests) != {
+            "com.omniplayer.NetworkPlaybackUiTest",
+            "com.omniplayer.NetworkSearchParityAcceptanceTest",
+        }:
+            print(f"FAIL {source} must retain web playback and site parity coverage: {processor_tests}")
+            return 1
     shared_player_tests = select_android_tests(
         ["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], ["magnet", "network"], False
     )
