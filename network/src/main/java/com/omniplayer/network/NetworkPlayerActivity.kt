@@ -79,6 +79,9 @@ class NetworkPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         var parserPending by mutableStateOf(intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank())
+        var renderedVideoFrame by mutableStateOf(false)
+        var playbackRequested by mutableStateOf(false)
+        var mediaItemGeneration by mutableIntStateOf(0)
         val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
         val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
         val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
@@ -120,6 +123,21 @@ class NetworkPlayerActivity : ComponentActivity() {
         ).build()
         exoPlayer = player
         player.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                renderedVideoFrame = true
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) {
+                    renderedVideoFrame = false
+                    mediaItemGeneration++
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playbackRequested = playWhenReady
+            }
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
                         error,
@@ -173,6 +191,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
+                    if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
+                    delay(VIDEO_FRAME_TIMEOUT_MS)
+                    if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
+                    player.pause()
+                    playbackGateMessage = "播放器一直未显示视频画面。请重试，或返回剧集列表选择其他线路。"
+                    launchNextParser()
+                }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
                 val parserResult by NetworkParserUiState.result.collectAsState()
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
@@ -687,6 +713,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
         const val EXTRA_SERIES_TITLE = "network-media-series-title"

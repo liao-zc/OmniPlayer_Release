@@ -38,6 +38,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var extractionSessionId = 0L
     private var extractionFinished = false
     private var fallbackStarted = false
+    private var fallbackPageReadyFor: String? = null
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
     private var customPlaybackView: View? = null
@@ -126,6 +127,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         activePageUrl = initialUrl
+        fallbackPageReadyFor = null
         fallbackStarted = selectedParserUrl != null
         scriptResolutionFallbackActive = resumeFallback || (scriptFirstProvider && selectedParserUrl != null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -166,7 +168,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val target = request?.url?.toString() ?: return true
-                    if (request.isForMainFrame && isOfficialProviderPage(target)) activePageUrl = target
+                    if (request.isForMainFrame && activePageUrl !in fallbackPageUrls && isOfficialProviderPage(target)) activePageUrl = target
                     if (!usesSiteScriptFirst && NetworkMediaCandidates.isPublicMedia(target)) {
                         openNativePlayer(target)
                         return true
@@ -212,13 +214,23 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (url in fallbackPageUrls && url != activePageUrl) return
-                    url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
+                    if (activePageUrl !in fallbackPageUrls) {
+                        url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
+                    }
+                    val currentFallback = activePageUrl.takeIf { it in fallbackPageUrls }
+                    val currentPageReady = currentFallback != null && url != null && sameProviderHost(url, currentFallback)
+                    if (currentFallback != null && currentPageReady && fallbackPageReadyFor != currentFallback) {
+                        fallbackPageReadyFor = currentFallback
+                        // Loading has its own deadline. Give the loaded page a full
+                        // probe window for its video element and media requests.
+                        scheduleNextFallbackPage(currentFallback)
+                    }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
                     if (usesSiteScriptFirst) view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                     view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
-                    if (url in fallbackPageUrls) {
+                    if (currentPageReady) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     }
                 }
@@ -341,6 +353,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         activePageUrl = firstUrl
+        fallbackPageReadyFor = null
         showDiagnostic("官方页面未发现可公开播放的媒体，正在尝试已启用的辅助解析源")
         val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         playbackActivityMonitor.reset()
@@ -369,6 +382,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
             requestedMediaCandidates.clear()
             activePageUrl = nextUrl
+            fallbackPageReadyFor = null
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
             playbackActivityMonitor.reset()
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
@@ -477,6 +491,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             fallbackStarted = false
             scriptResolutionAttempted = false
             activePageUrl = episodeUrl
+            fallbackPageReadyFor = null
             webView.loadUrl(episodeUrl)
             lifecycleScope.launch { startScriptResolution() }
             return
@@ -487,6 +502,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackStarted = selectedPage != null
         resolvedMediaUrl = null
         activePageUrl = target
+        fallbackPageReadyFor = null
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
         webView.loadUrl(target, if (selectedPage != null) mapOf("Referer" to episodeUrl) else emptyMap())
         if (target in fallbackPageUrls) scheduleNextFallbackPage(target)
@@ -651,9 +667,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     companion object {
         private const val TAG = "NetworkWebPlayer"
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
-        // The site script and every enabled parser need time to finish before
-        // the native player can start. Seven parser pages can consume 56 seconds.
-        private const val MAX_RESOLUTION_TIME_MS = 120_000L
+        // Seven parser pages may each need loading and post-load probe time.
+        private const val MAX_RESOLUTION_TIME_MS = 150_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
@@ -939,6 +954,7 @@ internal object NetworkNormalVideoProcessor {
     private fun resolveOfficial(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia {
         val resolution = runCatching { NetworkCatalog.resolveEpisodeMediaResult(site, episode) }
             .getOrDefault(EpisodeMediaResolution())
+        Log.i("NetworkWebPlayer", "official-result site=${site.id} direct=${resolution.mediaUrl.isNotBlank()} restricted=${resolution.accessRestriction.isNotBlank()}")
         return classifyResolution(site, episode, resolution)
     }
 
