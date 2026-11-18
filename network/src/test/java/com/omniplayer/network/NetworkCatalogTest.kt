@@ -106,6 +106,37 @@ class NetworkCatalogTest {
         assertTrue(results.single().url.startsWith("https://v.youku.com/"))
     }
 
+    @Test fun youkuSearchFallbackUsesTheSelectedPublicClipInsteadOfAnUnrelatedCodeTitle() {
+        val url = "https://so.youku.com/search_video/q_我是歌手"
+        val document = Jsoup.parse(
+            """<a href="//v.youku.com/video?&amp;vid=XNjEyMTczODY1Mg==&amp;playMode=pugv" title="邓紫棋《泡沫》2014《我是歌手》第二季"></a>
+               <a href="https://v.youku.com/v_show/id_Xother.html" title="cskj95333"></a>""",
+            url
+        )
+
+        val results = NetworkSiteSearchAdapters.parseYoukuSearchFallback(document, url)
+
+        assertEquals(1, results.size)
+        assertEquals("https://v.youku.com/v_show/id_XNjEyMTczODY1Mg==.html", results.single().url)
+        assertTrue(results.single().title.contains("我是歌手"))
+    }
+
+    @Test fun iqiyiExactAlbumPreviewBeatsAOneRowNavigationResponse() {
+        val provider = NetworkSites.defaults.first { it.id == "iqiyi" }
+        val numbered = (1..8).map { number ->
+            NetworkEpisode("iqiyi:album:$number", "中国好声音精编版 第${number}期", "https://www.iqiyi.com/v_$number.html")
+        }
+        val special = NetworkEpisode("iqiyi:album:special", "中国好声音精编版 澳门演唱会", "https://www.iqiyi.com/v_special.html")
+        val preview = listOf(special) + numbered.reversed()
+        val album = NetworkVideo("iqiyi:album", "中国好声音精编版", "https://www.iqiyi.com/a_album.html",
+            siteId = "iqiyi", episodes = preview)
+        val navigation = listOf(NetworkEpisode("iqiyi:album:navigation", "专辑首页", album.url))
+
+        assertEquals(numbered + special, NetworkCatalog.selectIqiyiEpisodeCandidates(provider, album, navigation))
+        assertEquals(navigation, NetworkCatalog.selectIqiyiEpisodeCandidates(provider,
+            album.copy(episodes = preview.map { it.copy(pageUrl = "https://other.example/v_1.html") }), navigation))
+    }
+
     @Test fun nativeSearchKeepsProviderResultsWithoutFilteringShortenedDisplayTitles() {
         val result = NetworkVideo("youku:show", "包青天", "https://www.youku.com/show_page/id_show.html", siteId = "youku")
         val unrelatedProvider = NetworkVideo("tencent:show", "少年包青天", "https://v.qq.com/x/cover/id.html", siteId = "tencent")
@@ -309,6 +340,25 @@ class NetworkCatalogTest {
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(multipart))
         val denied = org.json.JSONObject().put("code", -10403)
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(denied))
+        val preview = org.json.JSONObject(oneFile.toString())
+        preview.getJSONObject("data").put("is_preview", 1)
+        assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(preview))
+    }
+
+    @Test fun tencentDrmMetadataCannotBecomeAnUnrestrictedVideo() {
+        val payload = """{"code":0,"em":0,"vl":{"vi":[{"drm":1,"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"https://cdn.example/"}]}}]}}"""
+
+        assertEquals("", NetworkSiteSearchAdapters.parseTencentPublicMedia(payload))
+        assertTrue(NetworkSiteSearchAdapters.tencentPublicAccessRestriction(payload).contains("DRM"))
+    }
+
+    @Test fun bilibiliPublicPageListKeepsTheSelectedPartIdentity() {
+        val pages = org.json.JSONArray()
+            .put(org.json.JSONObject().put("page", 1).put("cid", 101L))
+            .put(org.json.JSONObject().put("page", 2).put("cid", 202L))
+        assertEquals(202L, NetworkSiteSearchAdapters.bilibiliPageCid(pages, 2))
+        assertEquals(null, NetworkSiteSearchAdapters.bilibiliPageCid(pages, 3))
+        assertEquals(null, NetworkSiteSearchAdapters.bilibiliPageCid(null, 1))
     }
 
     @Test fun bilibiliPlaybackRequestsThePublicHtml5Platform() {

@@ -120,10 +120,10 @@ object NetworkCatalog {
         // result/collection. Do not mix them with generic page links or search
         // previews, which can contain adjacent seasons and recommendations.
         val pageEpisodes = pages.flatMap { it.episodes }
-        val allEpisodes = if (provider.id == "tencent") {
-            providerEpisodes + pageEpisodes
-        } else {
-            selectSeriesEpisodeCandidates(providerEpisodes, pageEpisodes, video.episodes, nativeProvider)
+        val allEpisodes = when (provider.id) {
+            "tencent" -> providerEpisodes + pageEpisodes
+            "iqiyi" -> selectIqiyiEpisodeCandidates(provider, video, providerEpisodes)
+            else -> selectSeriesEpisodeCandidates(providerEpisodes, pageEpisodes, video.episodes, nativeProvider)
         }
         // Mango detail HTML contains season tabs and recommendations. Its episode API
         // identifies the selected series through clipId; do not merge neighboring seasons.
@@ -176,6 +176,26 @@ object NetworkCatalog {
         searchPreviewEpisodes
     } else {
         detailPageEpisodes + searchPreviewEpisodes
+    }
+
+    /** The album API can return one navigation row while search supplies exact video pages. */
+    internal fun selectIqiyiEpisodeCandidates(
+        site: NetworkSite,
+        video: NetworkVideo,
+        providerEpisodes: List<NetworkEpisode>
+    ): List<NetworkEpisode> {
+        val preview = video.episodes
+        val exactAlbumVideos = preview.isNotEmpty() && preview.all { episode ->
+            episode.id.startsWith("${video.id}:") &&
+                isOfficialSitePage(site, episode.pageUrl) &&
+                episode.pageUrl.contains("/v_")
+        }
+        return if (exactAlbumVideos && preview.size > providerEpisodes.size) {
+            preview.sortedWith(compareBy { episode ->
+                Regex("第\\s*(\\d{1,3})\\s*[集期]").find(episode.title)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+            })
+        } else providerEpisodes
     }
 
     private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {
@@ -337,6 +357,14 @@ object NetworkCatalog {
         if (NetworkVipVideoProcessor.isVipVideo(episode)) return EpisodeMediaResolution()
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
+        if (site.id == "bilibili" &&
+            episode.pageUrl.matches(Regex("https://(?:www\\.)?bilibili\\.com/video/BV[0-9A-Za-z]+/?(?:\\?.*)?"))
+        ) {
+            // The public playurl endpoint identifies the selected BV/episode
+            // without depending on a separate HTML page fetch succeeding first.
+            val publicMedia = NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, null)
+            if (isPublicDirectMedia(publicMedia)) return EpisodeMediaResolution(mediaUrl = publicMedia)
+        }
         val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
         NetworkAccessMetadata.restriction(document).takeIf(String::isNotBlank)?.let {
             return EpisodeMediaResolution(accessRestriction = it)
@@ -350,6 +378,13 @@ object NetworkCatalog {
         }
         if (site.id == "youku") {
             val result = NetworkSiteSearchAdapters.resolveYoukuPublicMediaResult(episode.pageUrl, document)
+            return EpisodeMediaResolution(
+                mediaUrl = result.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
+                accessRestriction = result.accessRestriction
+            )
+        }
+        if (site.id == "tencent") {
+            val result = NetworkSiteSearchAdapters.resolveTencentPublicMediaResult(episode)
             return EpisodeMediaResolution(
                 mediaUrl = result.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
                 accessRestriction = result.accessRestriction

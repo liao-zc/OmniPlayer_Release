@@ -44,7 +44,7 @@ jobs:
       - name: Check out the synchronized source branch
         uses: actions/checkout@v4
         with:
-          ref: omni-sync-main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           path: ci-source
       - uses: actions/setup-java@v5
@@ -376,7 +376,7 @@ jobs:
                   $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
                   "Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query)" | Add-Content -LiteralPath $resultFile -Encoding utf8
                   $safeInstrumentationText | Add-Content -LiteralPath $resultFile -Encoding utf8
-                  $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback'
+                  $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback|NetworkNativePlayer'
                   if ($diagnostics) {
                     $diagnostics | ForEach-Object {
                       $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
@@ -384,7 +384,7 @@ jobs:
                       $line | Add-Content -LiteralPath $resultFile -Encoding utf8
                     }
                   }
-                  $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I
+                  $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I NetworkNativePlayer:I NetworkNativePlayer:W
                   if ($playerTrace) {
                     $playerTrace | ForEach-Object {
                       $line = $_.ToString() -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'

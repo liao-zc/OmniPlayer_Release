@@ -5,6 +5,7 @@ import com.omniplayer.network.model.*
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.WindowManager
@@ -79,9 +80,12 @@ class NetworkPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         var parserPending by mutableStateOf(intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank())
+        var renderedVideoFrame by mutableStateOf(false)
+        var playbackRequested by mutableStateOf(false)
+        var mediaItemGeneration by mutableIntStateOf(0)
         val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
         val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
-        val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
+        var resolutionTerminal by mutableStateOf(intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false))
         playbackGateMessage = resolutionMessage.ifBlank {
             if (parserPending) NetworkParserUiState.message.value else ""
         }
@@ -120,7 +124,35 @@ class NetworkPlayerActivity : ComponentActivity() {
         ).build()
         exoPlayer = player
         player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!local && trackedMediaUrl.isNotBlank()) {
+                    Log.i(TAG, "playback-state host=${mediaHost(trackedMediaUrl)} state=$playbackState isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                renderedVideoFrame = true
+                if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)}")
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) {
+                    renderedVideoFrame = false
+                    mediaItemGeneration++
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playbackRequested = playWhenReady
+            }
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val responseCode = generateSequence(error.cause) { it.cause }
+                    .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()?.responseCode
+                val causeType = generateSequence(error.cause) { it.cause }
+                    .firstOrNull()?.javaClass?.simpleName.orEmpty()
+                Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
                         error,
                         intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false),
@@ -173,6 +205,71 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                fun showEmptyMedia(reason: String) {
+                    player.pause()
+                    player.clearMediaItems()
+                    activeMediaUrl = ""
+                    trackedMediaUrl = ""
+                    playbackGateMessage = reason
+                    parserPending = true
+                    resolutionTerminal = true
+                    intent.putExtra(EXTRA_URL, "")
+                        .putExtra(EXTRA_PARSER_PENDING, true)
+                        .putExtra(EXTRA_RESOLUTION_TERMINAL, true)
+                        .putExtra(EXTRA_RESOLUTION_MESSAGE, reason)
+                }
+                fun playResolvedMedia(media: ResolvedMedia.Direct, episode: NetworkEpisode? = null,
+                                      scriptResult: ScriptExtractionResult.Video? = null) {
+                    val referer = media.headers["Referer"] ?: episode?.pageUrl.orEmpty()
+                    requestHeaders.remove("Cookie")
+                    requestHeaders.remove("Origin")
+                    requestHeaders.remove("Referer")
+                    requestHeaders.putAll(media.headers)
+                    runCatching { URL(referer).let { "${it.protocol}://${it.host}" } }
+                        .getOrNull()?.let { requestHeaders["Origin"] = it }
+                    // Keep provider request context tied to the selected episode.
+                    httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it) } ?: currentTitle
+                    val episodeId = episode?.id ?: currentEpisodeId
+                    player.setMediaItem(buildNetworkMediaItem(Uri.parse(media.url), media.url))
+                    player.prepare()
+                    player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+                    currentEpisodeId = episodeId
+                    currentTitle = episodeTitle
+                    activeMediaUrl = media.url
+                    trackedMediaUrl = media.url
+                    position = 0L
+                    duration = 0L
+                    playbackGateMessage = ""
+                    parserPending = false
+                    resolutionTerminal = false
+                    intent.putExtra(EXTRA_URL, media.url)
+                        .putExtra(EXTRA_TITLE, episodeTitle)
+                        .putExtra(EXTRA_REFERER, referer)
+                        .putExtra(EXTRA_USER_AGENT, media.headers["User-Agent"].orEmpty())
+                        .putExtra(EXTRA_COOKIE, media.headers["Cookie"].orEmpty())
+                        .putExtra(EXTRA_PARSER_PENDING, false)
+                        .putExtra(EXTRA_RESOLUTION_TERMINAL, false)
+                        .putExtra(EXTRA_RESOLUTION_MESSAGE, "")
+                        .putExtra(EXTRA_FROM_FALLBACK_PAGE, scriptResult?.fromFallbackPage ?: false)
+                    episode?.let { intent.putExtra(EXTRA_PROVIDER_EPISODE_URL, it.pageUrl) }
+                    val remainingPages = scriptResult?.remainingPages
+                        ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl) }
+                    remainingPages?.let { intent.putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(it)) }
+                    val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
+                        siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                    NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
+                    NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                }
+                LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
+                    if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
+                    delay(VIDEO_FRAME_TIMEOUT_MS)
+                    if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
+                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
+                    player.pause()
+                    playbackGateMessage = "播放器一直未显示视频画面。请重试，或返回剧集列表选择其他线路。"
+                    launchNextParser()
+                }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
                 val parserResult by NetworkParserUiState.result.collectAsState()
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
@@ -182,38 +279,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
-                    when (val result = parserResult) {
-                        is ScriptExtractionResult.Empty -> if (result.sessionId == parserSessionId) {
-                            player.pause()
-                            playbackGateMessage = result.reason
+                    val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: return@LaunchedEffect
+                    when (val extractedMedia = NetworkMediaResolver.completeScriptExtraction(result)) {
+                        is ResolvedMedia.Empty -> {
+                            showEmptyMedia(extractedMedia.reason)
                         }
-                        is ScriptExtractionResult.Video -> if (result.sessionId == parserSessionId) {
-                            requestHeaders["User-Agent"] = result.userAgent
-                            if (result.cookie.isNotBlank()) requestHeaders["Cookie"] = result.cookie
-                            requestHeaders["Referer"] = result.referer
-                            runCatching { URL(result.referer).let { "${it.protocol}://${it.host}" } }
-                                .getOrNull()?.let { requestHeaders["Origin"] = it }
-                            httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                            playbackGateMessage = ""
-                            intent.putExtra(EXTRA_URL, result.url)
-                                .putExtra(EXTRA_REFERER, result.referer)
-                                .putExtra(EXTRA_COOKIE, result.cookie)
-                                .putExtra(EXTRA_USER_AGENT, result.userAgent)
-                                .putExtra(EXTRA_PARSER_PENDING, false)
-                                .putExtra(EXTRA_FROM_FALLBACK_PAGE, result.fromFallbackPage)
-                                .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(result.remainingPages))
-                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(result.url), result.url))
-                            player.prepare()
-                            player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-                            activeMediaUrl = result.url
-                            trackedMediaUrl = result.url
-                            val record = NetworkRecord(initialEpisodeId.ifBlank { result.url }, title, result.url,
-                                siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                            NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
-                            NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
-                            parserPending = false
+                        is ResolvedMedia.Direct -> {
+                            playResolvedMedia(extractedMedia, scriptResult = result as ScriptExtractionResult.Video)
                         }
-                        null -> Unit
                     }
                 }
                 val playerScope = rememberCoroutineScope()
@@ -221,16 +294,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                     if ((!force && episode.id == currentEpisodeId) || episodeSwitching) return
                     playerScope.launch {
                         episodeSwitching = true
-                        playbackGateMessage = ""
                         playbackRestrictionReason = ""
                         if (trackedMediaUrl.isNotBlank()) {
                             NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
                                 player.currentPosition, player.duration.coerceAtLeast(0))
                         }
-                        player.pause()
-                        player.clearMediaItems()
-                        activeMediaUrl = ""
-                        trackedMediaUrl = ""
+                        showEmptyMedia("正在提取所选剧集的公开播放地址")
                         currentEpisodeId = episode.id
                         currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
                         intent.putExtra(EXTRA_CURRENT_EPISODE_ID, episode.id)
@@ -245,9 +314,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 }.getOrNull()
                             }
                             if (resolved is ResolvedMedia.Empty) {
-                                playbackGateMessage = resolved.reason
+                                showEmptyMedia(resolved.reason)
                             } else if (resolved == null) {
-                                playbackGateMessage = "未解析到可公开播放的媒体地址。"
+                                showEmptyMedia("未解析到可公开播放的媒体地址。请重试或返回剧集列表。")
                             } else if (resolved is ResolvedMedia.NeedsScript) {
                                 playbackGateMessage = resolved.reason
                                 player.pause()
@@ -272,43 +341,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 )
                                 finish()
                             } else if (resolved is ResolvedMedia.Direct) {
-                                val media = resolved.url
-                                val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
-                                val mediaHeaders = resolved.headers
-                                requestHeaders.remove("Cookie")
-                                requestHeaders.remove("Origin")
-                                requestHeaders.remove("Referer")
-                                requestHeaders.putAll(mediaHeaders)
-                                runCatching {
-                                    val origin = URL(episode.pageUrl).let { "${it.protocol}://${it.host}" }
-                                    requestHeaders["Origin"] = origin
-                                }
-                                // Keep provider request context tied to the selected episode.
-                                httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                                player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))
-                                player.prepare()
-                                player.playWhenReady = true
-                                playbackGateMessage = ""
-                                currentEpisodeId = episode.id
-                                currentTitle = episodeTitle
-                                activeMediaUrl = media
-                                trackedMediaUrl = media
-                                intent.putExtra(EXTRA_URL, media)
-                                    .putExtra(EXTRA_TITLE, episodeTitle)
-                                    .putExtra(EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                                    .putExtra(EXTRA_REFERER, episode.pageUrl)
-                                    .putExtra(EXTRA_FROM_FALLBACK_PAGE, false)
-                                    .putStringArrayListExtra(
-                                        EXTRA_FALLBACK_URLS,
-                                        ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
-                                    )
-                                position = 0L
-                                duration = 0L
-                                NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
-                                NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
+                                playResolvedMedia(resolved, episode = episode)
                             }
                         } catch (error: Exception) {
-                            playbackGateMessage = error.localizedMessage ?: "切换剧集失败，请重试"
+                            showEmptyMedia(error.localizedMessage ?: "切换剧集失败，请重试或返回剧集列表")
                         } finally {
                             episodeSwitching = false
                         }
@@ -449,6 +485,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 playbackGateMessage = ""
                                             } else NetworkParserUiState.requestRetry()
                                         }) { Text(if (parserResult is ScriptExtractionResult.Video) "重试播放" else "重新解析") }
+                                        else if (resolutionTerminal && episodes.any { it.id == currentEpisodeId && !NetworkVipVideoProcessor.isVipVideo(it) }) TextButton(onClick = {
+                                            episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
+                                        }) { Text("重新解析") }
                                         else if (player.playerError != null) TextButton(onClick = {
                                             player.prepare()
                                             player.playWhenReady = true
@@ -687,6 +726,11 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "NetworkNativePlayer"
+
+        private fun mediaHost(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
+
+        private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
         const val EXTRA_SERIES_TITLE = "network-media-series-title"

@@ -63,4 +63,55 @@ class NetworkMediaResolverTest {
 
         assertEquals(ResolvedMedia.Empty(reason), result)
     }
+
+    @Test fun scriptExtractionReturnsAPlayableVideoWithRequestContext() {
+        val result = NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Video(1L, "https://cdn.example/episode.mp4", episode.pageUrl,
+                "session=public", "Fixture agent", emptyList())
+        )
+
+        assertEquals(ResolvedMedia.Direct("https://cdn.example/episode.mp4", mapOf(
+            "User-Agent" to "Fixture agent", "Referer" to episode.pageUrl, "Cookie" to "session=public"
+        )), result)
+    }
+
+    @Test fun parserMediaUsesParserPageAsReferer() {
+        assertEquals("https://parser.example/play/123",
+            NetworkNormalVideoProcessor.mediaReferer(
+                episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = true))
+    }
+
+    @Test fun officialScriptMediaKeepsSelectedEpisodeAsReferer() {
+        assertEquals(episode.pageUrl,
+            NetworkNormalVideoProcessor.mediaReferer(
+                episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = false))
+    }
+
+    @Test fun scriptExtractionWithoutPublicMediaReturnsAPlayerMessage() {
+        val invalid = NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Video(1L, "blob:https://video.example/episode", episode.pageUrl,
+                "", "Fixture agent", emptyList())
+        )
+        assertTrue(invalid is ResolvedMedia.Empty)
+        assertEquals(ResolvedMedia.Empty("播放失败，请重试"), NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Empty(1L, "播放失败，请重试")))
+    }
+
+    @Test fun clearYoukuManifestMustBelongToTheSelectedEpisode() {
+        val manifest = "https://pl-ali.youku.com/playlist/m3u8?vid=XNjEyMTczODY1Mg%3D%3D&ups_key=public"
+        val selected = "https://v.youku.com/v_show/id_XNjEyMTczODY1Mg==.html"
+
+        assertTrue(NetworkMediaCandidates.isPublicMedia(manifest))
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_M3U8, networkMediaMimeType(manifest))
+        assertTrue(NetworkNormalVideoProcessor.isYoukuManifestForEpisode(manifest, selected))
+        assertTrue(!NetworkNormalVideoProcessor.isYoukuManifestForEpisode(manifest,
+            "https://v.youku.com/v_show/id_Xother.html"))
+        assertTrue(!NetworkNormalVideoProcessor.isYoukuManifestForEpisode(
+            manifest.replace("https://", "http://"), selected))
+        assertTrue(NetworkNormalVideoProcessor.isClearHlsManifest("#EXTM3U\n#EXTINF:5\nsegment.ts"))
+        assertTrue(!NetworkNormalVideoProcessor.isClearHlsManifest(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\""))
+        assertTrue(!NetworkNormalVideoProcessor.isClearHlsManifest(
+            "#EXTM3U\n#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES"))
+    }
 }

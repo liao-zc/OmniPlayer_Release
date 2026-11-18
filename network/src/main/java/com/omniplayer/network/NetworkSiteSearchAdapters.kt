@@ -276,15 +276,20 @@ internal object NetworkSiteSearchAdapters {
         listOf(".mp4", ".m3u8", ".mpd", ".m4v", ".webm").any(value.substringBefore('?').lowercase()::endsWith)
 
     /** Request the provider's anonymous, charge=0 play metadata for a non-VIP clip only. */
-    internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String {
-        val videoId = tencentVideoId(episode.pageUrl) ?: return ""
-        if (!episode.pageUrl.startsWith("https://v.qq.com/")) return ""
+    internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String =
+        resolveTencentPublicMediaResult(episode).mediaUrl
+
+    internal fun resolveTencentPublicMediaResult(episode: NetworkEpisode): PublicMediaResolution {
+        val videoId = tencentVideoId(episode.pageUrl) ?: return PublicMediaResolution()
+        if (!episode.pageUrl.startsWith("https://v.qq.com/")) return PublicMediaResolution()
         val response = runCatching {
             Jsoup.connect("https://vv.video.qq.com/getinfo?vids=${enc(videoId)}&platform=101001&charge=0&otype=json&defn=shd")
                 .userAgent(agent).header("Referer", episode.pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
-        }.getOrNull() ?: return ""
-        return runCatching { parseTencentPublicMedia(response) }.getOrDefault("")
+        }.getOrNull() ?: return PublicMediaResolution()
+        val restriction = tencentPublicAccessRestriction(response)
+        return if (restriction.isNotBlank()) PublicMediaResolution(accessRestriction = restriction)
+        else PublicMediaResolution(mediaUrl = parseTencentPublicMedia(response))
     }
 
     internal fun tencentVideoId(pageUrl: String): String? {
@@ -296,16 +301,30 @@ internal object NetworkSiteSearchAdapters {
     }
 
     internal fun parseTencentPublicMedia(response: String): String {
-        val jsonText = response.trim().removePrefix("QZOutputJson=").trim().removeSuffix(";").trim()
-        val payload = runCatching { JSONObject(jsonText) }.getOrNull() ?: return ""
+        val payload = tencentPayload(response) ?: return ""
         if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
         val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
+        if (video.optInt("drm", 0) > 0) return ""
         val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") } ?: return ""
         val key = video.optString("fvkey").takeIf { it.isNotBlank() } ?: return ""
         val base = video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url")
             ?.takeIf { it.startsWith("https://", true) } ?: return ""
         val resolved = base.trimEnd('/') + "/" + filename + (if ('?' in base) "&" else "?") + "vkey=" + enc(key)
         return resolved.takeIf(::isPublicPlaybackUrl).orEmpty()
+    }
+
+    internal fun tencentPublicAccessRestriction(response: String): String {
+        val payload = tencentPayload(response) ?: return ""
+        if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
+        val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
+        return if (video.optInt("drm", 0) > 0) {
+            "该视频的公开接口标记了 DRM 授权要求，无法在内置播放器中直接播放；请在原站按要求观看。"
+        } else ""
+    }
+
+    private fun tencentPayload(response: String): JSONObject? {
+        val jsonText = response.trim().removePrefix("QZOutputJson=").trim().removeSuffix(";").trim()
+        return runCatching { JSONObject(jsonText) }.getOrNull()
     }
 
     internal fun parseYoukuEpisodeScript(text: String, showTitle: String, showId: String = ""): List<NetworkEpisode> {
@@ -706,9 +725,22 @@ internal object NetworkSiteSearchAdapters {
 
     internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {
         val youku = NetworkSites.defaults.first { it.id == "youku" }
-        return NetworkCatalog.parse(youku, searchUrl, document)
-            .filter { isYoukuPage(it.url) }
+        val query = NetworkCatalog.extractSearchQuery(searchUrl).filterNot(Char::isWhitespace)
+        val publicClips = document.select("a[href]").mapNotNull { link ->
+            val href = link.absUrl("href")
+            val videoId = runCatching { java.net.URI(href).rawQuery.orEmpty() }
+                .getOrDefault("").let { Regex("(?:^|&)vid=(X[A-Za-z0-9=]+)(?:&|$)").find(it)?.groupValues?.getOrNull(1) }
+            val title = clean(link.attr("title").ifBlank { link.text() })
+            if (videoId == null || !href.startsWith("https://v.youku.com/video?") ||
+                title.isBlank() || (query.isNotBlank() && !title.filterNot(Char::isWhitespace).contains(query))) null
+            else NetworkVideo("youku:$videoId", title, "https://v.youku.com/v_show/id_$videoId.html",
+                link.selectFirst("img")?.absUrl("src").orEmpty(), siteId = "youku")
+        }
+        val pageResults = NetworkCatalog.parse(youku, searchUrl, document)
+            .filter { isYoukuPage(it.url) &&
+                (query.isBlank() || it.title.filterNot(Char::isWhitespace).contains(query)) }
             .map { it.copy(id = "youku:${it.id}", siteId = "youku") }
+        return (publicClips + pageResults)
             .distinctBy { it.url }
     }
     private fun iqiyi(query: String): List<NetworkVideo> = parseIqiyi(getJson("https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${enc(query)}"))
@@ -1166,11 +1198,13 @@ internal object NetworkSiteSearchAdapters {
         val pageNumber = Regex("[?&]p=(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
         val view = bilibiliViewCache[bvid] ?: runCatching {
             getJson("https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}", episode.pageUrl)
-        }.getOrNull()?.also { if (it.optInt("code", -1) == 0) bilibiliViewCache[bvid] = it } ?: return ""
-        if (view.optInt("code", -1) != 0) return ""
-        val pages = view.optJSONObject("data")?.optJSONArray("pages") ?: return ""
-        val cid = (0 until pages.length()).asSequence().mapNotNull { pages.optJSONObject(it) }
-            .firstOrNull { it.optInt("page") == pageNumber }?.optLong("cid")?.takeIf { it > 0 } ?: return ""
+        }.getOrNull()?.also { if (it.optInt("code", -1) == 0) bilibiliViewCache[bvid] = it }
+        val viewPages = view?.takeIf { it.optInt("code", -1) == 0 }
+            ?.optJSONObject("data")?.optJSONArray("pages")
+        val cid = bilibiliPageCid(viewPages, pageNumber) ?: runCatching {
+            getJson("https://api.bilibili.com/x/player/pagelist?bvid=${enc(bvid)}", episode.pageUrl)
+        }.getOrNull()?.takeIf { it.optInt("code", -1) == 0 }
+            ?.optJSONArray("data")?.let { bilibiliPageCid(it, pageNumber) } ?: return ""
         val play = runCatching {
             // Bilibili returns CDN URLs that are rejected with HTTP 403 unless
             // the public HTML5 playback platform is requested explicitly.
@@ -1185,9 +1219,17 @@ internal object NetworkSiteSearchAdapters {
     internal fun bilibiliPgcPublicPlayUrl(epId: String): String =
         "https://api.bilibili.com/pgc/player/web/playurl?ep_id=${enc(epId)}&qn=16&fnval=0&fnver=0&fourk=0&platform=html5"
 
+    internal fun bilibiliPageCid(pages: JSONArray?, pageNumber: Int): Long? =
+        pages?.let { rows ->
+            (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
+                .firstOrNull { it.optInt("page") == pageNumber }
+                ?.optLong("cid")?.takeIf { it > 0L }
+        }
+
     internal fun parseBilibiliPublicMedia(payload: JSONObject): String {
         if (payload.optInt("code", -1) != 0) return ""
         val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return ""
+        if (data.optInt("is_preview", 0) != 0) return ""
         val rows = data.optJSONArray("durl") ?: return ""
         // durl entries are byte ranges/segments. Do not hand only the first segment
         // to Media3 and present it as though it were the complete episode.
