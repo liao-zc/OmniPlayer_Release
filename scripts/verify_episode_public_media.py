@@ -50,7 +50,7 @@ checks = {
     "CI covers ad candidates, segment rejection, active-source precedence, and VIP blocking":
         all(token in fixtures for token in ("webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments", "webPlayerKeepsActiveDirectVideoAheadOfPreloadedAdResources", "vipRequired = true")) and all(token in requirements for token in ("'N65'", "'CI-172'")),
     "remote network acceptance runs all five-site and three-keyword playback checks":
-        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "testSites.size * testQueries.size * 3" in acceptance and "timeout-minutes: 180" in workflow and "self-hosted, Windows, X64, omniplayer-release" in workflow and "Seed the exact remote source tree" in workflow and "uses: actions/checkout@v4" in workflow and "ref: omni-sync-main" in workflow and "path: ci-source" in workflow,
+        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "testSites.size * testQueries.size * 3" in acceptance and "timeout-minutes: 180" in workflow and "self-hosted, Windows, X64, omniplayer-release" in workflow and "Seed the exact remote source tree" in workflow and "uses: actions/checkout@v4" in workflow and "ref: ${{ github.sha }}" in workflow and "path: ci-source" in workflow,
 }
 
 for name, passed in checks.items():
