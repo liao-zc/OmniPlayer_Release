@@ -82,14 +82,10 @@ jobs:
               Copy-Item -Path (Join-Path $latest '*') -Destination $tools -Recurse -Force
             } else {
               $archive = Join-Path $env:RUNNER_TEMP 'android-commandline-tools.zip'
-              $extract = Join-Path $env:RUNNER_TEMP 'android-commandline-tools'
-              if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-              New-Item -ItemType Directory -Path $extract -Force | Out-Null
               Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
-              Add-Type -AssemblyName System.IO.Compression.FileSystem
-              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extract)
               New-Item -ItemType Directory -Path $tools -Force | Out-Null
-              Copy-Item -Path (Join-Path $extract 'cmdline-tools\*') -Destination $tools -Recurse -Force
+              & python scripts/extract_android_commandline_tools.py $archive $tools --strip-first-component
+              if ($LASTEXITCODE -ne 0) { throw 'Could not extract Android command-line tools with Windows long-path support.' }
             }
           }
           "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
