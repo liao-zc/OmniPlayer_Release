@@ -48,6 +48,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var scriptResolutionFallbackActive = false
     private var scriptResolutionInFlight = false
     private var scriptResolutionAttempted = false
+    private var siteScriptPageReady = false
     private var scriptSourceName = "default"
     private val playbackActivityMonitor = NetworkPlaybackActivityMonitor()
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
@@ -257,7 +258,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
-                    if (usesSiteScriptFirst) view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                    if (usesSiteScriptFirst) {
+                        if (!siteScriptPageReady && isOfficialProviderPage(activePageUrl)) {
+                            siteScriptPageReady = true
+                            // Give a loaded provider page its own window to request media.
+                            fallbackHandler.removeCallbacks(scriptResolutionFallback)
+                            fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS)
+                        }
+                        view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
+                    }
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                     view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                     if (currentPageReady) {
@@ -471,7 +480,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         // Bound the whole attempt, including a slow userscript download.
         // Otherwise the seven parser pages may never be reached before timeout.
-        fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS)
+        fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS + PROVIDER_PAGE_LOAD_GRACE_MS)
         try {
             showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
             val code = try {
@@ -505,6 +514,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (isFinishing) return
         accessRestrictionReason = ""
         validatedYoukuManifestUrl = null
+        siteScriptPageReady = false
         extractionFinished = false
         playbackActivityMonitor.reset()
         NetworkParserUiState.retryExtraction(extractionSessionId)
@@ -704,6 +714,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
+        private const val PROVIDER_PAGE_LOAD_GRACE_MS = 8_000L
         private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
@@ -931,7 +942,7 @@ internal object NetworkNormalVideoProcessor {
     }
 
     /** Script extraction has only two final outcomes; the native player consumes both. */
-    internal fun finishScriptExtraction(result: ScriptExtractionResult): ResolvedMedia = when (result) {
+    internal fun finishScriptExtraction(result: ScriptExtractionResult): ResolvedMedia.Extracted = when (result) {
         is ScriptExtractionResult.Empty -> ResolvedMedia.Empty(result.reason)
         is ScriptExtractionResult.Video -> {
             if (NetworkMediaCandidates.isPublicMedia(result.url)) {
@@ -961,7 +972,7 @@ internal object NetworkNormalVideoProcessor {
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
-    suspend fun processNormalVideo(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia =
+    private suspend fun resolveOfficialMedia(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia =
         withContext(Dispatchers.IO) { resolveOfficial(site, episode) }
 
     /**
@@ -984,7 +995,7 @@ internal object NetworkNormalVideoProcessor {
             )
         }
 
-        val official = if (selectedSource == null) processNormalVideo(site, episode) else null
+        val official = if (selectedSource == null) resolveOfficialMedia(site, episode) else null
         if (official != null && official !is ResolvedMedia.NeedsScript) return official
 
         return withContext(Dispatchers.IO) {

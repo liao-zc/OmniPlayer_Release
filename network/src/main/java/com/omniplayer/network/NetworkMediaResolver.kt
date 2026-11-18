@@ -17,12 +17,15 @@ internal fun networkMediaMimeType(url: String): String? {
 }
 
 sealed interface ResolvedMedia {
-    data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
+    /** Final extraction: exactly one playable video or an empty result with a reason. */
+    sealed interface Extracted : ResolvedMedia
+
+    data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : Extracted
     /** No playable address yet. The selected episode still needs the script and page parser. */
     data class NeedsScript(val pageUrl: String, val reason: String) : ResolvedMedia
 
     /** Extraction ended without a playable address. Show the reason in the native player. */
-    data class Empty(val reason: String) : ResolvedMedia
+    data class Empty(val reason: String) : Extracted
 }
 
 /** Routes the selected episode through one VIP or normal-video processor. */
@@ -39,7 +42,7 @@ object NetworkMediaResolver {
     }
 
     /** The page parser is asynchronous; only its final video or empty result reaches the player. */
-    internal fun completeScriptExtraction(result: ScriptExtractionResult): ResolvedMedia =
+    internal fun completeScriptExtraction(result: ScriptExtractionResult): ResolvedMedia.Extracted =
         NetworkNormalVideoProcessor.finishScriptExtraction(result)
 
     internal fun classifyResolution(

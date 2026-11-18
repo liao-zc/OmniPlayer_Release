@@ -272,7 +272,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                         is ResolvedMedia.Direct -> {
                             playResolvedMedia(extractedMedia, scriptResult = result as ScriptExtractionResult.Video)
                         }
-                        is ResolvedMedia.NeedsScript -> Unit
                     }
                 }
                 val playerScope = rememberCoroutineScope()
