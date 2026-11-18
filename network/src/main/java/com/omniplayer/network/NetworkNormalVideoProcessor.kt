@@ -606,7 +606,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             cookie = CookieManager.getInstance().getCookie(mediaUrl)
                 ?: CookieManager.getInstance().getCookie(referer).orEmpty(),
             userAgent = webView.settings.userAgentString,
-            remainingPages = remainingPages
+            remainingPages = remainingPages,
+            fromFallbackPage = attemptedPage >= 0
         ))
         NetworkParserUiState.clear()
         finish()
@@ -861,6 +862,18 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
 /** Resolves only the selected provider's selected episode and public media. */
 internal object NetworkNormalVideoProcessor {
+    internal fun shouldRetryParserAfterAccessFailure(
+        error: androidx.media3.common.PlaybackException,
+        fromFallbackPage: Boolean,
+        remainingPages: List<String>
+    ): Boolean {
+        if (!fromFallbackPage || remainingPages.isEmpty()) return false
+        val responseCode = generateSequence(error.cause) { it.cause }
+            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+        return responseCode != null && responseCode in 401..403
+    }
+
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 

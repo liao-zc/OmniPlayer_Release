@@ -15,7 +15,8 @@ internal sealed interface ScriptExtractionResult {
         val referer: String,
         val cookie: String,
         val userAgent: String,
-        val remainingPages: List<String>
+        val remainingPages: List<String>,
+        val fromFallbackPage: Boolean = false
     ) : ScriptExtractionResult
 
     data class Empty(override val sessionId: Long, val reason: String) : ScriptExtractionResult

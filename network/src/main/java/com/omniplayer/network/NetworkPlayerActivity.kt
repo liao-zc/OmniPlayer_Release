@@ -121,6 +121,14 @@ class NetworkPlayerActivity : ComponentActivity() {
         exoPlayer = player
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
+                        error,
+                        intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false),
+                        intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty()
+                    )) {
+                    launchNextParser()
+                    if (parserRecoveryLaunched) return
+                }
                 val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
                 if (restriction.isNotBlank()) {
                     playbackRestrictionReason = restriction
@@ -186,18 +194,19 @@ class NetworkPlayerActivity : ComponentActivity() {
                             runCatching { URL(result.referer).let { "${it.protocol}://${it.host}" } }
                                 .getOrNull()?.let { requestHeaders["Origin"] = it }
                             httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(result.url), result.url))
-                            player.prepare()
-                            player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-                            activeMediaUrl = result.url
-                            trackedMediaUrl = result.url
                             playbackGateMessage = ""
                             intent.putExtra(EXTRA_URL, result.url)
                                 .putExtra(EXTRA_REFERER, result.referer)
                                 .putExtra(EXTRA_COOKIE, result.cookie)
                                 .putExtra(EXTRA_USER_AGENT, result.userAgent)
                                 .putExtra(EXTRA_PARSER_PENDING, false)
+                                .putExtra(EXTRA_FROM_FALLBACK_PAGE, result.fromFallbackPage)
                                 .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(result.remainingPages))
+                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(result.url), result.url))
+                            player.prepare()
+                            player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+                            activeMediaUrl = result.url
+                            trackedMediaUrl = result.url
                             val record = NetworkRecord(initialEpisodeId.ifBlank { result.url }, title, result.url,
                                 siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                             NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
@@ -288,6 +297,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     .putExtra(EXTRA_TITLE, episodeTitle)
                                     .putExtra(EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
                                     .putExtra(EXTRA_REFERER, episode.pageUrl)
+                                    .putExtra(EXTRA_FROM_FALLBACK_PAGE, false)
                                     .putStringArrayListExtra(
                                         EXTRA_FALLBACK_URLS,
                                         ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
@@ -697,6 +707,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"
         const val EXTRA_PROVIDER_EPISODE_URL = "network-media-provider-episode-url"
         const val EXTRA_FALLBACK_URLS = "network-media-fallback-urls"
+        const val EXTRA_FROM_FALLBACK_PAGE = "network-media-from-fallback-page"
     }
 
 }
