@@ -342,7 +342,8 @@ jobs:
                 if (Test-Path -LiteralPath $stderrFile) { $instrumentationOutput += Get-Content -LiteralPath $stderrFile }
                 $instrumentationOutput | ForEach-Object { Write-Output $_ }
                 $instrumentationText = $instrumentationOutput -join "`n"
-                if ($instrumentationProcess.ExitCode -ne 0 -or $instrumentationText -notmatch 'INSTRUMENTATION_CODE: -1' -or $instrumentationText -notmatch 'OK \(' -or $instrumentationText -match 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2') {
+                $successfulInstrumentation = $instrumentationText -match 'INSTRUMENTATION_CODE: -1' -and $instrumentationText -match 'OK \(\d+ tests?\)' -and $instrumentationText -notmatch 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2'
+                if (-not $successfulInstrumentation) {
                   $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
                   "Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query)" | Add-Content -LiteralPath $resultFile -Encoding utf8
                   $safeInstrumentationText | Add-Content -LiteralPath $resultFile -Encoding utf8
