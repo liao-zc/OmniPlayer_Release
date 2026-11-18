@@ -120,10 +120,10 @@ object NetworkCatalog {
         // result/collection. Do not mix them with generic page links or search
         // previews, which can contain adjacent seasons and recommendations.
         val pageEpisodes = pages.flatMap { it.episodes }
-        val allEpisodes = if (provider.id == "tencent") {
-            providerEpisodes + pageEpisodes
-        } else {
-            selectSeriesEpisodeCandidates(providerEpisodes, pageEpisodes, video.episodes, nativeProvider)
+        val allEpisodes = when (provider.id) {
+            "tencent" -> providerEpisodes + pageEpisodes
+            "iqiyi" -> selectIqiyiEpisodeCandidates(provider, video, providerEpisodes)
+            else -> selectSeriesEpisodeCandidates(providerEpisodes, pageEpisodes, video.episodes, nativeProvider)
         }
         // Mango detail HTML contains season tabs and recommendations. Its episode API
         // identifies the selected series through clipId; do not merge neighboring seasons.
@@ -176,6 +176,21 @@ object NetworkCatalog {
         searchPreviewEpisodes
     } else {
         detailPageEpisodes + searchPreviewEpisodes
+    }
+
+    /** The album API can return one navigation row while search supplies exact video pages. */
+    internal fun selectIqiyiEpisodeCandidates(
+        site: NetworkSite,
+        video: NetworkVideo,
+        providerEpisodes: List<NetworkEpisode>
+    ): List<NetworkEpisode> {
+        val preview = video.episodes
+        val exactAlbumVideos = preview.isNotEmpty() && preview.all { episode ->
+            episode.id.startsWith("${video.id}:") &&
+                isOfficialSitePage(site, episode.pageUrl) &&
+                episode.pageUrl.contains("/v_")
+        }
+        return if (exactAlbumVideos && preview.size > providerEpisodes.size) preview else providerEpisodes
     }
 
     private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {
@@ -358,6 +373,13 @@ object NetworkCatalog {
         }
         if (site.id == "youku") {
             val result = NetworkSiteSearchAdapters.resolveYoukuPublicMediaResult(episode.pageUrl, document)
+            return EpisodeMediaResolution(
+                mediaUrl = result.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
+                accessRestriction = result.accessRestriction
+            )
+        }
+        if (site.id == "tencent") {
+            val result = NetworkSiteSearchAdapters.resolveTencentPublicMediaResult(episode)
             return EpisodeMediaResolution(
                 mediaUrl = result.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
                 accessRestriction = result.accessRestriction

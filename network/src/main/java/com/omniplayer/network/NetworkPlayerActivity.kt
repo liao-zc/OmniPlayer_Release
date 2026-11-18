@@ -84,7 +84,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         var mediaItemGeneration by mutableIntStateOf(0)
         val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
         val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
-        val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
+        var resolutionTerminal by mutableStateOf(intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false))
         playbackGateMessage = resolutionMessage.ifBlank {
             if (parserPending) NetworkParserUiState.message.value else ""
         }
@@ -245,20 +245,29 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                 }
                 val playerScope = rememberCoroutineScope()
+                fun showEmptyMedia(reason: String) {
+                    player.pause()
+                    player.clearMediaItems()
+                    activeMediaUrl = ""
+                    trackedMediaUrl = ""
+                    playbackGateMessage = reason
+                    parserPending = true
+                    resolutionTerminal = true
+                    intent.putExtra(EXTRA_URL, "")
+                        .putExtra(EXTRA_PARSER_PENDING, true)
+                        .putExtra(EXTRA_RESOLUTION_TERMINAL, true)
+                        .putExtra(EXTRA_RESOLUTION_MESSAGE, reason)
+                }
                 fun selectEpisode(episode: NetworkEpisode, force: Boolean = false) {
                     if ((!force && episode.id == currentEpisodeId) || episodeSwitching) return
                     playerScope.launch {
                         episodeSwitching = true
-                        playbackGateMessage = ""
                         playbackRestrictionReason = ""
                         if (trackedMediaUrl.isNotBlank()) {
                             NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
                                 player.currentPosition, player.duration.coerceAtLeast(0))
                         }
-                        player.pause()
-                        player.clearMediaItems()
-                        activeMediaUrl = ""
-                        trackedMediaUrl = ""
+                        showEmptyMedia("正在提取所选剧集的公开播放地址")
                         currentEpisodeId = episode.id
                         currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
                         intent.putExtra(EXTRA_CURRENT_EPISODE_ID, episode.id)
@@ -273,9 +282,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 }.getOrNull()
                             }
                             if (resolved is ResolvedMedia.Empty) {
-                                playbackGateMessage = resolved.reason
+                                showEmptyMedia(resolved.reason)
                             } else if (resolved == null) {
-                                playbackGateMessage = "未解析到可公开播放的媒体地址。"
+                                showEmptyMedia("未解析到可公开播放的媒体地址。请重试或返回剧集列表。")
                             } else if (resolved is ResolvedMedia.NeedsScript) {
                                 playbackGateMessage = resolved.reason
                                 player.pause()
@@ -300,6 +309,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 )
                                 finish()
                             } else if (resolved is ResolvedMedia.Direct) {
+                                parserPending = false
+                                resolutionTerminal = false
+                                intent.putExtra(EXTRA_PARSER_PENDING, false)
+                                    .putExtra(EXTRA_RESOLUTION_TERMINAL, false)
+                                    .putExtra(EXTRA_RESOLUTION_MESSAGE, "")
                                 val media = resolved.url
                                 val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
                                 val mediaHeaders = resolved.headers
@@ -336,7 +350,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 NetworkLibrary.recordHistory(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
                             }
                         } catch (error: Exception) {
-                            playbackGateMessage = error.localizedMessage ?: "切换剧集失败，请重试"
+                            showEmptyMedia(error.localizedMessage ?: "切换剧集失败，请重试或返回剧集列表")
                         } finally {
                             episodeSwitching = false
                         }
@@ -477,6 +491,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 playbackGateMessage = ""
                                             } else NetworkParserUiState.requestRetry()
                                         }) { Text(if (parserResult is ScriptExtractionResult.Video) "重试播放" else "重新解析") }
+                                        else if (resolutionTerminal && episodes.any { it.id == currentEpisodeId && !NetworkVipVideoProcessor.isVipVideo(it) }) TextButton(onClick = {
+                                            episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
+                                        }) { Text("重新解析") }
                                         else if (player.playerError != null) TextButton(onClick = {
                                             player.prepare()
                                             player.playWhenReady = true
