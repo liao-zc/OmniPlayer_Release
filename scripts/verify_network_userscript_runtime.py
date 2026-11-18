@@ -13,7 +13,7 @@ def read(path: str) -> str:
 
 
 runtime = read("network/src/main/java/com/omniplayer/network/NetworkUserScriptRuntime.kt")
-activity = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+activity = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 settings = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
 config = read("network/src/main/java/com/omniplayer/network/NetworkScriptConfig.kt")
 

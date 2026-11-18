@@ -562,7 +562,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
             if (!payload.optBoolean("selectedPageVideo")) return
             val resources = payload.optJSONArray("resources") ?: return
-            val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank)
+            val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return
             val urls = if (usesSiteScriptFirst) {
                 // A resource request alone may be an advert or another episode.
                 // A short pre-roll advert is not the selected episode. Only
@@ -651,7 +651,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     companion object {
         private const val TAG = "NetworkWebPlayer"
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
-        private const val MAX_RESOLUTION_TIME_MS = 90_000L
+        // The site script and every enabled parser need time to finish before
+        // the native player can start. Seven parser pages can consume 56 seconds.
+        private const val MAX_RESOLUTION_TIME_MS = 120_000L
         private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L

@@ -8,7 +8,7 @@ def read(path: str) -> str:
 workflow = read(".github/workflows/network-site-acceptance.yml")
 adapter_workflow = read(".github/workflows/network-adapters.yml")
 ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
-web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 search_test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 gradle_properties = read("gradle.properties")
 fingerprint_helper = read("scripts/github_fingerprints.ps1")

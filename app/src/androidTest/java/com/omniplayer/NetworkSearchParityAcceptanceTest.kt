@@ -207,7 +207,7 @@ class NetworkSearchParityAcceptanceTest {
 
     private companion object {
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
-        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 90_000L
+        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 120_000L
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =

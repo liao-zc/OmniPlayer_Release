@@ -8,7 +8,7 @@ def read(path: str) -> str:
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
-web_player = read("network/src/main/java/com/omniplayer/network/NetworkWebPlayerActivity.kt")
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
 fixtures = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
