@@ -63,4 +63,25 @@ class NetworkMediaResolverTest {
 
         assertEquals(ResolvedMedia.Empty(reason), result)
     }
+
+    @Test fun scriptExtractionReturnsAPlayableVideoWithRequestContext() {
+        val result = NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Video(1L, "https://cdn.example/episode.mp4", episode.pageUrl,
+                "session=public", "Fixture agent", emptyList())
+        )
+
+        assertEquals(ResolvedMedia.Direct("https://cdn.example/episode.mp4", mapOf(
+            "User-Agent" to "Fixture agent", "Referer" to episode.pageUrl, "Cookie" to "session=public"
+        )), result)
+    }
+
+    @Test fun scriptExtractionWithoutPublicMediaReturnsAPlayerMessage() {
+        val invalid = NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Video(1L, "blob:https://video.example/episode", episode.pageUrl,
+                "", "Fixture agent", emptyList())
+        )
+        assertTrue(invalid is ResolvedMedia.Empty)
+        assertEquals(ResolvedMedia.Empty("播放失败，请重试"), NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Empty(1L, "播放失败，请重试")))
+    }
 }

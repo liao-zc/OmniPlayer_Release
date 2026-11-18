@@ -882,6 +882,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
 /** Resolves only the selected provider's selected episode and public media. */
 internal object NetworkNormalVideoProcessor {
+    /** Script extraction has only two final outcomes; the native player consumes both. */
+    internal fun finishScriptExtraction(result: ScriptExtractionResult): ResolvedMedia = when (result) {
+        is ScriptExtractionResult.Empty -> ResolvedMedia.Empty(result.reason)
+        is ScriptExtractionResult.Video -> {
+            if (NetworkMediaCandidates.isPublicMedia(result.url)) {
+                ResolvedMedia.Direct(result.url, buildMap {
+                    put("User-Agent", result.userAgent)
+                    put("Referer", result.referer)
+                    result.cookie.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
+                })
+            } else {
+                ResolvedMedia.Empty("解析源未返回可供内置播放器播放的有效视频地址。请重试或切换线路。")
+            }
+        }
+    }
+
     internal fun shouldRetryParserAfterAccessFailure(
         error: androidx.media3.common.PlaybackException,
         fromFallbackPage: Boolean,

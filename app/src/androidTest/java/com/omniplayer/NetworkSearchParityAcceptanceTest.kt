@@ -207,7 +207,8 @@ class NetworkSearchParityAcceptanceTest {
 
     private companion object {
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
-        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 150_000L
+        // Parser rotation may use its full 150 seconds; leave time to render and advance.
+        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 190_000L
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =

@@ -208,38 +208,40 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
-                    when (val result = parserResult) {
-                        is ScriptExtractionResult.Empty -> if (result.sessionId == parserSessionId) {
+                    val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: return@LaunchedEffect
+                    when (val extractedMedia = NetworkNormalVideoProcessor.finishScriptExtraction(result)) {
+                        is ResolvedMedia.Empty -> {
                             player.pause()
-                            playbackGateMessage = result.reason
+                            playbackGateMessage = extractedMedia.reason
                         }
-                        is ScriptExtractionResult.Video -> if (result.sessionId == parserSessionId) {
-                            requestHeaders["User-Agent"] = result.userAgent
-                            if (result.cookie.isNotBlank()) requestHeaders["Cookie"] = result.cookie
-                            requestHeaders["Referer"] = result.referer
-                            runCatching { URL(result.referer).let { "${it.protocol}://${it.host}" } }
+                        is ResolvedMedia.Direct -> {
+                            val video = result as ScriptExtractionResult.Video
+                            requestHeaders.remove("Cookie")
+                            requestHeaders.remove("Origin")
+                            requestHeaders.putAll(extractedMedia.headers)
+                            runCatching { URL(video.referer).let { "${it.protocol}://${it.host}" } }
                                 .getOrNull()?.let { requestHeaders["Origin"] = it }
                             httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
                             playbackGateMessage = ""
-                            intent.putExtra(EXTRA_URL, result.url)
-                                .putExtra(EXTRA_REFERER, result.referer)
-                                .putExtra(EXTRA_COOKIE, result.cookie)
-                                .putExtra(EXTRA_USER_AGENT, result.userAgent)
+                            intent.putExtra(EXTRA_URL, extractedMedia.url)
+                                .putExtra(EXTRA_REFERER, video.referer)
+                                .putExtra(EXTRA_COOKIE, video.cookie)
+                                .putExtra(EXTRA_USER_AGENT, video.userAgent)
                                 .putExtra(EXTRA_PARSER_PENDING, false)
-                                .putExtra(EXTRA_FROM_FALLBACK_PAGE, result.fromFallbackPage)
-                                .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(result.remainingPages))
-                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(result.url), result.url))
+                                .putExtra(EXTRA_FROM_FALLBACK_PAGE, video.fromFallbackPage)
+                                .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(video.remainingPages))
+                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(extractedMedia.url), extractedMedia.url))
                             player.prepare()
                             player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
-                            activeMediaUrl = result.url
-                            trackedMediaUrl = result.url
-                            val record = NetworkRecord(initialEpisodeId.ifBlank { result.url }, title, result.url,
+                            activeMediaUrl = extractedMedia.url
+                            trackedMediaUrl = extractedMedia.url
+                            val record = NetworkRecord(initialEpisodeId.ifBlank { extractedMedia.url }, title, extractedMedia.url,
                                 siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                             NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
                             NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
                             parserPending = false
                         }
-                        null -> Unit
+                        is ResolvedMedia.NeedsScript -> Unit
                     }
                 }
                 val playerScope = rememberCoroutineScope()

@@ -337,7 +337,9 @@ object NetworkCatalog {
         if (NetworkVipVideoProcessor.isVipVideo(episode)) return EpisodeMediaResolution()
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
-        if (site.id == "bilibili") {
+        if (site.id == "bilibili" &&
+            episode.pageUrl.matches(Regex("https://(?:www\\.)?bilibili\\.com/video/BV[0-9A-Za-z]+/?(?:\\?.*)?"))
+        ) {
             // The public playurl endpoint identifies the selected BV/episode
             // without depending on a separate HTML page fetch succeeding first.
             val publicMedia = NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, null)

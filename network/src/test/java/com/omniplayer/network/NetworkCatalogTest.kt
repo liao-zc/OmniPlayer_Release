@@ -309,6 +309,18 @@ class NetworkCatalogTest {
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(multipart))
         val denied = org.json.JSONObject().put("code", -10403)
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(denied))
+        val preview = org.json.JSONObject(oneFile.toString())
+        preview.getJSONObject("data").put("is_preview", 1)
+        assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(preview))
+    }
+
+    @Test fun bilibiliPublicPageListKeepsTheSelectedPartIdentity() {
+        val pages = org.json.JSONArray()
+            .put(org.json.JSONObject().put("page", 1).put("cid", 101L))
+            .put(org.json.JSONObject().put("page", 2).put("cid", 202L))
+        assertEquals(202L, NetworkSiteSearchAdapters.bilibiliPageCid(pages, 2))
+        assertEquals(null, NetworkSiteSearchAdapters.bilibiliPageCid(pages, 3))
+        assertEquals(null, NetworkSiteSearchAdapters.bilibiliPageCid(null, 1))
     }
 
     @Test fun bilibiliPlaybackRequestsThePublicHtml5Platform() {

@@ -1166,11 +1166,13 @@ internal object NetworkSiteSearchAdapters {
         val pageNumber = Regex("[?&]p=(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
         val view = bilibiliViewCache[bvid] ?: runCatching {
             getJson("https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}", episode.pageUrl)
-        }.getOrNull()?.also { if (it.optInt("code", -1) == 0) bilibiliViewCache[bvid] = it } ?: return ""
-        if (view.optInt("code", -1) != 0) return ""
-        val pages = view.optJSONObject("data")?.optJSONArray("pages") ?: return ""
-        val cid = (0 until pages.length()).asSequence().mapNotNull { pages.optJSONObject(it) }
-            .firstOrNull { it.optInt("page") == pageNumber }?.optLong("cid")?.takeIf { it > 0 } ?: return ""
+        }.getOrNull()?.also { if (it.optInt("code", -1) == 0) bilibiliViewCache[bvid] = it }
+        val viewPages = view?.takeIf { it.optInt("code", -1) == 0 }
+            ?.optJSONObject("data")?.optJSONArray("pages")
+        val cid = bilibiliPageCid(viewPages, pageNumber) ?: runCatching {
+            getJson("https://api.bilibili.com/x/player/pagelist?bvid=${enc(bvid)}", episode.pageUrl)
+        }.getOrNull()?.takeIf { it.optInt("code", -1) == 0 }
+            ?.optJSONArray("data")?.let { bilibiliPageCid(it, pageNumber) } ?: return ""
         val play = runCatching {
             // Bilibili returns CDN URLs that are rejected with HTTP 403 unless
             // the public HTML5 playback platform is requested explicitly.
@@ -1185,9 +1187,17 @@ internal object NetworkSiteSearchAdapters {
     internal fun bilibiliPgcPublicPlayUrl(epId: String): String =
         "https://api.bilibili.com/pgc/player/web/playurl?ep_id=${enc(epId)}&qn=16&fnval=0&fnver=0&fourk=0&platform=html5"
 
+    internal fun bilibiliPageCid(pages: JSONArray?, pageNumber: Int): Long? =
+        pages?.let { rows ->
+            (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
+                .firstOrNull { it.optInt("page") == pageNumber }
+                ?.optLong("cid")?.takeIf { it > 0L }
+        }
+
     internal fun parseBilibiliPublicMedia(payload: JSONObject): String {
         if (payload.optInt("code", -1) != 0) return ""
         val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return ""
+        if (data.optInt("is_preview", 0) != 0) return ""
         val rows = data.optJSONArray("durl") ?: return ""
         // durl entries are byte ranges/segments. Do not hand only the first segment
         // to Media3 and present it as though it were the complete episode.
