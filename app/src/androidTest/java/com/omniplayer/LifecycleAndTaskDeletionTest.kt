@@ -81,7 +81,7 @@ class LifecycleAndTaskDeletionTest {
         } finally { fixture.delete() }
     }
 
-    @Test fun networkAviTailIndexRangeIsDeferredOnlyUntilStartupFrame() {
+    @Test fun networkAviTailIndexRangeIsServedDuringStartup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.io.File(context.cacheDir, "avi-range-${UUID.randomUUID()}").apply { mkdirs() }
         val task = TorrentTask("b".repeat(40), "magnet:?xt=urn:btih:${"b".repeat(40)}", "AVI range", folder, false).apply {
@@ -98,7 +98,7 @@ class LifecycleAndTaskDeletionTest {
             }
         }
         try {
-            assertEquals("HTTP/1.1 416 Range Not Satisfiable", responseStatus())
+            assertEquals("HTTP/1.1 206 Partial Content", responseStatus())
             task.renderedFrameAt = System.currentTimeMillis()
             assertEquals("HTTP/1.1 206 Partial Content", responseStatus())
         } finally {
@@ -106,7 +106,7 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
-    @Test fun startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers() {
+    @Test fun startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = java.io.File(context.cacheDir, "container-range-${UUID.randomUUID()}").apply { mkdirs() }
         try {
@@ -122,7 +122,7 @@ class LifecycleAndTaskDeletionTest {
                         socket.getOutputStream().write("GET ${uri.rawPath} HTTP/1.1\r\nHost: ${uri.host}\r\nRange: bytes=950-999\r\nConnection: close\r\n\r\n".toByteArray())
                         java.io.BufferedReader(java.io.InputStreamReader(socket.getInputStream())).readLine()
                     }
-                    assertEquals("tail metadata probe should not block startup for $name", "HTTP/1.1 416 Range Not Satisfiable", status)
+                    assertEquals("tail metadata probe must stay valid for $name", "HTTP/1.1 206 Partial Content", status)
                     task.renderedFrameAt = System.currentTimeMillis()
                 } finally { stream.close() }
             }

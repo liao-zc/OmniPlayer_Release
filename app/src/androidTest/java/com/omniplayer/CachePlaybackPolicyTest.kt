@@ -77,19 +77,6 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.canStartAviStream(true, false, false))
         assertTrue(CachePlaybackPolicy.canStartAviStream(true, true, false))
         assertTrue(CachePlaybackPolicy.canStartAviStream(false, false, true))
-        assertTrue(CachePlaybackPolicy.deferAviIndexRange("movie.avi", true, 68_234_146, 68_474_880))
-        assertTrue(CachePlaybackPolicy.deferAviIndexRange("movie.divx", true, 99, 100))
-        assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.avi", false, 68_234_146, 68_474_880))
-        assertFalse(CachePlaybackPolicy.deferAviIndexRange("movie.mp4", true, 99, 100))
-    }
-
-    @Test fun everyContainerDefersOnlyDistantTailProbesUntilFirstFrame() {
-        // Policy is deliberately container agnostic: demuxers may all request
-        // end indexes before decoding the first sequential packet.
-        assertTrue(CachePlaybackPolicy.deferStartupTailRange(true, 95, 100))
-        assertFalse(CachePlaybackPolicy.deferStartupTailRange(true, 50, 100))
-        assertFalse(CachePlaybackPolicy.deferStartupTailRange(false, 95, 100))
-        assertFalse(CachePlaybackPolicy.deferStartupTailRange(true, 95, 0))
     }
 
     @Test fun audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile() {

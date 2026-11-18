@@ -30,16 +30,4 @@ object CachePlaybackPolicy {
     fun canStartAviStream(metadataAvailable: Boolean, firstPieceVerified: Boolean, completeLocalCopyExists: Boolean): Boolean =
         completeLocalCopyExists || (metadataAvailable && firstPieceVerified)
 
-    /**
-     * Defer speculative end-of-file index/cue probes for every container until
-     * the first frame is rendered. A blocked tail request can otherwise occupy
-     * the loopback stream workers and strand sequential startup data.
-     */
-    fun deferStartupTailRange(startupPending: Boolean, rangeStart: Long, fileSize: Long): Boolean =
-        startupPending && fileSize > 0L && rangeStart >= (fileSize * 9L / 10L)
-
-    /** Kept as a source-compatible alias for existing AVI regression callers. */
-    fun deferAviIndexRange(fileName: String, startupPending: Boolean, rangeStart: Long, fileSize: Long): Boolean =
-        startupPending && fileName.substringAfterLast('.', "").lowercase() in setOf("avi", "divx") &&
-            deferStartupTailRange(startupPending, rangeStart, fileSize)
 }

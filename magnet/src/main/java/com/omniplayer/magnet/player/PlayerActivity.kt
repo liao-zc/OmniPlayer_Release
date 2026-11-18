@@ -1011,7 +1011,7 @@ class PlayerActivity : ComponentActivity() {
                             TrackPreferenceStore.signature(choice.label), index - 1)
                     }
                 } else if (index == 0) {
-                    vlc.selectAudioTrack(-1)
+                    vlc.selectAutomaticAudioTrack()
                     TrackPreferenceStore.save(this, task?.id.orEmpty(), task?.playingIndex ?: -1, C.TRACK_TYPE_AUDIO, "", -1, "auto")
                 } else {
                     val choice = tracks[index - 1]

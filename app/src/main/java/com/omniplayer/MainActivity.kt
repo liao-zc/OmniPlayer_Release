@@ -114,6 +114,10 @@ class MainActivity : ComponentActivity() {
     private fun isCiliduoHost(host: String): Boolean =
         host.lowercase().removePrefix("www.") in setOf("ciliduo.org", "ciliduo.cyou", "ciliduo.de")
 
+    private fun isCiliduoAddressPage(providerHost: String, pageUrl: String): Boolean =
+        providerHost.equals("ciliduo.org", true) &&
+            Uri.parse(pageUrl).host.orEmpty().lowercase().removePrefix("www.") in setOf("ciliduo.org", "ciliduo.cyou")
+
     private fun isSiteNativePager(homepage: String): Boolean {
         val host = Uri.parse(homepage).host.orEmpty()
         return host.equals("clg.im", true) || isCiliduoHost(host)
@@ -430,7 +434,9 @@ class MainActivity : ComponentActivity() {
                         val rows = JSONArray()
                         results.forEach { rows.put(JSONObject().put("title", it.title).put("magnet", it.magnet).put("bytes",it.bytes).put("sizeText",it.sizeText).put("type",it.type).put("heat",it.heat).put("publishedAt",it.publishedAt).put("format",it.format).put("fileCount",it.fileCount)) }
                         java.io.File(filesDir, "search-check.json").writeText(JSONObject().put("engine", activeProvider)
-                            .put("page", pageNumber).put("totalPages",sourcePages).put("complete",searchComplete).put("next", nextPage).put("query", activeQuery).put("state", searchState).put("message", searchMessage).put("results", rows).toString())
+                            .put("page", pageNumber).put("totalPages",sourcePages).put("complete",searchComplete).put("next", nextPage).put("query", activeQuery).put("state", searchState).put("message", searchMessage).put("results", rows)
+                            .put("webUrl", magnetWebView?.url.orEmpty()).put("webProgress", magnetWebView?.progress ?: 0)
+                            .put("navigationPending", searchNavigationPending).put("pendingUrl", pendingSearchUrl).toString())
                     }
                 }
 
@@ -726,7 +732,8 @@ class MainActivity : ComponentActivity() {
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             if (newProgress >= 30) {
                                                 scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
-                                                if (firstPageLoad && searchNeedsFormSubmit) {
+                                                if (firstPageLoad && searchNeedsFormSubmit &&
+                                                    !isCiliduoAddressPage(searchHost, view?.url.orEmpty())) {
                                                     view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
                                                         if (value == "true" && firstPageLoad) {
                                                             firstPageLoad = false
@@ -794,7 +801,16 @@ class MainActivity : ComponentActivity() {
                                             val isLegacyDobtWrapper = selectedHost.equals("mg.dobt.cc", true) &&
                                                 Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true)
                                             if ((isCiliduoSearch || isLegacyDobtWrapper) && !dobtFrameNavigated) {
-                                                view?.evaluateJavascript("Array.from(document.querySelectorAll('iframe[src]')).map(x=>x.src).find(x=>/^https?:/.test(x))||''") { value ->
+                                                view?.evaluateJavascript(
+                                                    """Array.from(document.querySelectorAll('iframe[src]'))
+                                                        .filter(frame => /^https?:/.test(frame.src) &&
+                                                            !/banner|advert|tracking|analytics|popunder/i.test(
+                                                                [frame.id, frame.className, frame.title, frame.src].join(' ')))
+                                                        .sort((first, second) =>
+                                                            Number(new URL(second.src).searchParams.get('host') === location.host) -
+                                                            Number(new URL(first.src).searchParams.get('host') === location.host))
+                                                        .map(frame => frame.src)[0] || ''"""
+                                                ) { value ->
                                                     val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
                                                     if (frame.isNotBlank() && frame != url && !dobtFrameNavigated) {
                                                         dobtFrameNavigated = true
@@ -821,7 +837,8 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                             scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty(), force = true)
-                                            if (firstPageLoad && searchNeedsFormSubmit) {
+                                            if (firstPageLoad && searchNeedsFormSubmit &&
+                                                !isCiliduoAddressPage(selectedHost, url.orEmpty())) {
                                                 view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
                                                     if (value == "true") {
                                                         firstPageLoad = false
@@ -887,20 +904,35 @@ class MainActivity : ComponentActivity() {
                             onRelease = { if (magnetWebView === it) magnetWebView = null; it.stopLoading(); it.removeJavascriptInterface("FreeMagnetResults"); it.destroy() }
                         )
 
-                        // 复用同一个 WebView 承载多页搜索：仅调用 loadUrl 导航，
-                        // 避免每次翻页重建 WebView 造成的空白与长时间无响应。
+                        // Compose may create AndroidView after this effect starts.
+                        // Wait for the view instead of silently dropping the first search.
                         LaunchedEffect(searchTrigger, showSearchBrowser) {
                             if (searchTrigger > 0 && !showSearchBrowser) {
-                                val target = searchPageUrl
-                                // 延后到当前帧完成后再导航，确保 AndroidView 已创建好 WebView。
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    magnetWebView?.let { view ->
+                                val requestedUrl = searchPageUrl
+                                val target = if (Uri.parse(requestedUrl).host.equals("ciliduo.org", true)) {
+                                    withContext(Dispatchers.IO) {
+                                        CiliduoPublisher.resolvePublishedAddress(requestedUrl)
+                                    } ?: requestedUrl
+                                } else requestedUrl
+                                if (requestedUrl != searchPageUrl) return@LaunchedEffect
+                                if (target != requestedUrl) {
+                                    searchPageUrl = target
+                                    currentSearchUrl = target
+                                }
+                                repeat(40) {
+                                    val view = magnetWebView
+                                    if (view != null) {
                                         searchNavigationPending = true
                                         pendingSearchUrl = target
                                         view.stopLoading()
                                         view.loadUrl(target)
+                                        return@LaunchedEffect
                                     }
+                                    delay(50)
                                 }
+                                searchComplete = true
+                                searchState = "error"
+                                searchMessage = "搜索页面启动失败，请重试"
                             }
                         }
 

@@ -424,7 +424,7 @@ private fun NetworkManagementTab(
                                     IconButton(onClick = { selected = setOf(task.id); confirmDelete = true }) { Icon(Icons.Default.Delete, "永久删除 ${task.title}") }
                                 } else {
                                     if (task.status == "downloading") IconButton(onClick = { onPauseTask(task.id) }) { Icon(Icons.Default.Pause, "暂停 ${task.title}") }
-                                    else if (task.status != "completed") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续 ${task.title}") }
+                                    else if (task.status != "completed" && task.status != "deleting") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续 ${task.title}") }
                                     if (task.status == "completed") IconButton(onClick = { onOpenTask(task) }) { Icon(Icons.Default.PlayArrow, "播放 ${task.title}") }
                                     IconButton(onClick = { selected = setOf(task.id); deleteData = true; confirmDelete = true }) { Icon(Icons.Default.Delete, "删除 ${task.title}") }
                                 }
@@ -442,7 +442,7 @@ private fun NetworkManagementTab(
         text = {
             if (showRecycleBin) Text("将永久删除回收站中的下载文件。")
             else Column {
-                Text("已完成任务会进入回收站；未完成任务会从任务列表移除。")
+                Text("勾选后永久删除下载文件及任务专属文件夹；不勾选时，已完成任务移入回收站并保留文件。")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(deleteData, { deleteData = it })
                     Text("同时删除本机下载文件")
@@ -479,6 +479,8 @@ private fun taskStatusLabel(status: String): String = when {
     status == "queued" -> "排队中"
     status == "paused" -> "已暂停"
     status == "completed" -> "已完成"
+    status == "deleting" -> "正在删除文件"
+    status.startsWith("delete-failed:") -> "删除失败：${status.removePrefix("delete-failed:").trim()}"
     status.startsWith("failed:") -> "下载失败：${status.removePrefix("failed:").trim()}"
     else -> status
 }

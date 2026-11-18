@@ -69,6 +69,8 @@ class NetworkPlayerActivity : ComponentActivity() {
     @Volatile internal var playbackRestrictionReason: String = ""
         private set
     private var trackedMediaUrl: String = ""
+    private var parserRecoveryLaunched = false
+    private var playbackGateMessage by mutableStateOf("")
     private var fullScreen = false
     private var floating by mutableStateOf(false)
     private var pipRequested by mutableStateOf(false)
@@ -77,9 +79,13 @@ class NetworkPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
-        val parserPending = intent.getBooleanExtra(EXTRA_PARSER_PENDING, false)
+        val parserPending = intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank()
+        val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
         val resolutionMessage = intent.getStringExtra(EXTRA_RESOLUTION_MESSAGE).orEmpty()
         val resolutionTerminal = intent.getBooleanExtra(EXTRA_RESOLUTION_TERMINAL, false)
+        playbackGateMessage = resolutionMessage.ifBlank {
+            if (parserPending) NetworkParserUiState.message.value else ""
+        }
         trackedMediaUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
@@ -117,7 +123,15 @@ class NetworkPlayerActivity : ComponentActivity() {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
-                if (restriction.isNotBlank()) playbackRestrictionReason = restriction
+                if (restriction.isNotBlank()) {
+                    playbackRestrictionReason = restriction
+                    playbackGateMessage = restriction
+                    return
+                }
+                if (!local && (!parserPending || NetworkParserUiState.result.value is ScriptExtractionResult.Video)) launchNextParser()
+                if (!parserRecoveryLaunched) {
+                    playbackGateMessage = "播放地址暂不可用。请重试，或返回剧集列表选择其他线路。"
+                }
             }
         })
         if (!parserPending) {
@@ -158,24 +172,45 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
+                val parserResult by NetworkParserUiState.result.collectAsState()
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
-                var playbackGateMessage by remember { mutableStateOf(resolutionMessage.ifBlank { if (parserPending) parserStatus else "" }) }
                 var episodeSwitching by remember { mutableStateOf(false) }
-                LaunchedEffect(parserStatus, parserPending) {
-                    if (parserPending && !resolutionTerminal) playbackGateMessage = parserStatus
+                LaunchedEffect(parserStatus, parserPending, parserResult) {
+                    if (parserPending && !resolutionTerminal && parserResult == null) playbackGateMessage = parserStatus
                 }
-                DisposableEffect(player) {
-                    val listener = object : Player.Listener {
-                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
-                            if (restriction.isNotBlank()) {
-                                playbackRestrictionReason = restriction
-                                playbackGateMessage = restriction
-                            }
+                LaunchedEffect(parserResult) {
+                    if (!parserPending || resolutionTerminal) return@LaunchedEffect
+                    when (val result = parserResult) {
+                        is ScriptExtractionResult.Empty -> if (result.sessionId == parserSessionId) {
+                            player.pause()
+                            playbackGateMessage = result.reason
                         }
+                        is ScriptExtractionResult.Video -> if (result.sessionId == parserSessionId) {
+                            requestHeaders["User-Agent"] = result.userAgent
+                            if (result.cookie.isNotBlank()) requestHeaders["Cookie"] = result.cookie
+                            requestHeaders["Referer"] = result.referer
+                            runCatching { URL(result.referer).let { "${it.protocol}://${it.host}" } }
+                                .getOrNull()?.let { requestHeaders["Origin"] = it }
+                            httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                            player.setMediaItem(buildNetworkMediaItem(Uri.parse(result.url), result.url))
+                            player.prepare()
+                            player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
+                            activeMediaUrl = result.url
+                            trackedMediaUrl = result.url
+                            playbackGateMessage = ""
+                            intent.putExtra(EXTRA_URL, result.url)
+                                .putExtra(EXTRA_REFERER, result.referer)
+                                .putExtra(EXTRA_COOKIE, result.cookie)
+                                .putExtra(EXTRA_USER_AGENT, result.userAgent)
+                                .putExtra(EXTRA_PARSER_PENDING, false)
+                                .putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(result.remainingPages))
+                            val record = NetworkRecord(initialEpisodeId.ifBlank { result.url }, title, result.url,
+                                siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                            NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
+                            NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                        }
+                        null -> Unit
                     }
-                    player.addListener(listener)
-                    onDispose { player.removeListener(listener) }
                 }
                 val playerScope = rememberCoroutineScope()
                 fun selectEpisode(episode: NetworkEpisode, force: Boolean = false) {
@@ -183,6 +218,18 @@ class NetworkPlayerActivity : ComponentActivity() {
                     playerScope.launch {
                         episodeSwitching = true
                         playbackGateMessage = ""
+                        playbackRestrictionReason = ""
+                        if (trackedMediaUrl.isNotBlank()) {
+                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
+                                player.currentPosition, player.duration.coerceAtLeast(0))
+                        }
+                        player.pause()
+                        player.clearMediaItems()
+                        activeMediaUrl = ""
+                        trackedMediaUrl = ""
+                        currentEpisodeId = episode.id
+                        currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
+                        intent.putExtra(EXTRA_CURRENT_EPISODE_ID, episode.id)
                         try {
                             val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
                                 ?: NetworkSites.defaults.firstOrNull { it.id == siteId }
@@ -193,14 +240,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 }.getOrNull()
                             }
-                            val requiresMembership = NetworkVipVideoProcessor.isVipVideo(episode)
-                            if (resolved is ResolvedMedia.Restricted) {
+                            if (resolved is ResolvedMedia.Empty) {
                                 playbackGateMessage = resolved.reason
-                            } else if (requiresMembership) {
-                                playbackGateMessage = NetworkVipVideoProcessor.processVipVideo().reason
                             } else if (resolved == null) {
                                 playbackGateMessage = "未解析到可公开播放的媒体地址。"
-                            } else if (resolved is ResolvedMedia.Unavailable) {
+                            } else if (resolved is ResolvedMedia.NeedsScript) {
                                 playbackGateMessage = resolved.reason
                                 player.pause()
                                 startActivity(
@@ -222,10 +266,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         )
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
                                 )
+                                finish()
                             } else if (resolved is ResolvedMedia.Direct) {
                                 val media = resolved.url
                                 val episodeTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
                                 val mediaHeaders = resolved.headers
+                                requestHeaders.remove("Cookie")
+                                requestHeaders.remove("Origin")
+                                requestHeaders.remove("Referer")
                                 requestHeaders.putAll(mediaHeaders)
                                 runCatching {
                                     val origin = URL(episode.pageUrl).let { "${it.protocol}://${it.host}" }
@@ -241,7 +289,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 currentTitle = episodeTitle
                                 activeMediaUrl = media
                                 trackedMediaUrl = media
-                                intent.putExtra(EXTRA_URL, media).putExtra(EXTRA_TITLE, episodeTitle)
+                                intent.putExtra(EXTRA_URL, media)
+                                    .putExtra(EXTRA_TITLE, episodeTitle)
+                                    .putExtra(EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                                    .putExtra(EXTRA_REFERER, episode.pageUrl)
+                                    .putStringArrayListExtra(
+                                        EXTRA_FALLBACK_URLS,
+                                        ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
+                                    )
                                 position = 0L
                                 duration = 0L
                                 NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, NetworkRecord(episode.id, episodeTitle, media, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty()))
@@ -376,16 +431,25 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (parserPending && !resolutionTerminal) {
+                                        if (parserPending && !resolutionTerminal && parserResult == null) {
                                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.height(10.dp))
                                         }
                                         Text(playbackGateMessage, color = Color.White)
-                                        if (parserPending) {
-                                            Spacer(Modifier.height(8.dp))
-                                            if (!resolutionTerminal) TextButton(onClick = NetworkParserUiState::requestRetry) { Text("重新解析") }
-                                            TextButton(onClick = { finish() }) { Text("返回剧集列表") }
-                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        if (parserPending && !resolutionTerminal) TextButton(onClick = {
+                                            if (parserResult is ScriptExtractionResult.Video) {
+                                                player.prepare()
+                                                player.playWhenReady = true
+                                                playbackGateMessage = ""
+                                            } else NetworkParserUiState.requestRetry()
+                                        }) { Text(if (parserResult is ScriptExtractionResult.Video) "重试播放" else "重新解析") }
+                                        else if (player.playerError != null) TextButton(onClick = {
+                                            player.prepare()
+                                            player.playWhenReady = true
+                                            playbackGateMessage = ""
+                                        }) { Text("重试播放") }
+                                        TextButton(onClick = { finish() }) { Text("返回剧集列表") }
                                     }
                                 }
                             }
@@ -497,6 +561,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkPlayerActivity).orEmpty())
                                                 .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))))
+                                            finish()
                                         }
                                     }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 }
@@ -528,6 +593,33 @@ class NetworkPlayerActivity : ComponentActivity() {
                 tick.hashCode()
             }
         }
+    }
+
+    private fun launchNextParser() {
+        if (parserRecoveryLaunched || isFinishing) return
+        val episodeUrl = intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty()
+            .ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        if (!episodeUrl.startsWith("https://", true)) return
+        val remainingPages = if (intent.hasExtra(EXTRA_FALLBACK_URLS)) {
+            intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty()
+        } else NetworkParseSources.fallbackWebPages(this, episodeUrl)
+        val nextPage = remainingPages.firstOrNull() ?: return
+        parserRecoveryLaunched = true
+        startActivity(Intent(this, NetworkWebPlayerActivity::class.java)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, nextPage)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episodeUrl)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_START_FALLBACK, true)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, intent.getStringExtra(EXTRA_TITLE).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, intent.getStringExtra(EXTRA_SITE).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episodeUrl)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty())
+            .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
+            .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(remainingPages)))
+        finish()
     }
 
     private fun setFullScreen(value: Boolean) {
@@ -602,11 +694,14 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_LOCAL = "network-media-local"
         const val EXTRA_TEST_HOLD = "network-media-test-hold"
         const val EXTRA_PARSER_PENDING = "network-player-parser-pending"
+        const val EXTRA_PARSER_SESSION_ID = "network-player-parser-session-id"
         const val EXTRA_RESOLUTION_MESSAGE = "network-player-resolution-message"
         const val EXTRA_RESOLUTION_TERMINAL = "network-player-resolution-terminal"
         const val EXTRA_SITE_ID = "network-media-site-id"
         const val EXTRA_EPISODES = "network-media-episodes"
         const val EXTRA_CURRENT_EPISODE_ID = "network-media-current-episode-id"
+        const val EXTRA_PROVIDER_EPISODE_URL = "network-media-provider-episode-url"
+        const val EXTRA_FALLBACK_URLS = "network-media-fallback-urls"
     }
 
 }

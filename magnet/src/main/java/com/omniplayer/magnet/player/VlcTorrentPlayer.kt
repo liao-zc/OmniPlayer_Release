@@ -85,10 +85,17 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         if (!audioPreferenceApplied) {
             val saved = TrackPreferenceStore.read(libraryContext, torrentTask.id, file.index, C.TRACK_TYPE_AUDIO)
             if (saved == null || saved.mode == "auto") {
-                if (saved != null) decoder.setAudioTrack(-1)
-                audioPreferenceApplied = true
+                // LibVLC uses -1 for the disabled track. Keep its selected
+                // audio track, or choose the first real one when demux adds it.
+                if (decoder.audioTrack >= 0) audioPreferenceApplied = true
+                else if (decoder.audioTracksCount > 0) {
+                    decoder.audioTracks.orEmpty().firstOrNull { it.id >= 0 }?.let {
+                        decoder.setAudioTrack(it.id)
+                        audioPreferenceApplied = true
+                    }
+                }
             } else if (decoder.audioTracksCount > 0) {
-                val choices = decoder.audioTracks.orEmpty()
+                val choices = decoder.audioTracks.orEmpty().filter { it.id >= 0 }
                 val choice = choices.getOrNull(TrackPreferenceStore.resolveIndex(
                     saved, choices.map { TrackPreferenceStore.signature(it.name.orEmpty()) }
                 ))
@@ -110,7 +117,8 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
     fun debugInfo() = (stream?.debugInfo() ?: JSONObject().put("source", "verified-local-file")).put("vlcLastEvent", lastEvent).put("vlcLastAction", lastAction)
         .put("vlcIsPlaying", decoder.isPlaying).put("vlcVideoTracks", decoder.videoTracksCount)
-        .put("vlcAudioTracks", decoder.audioTracksCount).put("vlcLengthMs", decoder.length).put("vlcTimeMs", decoder.time)
+        .put("vlcAudioTracks", decoder.audioTracksCount).put("vlcSelectedAudioTrack", decoder.audioTrack)
+        .put("vlcLengthMs", decoder.length).put("vlcTimeMs", decoder.time)
         .put("vlcSelectedVideoTrack", decoder.videoTrack).put("vlcVideoTrackChoices", org.json.JSONArray(decoder.videoTracks.orEmpty().map { "${it.id}:${it.name}" }))
         .put("vlcCurrentVideoTrack", decoder.currentVideoTrack?.let { track ->
             JSONObject().put("id", track.id).put("codec", track.codec).put("originalCodec", track.originalCodec)
@@ -136,7 +144,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         .put("videoOutputClass", output?.javaClass?.name.orEmpty()).put("vlcViewsAttached", decoder.vlcVout.areViewsAttached())
 
     /** Expose LibVLC's actual elementary stream tracks to the shared player UI. */
-    fun audioTrackChoices(): List<TrackChoice> = decoder.audioTracks.orEmpty().map { track ->
+    fun audioTrackChoices(): List<TrackChoice> = decoder.audioTracks.orEmpty().filter { it.id >= 0 }.map { track ->
         TrackChoice(track.id, track.name?.takeIf(String::isNotBlank) ?: "音轨 ${track.id}", track.id == decoder.audioTrack)
     }
 
@@ -145,6 +153,9 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
 
     fun selectAudioTrack(id: Int) { decoder.setAudioTrack(id) }
+    fun selectAutomaticAudioTrack() {
+        decoder.audioTracks.orEmpty().firstOrNull { it.id >= 0 }?.let { decoder.setAudioTrack(it.id) }
+    }
     fun selectSubtitleTrack(id: Int) { decoder.setSpuTrack(id) }
 
     init {

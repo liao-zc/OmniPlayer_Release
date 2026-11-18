@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
-    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null)
+    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null, val expectedScanComplete: Boolean = false)
 
     @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
         val fixtures = listOf(
@@ -39,8 +39,23 @@ class SearchAdapterWebViewTest {
             ),
             Fixture(
                 "ciliduo.org", "https://ciliduo.org/",
-                """<main><h1>磁力多 地址发布</h1><a class="jump" href="https://ciliduo.cyou">https://ciliduo.cyou</a></main><script>document.querySelector('a.jump').href='https://cd.link5.top/'</script>""",
+                """<main><h1>磁力多 地址发布</h1><a class="jump" href="https://ciliduo.cyou">https://ciliduo.cyou</a><a href="https://ciliduo.cyou">地址</a></main><script>document.querySelector('a.jump').href='https://cd.link5.top/'</script>""",
+                "", emptyList(), expectedLandingRedirect = "https://ciliduo.cyou/"
+            ),
+            Fixture(
+                "ciliduo.org", "https://ciliduo.org/",
+                """<main><h1>磁力多 地址发布</h1></main><script>var spans='Y2QubGluazUudG9w'</script>""",
                 "", emptyList(), expectedLandingRedirect = "https://cd.link5.top/"
+            ),
+            Fixture(
+                "ciliduo.org", "https://ciliduo.cyou/",
+                """<main><h1>磁力多 最新地址</h1><a href="https://ar.dobt.cc/">https://ar.dobt.cc/</a></main>""",
+                "", emptyList(), expectedLandingRedirect = "https://ar.dobt.cc/"
+            ),
+            Fixture(
+                "ciliduo.org", "https://ar.dobt.cc/search?wd=demo",
+                """<iframe src="https://example.com/banner"></iframe><div class="result-card"><h3 class="file-title">CiliDuo.Movie.2026.mkv</h3><span>大小：1.4GB</span><a href="magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc">磁力链接</a></div>""",
+                "", listOf(Expected("CiliDuo.Movie.2026.mkv", "1.4GB")), expectedScanComplete = true
             ),
             Fixture(
                 "ciliduo.de", "https://ciliduo.de/search?wd=demo",
@@ -139,6 +154,10 @@ class SearchAdapterWebViewTest {
             fixture.expectedLandingRedirect?.let { expected ->
                 assertTrue("${fixture.provider} did not follow its published search address", redirectDone.await(3, TimeUnit.SECONDS))
                 assertTrue("${fixture.provider} followed an unexpected address: ${landingRedirect.get()}", landingRedirect.get().startsWith(expected))
+            }
+            if (fixture.expectedScanComplete) {
+                assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))
+                assertTrue("${fixture.provider} search page stayed loading after its results arrived", pageInfo.get()?.optBoolean("complete") == true)
             }
             fixture.expectedNextPage?.let { expected ->
                 // Result delivery and page diagnostics are separate JavaScript

@@ -148,7 +148,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {
-            Text(if (showingTrash) "将永久删除回收站中的已完成下载文件。" else "删除已完成的下载任务会放入回收站；未完成任务按选项处理。收藏和播放记录按所选项删除。")
+            Text(if (showingTrash) "将永久删除回收站中的已完成下载文件。" else "勾选删除文件时会永久删除任务文件及其专属文件夹；取消勾选时，已完成下载移入回收站并保留文件。")
             Row { Checkbox(deleteData, { deleteData = it }); Text("同时删除本机下载文件") }
         } }, confirmButton = { TextButton(onClick = {
             if (showingTrash) {

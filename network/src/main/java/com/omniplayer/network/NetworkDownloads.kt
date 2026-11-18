@@ -29,7 +29,8 @@ data class NetworkDownloadTask(
     val bytes: Long = 0,
     val total: Long = 0,
     val speed: Long = 0,
-    val status: String = "queued"
+    val status: String = "queued",
+    val rootPath: String = ""
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
 }
@@ -44,6 +45,7 @@ object NetworkDownloads {
     private val paused = ConcurrentHashMap.newKeySet<String>()
     private val resumeAfterPause = ConcurrentHashMap.newKeySet<String>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
+    private val recordsLock = Any()
 
     internal fun activeJobCount(): Int = jobs.values.count(Job::isActive)
 
@@ -52,35 +54,44 @@ object NetworkDownloads {
         if (android.os.Build.VERSION.SDK_INT >= 26) context.startForegroundService(service) else context.startService(service)
     }
 
-    fun list(context: Context): List<NetworkDownloadTask> = runCatching {
-        val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]"))
-        (0 until array.length()).map { i -> array.getJSONObject(i).toTask() }.sortedBy { it.createdAt }
-    }.getOrDefault(emptyList())
+    fun list(context: Context): List<NetworkDownloadTask> = readRows(context, KEY)
 
     fun trash(context: Context): List<NetworkDownloadTask> = readRows(context, TRASH_KEY)
 
     /** Resume interrupted public downloads when the network playback area is opened again. */
     fun resumePending(context: Context) {
-        list(context).filter { it.status == "downloading" || it.status == "queued" || it.status.startsWith("failed:") }
-            .forEach { resume(context, it.id) }
+        list(context).forEach { task ->
+            when {
+                task.status == "deleting" -> delete(context, task.id, removeFile = true)
+                task.status == "downloading" || task.status == "queued" || task.status.startsWith("failed:") -> resume(context, task.id)
+            }
+        }
     }
 
     fun restore(context: Context, id: String) {
         val removed = trash(context).firstOrNull { it.id == id } ?: return
-        saveRows(context, TRASH_KEY, trash(context).filterNot { it.id == id })
-        save(context, list(context) + removed.copy(status = if (removed.status == "completed") "completed" else "queued", speed = 0))
+        synchronized(recordsLock) {
+            saveRows(context, TRASH_KEY, trash(context).filterNot { it.id == id })
+            mutateRows(context, KEY) { it + removed.copy(status = if (removed.status == "completed") "completed" else "queued", speed = 0) }
+        }
         if (removed.status != "completed") resume(context, id)
     }
 
     fun emptyTrash(context: Context) {
-        trash(context).forEach { deleteTarget(context, it.path) }
-        saveRows(context, TRASH_KEY, emptyList())
+        trash(context).forEach { purgeTrash(context, it.id) }
     }
 
     fun purgeTrash(context: Context, id: String) {
         val removed = trash(context).firstOrNull { it.id == id } ?: return
-        deleteTarget(context, removed.path)
-        saveRows(context, TRASH_KEY, trash(context).filterNot { it.id == id })
+        scope.launch {
+            runCatching { deleteTarget(context.applicationContext, removed) }
+                .onSuccess { mutateRows(context, TRASH_KEY) { rows -> rows.filterNot { it.id == id } } }
+                .onFailure { error ->
+                    mutateRows(context, TRASH_KEY) { rows -> rows.map {
+                        if (it.id == id) it.copy(status = "delete-failed: ${error.message.orEmpty()}".take(220)) else it
+                    } }
+                }
+        }
     }
 
     fun enqueue(context: Context, video: NetworkVideo, siteName: String): String {
@@ -90,19 +101,20 @@ object NetworkDownloads {
             if (it in setOf("mp4", "m4v", "m3u8", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts")) it else "mp4"
         }
         val base = video.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifBlank { "video" }
+        val id = UUID.randomUUID().toString()
         val contextPath = NetworkSites.downloadPath(context)
         val filename = "$base.$ext"
         val outputPath = if (contextPath.startsWith("content://")) {
             val root = DocumentFile.fromTreeUri(context, Uri.parse(contextPath)) ?: error("下载目录不可用")
-            val safeName = uniqueDocumentName(root, filename)
-            (root.createFile(mimeFor(ext), safeName) ?: error("无法在所选目录创建文件")).uri.toString()
+            val taskFolder = root.createDirectory(id) ?: error("无法创建任务目录")
+            (taskFolder.createFile(mimeFor(ext), filename) ?: error("无法在任务目录创建文件")).uri.toString()
         } else {
-            val root = NetworkSites.downloadDirectory(context)
+            val root = File(NetworkSites.downloadDirectory(context), id)
             check(root.isDirectory || root.mkdirs()) { "下载目录不可用" }
             File(root, filename).absolutePath
         }
-        val row = NetworkDownloadTask(UUID.randomUUID().toString(), video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis())
-        save(context, list(context) + row)
+        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath)
+        mutateRows(context, KEY) { it + row }
         resume(context, row.id)
         return row.id
     }
@@ -130,6 +142,7 @@ object NetworkDownloads {
             return
         }
         val task = list(context).firstOrNull { it.id == id } ?: return
+        if (task.status == "deleting") return
         resumeAfterPause -= id
         paused -= id
         update(context, id) { it.copy(status = "downloading") }
@@ -137,18 +150,29 @@ object NetworkDownloads {
     }
 
     fun delete(context: Context, id: String, removeFile: Boolean = true) {
+        val row = list(context).firstOrNull { it.id == id } ?: return
         resumeAfterPause -= id
         paused += id
         connections.remove(id)?.disconnect()
-        jobs.remove(id)?.cancel()
-        val row = list(context).firstOrNull { it.id == id }
-        if (row != null && removeFile && row.status == "completed") {
-            saveRows(context, TRASH_KEY, (trash(context).filterNot { it.id == id } + row.copy(speed = 0)).takeLast(500))
-        } else if (row != null && removeFile) {
-            deleteTarget(context, row.path)
+        val activeJob = jobs.remove(id)?.also { it.cancel() }
+        if (!removeFile) {
+            if (row.status == "completed") {
+                mutateRows(context, TRASH_KEY) { rows -> (rows.filterNot { it.id == id } + row.copy(speed = 0)).takeLast(500) }
+            }
+            mutateRows(context, KEY) { rows -> rows.filterNot { it.id == id } }
+            paused -= id
+            return
         }
-        save(context, list(context).filterNot { it.id == id })
-        paused -= id
+        update(context, id) { it.copy(status = "deleting", speed = 0) }
+        scope.launch {
+            activeJob?.join()
+            runCatching { deleteTarget(context.applicationContext, row) }
+                .onSuccess { mutateRows(context, KEY) { rows -> rows.filterNot { it.id == id } } }
+                .onFailure { error ->
+                    update(context, id) { it.copy(status = "delete-failed: ${error.message.orEmpty()}".take(220)) }
+                }
+            paused -= id
+        }
     }
 
     private suspend fun transfer(context: Context, original: NetworkDownloadTask) {
@@ -208,38 +232,49 @@ object NetworkDownloads {
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
     }
 
-    private fun uniqueDocumentName(root: DocumentFile, desired: String): String {
-        val names = root.listFiles().mapNotNull { it.name }.toSet()
-        if (desired !in names) return desired
-        val stem = desired.substringBeforeLast('.', desired)
-        val ext = desired.substringAfterLast('.', "")
-        var index = 1
-        while (true) {
-            val candidate = if (ext.isBlank()) "$stem ($index)" else "$stem ($index).$ext"
-            if (candidate !in names) return candidate
-            index++
-        }
-    }
-
     private fun mimeFor(extension: String): String = when (extension.lowercase()) {
         "mp4", "m4v" -> "video/mp4"; "webm" -> "video/webm"; "m3u8" -> "application/vnd.apple.mpegurl"; "mkv" -> "video/x-matroska"; "mov" -> "video/quicktime"; "avi" -> "video/x-msvideo"; "3gp" -> "video/3gpp"; else -> "video/*"
     }
 
-    private fun deleteTarget(context: Context, path: String) {
-        if (path.startsWith("content://")) runCatching { DocumentFile.fromSingleUri(context, Uri.parse(path))?.delete() }
-        else { File(path).delete(); File(path + ".part").delete() }
+    private fun deleteTarget(context: Context, task: NetworkDownloadTask) {
+        val path = task.path
+        if (path.startsWith("content://")) {
+            val tree = task.rootPath.ifBlank { NetworkSites.downloadPath(context) }
+            val taskFolder = tree.takeIf { it.startsWith("content://") }
+                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it))?.findFile(task.id) }
+            if (taskFolder != null && taskFolder.isDirectory && taskFolder.listFiles().any { it.uri.toString() == path }) {
+                check(taskFolder.delete()) { "无法删除任务目录" }
+            } else {
+                val document = DocumentFile.fromSingleUri(context, Uri.parse(path))
+                check(document == null || !document.exists() || document.delete()) { "无法删除下载文件" }
+            }
+        } else {
+            val file = File(path)
+            val partial = File(path + ".part")
+            check(!file.exists() || file.delete()) { "无法删除下载文件" }
+            check(!partial.exists() || partial.delete()) { "无法删除未完成文件" }
+            val root = task.rootPath.takeIf { it.isNotBlank() && !it.startsWith("content://") }
+                ?.let(::File)?.canonicalFile ?: NetworkSites.downloadDirectory(context).canonicalFile
+            val folder = file.parentFile?.canonicalFile
+            if (folder?.name == task.id && folder.parentFile == root) {
+                check(!folder.exists() || folder.deleteRecursively()) { "无法删除任务目录" }
+            }
+        }
     }
 
     private fun idPaused(id: String) = id in paused
     private fun update(context: Context, id: String, transform: (NetworkDownloadTask) -> NetworkDownloadTask) {
-        save(context, list(context).map { if (it.id == id) transform(it) else it })
+        mutateRows(context, KEY) { rows -> rows.map { if (it.id == id) transform(it) else it } }
     }
-    private fun save(context: Context, rows: List<NetworkDownloadTask>) = saveRows(context, KEY, rows)
+
+    private fun mutateRows(context: Context, key: String, transform: (List<NetworkDownloadTask>) -> List<NetworkDownloadTask>) {
+        synchronized(recordsLock) { saveRows(context, key, transform(readRows(context, key))) }
+    }
 
     private fun saveRows(context: Context, key: String, rows: List<NetworkDownloadTask>) {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
-            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status)) }
+            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
     }
     private fun readRows(context: Context, key: String): List<NetworkDownloadTask> = runCatching {
@@ -247,5 +282,5 @@ object NetworkDownloads {
         (0 until array.length()).map { i -> array.getJSONObject(i).toTask() }.sortedBy { it.createdAt }
     }.getOrDefault(emptyList())
 
-    private fun JSONObject.toTask() = NetworkDownloadTask(getString("id"), getString("title"), getString("url"), getString("path"), optString("site"), optLong("created"), optLong("bytes"), optLong("total"), optLong("speed"), optString("status"))
+    private fun JSONObject.toTask() = NetworkDownloadTask(getString("id"), getString("title"), getString("url"), getString("path"), optString("site"), optLong("created"), optLong("bytes"), optLong("total"), optLong("speed"), optString("status"), optString("rootPath"))
 }

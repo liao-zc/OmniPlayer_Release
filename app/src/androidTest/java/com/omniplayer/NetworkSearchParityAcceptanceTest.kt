@@ -227,7 +227,7 @@ class NetworkSearchParityAcceptanceTest {
         val resolved = kotlinx.coroutines.runBlocking {
             NetworkMediaResolver.resolve(context, site, episode, show.title)
         }
-        if (resolved is ResolvedMedia.Restricted) {
+        if (resolved is ResolvedMedia.Empty) {
             throw AssertionError("${site.name} / ${episode.title}: no public media URL was resolved; restriction=${resolved.reason}")
         }
         val firstFrame = AtomicBoolean(false)
@@ -291,7 +291,7 @@ class NetworkSearchParityAcceptanceTest {
                         .putExtra(NetworkPlayerActivity.EXTRA_REFERER, episode.pageUrl)
                         .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
                 )
-                is ResolvedMedia.Unavailable -> scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
+                is ResolvedMedia.NeedsScript -> scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
                     Intent(context, NetworkWebPlayerActivity::class.java)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
@@ -307,7 +307,7 @@ class NetworkSearchParityAcceptanceTest {
                         )
                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
                 )
-                is ResolvedMedia.Restricted -> error("Provider restrictions fail the public playback acceptance")
+                is ResolvedMedia.Empty -> error("Provider restrictions fail the public playback acceptance")
             }
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.

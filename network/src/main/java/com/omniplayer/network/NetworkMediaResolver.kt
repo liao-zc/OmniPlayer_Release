@@ -17,18 +17,15 @@ internal fun networkMediaMimeType(url: String): String? {
 
 sealed interface ResolvedMedia {
     data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : ResolvedMedia
-    data class Unavailable(val pageUrl: String, val reason: String) : ResolvedMedia
-    data class Restricted(val reason: String) : ResolvedMedia
+    /** No playable address yet. The selected episode still needs the script and page parser. */
+    data class NeedsScript(val pageUrl: String, val reason: String) : ResolvedMedia
+
+    /** Extraction ended without a playable address. Show the reason in the native player. */
+    data class Empty(val reason: String) : ResolvedMedia
 }
 
 /** Routes the selected episode through one VIP or normal-video processor. */
 object NetworkMediaResolver {
-    suspend fun resolve(site: NetworkSite, episode: NetworkEpisode): ResolvedMedia {
-        val isVipVideo = NetworkVipVideoProcessor.isVipVideo(episode)
-        return if (isVipVideo) NetworkVipVideoProcessor.processVipVideo()
-        else NetworkNormalVideoProcessor.processNormalVideo(site, episode)
-    }
-
     suspend fun resolve(
         context: Context,
         site: NetworkSite,

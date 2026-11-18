@@ -26,11 +26,23 @@ class NetworkMediaResolverTest {
         assertEquals("https://cdn.example/ep-1.m3u8?token=public", (result as ResolvedMedia.Direct).url)
     }
 
+    @Test fun vipEpisodeReturnsEmptyBeforeConsideringAPlayableCandidate() {
+        val vipEpisode = episode.copy(vipRequired = true)
+        val result = NetworkMediaResolver.classifyResolution(
+            site,
+            vipEpisode,
+            EpisodeMediaResolution(mediaUrl = "https://cdn.example/ep-1.mp4")
+        )
+
+        assertTrue(result is ResolvedMedia.Empty)
+        assertTrue((result as ResolvedMedia.Empty).reason.contains("会员"))
+    }
+
     @Test fun unresolvedOfficialEpisodeUsesTheBoundedPageProbeFallback() {
         val result = NetworkMediaResolver.classifyResolution(site, episode, EpisodeMediaResolution())
 
-        assertTrue(result is ResolvedMedia.Unavailable)
-        assertEquals(episode.pageUrl, (result as ResolvedMedia.Unavailable).pageUrl)
+        assertTrue(result is ResolvedMedia.NeedsScript)
+        assertEquals(episode.pageUrl, (result as ResolvedMedia.NeedsScript).pageUrl)
     }
 
     @Test fun unresolvedEpisodeFromAnotherProviderRemainsRestricted() {
@@ -38,7 +50,7 @@ class NetworkMediaResolverTest {
 
         val result = NetworkMediaResolver.classifyResolution(site, unrelated, EpisodeMediaResolution())
 
-        assertTrue(result is ResolvedMedia.Restricted)
+        assertTrue(result is ResolvedMedia.Empty)
     }
 
     @Test fun providerAccessRestrictionRemainsVisible() {
@@ -49,6 +61,6 @@ class NetworkMediaResolverTest {
             EpisodeMediaResolution(accessRestriction = reason)
         )
 
-        assertEquals(ResolvedMedia.Restricted(reason), result)
+        assertEquals(ResolvedMedia.Empty(reason), result)
     }
 }

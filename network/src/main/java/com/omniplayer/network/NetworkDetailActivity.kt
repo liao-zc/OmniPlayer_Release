@@ -224,12 +224,6 @@ class NetworkDetailActivity : ComponentActivity() {
         onBusy: (Boolean) -> Unit,
         onMessage: (String) -> Unit
     ) {
-        if (NetworkVipVideoProcessor.isVipVideo(episode)) {
-            val restriction = NetworkVipVideoProcessor.processVipVideo()
-            if (download) onMessage(restriction.reason)
-            else showPlaybackMessage(restriction.reason, episode, seriesTitle)
-            return
-        }
         val token = ++resolveToken
         onBusy(true)
         onMessage("")
@@ -241,13 +235,13 @@ class NetworkDetailActivity : ComponentActivity() {
                 NetworkMediaResolver.resolve(this@NetworkDetailActivity, siteForIntent(), episode, seriesTitle)
             }
             if (token != resolveToken) return
-            if (resolved is ResolvedMedia.Restricted) {
+            if (resolved is ResolvedMedia.Empty) {
                 if (download) onMessage(resolved.reason)
                 else showPlaybackMessage(resolved.reason, episode, seriesTitle)
                 return
             }
             val title = NetworkEpisodeDisplay.title(seriesTitle, episode)
-            if (resolved is ResolvedMedia.Unavailable) {
+            if (resolved is ResolvedMedia.NeedsScript) {
                 if (download) {
                     onMessage("该站点尚未提供可下载的公开媒体地址。")
                     return
@@ -294,13 +288,16 @@ class NetworkDetailActivity : ComponentActivity() {
                     .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteForIntent().name)
                     .putExtra(NetworkPlayerActivity.EXTRA_REFERER, direct.headers["Referer"] ?: episode.pageUrl)
+                    .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, direct.headers["User-Agent"].orEmpty())
+                    .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, direct.headers["Cookie"].orEmpty())
                     .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
                     .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
                     .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
             }
         } catch (error: Exception) {
-            onMessage(error.localizedMessage ?: "\u89e3\u6790\u64ad\u653e\u5730\u5740\u5931\u8d25")
+            val message = error.localizedMessage ?: "解析播放地址失败，请重试或返回剧集列表"
+            if (download) onMessage(message) else showPlaybackMessage(message, episode, seriesTitle)
         } finally {
             if (token == resolveToken) onBusy(false)
         }

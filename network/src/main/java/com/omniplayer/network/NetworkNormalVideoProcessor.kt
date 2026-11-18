@@ -35,6 +35,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var runtime: NetworkUserScriptRuntime? = null
     private var resolvedMediaUrl: String? = null
+    private var extractionSessionId = 0L
+    private var extractionFinished = false
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
@@ -82,14 +84,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
     }
     private val resolutionTimeout = Runnable {
-        if (!isFinishing && resolvedMediaUrl == null && accessRestrictionReason.isBlank() && !isPlaybackActive()) {
-            val message = "解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表"
-            showDiagnostic(message)
+        if (!isFinishing && resolvedMediaUrl == null && !extractionFinished) {
+            finishWithoutVideo("解析等待超时，尚未找到公开媒体地址；可重试或返回剧集列表")
         }
     }
     private val scanRunnable = object : Runnable {
         override fun run() {
-            if (isFinishing || resolvedMediaUrl != null || !::webView.isInitialized) return
+            if (isFinishing || resolvedMediaUrl != null || extractionFinished || !::webView.isInitialized) return
+            // The WebView only extracts media. Keep its audio silent behind the native player.
+            webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(media => { media.muted = true; })", null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
@@ -99,7 +102,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        NetworkParserUiState.clear()
+        extractionSessionId = NetworkParserUiState.beginExtraction()
         lifecycleScope.launch {
             var handledRequest = NetworkParserUiState.retryRequests.value
             NetworkParserUiState.retryRequests.collect { request ->
@@ -112,8 +115,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
         val selectedParserId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
-        val selectedParserUrl = NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
-            .takeUnless { scriptFirstProvider && selectedParserId.isBlank() }
+        val resumeFallback = intent.getBooleanExtra(EXTRA_START_FALLBACK, false)
+        val selectedParserUrl = if (resumeFallback) fallbackPageUrls.firstOrNull() else
+            NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
+                .takeUnless { scriptFirstProvider && selectedParserId.isBlank() }
         val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
         } ?: fallbackEntryUrl
@@ -123,7 +128,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
         activePageUrl = initialUrl
         fallbackStarted = selectedParserUrl != null
-        scriptResolutionFallbackActive = scriptFirstProvider && selectedParserUrl != null
+        scriptResolutionFallbackActive = resumeFallback || (scriptFirstProvider && selectedParserUrl != null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -294,7 +299,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (pendingPlayerCovered && !webPlaybackVisible && !isFinishing) {
+        if (pendingPlayerCovered && !isFinishing) {
             NetworkParserUiState.clear()
             finish()
         }
@@ -313,9 +318,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_REFERER, providerEpisodeUrl)
+                .putExtra(NetworkPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, providerEpisodeUrl)
                 .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, true)
+                .putExtra(NetworkPlayerActivity.EXTRA_PARSER_SESSION_ID, extractionSessionId)
         )
     }
 
@@ -349,7 +356,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 if (holdRouteForPlayback(currentUrl)) return@postDelayed
                 val routeNumber = NetworkParseSources.lineNumberForPage(this@NetworkWebPlayerActivity, providerEpisodeUrl, currentUrl).takeIf { it > 0 } ?: (currentIndex + 1)
                 val message = "线路${routeNumber}未发现可公开播放的媒体，可重试或返回选择其他线路"
-                showDiagnostic(message)
+                finishWithoutVideo(message)
             }, delayMs)
             return
         }
@@ -381,14 +388,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun revealWebPlayback() {
         if (webPlaybackVisible || isFinishing || resolvedMediaUrl != null) return
         webPlaybackVisible = true
-        webView.alpha = 1f
-        webView.isClickable = true
-        webView.isFocusable = true
-        webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         fallbackHandler.removeCallbacksAndMessages(null)
-        timeoutHandler.removeCallbacks(resolutionTimeout)
         showDiagnostic("网页视频已显示，继续尝试提取内置播放器地址")
-        NetworkParserUiState.showWebPlayback()
     }
 
     private fun showDiagnostic(message: String) {
@@ -454,7 +455,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun retryPlaybackRoute() {
-        if (accessRestrictionReason.isNotBlank() || isFinishing) return
+        if (isFinishing) return
+        accessRestrictionReason = ""
+        extractionFinished = false
+        webPlaybackVisible = false
+        NetworkParserUiState.retryExtraction(extractionSessionId)
+        scanHandler.post(scanRunnable)
         timeoutHandler.removeCallbacks(resolutionTimeout)
         timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -490,11 +496,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun reportAccessRestriction(reason: String) {
         accessRestrictionReason = reason
-        timeoutHandler.removeCallbacks(resolutionTimeout)
-        fallbackHandler.removeCallbacks(scriptResolutionFallback)
-        fallbackHandler.removeCallbacksAndMessages(null)
         Log.i(TAG, "access-restricted")
+        finishWithoutVideo(reason)
+    }
+
+    private fun finishWithoutVideo(reason: String) {
+        if (extractionFinished || resolvedMediaUrl != null || isFinishing) return
+        extractionFinished = true
+        scanHandler.removeCallbacksAndMessages(null)
+        fallbackHandler.removeCallbacksAndMessages(null)
+        timeoutHandler.removeCallbacksAndMessages(null)
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(media => { media.pause(); media.muted = true; })", null)
+            webView.stopLoading()
+        }
         showDiagnostic(reason)
+        NetworkParserUiState.complete(ScriptExtractionResult.Empty(extractionSessionId, reason))
     }
 
     private fun isOfficialProviderPage(pageUrl: String): Boolean {
@@ -568,7 +585,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun openNativePlayer(mediaUrl: String) {
-        if (resolvedMediaUrl != null || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
+        if (resolvedMediaUrl != null || extractionFinished || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         resolvedMediaUrl = mediaUrl
         timeoutHandler.removeCallbacks(resolutionTimeout)
         fallbackHandler.removeCallbacks(scriptResolutionFallback)
@@ -579,32 +596,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         val referer = officialEpisodePageUrl.takeIf(::isOfficialProviderPage)
             ?: webView.url.orEmpty().ifBlank { officialEpisodePageUrl }
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
-        val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
-        val poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
-        val episodeId = intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty().ifBlank { mediaUrl }
-        val record = NetworkRecord(episodeId, title, mediaUrl, siteName, poster)
-        NetworkLibrary.addToPlaylist(this, record)
-        NetworkLibrary.recordHistory(this, record)
-        val playerIntent = android.content.Intent(this, NetworkPlayerActivity::class.java)
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
-            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
-            .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty())
-            .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteName)
-            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
-            .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
-            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, referer)
-            .putExtra(
-                NetworkPlayerActivity.EXTRA_COOKIE,
-                CookieManager.getInstance().getCookie(mediaUrl)
-                    ?: CookieManager.getInstance().getCookie(referer).orEmpty()
-            )
-            .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, webView.settings.userAgentString)
-            .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, intent.getStringExtra(EXTRA_EPISODES).orEmpty())
-            .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, intent.getStringExtra(EXTRA_CURRENT_EPISODE_ID).orEmpty())
-            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
-        startActivity(playerIntent)
+        val attemptedPage = fallbackPageUrls.indexOf(activePageUrl)
+        val remainingPages = if (attemptedPage < 0) fallbackPageUrls else fallbackPageUrls.drop(attemptedPage + 1)
+        NetworkParserUiState.complete(ScriptExtractionResult.Video(
+            sessionId = extractionSessionId,
+            url = mediaUrl,
+            referer = referer,
+            cookie = CookieManager.getInstance().getCookie(mediaUrl)
+                ?: CookieManager.getInstance().getCookie(referer).orEmpty(),
+            userAgent = webView.settings.userAgentString,
+            remainingPages = remainingPages
+        ))
         NetworkParserUiState.clear()
         finish()
     }
@@ -664,6 +666,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         const val EXTRA_FALLBACK_URLS = "network-web-fallback-urls"
         const val EXTRA_PROVIDER_EPISODE_URL = "network-web-provider-episode-url"
         const val EXTRA_TEST_HOLD = "network-web-test-hold"
+        const val EXTRA_START_FALLBACK = "network-web-start-fallback"
 
         private const val MOBILE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -877,14 +880,14 @@ internal object NetworkNormalVideoProcessor {
         val selectedSource = NetworkParseSources.explicitlySelectedId(context)
             ?.let { id -> NetworkParseSources.enabled(context).firstOrNull { it.id == id } }
         if (selectedSource?.kind == ParseKind.WEB_PAGE) {
-            return ResolvedMedia.Unavailable(
+            return ResolvedMedia.NeedsScript(
                 pageUrl = episode.pageUrl,
                 reason = "正在使用指定解析线路提取公开媒体地址。"
             )
         }
 
         val official = if (selectedSource == null) processNormalVideo(site, episode) else null
-        if (official != null && official !is ResolvedMedia.Unavailable) return official
+        if (official != null && official !is ResolvedMedia.NeedsScript) return official
 
         return withContext(Dispatchers.IO) {
             val enabledSources = NetworkParseSources.enabled(context)
@@ -907,9 +910,9 @@ internal object NetworkNormalVideoProcessor {
             }
 
             if (selectedSource?.kind == ParseKind.CLOUD) {
-                ResolvedMedia.Unavailable(episode.pageUrl, "指定的云解析线路没有返回该集的公开媒体地址。")
+                ResolvedMedia.NeedsScript(episode.pageUrl, "指定的云解析线路没有返回该集的公开媒体地址。")
             } else {
-                official ?: ResolvedMedia.Unavailable(episode.pageUrl, "正在按顺序尝试可用解析线路。")
+                official ?: ResolvedMedia.NeedsScript(episode.pageUrl, "正在按顺序尝试可用解析线路。")
             }
         }
     }
@@ -926,7 +929,7 @@ internal object NetworkNormalVideoProcessor {
         resolution: EpisodeMediaResolution
     ): ResolvedMedia {
         if (resolution.accessRestriction.isNotBlank()) {
-            return ResolvedMedia.Restricted(resolution.accessRestriction)
+            return ResolvedMedia.Empty(resolution.accessRestriction)
         }
         if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl)) {
             return ResolvedMedia.Direct(
@@ -936,12 +939,12 @@ internal object NetworkNormalVideoProcessor {
         }
 
         if (isSelectedProviderPage(site, episode.pageUrl)) {
-            return ResolvedMedia.Unavailable(
+            return ResolvedMedia.NeedsScript(
                 pageUrl = episode.pageUrl,
                 reason = "正在通过所选站点页面探测该集的公开媒体地址。"
             )
         }
-        return ResolvedMedia.Restricted("未能从所选剧集解析出公开媒体地址，无法在内置播放器中播放。")
+        return ResolvedMedia.Empty("未能从所选剧集解析出公开媒体地址，无法在内置播放器中播放。")
     }
 
     internal fun isSelectedProviderPage(site: NetworkSite, pageUrl: String): Boolean = runCatching {

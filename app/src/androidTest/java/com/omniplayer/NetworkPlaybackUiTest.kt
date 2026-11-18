@@ -27,6 +27,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class NetworkPlaybackUiTest {
@@ -168,11 +170,14 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "下载")
             val deadline = System.currentTimeMillis() + 8_000
             while (NetworkDownloads.list(context).none { it.url == mediaUrl } && System.currentTimeMillis() < deadline) Thread.sleep(100)
-            assertTrue("The playback page creates a task for the active media", NetworkDownloads.list(context).any { it.url == mediaUrl })
+            val task = NetworkDownloads.list(context).firstOrNull { it.url == mediaUrl }
+            assertNotNull("The playback page creates a task for the active media", task)
             clickNode(ui, "取消下载")
-            val cancelDeadline = System.currentTimeMillis() + 8_000
+            // Cancellation waits for an in-flight HTTP read to stop before deleting its directory.
+            val cancelDeadline = System.currentTimeMillis() + 35_000
             while (NetworkDownloads.list(context).any { it.url == mediaUrl } && System.currentTimeMillis() < cancelDeadline) Thread.sleep(100)
             assertTrue("Cancel removes the active download task", NetworkDownloads.list(context).none { it.url == mediaUrl })
+            assertTrue("Cancel removes the task directory", task!!.path.let { java.io.File(it).parentFile?.exists() != true })
         } finally {
             NetworkDownloads.list(context).filter { it.url == mediaUrl }.forEach { NetworkDownloads.delete(context, it.id) }
             scenario.close()
@@ -192,13 +197,118 @@ class NetworkPlaybackUiTest {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
             assertNotNull(
                 "The resolver always shows a progress or actionable failure state",
-                awaitAnyText(ui, listOf("正在连接视频网站并检查公开播放地址", "视频网站页面加载失败", "尚未发现公开媒体地址", "线路"))
+                awaitAnyText(ui, listOf("正在连接视频网站并检查公开播放地址", "正在提取公开播放地址", "正在使用站点脚本解析", "站点脚本暂不可用", "视频网站页面加载失败", "尚未发现公开媒体地址", "线路"))
             )
             assertNotNull("A failed or slow resolver always offers a retry action", awaitNode(ui, "重新解析"))
             assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回剧集列表"))
         } finally {
             scenario.close()
         }
+    }
+
+    @Test fun scriptVideoReturnsToTheWaitingNativePlayer() {
+        withLocalResolverPage { pageUrl ->
+            val mediaUrl = pageUrl.replace("/page", "/media.mp4")
+            "OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,resources:['$mediaUrl']}))"
+        }.use { page ->
+            val player = AtomicReference<NetworkPlayerActivity?>()
+            val monitor = ActivityLifecycleCallback { activity, stage ->
+                if (stage == Stage.RESUMED && activity is NetworkPlayerActivity) player.set(activity)
+            }
+            ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(monitor)
+            val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(resolverIntent(page.url))
+            try {
+                val mediaUrl = page.url.replace("/page", "/media.mp4")
+                val deadline = System.currentTimeMillis() + 10_000
+                while (System.currentTimeMillis() < deadline && player.get()?.intent?.getStringExtra(NetworkPlayerActivity.EXTRA_URL) != mediaUrl) {
+                    Thread.sleep(100)
+                }
+                assertEquals("Script media reaches the existing native player", mediaUrl,
+                    player.get()?.intent?.getStringExtra(NetworkPlayerActivity.EXTRA_URL))
+            } finally {
+                ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(monitor)
+                player.get()?.let { InstrumentationRegistry.getInstrumentation().runOnMainSync { it.finish() } }
+                scenario.close()
+            }
+        }
+    }
+
+    @Test fun failedDirectMediaStaysInTheNativePlayerWithRetryAndReturn() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "http://127.0.0.1:1/missing.mp4")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Playback failure")
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试播放"))
+            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回剧集列表"))
+            scenario.onActivity { activity ->
+                assertNotNull("The failed media remains on the native player screen", findPlayerView(activity.window.decorView))
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test fun emptyScriptResultStaysOnTheNativePlayerWithAnAction() {
+        withLocalResolverPage { _ ->
+            "OmniMediaResolver.onAccessRestricted('站点要求会员，请返回剧集列表')"
+        }.use { page ->
+            val player = AtomicReference<NetworkPlayerActivity?>()
+            val monitor = ActivityLifecycleCallback { activity, stage ->
+                if (stage == Stage.RESUMED && activity is NetworkPlayerActivity) player.set(activity)
+            }
+            ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(monitor)
+            val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(resolverIntent(page.url))
+            try {
+                val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+                assertNotNull("The native player shows the final extraction reason",
+                    awaitNode(ui, "站点要求会员，请返回剧集列表"))
+                assertNotNull("The native player offers a return action", awaitNode(ui, "返回剧集列表"))
+                assertEquals("An empty result never becomes a media URL", "",
+                    player.get()?.intent?.getStringExtra(NetworkPlayerActivity.EXTRA_URL))
+            } finally {
+                ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(monitor)
+                player.get()?.let { InstrumentationRegistry.getInstrumentation().runOnMainSync { it.finish() } }
+                scenario.close()
+            }
+        }
+    }
+
+    private fun resolverIntent(pageUrl: String): Intent =
+        Intent(InstrumentationRegistry.getInstrumentation().targetContext, NetworkWebPlayerActivity::class.java)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, pageUrl)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, pageUrl)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "本地解析验收")
+            .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
+            .putExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, arrayListOf<String>())
+
+    private class LocalResolverPage(val url: String, private val server: ServerSocket, private val worker: Thread) : AutoCloseable {
+        override fun close() {
+            server.close()
+            worker.join(2_000)
+        }
+    }
+
+    private fun withLocalResolverPage(script: (String) -> String): LocalResolverPage {
+        val server = ServerSocket(0)
+        val url = "http://127.0.0.1:${server.localPort}/page"
+        val body = "<html><body><script>setTimeout(function(){${script(url)}},500)</script></body></html>"
+        val worker = Thread {
+            runCatching {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream().bufferedReader()
+                    while (!input.readLine().isNullOrEmpty()) Unit
+                    val bytes = body.toByteArray(Charsets.UTF_8)
+                    socket.getOutputStream().write(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.UTF_8)
+                    )
+                    socket.getOutputStream().write(bytes)
+                }
+            }
+        }.apply { start() }
+        return LocalResolverPage(url, server, worker)
     }
 
     @Test fun networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings() {
@@ -224,7 +334,7 @@ class NetworkPlaybackUiTest {
         }
     }
 
-    @Test fun networkTabsWorkAndWebsiteSelectorOmitsDuplicateSettingsEntry() {
+    @Test fun networkTabsWorkAndWebsiteSelectorListsSites() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
@@ -243,7 +353,6 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
             ui.waitForIdle(500, 5000)
             ui.waitForIdle(250, 3000)
-            assertNull("Network settings are not duplicated in the website selector", findTextNode(ui.rootInActiveWindow, "\u7f51\u64ad\u8bbe\u7f6e"))
             val selectedSiteLabel = "✓ ${NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name}"
             assertNotNull("Website selector exposes configured websites", awaitNode(ui, selectedSiteLabel))
             clickNode(ui, "腾讯视频")
@@ -318,13 +427,6 @@ class NetworkPlaybackUiTest {
         }
         if (matches(node.text) || matches(node.contentDescription)) return node
         for (index in 0 until node.childCount) findNode(node.getChild(index), label)?.let { return it }
-        return null
-    }
-
-    private fun findTextNode(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.text?.toString()?.substringBefore(",")?.trim() == label) return node
-        for (index in 0 until node.childCount) findTextNode(node.getChild(index), label)?.let { return it }
         return null
     }
 

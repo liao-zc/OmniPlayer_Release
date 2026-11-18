@@ -104,6 +104,11 @@ class UserMagnetAcceptanceTest {
             val videoFiles = last.optJSONArray("files")
             assertTrue("resolved metadata has no video file: $last", videoFiles != null && (0 until videoFiles.length()).any { videoFiles.getJSONObject(it).optString("path").substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "rmvb", "rm", "ogv", "m2ts", "divx") })
             assertTrue("no video frame was produced: $last", firstFrameAt > 0L)
+            val playerDebug = last.optJSONObject("playerDebug") ?: JSONObject()
+            if (playerDebug.optInt("vlcAudioTracks") > 0) {
+                assertTrue("video has audio but the decoder disabled its audio track: $last",
+                    playerDebug.optInt("vlcSelectedAudioTrack", -1) >= 0)
+            }
             val selectedPath = videoFiles!!.let { rows -> (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
                 .firstOrNull { it.optInt("index", -2) == last.optInt("currentFile", -1) }?.optString("path").orEmpty() }
             if (!requireFullPlayback && selectedPath.substringAfterLast('.', "").lowercase() in setOf("avi", "divx")) {

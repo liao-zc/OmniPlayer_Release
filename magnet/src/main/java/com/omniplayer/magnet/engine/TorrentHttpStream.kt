@@ -18,9 +18,9 @@ import org.json.JSONObject
 class TorrentHttpStream(private val task: TorrentTask, private val target: TaskFile) : AutoCloseable {
     private val token = UUID.randomUUID().toString()
     private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-    // Demuxers may request multiple index ranges before asking for playback bytes.
-    // Keep enough independent readers so those waits cannot occupy every worker.
-    private val workers = Executors.newFixedThreadPool(8)
+    // Demuxers may request index ranges before playback bytes. Keep
+    // independent readers for both requests while verified pieces arrive.
+    private val workers = Executors.newFixedThreadPool(16)
     private val clients = ConcurrentHashMap<Socket, TorrentFileDataSource>()
     @Volatile private var closed = false
     @Volatile private var requests = 0
@@ -70,13 +70,9 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
             val end = if (values?.getOrNull(0)?.isEmpty() == true) size - 1
                 else (values?.getOrNull(1)?.toLongOrNull() ?: size - 1).coerceAtMost(size - 1)
             val output = socket.getOutputStream()
-            val startupPending = task.streaming && task.sequentialStartupActive && task.renderedFrameAt == 0L
-            if (CachePlaybackPolicy.deferStartupTailRange(startupPending, start, size)) {
-                response = "416 Deferred startup tail index"
-                output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nConnection: close\r\n\r\n".toByteArray())
-                output.flush()
-                return
-            }
+            // A tail request may contain the MP4 index needed before frame 1.
+            // Serving it from verified pieces lets the decoder start as soon
+            // as those pieces arrive; 416 falsely marks a valid range invalid.
             if (start !in 0 until size || end < start) {
                 output.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nConnection: close\r\n\r\n".toByteArray()); return
             }

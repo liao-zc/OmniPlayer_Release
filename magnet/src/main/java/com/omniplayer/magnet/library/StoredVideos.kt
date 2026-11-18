@@ -97,6 +97,11 @@ object StoredVideos {
             val selectedFiles = task.selected
             val removesAllSelectedFiles = indices.isEmpty() || selectedFiles.all { it in indices }
             if (deleteData) {
+                // The dialog explicitly requests disk deletion. A completed
+                // task must not be silently moved to the recoverable trash.
+                if (removesAllSelectedFiles) TorrentTasks.cancel(task, true)
+                else TorrentTasks.deleteFiles(task, indices)
+            } else {
                 if (removesAllSelectedFiles && task.complete) {
                     val completedFiles = task.files.filter { it.video && it.index in task.selected && it.index !in task.deletedFiles }
                     if (completedFiles.isNotEmpty() && completedFiles.all { verifiedLocalFile(task, it) != null }) {
@@ -104,16 +109,12 @@ object StoredVideos {
                         completedFiles.forEach { file ->
                             val entrySource = fileSource(task, file)
                             if (currentTrash.none { it.source == entrySource }) currentTrash += LibraryEntry(
-                                file.path.substringAfterLast('/'), entrySource, "下载完成",
-                                file.size, file.size
+                                file.path.substringAfterLast('/'), entrySource, "下载完成", file.size, file.size
                             )
                         }
                         saveTrash(context, currentTrash.takeLast(500))
-                        TorrentTasks.cancel(task, false)
-                    } else TorrentTasks.cancel(task, true)
-                } else if (removesAllSelectedFiles) TorrentTasks.cancel(task, true)
-                else TorrentTasks.deleteFiles(task, indices)
-            } else {
+                    }
+                }
                 task.selected = selectedFiles - indices
                 if (task.selected.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, false) else TorrentTasks.persist()
             }
