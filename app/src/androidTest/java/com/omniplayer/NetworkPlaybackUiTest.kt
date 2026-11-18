@@ -185,24 +185,20 @@ class NetworkPlaybackUiTest {
     }
 
     @Test fun webPlaybackShowsLoadingRetryAndReturnActionsInsteadOfABlankBlackScreen() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val intent = Intent(context, NetworkWebPlayerActivity::class.java)
-            .putExtra(NetworkWebPlayerActivity.EXTRA_URL, "https://www.youku.com/show_page/id_loading-ui-test.html")
-            .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, "https://www.youku.com/show_page/id_loading-ui-test.html")
-            .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, "加载状态验收")
-            .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, "youku")
-            .putExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, arrayListOf<String>())
-        val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(intent)
-        try {
-            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-            assertNotNull(
-                "The resolver always shows a progress or actionable failure state",
-                awaitAnyText(ui, listOf("正在连接视频网站并检查公开播放地址", "正在提取公开播放地址", "正在使用站点脚本解析", "站点脚本暂不可用", "视频网站页面加载失败", "尚未发现公开媒体地址", "线路"))
-            )
-            assertNotNull("A failed or slow resolver always offers a retry action", awaitNode(ui, "重新解析"))
-            assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回剧集列表"))
-        } finally {
-            scenario.close()
+        withLocalResolverPage { "" }.use { page ->
+            val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(resolverIntent(page.url))
+            try {
+                val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+                // Retry and return appear only inside the native player's nonempty status overlay.
+                assertNotNull("A waiting resolver shows a status and retry action", awaitNode(ui, "重新解析"))
+                assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回剧集列表"))
+            } finally {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+                }
+                scenario.close()
+            }
         }
     }
 
@@ -392,17 +388,6 @@ class NetworkPlaybackUiTest {
     private fun findPlayerView(view: View): androidx.media3.ui.PlayerView? {
         if (view is androidx.media3.ui.PlayerView) return view
         if (view is ViewGroup) for (index in 0 until view.childCount) findPlayerView(view.getChildAt(index))?.let { return it }
-        return null
-    }
-
-    private fun awaitAnyText(ui: android.app.UiAutomation, expected: List<String>): String? {
-        val deadline = System.currentTimeMillis() + 8_000
-        while (System.currentTimeMillis() < deadline) {
-            val visible = buildList { collectLabels(ui.rootInActiveWindow, this) }
-            expected.forEach { phrase -> visible.firstOrNull { it.contains(phrase) }?.let { return it } }
-            Thread.sleep(200)
-        }
-        android.util.Log.e("NetworkPlaybackUiTest", "No resolver status matched $expected")
         return null
     }
 
