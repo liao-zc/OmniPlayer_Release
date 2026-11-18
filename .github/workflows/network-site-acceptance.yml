@@ -63,7 +63,7 @@ jobs:
           & $python --version
           if ($LASTEXITCODE -ne 0) { throw 'The local Python runtime could not start.' }
           Split-Path -Parent $python | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Bootstrap Android command-line tools
+      - name: Use the installed Android SDK
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
@@ -73,61 +73,35 @@ jobs:
           New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
           "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
-          $tools = Join-Path $sdk 'cmdline-tools\12266719'
-          $latest = Join-Path $sdk 'cmdline-tools\latest'
-          New-Item -ItemType Directory -Path $sdk -Force | Out-Null
-          if (-not (Test-Path -LiteralPath (Join-Path $tools 'bin\sdkmanager.bat'))) {
-            if (Test-Path -LiteralPath (Join-Path $latest 'bin\sdkmanager.bat')) {
-              New-Item -ItemType Directory -Path $tools -Force | Out-Null
-              Copy-Item -Path (Join-Path $latest '*') -Destination $tools -Recurse -Force
-            } else {
-              $archive = Join-Path $env:RUNNER_TEMP 'android-commandline-tools.zip'
-              Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $archive
-              New-Item -ItemType Directory -Path $tools -Force | Out-Null
-              & python scripts/extract_android_commandline_tools.py $archive $tools --strip-first-component
-              if ($LASTEXITCODE -ne 0) { throw 'Could not extract Android command-line tools with Windows long-path support.' }
-            }
-          }
+          $required = @(
+            (Join-Path $sdk 'platform-tools\adb.exe'),
+            (Join-Path $sdk 'platforms\android-35\android.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\aapt.exe'),
+            (Join-Path $sdk 'emulator\emulator.exe')
+          )
+          foreach ($path in $required) { if (-not (Test-Path -LiteralPath $path)) { throw "Required Android SDK package is missing: $path" } }
           "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          (Join-Path $tools 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Accept Android SDK licenses and install API 35 emulator
+      - name: Verify installed Android SDK packages
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
-          $sdkManager = Join-Path $sdk 'cmdline-tools\12266719\bin\sdkmanager.bat'
-          if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing.' }
-          $licenseStart = New-Object System.Diagnostics.ProcessStartInfo
-          $licenseStart.FileName = $env:ComSpec
-          $licenseStart.Arguments = "/d /c `"$sdkManager`" --sdk_root=$sdk --licenses"
-          $licenseStart.UseShellExecute = $false
-          $licenseStart.RedirectStandardInput = $true
-          $licenseStart.RedirectStandardOutput = $true
-          $licenseStart.RedirectStandardError = $true
-          $licenseProcess = New-Object System.Diagnostics.Process
-          $licenseProcess.StartInfo = $licenseStart
-          if (-not $licenseProcess.Start()) { throw 'Could not start Android SDK license acceptance.' }
-          $licenseOutputTask = $licenseProcess.StandardOutput.ReadToEndAsync()
-          $licenseErrorTask = $licenseProcess.StandardError.ReadToEndAsync()
-          1..40 | ForEach-Object { $licenseProcess.StandardInput.WriteLine('y') }
-          $licenseProcess.StandardInput.Close()
-          $licenseProcess.WaitForExit()
-          $licenseOutput = $licenseOutputTask.GetAwaiter().GetResult()
-          $licenseError = $licenseErrorTask.GetAwaiter().GetResult()
-          if ($licenseProcess.ExitCode -ne 0 -or $licenseOutput -notmatch 'All SDK package licenses accepted') { throw "Android SDK license acceptance failed: $licenseError" }
-          & $sdkManager "--sdk_root=$sdk" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install Android API 35 SDK and emulator packages.' }
-          if (-not (Test-Path (Join-Path $sdk 'platforms\android-35\android.jar')) -or -not (Test-Path (Join-Path $sdk 'emulator\emulator.exe'))) { throw 'Android SDK API 35 packages are incomplete after installation.' }
-      - name: Create Android API 35 acceptance AVD
+          $required = @(
+            (Join-Path $env:ANDROID_HOME 'platforms\android-35\android.jar'),
+            (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\aapt.exe'),
+            (Join-Path $env:ANDROID_HOME 'emulator\emulator.exe')
+          )
+          foreach ($path in $required) { if (-not (Test-Path -LiteralPath $path)) { throw "Required Android SDK package is missing: $path" } }
+      - name: Select the installed acceptance AVD
         shell: powershell
         working-directory: ${{ github.workspace }}
         run: |
-          $avdManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\12266719\bin\avdmanager.bat'
-          if (-not (Test-Path -LiteralPath $avdManager)) { throw 'Android AVD manager is missing after SDK setup.' }
-          $avds = (& $avdManager list avd | Out-String)
-          if ($avds -notmatch 'Name: omniplayer-api35') { & $avdManager create avd --force --name omniplayer-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2; if ($LASTEXITCODE -ne 0) { throw 'Could not create the Android API 35 acceptance AVD.' } }
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $available = @(& $emulator -list-avds | ForEach-Object { $_.Trim() })
+          $avd = @('omniplayer-api35', 'Medium_Phone_API_37.0') | Where-Object { $_ -in $available } | Select-Object -First 1
+          if (-not $avd) { $availableText = $available -join ', '; throw "No configured acceptance AVD found. Available: $availableText" }
+          "ACCEPTANCE_AVD=$avd" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -242,15 +216,15 @@ jobs:
             & gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
           }
           if ($LASTEXITCODE -ne 0) { throw 'Android build or required module tests failed.' }
-      - name: Run five-site episode and shared player acceptance on API 35
+      - name: Run five-site episode and shared player acceptance on installed AVD
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           & gradle --stop
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
-          $avd = (& $emulator -list-avds | Where-Object { $_.Trim() -eq 'omniplayer-api35' } | Select-Object -First 1).Trim()
+          $avd = $env:ACCEPTANCE_AVD
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
-          $arguments = "-avd $avd -memory 1280 -cores 1 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $arguments = "-avd $avd -read-only -memory 1280 -cores 1 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
           $proxy = $null
           try {
@@ -396,7 +370,7 @@ jobs:
           } finally {
             try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
             if ($proxy -and -not $proxy.HasExited) { Stop-Process -Id $proxy.Id -Force -ErrorAction SilentlyContinue }
-            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
           }
       - name: Summarize Android instrumentation results
         if: always()
