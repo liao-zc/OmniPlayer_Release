@@ -231,7 +231,6 @@ class NetworkSearchParityAcceptanceTest {
             throw AssertionError("${site.name} / ${episode.title}: no public media URL was resolved; restriction=${resolved.reason}")
         }
         val firstFrame = AtomicBoolean(false)
-        val playbackFailed = AtomicBoolean(false)
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
@@ -245,7 +244,11 @@ class NetworkSearchParityAcceptanceTest {
             // The resolver first opens a placeholder player while it searches.
             // Observe only the later player that actually receives a media URL.
             if (activity.intent.getBooleanExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, false)) return
-            if (!observedPlayer.compareAndSet(null, activity)) return
+            if (activity.isFinishing || observedPlayer.get() === activity) return
+            observedPlayer.set(activity)
+            firstFrame.set(false)
+            position.set(0L)
+            playbackError.set("")
             onMain {
                 val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                 val player = field.get(activity) as ExoPlayer
@@ -254,16 +257,18 @@ class NetworkSearchParityAcceptanceTest {
                         eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                         output: Any,
                         renderTimeMs: Long
-                    ) { firstFrame.set(true) }
+                    ) { if (observedPlayer.get() === activity) firstFrame.set(true) }
                 })
                 player.addListener(object : Player.Listener {
-                    override fun onEvents(player: Player, events: Player.Events) { position.set(player.currentPosition) }
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (observedPlayer.get() === activity) position.set(player.currentPosition)
+                    }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        if (observedPlayer.get() !== activity) return
                         val cause = generateSequence(error.cause) { it.cause }
                             .map { it.javaClass.simpleName + ":" + it.message.orEmpty() }
                             .take(4).joinToString(" <- ")
                         playbackError.set("${error.errorCodeName}: ${error.message.orEmpty()} $cause")
-                        playbackFailed.set(true)
                     }
                 })
                 player.play()
@@ -273,7 +278,7 @@ class NetworkSearchParityAcceptanceTest {
             if (stage == Stage.RESUMED) {
                 when (activity) {
                     is NetworkPlayerActivity -> observePlayer(activity)
-                    is NetworkWebPlayerActivity -> observedResolver.compareAndSet(null, activity)
+                    is NetworkWebPlayerActivity -> observedResolver.set(activity)
                 }
             }
         }
@@ -312,15 +317,13 @@ class NetworkSearchParityAcceptanceTest {
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.
             val deadline = System.currentTimeMillis() + MAX_PUBLIC_RESOLUTION_WAIT_MS
-            while (System.currentTimeMillis() < deadline && !playbackFailed.get() && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
+            while (System.currentTimeMillis() < deadline && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
-                if (observedPlayer.get() == null) {
-                    onMain {
-                        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                            .filterIsInstance<NetworkPlayerActivity>()
-                            .firstOrNull()
-                            ?.let(::observePlayer)
-                    }
+                onMain {
+                    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<NetworkPlayerActivity>()
+                        .firstOrNull { !it.isFinishing }
+                        ?.let(::observePlayer)
                 }
                 observedPlayer.get()?.let { activity ->
                     onMain {

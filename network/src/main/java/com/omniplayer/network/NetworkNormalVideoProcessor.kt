@@ -211,6 +211,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    if (url in fallbackPageUrls && url != activePageUrl) return
                     url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
@@ -219,7 +220,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                     if (url in fallbackPageUrls) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
-                        scheduleNextFallbackPage(url.orEmpty())
                     }
                 }
 
@@ -274,6 +274,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         showDiagnostic("正在连接视频网站并检查公开播放地址")
         timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
         webView.loadUrl(initialUrl)
+        if (initialUrl in fallbackPageUrls) scheduleNextFallbackPage(initialUrl)
         scanHandler.post(scanRunnable)
         launchPendingNativePlayer()
         lifecycleScope.launch {
@@ -344,9 +345,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         playbackActivityMonitor.reset()
         webView.loadUrl(firstUrl, mapOf("Referer" to providerReferer))
+        scheduleNextFallbackPage(firstUrl)
     }
 
     private fun scheduleNextFallbackPage(currentUrl: String, delayMs: Long = PARSER_PAGE_TIMEOUT_MS) {
+        if (currentUrl != activePageUrl) return
         fallbackHandler.removeCallbacksAndMessages(null)
         val currentIndex = fallbackPageUrls.indexOf(currentUrl)
         if (currentIndex < 0) return
@@ -369,6 +372,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
             playbackActivityMonitor.reset()
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
+            scheduleNextFallbackPage(nextUrl)
         }, delayMs)
     }
 
@@ -485,6 +489,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         activePageUrl = target
         showDiagnostic("正在重试所选剧集并检查公开播放地址")
         webView.loadUrl(target, if (selectedPage != null) mapOf("Referer" to episodeUrl) else emptyMap())
+        if (target in fallbackPageUrls) scheduleNextFallbackPage(target)
         webView.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
         webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
         lifecycleScope.launch {
@@ -540,8 +545,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if (activePageUrl in fallbackPageUrls) {
                         scheduleNextFallbackPage(activePageUrl, PLAYBACK_RECHECK_MS)
                     }
-                } else if (activePageUrl in fallbackPageUrls) {
-                    scheduleNextFallbackPage(activePageUrl)
                 }
             }
         }
