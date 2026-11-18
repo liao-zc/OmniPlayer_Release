@@ -98,6 +98,14 @@ object NetworkParseSources {
         .indexOfFirst { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
         .takeIf { it >= 0 }?.plus(1) ?: 0
 
+    /** 当前解析页对应的“线路N · 解析源名称”，无法匹配时返回空串。 */
+    fun labelForPage(context: Context, episodeUrl: String, parserUrl: String): String {
+        val sources = enabled(context)
+        val index = sources.indexOfFirst { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
+        if (index < 0) return ""
+        return lineLabel(index, sources[index].name)
+    }
+
     fun selected(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
         return enabled(context).firstOrNull { it.id == saved }?.id ?: enabled(context).firstOrNull()?.id.orEmpty()

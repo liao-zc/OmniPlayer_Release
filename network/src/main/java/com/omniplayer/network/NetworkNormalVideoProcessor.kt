@@ -51,6 +51,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var siteScriptPageReady = false
     private var scriptSourceName = "default"
     private val playbackActivityMonitor = NetworkPlaybackActivityMonitor()
+    private var framePlaybackReporter: androidx.webkit.ScriptHandler? = null
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
     @Volatile internal var accessRestrictionReason: String = ""
@@ -310,6 +311,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 }
             }
         }
+        installFramePlaybackReporter(webView)
         root.addView(
             webView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -393,7 +395,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         requestedMediaCandidates.clear()
         activePageUrl = firstUrl
         fallbackPageReadyFor = null
-        showDiagnostic("官方页面未发现可公开播放的媒体，正在尝试已启用的辅助解析源")
+        showDiagnostic("官方页面未发现可公开播放的媒体，正在尝试「${routeLabelFor(firstUrl, 0)}」")
         val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         playbackActivityMonitor.reset()
         webView.loadUrl(firstUrl, mapOf("Referer" to providerReferer))
@@ -409,8 +411,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             fallbackHandler.postDelayed({
                 if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
                 if (holdRouteForPlayback(currentUrl)) return@postDelayed
-                val routeNumber = NetworkParseSources.lineNumberForPage(this@NetworkWebPlayerActivity, providerEpisodeUrl, currentUrl).takeIf { it > 0 } ?: (currentIndex + 1)
-                val message = "线路${routeNumber}未发现可公开播放的媒体，可重试或返回选择其他线路"
+                val routeLabel = routeLabelFor(currentUrl, currentIndex)
+                val message = "$routeLabel 未发现可公开播放的媒体，可重试或返回选择其他线路"
                 finishWithoutVideo(message)
             }, delayMs)
             return
@@ -422,16 +424,27 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             requestedMediaCandidates.clear()
             activePageUrl = nextUrl
             fallbackPageReadyFor = null
-            showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
+            val currentLabel = routeLabelFor(currentUrl, currentIndex)
+            val nextLabel = routeLabelFor(nextUrl, currentIndex + 1)
+            showDiagnostic("当前解析源「$currentLabel」未提取到媒体，正在尝试「$nextLabel」")
             playbackActivityMonitor.reset()
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
             scheduleNextFallbackPage(nextUrl)
         }, delayMs)
     }
 
+    /** 当前解析页的“线路N · 解析源名称”，无法匹配时退回线路序号。 */
+    private fun routeLabelFor(pageUrl: String, index: Int): String {
+        NetworkParseSources.labelForPage(this, providerEpisodeUrl, pageUrl)
+            .takeIf(String::isNotBlank)?.let { return it }
+        val host = runCatching { URI(pageUrl).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+        return NetworkParseSources.lineLabel(index, host.ifBlank { "未知解析源" })
+    }
+
     private fun holdRouteForPlayback(currentUrl: String): Boolean {
         if (!isPlaybackActive()) return false
-        val message = "检测到音频仍在播放，暂不切换解析线路"
+        val currentIndex = fallbackPageUrls.indexOf(currentUrl)
+        val message = "「${routeLabelFor(currentUrl, currentIndex.coerceAtLeast(0))}」仍在播放声音，暂不切换解析源"
         showDiagnostic(message)
         scheduleNextFallbackPage(currentUrl, PLAYBACK_RECHECK_MS)
         return true
@@ -441,6 +454,40 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         return playbackActivityMonitor.shouldHoldRoute(
             now = android.os.SystemClock.elapsedRealtime()
         )
+    }
+
+    /**
+     * 页面（主文档或内嵌 iframe）开始输出声音时，保住当前解析线路并继续
+     * 尝试提取公开媒体地址；此时切换线路会直接打断正在播放的内容。
+     */
+    private fun onPlaybackStateReported(isPlaying: Boolean, mainFrame: Boolean, frameId: String = "") {
+        if (resolvedMediaUrl != null || isFinishing || usesSiteScriptFirst) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val changed = if (mainFrame) playbackActivityMonitor.updatePagePlayback(isPlaying, now)
+        else playbackActivityMonitor.updateFramePlayback(frameId, isPlaying, now)
+        if (!changed || !isPlaying) return
+        val pageIndex = fallbackPageUrls.indexOf(activePageUrl)
+        val label = if (pageIndex >= 0) routeLabelFor(activePageUrl, pageIndex) else "官方页面"
+        showDiagnostic("「$label」正在播放声音，继续尝试提取公开媒体地址")
+        if (pageIndex >= 0) scheduleNextFallbackPage(activePageUrl, PLAYBACK_RECHECK_MS)
+    }
+
+    /**
+     * 解析页经常把真正的播放器放在跨域 iframe 里，主文档脚本既看不到也静音
+     * 不了它。向每个 frame 注入开始即生效的上报脚本，只有真正出声（未静音、
+     * 音量大于 0）的元素才算播放，避免页面自动静音播放的广告长期占住线路。
+     */
+    private fun installFramePlaybackReporter(target: WebView) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT
+            )) return
+        framePlaybackReporter = runCatching {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                target,
+                FRAME_PLAYBACK_REPORT_SCRIPT,
+                setOf("*")
+            )
+        }.getOrNull()
     }
 
     private fun reportRenderedWebFrame() {
@@ -589,21 +636,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private inner class MediaCandidateBridge {
         @JavascriptInterface
         fun onPagePlaybackState(isPlaying: Boolean) {
-            runOnUiThread {
-                if (resolvedMediaUrl != null || isFinishing || usesSiteScriptFirst) return@runOnUiThread
-                val changed = playbackActivityMonitor.updatePagePlayback(
-                    isPlaying,
-                    android.os.SystemClock.elapsedRealtime()
-                )
-                if (!changed) return@runOnUiThread
-                if (isPlaying) {
-                    val message = "解析页正在播放，继续尝试提取公开媒体地址"
-                    showDiagnostic(message)
-                    if (activePageUrl in fallbackPageUrls) {
-                        scheduleNextFallbackPage(activePageUrl, PLAYBACK_RECHECK_MS)
-                    }
-                }
-            }
+            runOnUiThread { onPlaybackStateReported(isPlaying, mainFrame = true) }
+        }
+
+        /** 来自 iframe 的播放状态上报（解析页常把真正的播放器放在跨域内嵌页里）。 */
+        @JavascriptInterface
+        fun onFramePlaybackState(frameId: String, isPlaying: Boolean) {
+            runOnUiThread { onPlaybackStateReported(isPlaying, mainFrame = false, frameId = frameId) }
         }
 
         @JavascriptInterface
@@ -694,6 +733,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         customPlaybackCallback?.onCustomViewHidden()
         customPlaybackView = null
         customPlaybackCallback = null
+        runCatching { framePlaybackReporter?.remove() }
+        framePlaybackReporter = null
         scanHandler.removeCallbacksAndMessages(null)
         fallbackHandler.removeCallbacks(scriptResolutionFallback)
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -860,6 +901,39 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                   window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:active,resources:urls}));
                 }
               } catch(e) {}
+            })();
+        """
+
+        /**
+         * Reports audible playback from inside every frame. Cross-origin player
+         * iframes are invisible to the main-document scanners, so without this
+         * the parser page looks idle while its iframe already outputs sound.
+         * Only unmuted, audible elements count: muted autoplay adverts must not
+         * pin the route forever.
+         */
+        private const val FRAME_PLAYBACK_REPORT_SCRIPT = """
+            (function(){
+              try { if(window.__omniFramePlaybackReporter) return; window.__omniFramePlaybackReporter=true; } catch(e) { return; }
+              var isSubFrame=false;
+              try { isSubFrame = window.top !== window; } catch(e) { isSubFrame = true; }
+              if(!isSubFrame) return;
+              var frameId='frame-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+              function report(){
+                var playing=false;
+                try {
+                  var nodes=document.querySelectorAll('video,audio');
+                  for(var i=0;i<nodes.length;i++){
+                    var media=nodes[i];
+                    if(!media.paused&&!media.ended&&!media.muted&&(media.volume||0)>0&&media.readyState>=2){playing=true;break;}
+                  }
+                } catch(e) { playing=false; }
+                try { if(window.OmniMediaResolver) window.OmniMediaResolver.onFramePlaybackState(frameId,playing); } catch(e) {}
+              }
+              report();
+              setInterval(report,1000);
+              window.addEventListener('pagehide',function(){
+                try { if(window.OmniMediaResolver) window.OmniMediaResolver.onFramePlaybackState(frameId,false); } catch(e) {}
+              });
             })();
         """
 

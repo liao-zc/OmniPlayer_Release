@@ -13,4 +13,28 @@ object MediaFormats {
         if (isVideo(path)) videoHeight > 0 else audioTrackCount > 0
     fun useSoftware(path: String) = extension(path) in softwareContainers
     fun shouldRetryWithSoftware(path: String) = isVideo(path) && !useSoftware(path)
+
+    /**
+     * True when the file carries audio that no MediaCodec on this device can decode
+     * (typically AC3/E-AC3/DTS/TrueHD inside MP4/MKV). Media3 would then render the
+     * video silently without reporting any error, while the container's default path
+     * (LibVLC/FFmpeg) plays the same file with sound. Detect it up front so playback
+     * does not start in a permanently mute state once the download completed.
+     */
+    fun hasAudioTrackWithoutPlatformDecoder(file: java.io.File): Boolean = runCatching {
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val codecs = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (!mime.startsWith("audio/")) continue
+                if (codecs.findDecoderForFormat(format) == null) return@runCatching true
+            }
+            false
+        } finally {
+            extractor.release()
+        }
+    }.getOrDefault(false)
 }

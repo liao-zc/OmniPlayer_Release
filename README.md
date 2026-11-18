@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.48</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.49</title></head>
 <body>
-<h1>OmniPlayer 0.5.48</h1>
+<h1>OmniPlayer 0.5.49</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -26,7 +26,7 @@
 <li>网播下载在后台继续运行，应用再次打开时自动恢复未完成任务；选择删除文件时清理媒体、临时文件和专属目录，已完成且保留文件的下载可在回收站恢复或清空。</li>
 <li>网播设置包含网站管理、下载位置、脚本配置和解析源设置。</li>
 <li>VIP、登录或 DRM 限制内容按站点权限提示，不绕过访问限制。</li>
-<li>解析线路仅在站点视频正在播放且报告有效画面尺寸时暂缓切换；单独音频或媒体请求不会卡住解析等待界面。</li>
+<li>解析线路在主页面或内嵌播放器报告有声播放时保持；停止播放并经过宽限期后继续切换；单独媒体请求不会卡住解析等待界面。</li>
 </ul>
 <h3>通用功能</h3>
 <ul>

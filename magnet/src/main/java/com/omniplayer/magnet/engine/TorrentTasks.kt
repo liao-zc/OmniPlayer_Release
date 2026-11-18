@@ -460,7 +460,13 @@ object TorrentTasks {
                     if (task.streaming && task.sequentialStartupActive && !task.tailRefillPending && task.streamRangeStart >= 0) {
                         // AVI demuxers probe the tail before decoding frame 1. Keep the
                         // sequential startup window until a real frame is rendered.
-                        if (task.renderedFrameAt > 0L) task.sequentialStartupActive = false
+                        if (task.renderedFrameAt > 0L) {
+                            task.sequentialStartupActive = false
+                            // 首帧已渲染：末尾索引分片不再需要抢带宽，恢复顺序下载。
+                            synchronized(task.nativeLock) {
+                                if (handle.isValid) handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                            }
+                        }
                     }
                     task.done = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.done }
                     task.total = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.size }
@@ -749,6 +755,17 @@ object TorrentTasks {
     }
     /** True only when every selected file is present on disk at its complete declared size. */
     fun hasCompleteStoredData(task: TorrentTask): Boolean = allWantedFilesPresent(task)
+
+    /**
+     * Re-applies startup priorities while the first frame is still missing.
+     * Piece deadlines expire after a few seconds, so a player blocked on the
+     * container index (moov/cues/AVI tail) needs them refreshed periodically.
+     */
+    fun urgeStartup(task: TorrentTask) {
+        if (!task.streaming || task.renderedFrameAt > 0L) return
+        applyPriorities(task)
+    }
+
     private fun applyPriorities(task: TorrentTask) {
         val handle = task.handle ?: return
         synchronized(task.nativeLock) {
@@ -767,10 +784,23 @@ object TorrentTasks {
             // pieces and the file tail scattered blocks before any piece was
             // complete enough for the decoder to read.
             handle.setSequentialRange(first, last)
-            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            // 起播阶段先不启用顺序下载：MP4 的 moov、MKV 的 cues、AVI 的索引
+            // 位于文件尾部，顺序游标会把它们排在整个文件之后，播放器解析元
+            // 数据时会一直阻塞（表现为永远停在“等待首个可读分片”）。此时让
+            // 头部与尾部索引分片走优先级/期限通道，首帧渲染完成后再恢复顺序
+            // 下载，保证读前预取足够平滑。
+            val startup = task.renderedFrameAt == 0L && !task.tailRefillPending
+            if (startup) handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            else handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             if (!handle.havePiece(first)) {
                 handle.piecePriority(first, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(first, 0)
+            }
+            if (startup) {
+                val tailStart = (last - 1).coerceAtLeast(first)
+                for (piece in tailStart..last) {
+                    if (piece > first + 1 && !handle.havePiece(piece)) handle.setPieceDeadline(piece, 8_000)
+                }
             }
         }
     }

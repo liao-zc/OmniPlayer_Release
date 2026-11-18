@@ -72,6 +72,7 @@ import androidx.media3.ui.PlayerView
 import androidx.lifecycle.lifecycleScope
 import org.libtorrent4j.TorrentHandle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +95,11 @@ class PlayerActivity : ComponentActivity() {
     private var playerMessage by mutableStateOf("")
     private var savedPosition = 0L
     private var retryAfter = 0L
+    private var lastStartupUrgeAt = 0L
+    private var startupUrgeJob: Job? = null
+    private var pendingAudioProbeKey: String? = null
+    private var pendingAudioProbeJob: Job? = null
+    private var playbackStartGeneration = 0L
     private var task: TorrentTask? = null
     private var controlsVisible by mutableStateOf(true)
     private var lastEmbeddedControl = "none"
@@ -220,7 +226,10 @@ class PlayerActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving && current.destination == null
+                                // A queued move target does not change where the verified
+                                // pieces currently live, so it must not block streaming;
+                                // only an in-flight moveStorage does.
+                                val torrentReadyForStream = !current.cancelled && !current.paused && !current.queued && !current.moving
                                 val isAvi = requestedVideo?.path?.substringAfterLast('.', "")?.lowercase() in setOf("avi", "divx")
                                 val firstStreamPieceVerified = isAvi && synchronized(current.nativeLock) {
                                     current.handle?.takeIf { it.isValid }?.let { handle ->
@@ -240,6 +249,23 @@ class PlayerActivity : ComponentActivity() {
                                     playerMessage = waitingPlaybackMessage(current, requestedVideo, renderedFrame = false)
                                 } else if (playerMessage.startsWith("正在等待首个可读分片")) {
                                     playerMessage = ""
+                                }
+                                // 移动中的任务无法从稳定的本地路径读取，这里给出明确
+                                // 原因，避免界面一直停在“等待首个可读分片”。
+                                if (attached && requested && player == null && current.moving) {
+                                    playerMessage = "正在迁移已下载分片，完成后自动开始播放"
+                                }
+                                // 起播阶段周期性催促文件头与尾部索引分片：播放器在
+                                // 解析 moov/cues/AVI index 时会阻塞读取，只依赖顺序
+                                // 下载游标会让这些分片排在整个文件之后。
+                                if (attached && current.streaming && current.renderedFrameAt == 0L &&
+                                    (player != null || requested) && System.currentTimeMillis() - lastStartupUrgeAt > 5_000) {
+                                    lastStartupUrgeAt = System.currentTimeMillis()
+                                    if (startupUrgeJob?.isActive != true) {
+                                        startupUrgeJob = lifecycleScope.launch(Dispatchers.IO) {
+                                            TorrentTasks.urgeStartup(current)
+                                        }
+                                    }
                                 }
                                 val bufferingPlayer = player
                                 if (bufferingPlayer != null && bufferingPlayer.playWhenReady &&
@@ -563,18 +589,58 @@ class PlayerActivity : ComponentActivity() {
         requested = true; autoPlay = true
     }
     private fun startPlayback(task: TorrentTask, file: TaskFile, forceSoftware: Boolean = false) {
-        task.playbackFailed = false
         val verifiedPath = StoredVideos.verifiedLocalFile(task, file)
         val localFile = verifiedPath ?: File(task.folder, file.path)
         val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
         val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
+        val shouldProbeLocalAudio = verifiedLocalFile && !forceSoftware && !MediaFormats.useSoftware(file.path)
+        if (!shouldProbeLocalAudio) {
+            invalidatePendingAudioProbe()
+            startPlaybackResolved(task, file, forceSoftware, localFile, verifiedLocalFile, hasAudioTrackWithoutDecoder = false)
+            return
+        }
+
+        val probeKey = listOf(task.id, file.index, localFile.absolutePath, localFile.length(), localFile.lastModified()).joinToString(":")
+        if (pendingAudioProbeKey == probeKey) return
+        invalidatePendingAudioProbe()
+        val generation = playbackStartGeneration
+        pendingAudioProbeKey = probeKey
+        playerMessage = "正在检查本地音轨，准备播放器"
+        pendingAudioProbeJob = lifecycleScope.launch {
+            val hasAudioTrackWithoutDecoder = withContext(Dispatchers.IO) {
+                MediaFormats.hasAudioTrackWithoutPlatformDecoder(localFile)
+            }
+            if (generation != playbackStartGeneration || isFinishing || isDestroyed || this@PlayerActivity.task !== task || task.playingIndex != file.index) return@launch
+            pendingAudioProbeKey = null
+            pendingAudioProbeJob = null
+            runCatching {
+                startPlaybackResolved(task, file, forceSoftware, localFile, verifiedLocalFile, hasAudioTrackWithoutDecoder)
+            }.onFailure {
+                releasePlayer()
+                playerMessage = "播放器准备失败：${it.localizedMessage}"
+                retryAfter = System.currentTimeMillis() + 3000
+            }
+        }
+    }
+
+    private fun startPlaybackResolved(
+        task: TorrentTask,
+        file: TaskFile,
+        forceSoftware: Boolean,
+        localFile: File,
+        verifiedLocalFile: Boolean,
+        hasAudioTrackWithoutDecoder: Boolean
+    ) {
+        task.playbackFailed = false
         // Media3's Matroska extractor may synchronously seek to end-of-file cues
         // before emitting the first frame. The verified-piece Media3 source is
         // sequential, so that tail read can hold startup until the whole MKV
         // arrives. Use LibVLC's range-aware stream for partial MKV playback;
         // complete local MKVs retain the regular Media3 hardware path.
         val streamingMkv = !verifiedLocalFile && MediaFormats.extension(file.path) == "mkv"
-        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path) || streamingMkv
+        // Media3 can silently omit an unsupported audio track in a completed file.
+        // Probe on IO before entering this function; route that file through LibVLC.
+        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path) || streamingMkv || hasAudioTrackWithoutDecoder
         if (verifiedLocalFile) lifecycleScope.launch(Dispatchers.IO) {
             val facts = MediaFacts.probeLocalFile(localFile)
             if (facts.first > 0L || facts.second > 0) {
@@ -839,6 +905,7 @@ class PlayerActivity : ComponentActivity() {
         if (player?.playWhenReady == true && !isFinishing && !superseded) enterFloating()
     }
     private fun releasePlayer() {
+        invalidatePendingAudioProbe()
         val old = player ?: return
         (old as? VlcTorrentPlayer)?.let { lastVlcDebug = it.debugInfo() }
         player = null
@@ -1160,6 +1227,8 @@ class PlayerActivity : ComponentActivity() {
     }
     override fun onStop() {
         if (Build.VERSION.SDK_INT >= 26 && (pipRequested || floating || isInPictureInPictureMode)) { super.onStop(); return }
+        startupUrgeJob?.cancel()
+        startupUrgeJob = null
         releasePlayer()
         task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false } }
         super.onStop()
@@ -1172,6 +1241,14 @@ class PlayerActivity : ComponentActivity() {
         if (activePlayer.get() === this) activePlayer.clear()
         super.onDestroy()
     }
+
+    private fun invalidatePendingAudioProbe() {
+        playbackStartGeneration++
+        pendingAudioProbeKey = null
+        pendingAudioProbeJob?.cancel()
+        pendingAudioProbeJob = null
+    }
+
     private fun bytes(value: Long): String = when {
         value >= 1024 * 1024 * 1024 -> "%.1f GB".format(value / (1024.0 * 1024 * 1024))
         value >= 1024 * 1024 -> "%.1f MB".format(value / (1024.0 * 1024))
