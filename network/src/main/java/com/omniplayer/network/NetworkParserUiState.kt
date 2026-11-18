@@ -48,9 +48,6 @@ internal object NetworkParserUiState {
     private val mutableRetryRequests = MutableStateFlow(0L)
     val retryRequests = mutableRetryRequests.asStateFlow()
 
-    private val mutableWebPlaybackVisible = MutableStateFlow(false)
-    val webPlaybackVisible = mutableWebPlaybackVisible.asStateFlow()
-
     fun updateMessage(message: String) {
         mutableMessage.value = message
     }
@@ -59,12 +56,7 @@ internal object NetworkParserUiState {
         mutableRetryRequests.update { it + 1 }
     }
 
-    fun showWebPlayback() {
-        mutableWebPlaybackVisible.value = true
-    }
-
     fun clear() {
         mutableMessage.value = ""
-        mutableWebPlaybackVisible.value = false
     }
 }

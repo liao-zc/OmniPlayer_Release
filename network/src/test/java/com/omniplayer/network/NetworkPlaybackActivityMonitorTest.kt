@@ -14,4 +14,18 @@ class NetworkPlaybackActivityMonitorTest {
         assertTrue(monitor.shouldHoldRoute(now = 15_000L))
         assertFalse(monitor.shouldHoldRoute(now = 22_000L))
     }
+
+    @Test
+    fun aHiddenPageCannotHoldOneParserRouteIndefinitely() {
+        val monitor = NetworkPlaybackActivityMonitor(maxRouteHoldMs = 20_000L)
+        monitor.updatePagePlayback(isPlaying = true, now = 1_000L)
+        monitor.updatePagePlayback(isPlaying = true, now = 19_000L)
+
+        assertTrue(monitor.shouldHoldRoute(now = 19_000L))
+        assertFalse(monitor.shouldHoldRoute(now = 22_000L))
+
+        monitor.reset()
+        monitor.updatePagePlayback(isPlaying = true, now = 23_000L)
+        assertTrue(monitor.shouldHoldRoute(now = 24_000L))
+    }
 }

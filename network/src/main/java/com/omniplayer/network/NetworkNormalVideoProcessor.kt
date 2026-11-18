@@ -40,7 +40,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackStarted = false
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
-    private var webPlaybackVisible = false
     private var customPlaybackView: View? = null
     private var customPlaybackCallback: WebChromeClient.CustomViewCallback? = null
     private var scriptResolutionFallbackActive = false
@@ -66,7 +65,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scriptResolutionFallback = Runnable {
         if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() ||
-            !scriptFirstProvider || scriptResolutionFallbackActive || webPlaybackVisible
+            !scriptFirstProvider || scriptResolutionFallbackActive
         ) return@Runnable
         scriptResolutionFallbackActive = true
         fallbackStarted = false
@@ -248,7 +247,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     root.addView(view, FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
                     ))
-                    revealWebPlayback()
+                    reportRenderedWebFrame()
                     webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                     webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
                 }
@@ -327,7 +326,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun startFallbackPages() {
-        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || webPlaybackVisible) return
+        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
         if (scriptFirstProvider && !scriptResolutionFallbackActive) {
             if (!scriptResolutionAttempted) {
                 lifecycleScope.launch { startScriptResolution() }
@@ -343,6 +342,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         activePageUrl = firstUrl
         showDiagnostic("官方页面未发现可公开播放的媒体，正在尝试已启用的辅助解析源")
         val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        playbackActivityMonitor.reset()
         webView.loadUrl(firstUrl, mapOf("Referer" to providerReferer))
     }
 
@@ -367,6 +367,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             requestedMediaCandidates.clear()
             activePageUrl = nextUrl
             showDiagnostic("当前解析页未提取到媒体，正在尝试下一个已启用的解析源")
+            playbackActivityMonitor.reset()
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
         }, delayMs)
     }
@@ -380,16 +381,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun isPlaybackActive(): Boolean {
-        return webPlaybackVisible || playbackActivityMonitor.shouldHoldRoute(
+        return playbackActivityMonitor.shouldHoldRoute(
             now = android.os.SystemClock.elapsedRealtime()
         )
     }
 
-    private fun revealWebPlayback() {
-        if (webPlaybackVisible || isFinishing || resolvedMediaUrl != null) return
-        webPlaybackVisible = true
-        fallbackHandler.removeCallbacksAndMessages(null)
-        showDiagnostic("网页视频已显示，继续尝试提取内置播放器地址")
+    private fun reportRenderedWebFrame() {
+        if (isFinishing || resolvedMediaUrl != null) return
+        showDiagnostic("检测到网页视频画面，继续提取内置播放器地址")
     }
 
     private fun showDiagnostic(message: String) {
@@ -458,7 +457,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (isFinishing) return
         accessRestrictionReason = ""
         extractionFinished = false
-        webPlaybackVisible = false
+        playbackActivityMonitor.reset()
         NetworkParserUiState.retryExtraction(extractionSessionId)
         scanHandler.post(scanRunnable)
         timeoutHandler.removeCallbacks(resolutionTimeout)
@@ -536,9 +535,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 )
                 if (!changed) return@runOnUiThread
                 if (isPlaying) {
-                    fallbackHandler.removeCallbacksAndMessages(null)
                     val message = "解析页正在播放，继续尝试提取公开媒体地址"
                     showDiagnostic(message)
+                    if (activePageUrl in fallbackPageUrls) {
+                        scheduleNextFallbackPage(activePageUrl, PLAYBACK_RECHECK_MS)
+                    }
                 } else if (activePageUrl in fallbackPageUrls) {
                     scheduleNextFallbackPage(activePageUrl)
                 }
@@ -549,7 +550,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fun onRenderedWebFrame(isLongForm: Boolean) {
             runOnUiThread {
                 if (isFinishing || resolvedMediaUrl != null || (usesSiteScriptFirst && !isLongForm)) return@runOnUiThread
-                revealWebPlayback()
+                reportRenderedWebFrame()
             }
         }
 
