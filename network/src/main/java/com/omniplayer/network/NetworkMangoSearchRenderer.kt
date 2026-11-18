@@ -72,7 +72,42 @@ internal class NetworkOfficialSearchRenderer(
             }
             poll = Runnable {
                 if (finished) return@Runnable
-                val js = """(function(){var cards=Array.from(document.querySelectorAll('.m-search-video,[class*=search-item],[class*=searchItem],[class*=video-item],[class*=videoItem]'));var rows=cards.map(function(card){var a=card.querySelector('.proright .m-serach-title a')||card.querySelector('.proleft a[href]')||card.querySelector('a[href]');if(!a)return null;var img=card.querySelector('img');var d=card.querySelector('[class*=desc],[class*=intro]');return {title:a.getAttribute('title')||a.innerText||a.querySelector('img')?.alt||'',url:a.href,poster:img?(img.currentSrc||img.src||img.getAttribute('data-src')||''):'',description:d?(d.innerText||''):''}}).filter(function(x){return x&&x.title.trim().length>1&&/^https:\/\//.test(x.url)});if(!rows.length){rows=Array.from(document.querySelectorAll('a[href*="/b/"],a[href*="/v/"],a[href*="/cx/"],a[href*="/l/"]')).map(function(a){var img=a.querySelector('img')||a.parentElement?.querySelector('img');return {title:a.getAttribute('title')||a.innerText||img?.alt||'',url:a.href,poster:img?(img.currentSrc||img.src||img.getAttribute('data-src')||''):'',description:a.parentElement?.innerText||''}}).filter(function(x){return x.title.trim().length>1&&/^https:\/\//.test(x.url)&&!/(login|download|search)/i.test(x.url)})}return JSON.stringify(rows)})()"""
+                val js = """
+                    (function() {
+                      var label = function(anchor) {
+                        var image = anchor.querySelector('img');
+                        return (anchor.getAttribute('title') || anchor.innerText || (image && image.alt) || '').trim();
+                      };
+                      var isVideoLink = function(anchor) {
+                        var title = label(anchor);
+                        return /^https:\/\//.test(anchor.href) && /mgtv\.com\/b\/\d+\/\d+/.test(anchor.href) &&
+                          title.length > 2 && !/^\d{1,2}:\d{2}$/.test(title);
+                      };
+                      var cards = Array.from(document.querySelectorAll(
+                        '.m-search-video,[class*=search-item],[class*=searchItem],[class*=video-item],[class*=videoItem]'));
+                      var rows = cards.map(function(card) {
+                        var preferred = card.querySelector('.proright .m-serach-title a') || card.querySelector('.proleft a[href]');
+                        var anchor = preferred && isVideoLink(preferred) ? preferred :
+                          Array.from(card.querySelectorAll('a[href]')).find(isVideoLink);
+                        if (!anchor) return null;
+                        var image = card.querySelector('img');
+                        var description = card.querySelector('[class*=desc],[class*=intro]');
+                        return {title: label(anchor), url: anchor.href,
+                          poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
+                          description: description ? (description.innerText || '') : ''};
+                      }).filter(function(row) { return row !== null; });
+                      if (!rows.length) {
+                        rows = Array.from(document.querySelectorAll('a[href*="/b/"]'))
+                          .filter(isVideoLink).map(function(anchor) {
+                            var image = anchor.querySelector('img') || anchor.parentElement?.querySelector('img');
+                            return {title: label(anchor), url: anchor.href,
+                              poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
+                              description: anchor.parentElement?.innerText || ''};
+                          });
+                      }
+                      return JSON.stringify(rows);
+                    })()
+                """.trimIndent()
                 webView.evaluateJavascript(js) { raw ->
                     val parsed = runCatching {
                         val encoded = JSONTokener(raw).nextValue() as? String ?: "[]"
