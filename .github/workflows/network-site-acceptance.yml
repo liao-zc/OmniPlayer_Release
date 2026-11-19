@@ -345,8 +345,23 @@ jobs:
                 $instrumentationProcess = Start-Process -FilePath $adb -ArgumentList $instrumentationArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
                 if (-not $instrumentationProcess.WaitForExit(420000)) {
                   Stop-Process -Id $instrumentationProcess.Id -Force -ErrorAction SilentlyContinue
-                  & $adb shell am force-stop com.OmniPlayer
-                  throw "Android instrumentation timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query)"
+                  $acceptanceResults.Add("Android acceptance group timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query)")
+                  $acceptanceFailed = $true
+                  $timeoutLog = Join-Path $env:RUNNER_TEMP "network-timeout-$($target.Site)-$($target.Query).log"
+                  $cleanupProcess = Start-Process -FilePath $adb -ArgumentList @('shell','am','force-stop','com.OmniPlayer') -PassThru -WindowStyle Hidden
+                  if (-not $cleanupProcess.WaitForExit(15000)) { Stop-Process -Id $cleanupProcess.Id -Force -ErrorAction SilentlyContinue }
+                  $logProcess = Start-Process -FilePath $adb -ArgumentList @('logcat','-d','-t','2000') -PassThru -WindowStyle Hidden -RedirectStandardOutput $timeoutLog
+                  if (-not $logProcess.WaitForExit(15000)) { Stop-Process -Id $logProcess.Id -Force -ErrorAction SilentlyContinue }
+                  if (Test-Path -LiteralPath $stdoutFile) {
+                    Get-Content -LiteralPath $stdoutFile | ForEach-Object { $acceptanceResults.Add($_) }
+                  }
+                  if (Test-Path -LiteralPath $timeoutLog) {
+                    Get-Content -LiteralPath $timeoutLog | Select-String -Pattern 'NetworkParityRows|NetworkEpisodeProbe|NetworkAccessRestriction|NetworkPlaybackEvidence|NetworkNativePlayer|NetworkWebPlayer|NetworkSearch' | Select-Object -Last 100 | ForEach-Object {
+                      $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      $acceptanceResults.Add($line)
+                    }
+                  }
+                  continue
                 }
                 $instrumentationOutput = @()
                 if (Test-Path -LiteralPath $stdoutFile) { $instrumentationOutput += Get-Content -LiteralPath $stdoutFile }
