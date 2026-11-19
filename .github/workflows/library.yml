@@ -292,7 +292,7 @@ jobs:
           TARGETS=()
           if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
           ./gradlew --no-daemon "${TARGETS[@]}"
-      - name: Run full Android CI on the local Windows runner
+      - name: Run affected feature CI on the local Windows runner
         id: build_local
         if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
@@ -303,7 +303,7 @@ jobs:
           OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
           OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
-        run: ./scripts/run_local_full_ci.ps1 -BuildApk
+        run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
         if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
         run: |

@@ -35,11 +35,25 @@ class NetworkSearchParityAcceptanceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         // Local CI forwards this port with `adb reverse` when the AVD has no external NAT route.
         InstrumentationRegistry.getArguments().getString("networkProxyPort")?.toIntOrNull()?.let { port ->
-            System.setProperty("http.proxyHost", "127.0.0.1")
-            System.setProperty("http.proxyPort", port.toString())
-            System.setProperty("https.proxyHost", "127.0.0.1")
-            System.setProperty("https.proxyPort", port.toString())
+            val proxyAddress = java.net.InetSocketAddress("127.0.0.1", port)
+            val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, proxyAddress)
+            val previousSelector = java.net.ProxySelector.getDefault()
+            val selector = object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI): List<java.net.Proxy> =
+                    if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+                        uri.host !in setOf("localhost", "127.0.0.1", "::1")
+                    ) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
+
+                override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) {
+                    previousSelector?.connectFailed(uri, address, error)
+                }
+            }
+            java.net.ProxySelector.setDefault(selector)
+            check(selector.select(java.net.URI("https://www.youku.com")).single() == proxy) {
+                "Live-site acceptance must send HTTPS traffic through the self-hosted runner proxy"
+            }
             System.setProperty("omni.search.testProxyPort", port.toString())
+            android.util.Log.i("NetworkSearchProxy", "HTTP and HTTPS requests route through the self-hosted runner proxy")
         }
         val context = instrumentation.targetContext
         var activity: NetworkHomeActivity? = null

@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -281,11 +283,17 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
                 val parserResult by NetworkParserUiState.result.collectAsState()
+                val terminalParserMessage = (parserResult as? ScriptExtractionResult.Empty)
+                    ?.takeIf { it.sessionId == parserSessionId }
+                    ?.reason
+                val visiblePlaybackMessage = when {
+                    resolutionTerminal -> terminalParserMessage ?: playbackGateMessage
+                    terminalParserMessage != null -> terminalParserMessage
+                    parserPending && parserResult == null -> parserStatus
+                    else -> playbackGateMessage
+                }
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
                 var episodeSwitching by remember { mutableStateOf(false) }
-                LaunchedEffect(parserStatus, parserPending, parserResult) {
-                    if (parserPending && !resolutionTerminal && parserResult == null) playbackGateMessage = parserStatus
-                }
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
                     val result = parserResult?.takeIf { it.sessionId == parserSessionId } ?: run {
@@ -496,7 +504,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     }
                                 )
                             }
-                            if (playbackGateMessage.isNotBlank()) {
+                            if (visiblePlaybackMessage.isNotBlank()) key(parserSessionId, resolutionTerminal, visiblePlaybackMessage) {
                                 Surface(
                                     modifier = Modifier.align(Alignment.Center).padding(18.dp),
                                     color = Color(0xE61B1B1B),
@@ -510,7 +518,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.height(10.dp))
                                         }
-                                        Text(playbackGateMessage, color = Color.White)
+                                        Text(
+                                            visiblePlaybackMessage,
+                                            color = Color.White,
+                                            modifier = Modifier.semantics {
+                                                contentDescription = visiblePlaybackMessage
+                                            }
+                                        )
                                         Spacer(Modifier.height(8.dp))
                                         if (parserPending && !resolutionTerminal) TextButton(onClick = {
                                             if (parserResult is ScriptExtractionResult.Video) {

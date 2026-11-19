@@ -1,6 +1,6 @@
 package com.omniplayer.network.model
 
-import android.net.Uri
+import java.net.URLEncoder
 
 data class NetworkVideo(
     val id: String,
@@ -25,7 +25,14 @@ data class NetworkSite(
     val enabled: Boolean = true
 ) {
     fun searchUrl(query: String): String = searchTemplate.replace(
-        "{query}", Uri.encode(query).replace("+", "%20")
+        "{query}",
+        URLEncoder.encode(query, Charsets.UTF_8.name())
+            .replace("+", "%20")
+            .replace("%21", "!")
+            .replace("%27", "'")
+            .replace("%28", "(")
+            .replace("%29", ")")
+            .replace("%7E", "~")
     )
 }
 

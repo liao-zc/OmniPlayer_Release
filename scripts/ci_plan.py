@@ -49,19 +49,27 @@ SHARED_CHECKS = ("scripts/architecture-smoke-check.py", "scripts/verify_shared_a
                  "scripts/verify_cache_replay_rotation.py", "scripts/verify_recent_requirements.py", "scripts/verify_update_flow.py",
                  "scripts/verify_update_fallback.py", "scripts/verify_user_data_retention.py")
 ANDROID_CLASSES = {
-    "magnet": ("SearchAdapterWebViewTest", "SearchEngineStoreTest", "ResourceFormatTest",
-               "CachePlaybackPolicyTest", "CacheCoverageTest", "TaskLanePolicyTest",
-               "TaskListSortPolicyTest", "PlaybackSelectionTest", "FullscreenPlaybackControlsTest",
-               "FullscreenPlaybackGestureTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest",
-               "MagnetSettingsEncodingTest", "CompletedStoredDataTest", "LegacyTaskAndDownloadPolicyTest",
-               "CloudAviPlaybackTest"),
-    "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "LiveVideoLayoutPolicyTest"),
+    "magnet": ("SearchAdapterWebViewTest", "SearchEngineStoreTest",
+               "CachePlaybackPolicyTest",
+               "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest",
+               "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest",
+               "MagnetSettingsEncodingTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest"),
+    "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest"),
     "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest"),
 }
 SHARED_ANDROID_CLASSES = (
     "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",
     "UpdateTransferPolicyTest", "UserDataRetentionTest",
 )
+MIGRATED_JVM_TEST_GROUPS = {
+    "CacheCoverageTest": "magnet",
+    "TaskLanePolicyTest": "magnet",
+    "PlaybackSelectionTest": "magnet",
+    "TaskListSortPolicyTest": "magnet",
+    "ResourceFormatTest": "magnet",
+    "CompletedStoredDataTest": "magnet",
+    "LiveVideoLayoutPolicyTest": "live",
+}
 
 # A source file selects only the Android tests that exercise that surface.
 # Unknown files inside a feature module conservatively select that feature's
@@ -71,6 +79,15 @@ SOURCE_ANDROID_TESTS = {
         "search/": ("SearchAdapterWebViewTest", "SearchEngineStoreTest", "UserMagnetAcceptanceTest"),
         "settings/": ("MagnetSettingsEncodingTest",),
         "player/": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "CachePlaybackPolicy.kt": (),
+        "CacheCoverage.kt": (),
+        "TaskLanePolicy.kt": (),
+        "PlaybackSelectionPolicy.kt": (),
+        "TaskListSortPolicy.kt": (),
+        "MagnetResourceFormat.kt": (),
+        "StoredDataPolicy.kt": (),
+        "TaskDownloadStatePolicy.kt": (),
+        "TaskFilePathPolicy.kt": (),
         "TrackPreferenceStore.kt": (
             "CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
         ),
@@ -80,24 +97,34 @@ SOURCE_ANDROID_TESTS = {
             "CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
             "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
         ),
-        "engine/": ("CacheCoverageTest", "CachePlaybackPolicyTest", "TaskLanePolicyTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest"),
-        "library/": ("TaskListSortPolicyTest", "CompletedStoredDataTest", "LifecycleAndTaskDeletionTest"),
+        "engine/": ("CachePlaybackPolicyTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest"),
+        "library/": ("LifecycleAndTaskDeletionTest",),
     },
     "live": {
         "settings/": ("IptvPlaylistParserTest",),
         "source/": ("IptvPlaylistParserTest",),
-        "channels/": ("IptvWatchHistoryTest", "LiveVideoLayoutPolicyTest"),
-        "player/": ("LiveVideoLayoutPolicyTest",),
+        "channels/": ("IptvWatchHistoryTest",),
+        "IptvM3uParser.kt": (),
+        "IptvPlaylistPolicy.kt": (),
+        "LiveVideoLayoutPolicy.kt": (),
     },
     "network": {
-        "NetworkSiteSearchAdapters.kt": ("NetworkSearchParityAcceptanceTest",),
+        # Parser, adapter, and routing rules use fixture-backed
+        # :network:testDebugUnitTest. Keep them off the app/emulator path.
+        "NetworkSiteSearchAdapters.kt": (),
+        "NetworkModels.kt": (),
+        "NetworkSites.kt": (),
+        "NetworkCatalog.kt": (),
+        "NetworkMediaCandidates.kt": (),
+        "NetworkEpisodeDisplay.kt": (),
+        "NetworkMediaResolver.kt": (),
+        "NetworkNormalVideoProcessor.kt": (),
+        "NetworkVipVideoProcessor.kt": (),
+        "NetworkParseSources.kt": (),
+        "NetworkPlaybackActivityMonitor.kt": (),
         "NetworkMangoSearchRenderer.kt": ("NetworkSearchParityAcceptanceTest",),
-        "NetworkSites.kt": ("NetworkSearchParityAcceptanceTest",),
         "NetworkHomeActivity.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
-        "NetworkMediaResolver.kt": ("NetworkBilibiliLiveAcceptanceTest",),
         "NetworkPlayerActivity.kt": ("NetworkPlaybackUiTest", "NetworkBilibiliLiveAcceptanceTest"),
-        "NetworkNormalVideoProcessor.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
-        "NetworkVipVideoProcessor.kt": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest"),
         "NetworkSettingsActivity.kt": ("NetworkPlaybackUiTest",),
         "network_player_view.xml": ("NetworkPlaybackUiTest",),
         "NetworkScriptConfig.kt": ("NetworkPlaybackUiTest",),
@@ -107,13 +134,18 @@ SOURCE_ANDROID_TESTS = {
 APP_ANDROID_TESTS = {
     "app/src/main/java/com/omniplayer/MainActivity.kt": {
         "magnet": ("UserMagnetAcceptanceTest",),
-        "live": ("LiveVideoLayoutPolicyTest",),
+        "live": (),
         "network": ("NetworkPlaybackUiTest",),
     },
     "app/src/main/java/com/omniplayer/settings/SettingsActivity.kt": {
         "magnet": ("MagnetSettingsEncodingTest",),
         "live": ("IptvPlaylistParserTest",),
         "network": ("NetworkPlaybackUiTest",),
+    },
+    # The search extraction itself is fixture-tested outside the app. Keep
+    # one WebView test because its JavaScript bridge and browser DOM are Android-only.
+    "app/src/main/assets/magnet-search.js": {
+        "magnet": ("SearchAdapterWebViewTest",),
     },
 }
 APP_SHARED_ANDROID_TESTS = {
@@ -247,7 +279,10 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
     if any(path.startswith("app/src/androidTest/") for path in paths):
         for path in paths:
             class_name = Path(path).stem
-            groups.extend(name for name, class_names in ANDROID_CLASSES.items() if class_name in class_names)
+            if class_name in MIGRATED_JVM_TEST_GROUPS:
+                groups.append(MIGRATED_JVM_TEST_GROUPS[class_name])
+            else:
+                groups.extend(name for name, class_names in ANDROID_CLASSES.items() if class_name in class_names)
     groups = list(dict.fromkeys(groups))
     if not groups:
         return [], False
@@ -271,6 +306,7 @@ def files_for(group: str) -> list[str]:
     candidates.update(filter(None, git("ls-files", f"{group}/src/test/").splitlines()))
     candidates.update(path for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew") if (ROOT / path).exists())
     candidates.update(class_test_path(name) for name in ANDROID_CLASSES[group])
+    candidates.update(class_test_path(name) for name, owner in MIGRATED_JVM_TEST_GROUPS.items() if owner == group)
     candidates.update(path for path, owner in RUNTIME_UI_SCRIPT_GROUPS.items() if owner == group)
     # The planner and shared runners define how every feature is exercised.
     # Their fingerprints invalidate feature passes if CI routing itself changes.
@@ -300,7 +336,9 @@ def select_android_tests(paths: list[str], groups: list[str], full: bool) -> lis
     test_root = "app/src/androidTest/java/com/omniplayer/"
     for path in paths:
         if path.startswith(test_root) and path.endswith(".kt"):
-            selected.add(Path(path).stem)
+            class_name = Path(path).stem
+            if class_name not in MIGRATED_JVM_TEST_GROUPS:
+                selected.add(class_name)
             continue
         if path in RUNTIME_UI_SCRIPT_TESTS:
             selected.update(RUNTIME_UI_SCRIPT_TESTS[path])
@@ -324,16 +362,16 @@ def select_android_tests(paths: list[str], groups: list[str], full: bool) -> lis
                 for marker, test_selectors in SOURCE_ANDROID_TESTS.get(group, {}).items()
                 if marker in relative
             ]
-            matched = set()
             if matches:
                 most_specific = max(length for length, _ in matches)
-                matched.update(
+                selected.update(
                     selector
                     for length, selectors in matches
                     if length == most_specific
                     for selector in selectors
                 )
-            selected.update(matched or ANDROID_CLASSES[group])
+            else:
+                selected.update(ANDROID_CLASSES[group])
         elif path in APP_ANDROID_TESTS:
             for class_names in APP_ANDROID_TESTS[path].values():
                 selected.update(class_names)
@@ -678,20 +716,76 @@ def self_test() -> int:
     if is_reusable({"fingerprint": "same", "result": "failed"}, "same"):
         print("FAIL failed test must never be reused")
         return 1
-    network_search = select_android_tests(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"], False)
-    if network_search != ["com.omniplayer.NetworkSearchParityAcceptanceTest"]:
-        print(f"FAIL network search selected unrelated Android tests: {network_search}")
-        return 1
-    for source in ("NetworkNormalVideoProcessor.kt", "NetworkVipVideoProcessor.kt"):
-        processor_tests = select_android_tests(
+    network_logic_sources = (
+        "NetworkSiteSearchAdapters.kt", "NetworkSites.kt", "NetworkCatalog.kt",
+        "NetworkModels.kt", "NetworkMediaCandidates.kt", "NetworkEpisodeDisplay.kt", "NetworkMediaResolver.kt",
+        "NetworkNormalVideoProcessor.kt", "NetworkVipVideoProcessor.kt", "NetworkParseSources.kt",
+        "NetworkPlaybackActivityMonitor.kt",
+    )
+    for source in network_logic_sources:
+        selected = select_android_tests(
             [f"network/src/main/java/com/omniplayer/network/{source}"], ["network"], False
         )
-        if set(processor_tests) != {
-            "com.omniplayer.NetworkPlaybackUiTest",
-            "com.omniplayer.NetworkSearchParityAcceptanceTest",
-        }:
-            print(f"FAIL {source} must retain web playback and site parity coverage: {processor_tests}")
+        if selected:
+            print(f"FAIL code-only network source {source} must use JVM module tests, not app instrumentation: {selected}")
             return 1
+    if select_android_tests(
+        ["network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"], ["network"], False
+    ) != ["com.omniplayer.NetworkBilibiliLiveAcceptanceTest", "com.omniplayer.NetworkPlaybackUiTest"]:
+        print("FAIL native player screen changes must retain targeted Activity/player coverage")
+        return 1
+    for source in (
+        "CacheCoverage.kt", "TaskLanePolicy.kt", "TaskListSortPolicy.kt",
+        "search/MagnetResourceFormat.kt", "engine/StoredDataPolicy.kt",
+        "engine/PlaybackSelectionPolicy.kt", "engine/TaskDownloadStatePolicy.kt",
+        "engine/TaskFilePathPolicy.kt", "player/CachePlaybackPolicy.kt",
+    ):
+        selected = select_android_tests(
+            [f"magnet/src/main/java/com/omniplayer/magnet/{source}"], ["magnet"], False
+        )
+        if selected:
+            print(f"FAIL pure magnet policy {source} must route to JVM module tests: {selected}")
+            return 1
+    torrent_task_tests = select_android_tests(
+        ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt"], ["magnet"], False
+    )
+    migrated_task_tests = {
+        "com.omniplayer.TaskLanePolicyTest", "com.omniplayer.PlaybackSelectionTest"
+    }
+    if set(torrent_task_tests) & migrated_task_tests:
+        print(f"FAIL TorrentTasks policy assertions must stay on JVM: {set(torrent_task_tests) & migrated_task_tests}")
+        return 1
+    if select_android_tests(
+        ["live/src/main/java/com/omniplayer/live/player/LiveVideoLayoutPolicy.kt"], ["live"], False
+    ):
+        print("FAIL pure Live layout math must use JVM module tests")
+        return 1
+    for source, group in (
+        ("IptvM3uParser.kt", "live"),
+        ("IptvPlaylistPolicy.kt", "live"),
+        ("NetworkModels.kt", "network"),
+    ):
+        selected = select_android_tests(
+            [f"{group}/src/main/java/com/omniplayer/{group}/{source}"], [group], False
+        )
+        if selected:
+            print(f"FAIL pure parser/model source {source} must use JVM module tests: {selected}")
+            return 1
+    for migrated_class in MIGRATED_JVM_TEST_GROUPS:
+        test_path = f"app/src/androidTest/java/com/omniplayer/{migrated_class}.kt"
+        if select_android_tests([test_path], [MIGRATED_JVM_TEST_GROUPS[migrated_class]], False):
+            print(f"FAIL migrated JVM test {migrated_class} must not run on Android")
+            return 1
+        if classify([test_path])[0] != [MIGRATED_JVM_TEST_GROUPS[migrated_class]]:
+            print(f"FAIL migrated test edits must select their owning JVM module: {migrated_class}")
+            return 1
+    asset_path = "app/src/main/assets/magnet-search.js"
+    if classify([asset_path])[0] != ["magnet"]:
+        print("FAIL magnet search asset must not invalidate unrelated app features")
+        return 1
+    if select_android_tests([asset_path], ["magnet"], False) != ["com.omniplayer.SearchAdapterWebViewTest"]:
+        print("FAIL magnet search JavaScript must run only its browser bridge smoke test")
+        return 1
     shared_player_tests = select_android_tests(
         ["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], ["magnet", "network"], False
     )
@@ -713,10 +807,13 @@ def self_test() -> int:
     all_registered_android_tests = set(SHARED_ANDROID_CLASSES).union(
         *(set(names) for names in ANDROID_CLASSES.values())
     )
-    if not set(select_android_tests([], ["magnet", "live", "network"], True)) >= {
-        f"com.omniplayer.{name}" for name in all_registered_android_tests
-    }:
+    full_android_tests = set(select_android_tests([], ["magnet", "live", "network"], True))
+    if not full_android_tests >= {f"com.omniplayer.{name}" for name in all_registered_android_tests}:
         print("FAIL full regression selection must include every registered Android test")
+        return 1
+    migrated_android_names = {f"com.omniplayer.{name}" for name in MIGRATED_JVM_TEST_GROUPS}
+    if full_android_tests & migrated_android_names:
+        print(f"FAIL migrated JVM cases must stay out of full Android regression: {full_android_tests & migrated_android_names}")
         return 1
     if select_android_tests(["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], ["network"], False):
         print("FAIL JVM unit-test edits must not start an Android emulator")

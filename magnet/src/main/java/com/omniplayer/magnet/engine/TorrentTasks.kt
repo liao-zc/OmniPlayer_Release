@@ -1,6 +1,11 @@
 package com.omniplayer.magnet
 
 import com.omniplayer.magnet.model.*
+import com.omniplayer.magnet.engine.StoredDataPolicy
+import com.omniplayer.magnet.engine.StoredFileRequirement
+import com.omniplayer.magnet.engine.PlaybackSelectionPolicy
+import com.omniplayer.magnet.engine.TaskDownloadStatePolicy
+import com.omniplayer.magnet.engine.TaskFilePathPolicy
 import com.omniplayer.core.*
 import android.content.Context
 import android.content.Intent
@@ -32,7 +37,15 @@ object TorrentTasks {
 
     fun wasExplicitlyDeleted(c: Context, taskId: String): Boolean = taskId in deletedTaskIds(c)
 
-    fun isDownloading(task: TorrentTask): Boolean = task.download && !task.paused && !task.complete && !task.cancelled && !task.clearing && !task.stopping && !task.queued
+    fun isDownloading(task: TorrentTask): Boolean = TaskDownloadStatePolicy.isDownloading(
+        download = task.download,
+        paused = task.paused,
+        complete = task.complete,
+        cancelled = task.cancelled,
+        clearing = task.clearing,
+        stopping = task.stopping,
+        queued = task.queued
+    )
 
     private fun clearDeletedMarker(taskId: String) {
         val ids = deletedTaskIds(context).toMutableSet()
@@ -694,7 +707,12 @@ object TorrentTasks {
         task.handle?.let { handle -> synchronized(task.nativeLock) { if (handle.isValid) handle.clearPieceDeadlines() } }
         // Decoder preparation or retry must not erase an explicit multi-file selection.
         // Temporary file switches set their own selection in switchStreamFile.
-        if (!task.download && !task.retainedCache && task.selected.isEmpty()) task.selected = setOf(index)
+        task.selected = PlaybackSelectionPolicy.selectedFilesAfterRequest(
+            index = index,
+            download = task.download,
+            retainedCache = task.retainedCache,
+            selectedFiles = task.selected
+        )
         task.streaming = true; task.playbackFailed = false; task.playingIndex = index; task.complete = allWantedFilesPresent(task); task.lastUsed = System.currentTimeMillis()
         if (!task.complete && !task.paused && !task.queued) resumeEngine(task)
         task.tailRefillPending = false
@@ -745,14 +763,19 @@ object TorrentTasks {
         persist()
         return true
     }
-    private fun allWantedFilesPresent(task: TorrentTask): Boolean {
-        val wanted = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }
-        return wanted.isNotEmpty() && wanted.all { file ->
-            file.done >= file.size && file.size > 0L && listOfNotNull(task.folder, task.destination)
-                .distinctBy { it.absolutePath }
-                .any { folder -> File(folder, file.path).let { it.isFile && it.length() >= file.size } }
-        }
-    }
+    private fun allWantedFilesPresent(task: TorrentTask): Boolean = StoredDataPolicy.hasCompleteData(
+        task.files.map { file ->
+            StoredFileRequirement(
+                path = file.path,
+                size = file.size,
+                downloaded = file.done,
+                selected = file.index in task.selected,
+                currentPlayback = task.streaming && file.index == task.playingIndex
+            )
+        },
+        listOfNotNull(task.folder, task.destination)
+    )
+
     /** True only when every selected file is present on disk at its complete declared size. */
     fun hasCompleteStoredData(task: TorrentTask): Boolean = allWantedFilesPresent(task)
 
@@ -893,9 +916,10 @@ object TorrentTasks {
                 withContext(Dispatchers.IO) {
                     closeEngine(task)
                     for (file in files) {
-                        val path = File(task.folder, file.path).canonicalFile
                         val root = task.folder.canonicalFile
-                        require(path.path.startsWith(root.path + File.separator))
+                        val path = requireNotNull(TaskFilePathPolicy.resolveChild(root, file.path)) {
+                            "任务文件路径超出任务目录：${file.path}"
+                        }
                         require(!path.exists() || path.delete()) { "删除失败：${file.path}" }
                         var parent = path.parentFile
                         while (parent != null && parent != root && parent.path.startsWith(root.path + File.separator)) {
@@ -943,7 +967,7 @@ object TorrentTasks {
                 if (delete) {
                     val folders = listOfNotNull(task.folder, task.destination).map { it.canonicalFile }.distinct()
                     for (folder in folders) {
-                        require(folder.name == task.id && folder.parentFile?.name in setOf("OmniPlayerTasks", "FreeMangnetPlayerTasks"))
+                        require(TaskFilePathPolicy.isOwnedTaskDirectory(folder, task.id))
                         require(!folder.exists() || folder.deleteRecursively()) { "任务文件删除失败：$folder" }
                     }
                     val metadata = File(context.filesDir, "${task.id}.torrent")

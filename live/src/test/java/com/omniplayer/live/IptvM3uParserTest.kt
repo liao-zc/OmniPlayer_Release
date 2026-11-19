@@ -1,0 +1,80 @@
+package com.omniplayer.live
+
+import com.omniplayer.live.model.IptvChannel
+import com.omniplayer.live.source.IptvM3uParser
+import com.omniplayer.live.source.IptvPlaylistPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IptvM3uParserTest {
+    @Test fun parsesExtinfMetadataAndKeepsHttpStreams() {
+        val playlist = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="CCTV1.cn" tvg-logo="https://cdn.example/cctv1.png" group-title="央视",CCTV-1 综合
+            https://cdn.example/live/cctv1/index.m3u8?token=abc
+            #EXTINF:-1 group-title="卫视",测试卫视
+            http://cdn.example/live/test-tv/index.m3u8
+        """.trimIndent()
+
+        val channels = IptvM3uParser.parse(playlist)
+
+        assertEquals(2, channels.size)
+        assertEquals("CCTV-1 综合", channels[0].name)
+        assertEquals("央视", channels[0].group)
+        assertEquals("https://cdn.example/cctv1.png", channels[0].logo)
+        assertEquals("https://cdn.example/live/cctv1/index.m3u8?token=abc", channels[0].url)
+        assertEquals("卫视", channels[1].group)
+        assertEquals("http://cdn.example/live/test-tv/index.m3u8", channels[1].url)
+    }
+
+    @Test fun resetsMetadataBetweenEntriesAndDeduplicatesStableChannelIds() {
+        val playlist = """
+            #EXTINF:-1 tvg-id="one" group-title="News",Channel One
+            https://cdn.example/one.m3u8
+            #EXTINF:-1 tvg-id="one",Channel One
+            https://cdn.example/one.m3u8
+            #EXTINF:-1,Channel Two
+            https://cdn.example/two.m3u8
+        """.trimIndent()
+
+        val channels = IptvM3uParser.parse(playlist)
+
+        assertEquals(2, channels.size)
+        assertEquals("News", channels.first().group)
+        assertEquals("其他", channels.last().group)
+        assertEquals("https://cdn.example/two.m3u8", channels.last().url)
+    }
+
+    @Test fun cachedPlaylistRequiresRefreshOnlyWhenNoValidHttpChannelExists() {
+        val valid = IptvChannel("频道", "https://example.test/live.m3u8", "其他", "", "valid")
+        val invalid = IptvChannel("坏频道", "file:///private/live.m3u8", "其他", "", "bad")
+        assertTrue(IptvPlaylistPolicy.needsInitialRefresh(emptyList()))
+        assertTrue(IptvPlaylistPolicy.needsInitialRefresh(listOf(invalid)))
+        assertTrue(IptvPlaylistPolicy.isValidChannel(valid))
+        assertEquals(false, IptvPlaylistPolicy.needsInitialRefresh(listOf(valid)))
+    }
+
+    @Test fun localPlaylistRepositoryReadsSelectedUtf8File() {
+        val file = java.io.File.createTempFile("selected-playlist", ".m3u")
+        try {
+            file.writeText("#EXTM3U\n#EXTINF:-1,本地频道\nhttps://example.test/live.m3u8\n", Charsets.UTF_8)
+            assertEquals(file.readText(Charsets.UTF_8), IptvPlaylistRepository.fetch(file.absolutePath))
+            assertEquals(file.readText(Charsets.UTF_8), IptvPlaylistRepository.fetch(file.toURI().toString()))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun rejectsOversizedPlaylistBeforeAllocatingUnboundedChannelList() {
+        val playlist = buildString {
+            repeat(50_001) { index ->
+                append("#EXTINF:-1,CH$index\nhttps://example.test/$index.m3u8\n")
+            }
+        }
+
+        val error = runCatching { IptvM3uParser.parse(playlist) }.exceptionOrNull()
+
+        assertTrue(error?.message?.contains("50000") == true)
+    }
+}

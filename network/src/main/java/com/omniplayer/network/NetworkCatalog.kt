@@ -36,12 +36,12 @@ object NetworkCatalog {
         }
 
         val path = uri.rawPath.orEmpty()
-        val youkuQuery = Regex("(?:^|/)search_video/q_(.+)$").find(path)?.groupValues?.getOrNull(1)
-        if (!youkuQuery.isNullOrBlank()) {
-            return@runCatching java.net.URLDecoder.decode(youkuQuery, Charsets.UTF_8.name())
+        val routeQuery = Regex("(?:^|/)q_(.+)$").find(path)?.groupValues?.getOrNull(1)
+        if (!routeQuery.isNullOrBlank()) {
+            return@runCatching java.net.URLDecoder.decode(routeQuery, Charsets.UTF_8.name())
         }
 
-        Regex("(?:q_|/)([^/?&]+)$").find(path)?.groupValues?.getOrNull(1)
+        Regex("(?:^|/)([^/?&]+)$").find(path)?.groupValues?.getOrNull(1)
             ?.replace('_', ' ')
             ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }
             .orEmpty()
