@@ -4,7 +4,6 @@ import com.omniplayer.network.model.*
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.jsoup.Jsoup
 import java.net.URI
 
 internal data class EpisodeMediaResolution(
@@ -47,7 +46,7 @@ object NetworkCatalog {
             .orEmpty()
     }.getOrDefault("")
 
-    private fun fetchDocument(pageUrl: String): org.jsoup.nodes.Document = Jsoup.connect(pageUrl)
+    private fun fetchDocument(pageUrl: String): org.jsoup.nodes.Document = NetworkHttp.connect(pageUrl)
         .userAgent(browserAgent).timeout(20_000).followRedirects(true)
         .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5")
         .header("Referer", runCatching { URI(pageUrl).let { "${it.scheme}://${it.host}/" } }.getOrDefault(pageUrl))
@@ -115,7 +114,7 @@ object NetworkCatalog {
         // detail page and explicit "more episodes" links can supply the remainder.
         val pages = if (!nativeProvider || provider.id == "tencent") fetchEpisodePages(provider, video) else emptyList()
         val pageDetail = pages.firstOrNull()
-        if (provider.id == "youku") android.util.Log.i("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
+        if (provider.id == "youku") NetworkDiagnostics.info("NetworkEpisodeHydration", "source=${video.url} id=${video.episodeCollectionId} api=${providerEpisodes.size} pages=${pages.sumOf { it.episodes.size }} preview=${video.episodes.size}")
         // A provider adapter's episode rows are tied to the selected provider
         // result/collection. Do not mix them with generic page links or search
         // previews, which can contain adjacent seasons and recommendations.
@@ -199,7 +198,7 @@ object NetworkCatalog {
     }
 
     private fun fetchEpisodePages(site: NetworkSite, video: NetworkVideo): List<NetworkDetail> {
-        return collectEpisodePages(site, video) { url -> runCatching { fetchDocument(url) }.onFailure { android.util.Log.w("NetworkEpisodePage", "${site.id} $url", it) }.getOrNull() }
+        return collectEpisodePages(site, video) { url -> runCatching { fetchDocument(url) }.onFailure { NetworkDiagnostics.warn("NetworkEpisodePage", "${site.id} $url", it) }.getOrNull() }
     }
 
     internal fun collectEpisodePages(

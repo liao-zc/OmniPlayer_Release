@@ -31,6 +31,42 @@ import androidx.test.runner.lifecycle.Stage
 class NetworkSearchParityAcceptanceTest {
     private val queries = listOf("\u5c11\u5e74\u5305\u9752\u5929", "\u6211\u662f\u6b4c\u624b", "\u4e2d\u56fd\u597d\u58f0\u97f3")
 
+    /**
+     * Player-only acceptance. The online JVM suite supplies one verified public episode;
+     * these runner arguments let the device test skip all provider search and detail crawling.
+     */
+    @Test
+    fun selectedOfficialEpisodeRendersAndAdvances() {
+        val arguments = InstrumentationRegistry.getArguments()
+        val siteId = requireNotNull(arguments.getString("networkSite")).takeIf(String::isNotBlank)
+            ?: error("networkSite is required")
+        val episodeUrl = requireNotNull(arguments.getString("episodeUrl")).takeIf(String::isNotBlank)
+            ?: error("episodeUrl is required")
+        val seriesTitle = requireNotNull(arguments.getString("seriesTitle")).takeIf(String::isNotBlank)
+            ?: error("seriesTitle is required")
+        val episodeTitle = requireNotNull(arguments.getString("episodeTitle")).takeIf(String::isNotBlank)
+            ?: error("episodeTitle is required")
+        val site = NetworkSites.defaults.firstOrNull { it.id == siteId }
+            ?: error("Unknown provider: $siteId")
+        assertTrue("Selected episode must belong to $siteId", NetworkCatalog.isOfficialSitePage(site, episodeUrl))
+
+        val episode = NetworkEpisode(episodeUrl, episodeTitle, episodeUrl)
+        val show = NetworkVideo(
+            id = arguments.getString("seriesUrl").orEmpty().ifBlank { episodeUrl },
+            title = seriesTitle,
+            url = arguments.getString("seriesUrl").orEmpty().ifBlank { episodeUrl },
+            poster = arguments.getString("posterUrl").orEmpty(),
+            siteId = siteId
+        )
+        assertBuiltInPlayback(
+            InstrumentationRegistry.getInstrumentation(),
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            site,
+            show,
+            episode
+        )
+    }
+
     @Test fun selectedProviderPublicEpisodeRendersAndAdvances() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         // Local CI forwards this port with `adb reverse` when the AVD has no external NAT route.

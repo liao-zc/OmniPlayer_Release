@@ -14,7 +14,11 @@
 | L3 Android 运行时 | Activity/Compose 布局、WebView 执行、SAF/权限、进程生命周期、Media3/LibVLC 解码与音画 | 定向 instrumentation/UI 测试 | 是 |
 | L4 外部站点验收 | 当前站点内容、公开剧集链接、真实媒体地址及真实首帧 | 独立、显式触发的在线验收 | 只在需要验证实际播放器时构建 |
 
-L4 搜索与剧集解析应拆成两段：用 HTTP/响应 fixture 对 5 个站点、3 个关键词验证搜索适配器、剧集身份、分页、VIP 标记和媒体地址提取；真实视频帧与播放进度只留给 L3/L4 播放验收。登录、VIP、DRM 内容始终作为受限结果处理。
+公网验收分成两条独立路径：`network/src/test/.../NetworkOnlineAcceptanceTest.kt` 通过 `:network:testDebugUnitTest` 在线检查 5 个站点×3 个关键词的搜索归属、剧集身份、官方集数链接、VIP 限制，以及直接公开媒体结果或官方解析器接续条件；显式开启时不构建 app APK，也不启动模拟器。`app/src/androidTest/.../NetworkSearchParityAcceptanceTest.kt#selectedOfficialEpisodeRendersAndAdvances` 只接收已确认的站点、剧集、集数和官方页面地址，验证内置播放器首帧与播放进度。它不重复搜索和详情爬取。登录、VIP、DRM 内容始终作为受限结果处理。
+
+设备测试参数：`networkSite`、`seriesTitle`、`episodeTitle`、`episodeUrl`；可选 `seriesUrl`、`posterUrl`。只有在线验收确认的公开非 VIP 集数才能作为播放器测试输入。
+
+在线 JVM 验收命令：`gradlew :network:testDebugUnitTest --tests com.omniplayer.network.NetworkOnlineAcceptanceTest -PnetworkOnlineAcceptance=true`。不带该属性时测试跳过公网请求。
 
 ## 功能与测试归属
 

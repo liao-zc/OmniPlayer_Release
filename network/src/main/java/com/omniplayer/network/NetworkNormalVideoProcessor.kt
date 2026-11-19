@@ -8,7 +8,6 @@ import android.content.Intent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
-import org.jsoup.Jsoup
 
 import android.annotation.SuppressLint
 import android.graphics.Color
@@ -71,8 +70,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var fallbackPageReadyFor: String? = null
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
-    private var customPlaybackView: View? = null
-    private var customPlaybackCallback: WebChromeClient.CustomViewCallback? = null
     private var scriptResolutionFallbackActive = false
     private var scriptResolutionInFlight = false
     private var scriptResolutionAttempted = false
@@ -134,7 +131,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val cookie = CookieManager.getInstance().getCookie(manifest).orEmpty()
         val clear = withContext(Dispatchers.IO) {
             runCatching {
-                val request = Jsoup.connect(manifest).userAgent(userAgent)
+                val request = NetworkHttp.connect(manifest).userAgent(userAgent)
                     .header("Referer", providerEpisodeUrl).ignoreContentType(true)
                     .maxBodySize(512_000).timeout(8_000)
                 if (cookie.isNotBlank()) request.header("Cookie", cookie)
@@ -151,8 +148,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || extractionFinished || !::webView.isInitialized) return
-            // The WebView only extracts media. Keep its audio silent behind the native player.
-            webView.evaluateJavascript("document.querySelectorAll('video,audio').forEach(media => { media.muted = true; })", null)
+            // The WebView only extracts media. Keep page media silent behind the native player.
+            webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
@@ -317,25 +314,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 }
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    if (view == null || customPlaybackView != null) {
-                        callback?.onCustomViewHidden()
-                        return
-                    }
-                    customPlaybackView = view
-                    customPlaybackCallback = callback
-                    (view.parent as? ViewGroup)?.removeView(view)
-                    root.addView(view, FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                    ))
-                    reportRenderedWebFrame()
+                    // Keep the provider WebView hidden; only extracted media belongs on the player surface.
+                    callback?.onCustomViewHidden()
+                    webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
                     webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                     webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
-                }
-
-                override fun onHideCustomView() {
-                    customPlaybackView?.let(root::removeView)
-                    customPlaybackView = null
-                    customPlaybackCallback = null
                 }
             }
         }
@@ -802,10 +785,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }.getOrDefault("unknown")
 
     override fun onDestroy() {
-        customPlaybackView?.let(root::removeView)
-        customPlaybackCallback?.onCustomViewHidden()
-        customPlaybackView = null
-        customPlaybackCallback = null
         runCatching { framePlaybackReporter?.remove() }
         framePlaybackReporter = null
         scanHandler.removeCallbacksAndMessages(null)
@@ -828,7 +807,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
         // Seven parser pages may each need loading and post-load probe time.
         private const val MAX_RESOLUTION_TIME_MS = 150_000L
-        private const val PARSER_PAGE_TIMEOUT_MS = 8_000L
+        private const val PARSER_PAGE_TIMEOUT_MS = 5_000L
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
         private const val PROVIDER_PAGE_LOAD_GRACE_MS = 8_000L
@@ -854,9 +833,41 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
+        private const val SILENCE_MEDIA_SCRIPT = """
+            (function(){
+              try {
+                function silence(root){
+                  var nodes=root.querySelectorAll('video,audio');
+                  for(var i=0;i<nodes.length;i++){
+                    var media=nodes[i];
+                    if(!media.muted) media.muted=true;
+                    if(media.volume!==0) media.volume=0;
+                  }
+                }
+                silence(document);
+                if(!window.__omniSilenceObserver){
+                  window.__omniSilenceObserver=true;
+                  new MutationObserver(function(){silence(document);}).observe(document,{childList:true,subtree:true});
+                  var silenceEvent=function(event){
+                    if(event.target instanceof HTMLMediaElement){event.target.muted=true;event.target.volume=0;}
+                  };
+                  document.addEventListener('play',silenceEvent,true);
+                  document.addEventListener('volumechange',silenceEvent,true);
+                  var prototype=window.HTMLMediaElement&&HTMLMediaElement.prototype;
+                  if(prototype&&!prototype.__omniMutedPlay){
+                    var originalPlay=prototype.play;
+                    prototype.play=function(){this.muted=true;this.volume=0;return originalPlay.apply(this,arguments);};
+                    prototype.__omniMutedPlay=true;
+                  }
+                }
+              } catch(e) {}
+            })();
+        """
+
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
+                document.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 var loginRequired=false;
                 var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
@@ -895,7 +906,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 document.querySelectorAll('video').forEach(function(v){
                   var rect=v.getBoundingClientRect(),style=getComputedStyle(v);
                   var area=rect.width*rect.height;
-                  if(!v.paused&&v.currentTime>0&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
+                  if(!v.paused&&!v.ended&&!v.muted&&(v.volume||0)>0&&v.currentTime>0&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
                   if(area>0&&style.display!=='none'&&style.visibility!=='hidden'&&!v.paused&&v.videoWidth>0&&v.videoHeight>0&&!v.__omniFrameObservationPending&&!v.__omniFrameObserved){
                     v.__omniFrameObservationPending=true;
                     if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
@@ -947,11 +958,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u6388\u6743\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u5a92\u4f53');
                     return;
                   }
+                  doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                   doc.querySelectorAll('video').forEach(function(v){
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
                     var playing=!v.paused&&v.currentTime>0;
-                    if(playing&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
+                    if(playing&&!v.muted&&(v.volume||0)>0&&v.readyState>=2&&v.videoWidth>0&&v.videoHeight>0) pageIsPlaying=true;
                     if(playing&&v.videoWidth>0&&v.videoHeight>0&&!v.__omniFrameObservationPending&&!v.__omniFrameObserved){
                       v.__omniFrameObservationPending=true;
                       if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(function(){
@@ -985,7 +997,35 @@ class NetworkWebPlayerActivity : ComponentActivity() {
          */
         private const val FRAME_PLAYBACK_REPORT_SCRIPT = """
             (function(){
-              try { if(window.__omniFramePlaybackReporter) return; window.__omniFramePlaybackReporter=true; } catch(e) { return; }
+              function silence(root){
+                try {
+                  var nodes=root.querySelectorAll('video,audio');
+                  for(var i=0;i<nodes.length;i++){
+                    if(!nodes[i].muted) nodes[i].muted=true;
+                    if(nodes[i].volume!==0) nodes[i].volume=0;
+                  }
+                } catch(e) {}
+              }
+              silence(document);
+              if(!window.__omniSilenceObserver){
+                window.__omniSilenceObserver=true;
+                try {
+                  new MutationObserver(function(){silence(document);}).observe(document,{childList:true,subtree:true});
+                  var silenceEvent=function(event){
+                    if(event.target instanceof HTMLMediaElement){event.target.muted=true;event.target.volume=0;}
+                  };
+                  document.addEventListener('play',silenceEvent,true);
+                  document.addEventListener('volumechange',silenceEvent,true);
+                  var prototype=window.HTMLMediaElement&&HTMLMediaElement.prototype;
+                  if(prototype&&!prototype.__omniMutedPlay){
+                    var originalPlay=prototype.play;
+                    prototype.play=function(){this.muted=true;this.volume=0;return originalPlay.apply(this,arguments);};
+                    prototype.__omniMutedPlay=true;
+                  }
+                } catch(e) {}
+              }
+              if(window.__omniFramePlaybackReporter) return;
+              window.__omniFramePlaybackReporter=true;
               var isSubFrame=false;
               try { isSubFrame = window.top !== window; } catch(e) { isSubFrame = true; }
               if(!isSubFrame) return;
@@ -1043,6 +1083,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var candidate=videos.find(function(v){return v.readyState>0;});
                 if(candidate){
+                  candidate.muted=true;
+                  candidate.volume=0;
                   // A configured source can be handed to Media3 before the WebView
                   // starts its own decoder. This avoids a duplicate web player and
                   // lets the native player surface auth/DRM restrictions directly.

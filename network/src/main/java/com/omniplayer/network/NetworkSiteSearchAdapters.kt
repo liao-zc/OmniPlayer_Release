@@ -48,18 +48,18 @@ internal object NetworkSiteSearchAdapters {
 
     fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = runCatching {
         providers[site.id.lowercase()]?.search?.invoke(query).orEmpty()
-    }.onFailure { android.util.Log.w("NetworkSearch", "${site.id} search failed", it) }.getOrDefault(emptyList())
+    }.onFailure { NetworkDiagnostics.warn("NetworkSearch", "${site.id} search failed", it) }.getOrDefault(emptyList())
 
     fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> =
         fetchEpisodeLookup(site, video).episodes
 
     fun fetchEpisodeLookup(site: NetworkSite, video: NetworkVideo): EpisodeLookup = runCatching {
         providers[site.id.lowercase()]?.episodes?.invoke(video) ?: EpisodeLookup()
-    }.onFailure { android.util.Log.w("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(EpisodeLookup())
+    }.onFailure { NetworkDiagnostics.warn("NetworkEpisodes", "${site.id} episode lookup failed", it) }.getOrDefault(EpisodeLookup())
 
     fun resolvePublicMedia(site: NetworkSite, episode: NetworkEpisode, document: org.jsoup.nodes.Document?): String {
         return runCatching { providers[site.id.lowercase()]?.publicMedia?.invoke(episode, document).orEmpty() }
-            .onFailure { android.util.Log.w("NetworkPublicMedia", "${site.id} public media lookup failed", it) }
+            .onFailure { NetworkDiagnostics.warn("NetworkPublicMedia", "${site.id} public media lookup failed", it) }
             .getOrDefault("")
     }
 
@@ -173,7 +173,7 @@ internal object NetworkSiteSearchAdapters {
     }
 
     private fun fetchYoukuEpisodePage(video: NetworkVideo, userAgent: String): EpisodeLookup {
-        val document = Jsoup.connect(video.url).userAgent(userAgent)
+        val document = NetworkHttp.connect(video.url).userAgent(userAgent)
             .header("Referer", "https://www.youku.com/").timeout(20_000).followRedirects(true).get()
         val accessRestriction = NetworkAccessMetadata.restriction(document)
         if (accessRestriction.isNotBlank()) return EpisodeLookup(accessRestriction = accessRestriction)
@@ -188,7 +188,7 @@ internal object NetworkSiteSearchAdapters {
                 .filter { isYoukuPage(it.pageUrl) }
         }.getOrDefault(emptyList())
         val parsed = mergeYoukuEpisodeLists(hydrationEpisodes, pageEpisodes, video.episodeCount)
-        android.util.Log.i(
+        NetworkDiagnostics.info(
             "NetworkEpisodeYoukuPage",
             "url=${document.location()} title=${video.title} declared=${video.episodeCount} hydration=${hydrationEpisodes.size} page=${pageEpisodes.size} merged=${parsed.size}"
         )
@@ -238,7 +238,7 @@ internal object NetworkSiteSearchAdapters {
             "${java.net.URLEncoder.encode(key, Charsets.UTF_8.name())}=${java.net.URLEncoder.encode(value, Charsets.UTF_8.name())}"
         }
         val response = runCatching {
-            Jsoup.connect("https://ups.youku.com/ups/get.json?$parameters")
+            NetworkHttp.connect("https://ups.youku.com/ups/get.json?$parameters")
                 .userAgent(youkuPageAgent).header("Referer", pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
         }.getOrNull() ?: return PublicMediaResolution()
@@ -283,7 +283,7 @@ internal object NetworkSiteSearchAdapters {
         val videoId = tencentVideoId(episode.pageUrl) ?: return PublicMediaResolution()
         if (!episode.pageUrl.startsWith("https://v.qq.com/")) return PublicMediaResolution()
         val response = runCatching {
-            Jsoup.connect("https://vv.video.qq.com/getinfo?vids=${enc(videoId)}&platform=101001&charge=0&otype=json&defn=shd")
+            NetworkHttp.connect("https://vv.video.qq.com/getinfo?vids=${enc(videoId)}&platform=101001&charge=0&otype=json&defn=shd")
                 .userAgent(agent).header("Referer", episode.pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
         }.getOrNull() ?: return PublicMediaResolution()
@@ -579,7 +579,7 @@ internal object NetworkSiteSearchAdapters {
             .put("page_context", JSONObject())
 
         val detailEpisodes = runCatching {
-            val response = Jsoup.connect(endpoint)
+            val response = NetworkHttp.connect(endpoint)
                 .method(org.jsoup.Connection.Method.POST)
                 .userAgent(agent)
                 .header("Referer", video.url)
@@ -591,9 +591,9 @@ internal object NetworkSiteSearchAdapters {
                 .execute()
                 .body()
             val payload = JSONObject(response)
-            android.util.Log.i("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length} shape=${tencentEpisodeShape(payload)}")
+            NetworkDiagnostics.info("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length} shape=${tencentEpisodeShape(payload)}")
             parseTencentDetailEpisodes(payload, collectionId)
-        }.onFailure { android.util.Log.w("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
+        }.onFailure { NetworkDiagnostics.warn("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
             .getOrDefault(emptyList())
 
         // The detail API is identity scoped to the selected cid. Keep search rows
@@ -601,7 +601,7 @@ internal object NetworkSiteSearchAdapters {
         val merged = (detailEpisodes + video.episodes)
             .distinctBy { it.pageUrl.substringBefore('?') }
             .sortedWith(compareBy<NetworkEpisode> { episodeNumber(it.title) ?: Int.MAX_VALUE }.thenBy { it.title })
-        android.util.Log.i(
+        NetworkDiagnostics.info(
             "NetworkEpisodeTencent",
             "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} merged=${merged.size} declared=${video.episodeCount}"
         )
@@ -699,7 +699,7 @@ internal object NetworkSiteSearchAdapters {
             cards?.optJSONObject(index)?.optJSONObject("commonData")?.optInt("isYouku", 0) == 1
         }
         val apiResults = selectProviderSearchResults("youku", parseYouku(searchPayload))
-        android.util.Log.i("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
+        NetworkDiagnostics.info("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         if (apiResults.isNotEmpty()) return apiResults
 
         // The official API can return federated-only cards for variety/music terms.
@@ -709,12 +709,12 @@ internal object NetworkSiteSearchAdapters {
             "https://www.youku.com/search_video/q_$encoded"
         ).mapNotNull { url ->
             runCatching {
-                val document = Jsoup.connect(url).userAgent(youkuPageAgent)
+                val document = NetworkHttp.connect(url).userAgent(youkuPageAgent)
                     .header("Referer", "https://www.youku.com/")
                     .header("Accept-Language", "zh-CN,zh;q=0.9")
                     .timeout(20_000).followRedirects(true).get()
                 parseYoukuSearchFallback(document, url)
-            }.onFailure { android.util.Log.w("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it) }
+            }.onFailure { NetworkDiagnostics.warn("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it) }
                 .getOrNull()?.takeIf(List<NetworkVideo>::isNotEmpty)
         }.firstOrNull().orEmpty()
         return selectProviderSearchResults("youku", apiResults + htmlResults)
@@ -801,7 +801,7 @@ internal object NetworkSiteSearchAdapters {
             .put("pagesize", 30).put("queryFrom", 0).put("query", query).put("isneedQc", true)
             .put("featureList", JSONArray().put("DEFAULT_FEFEATURE").put("PC_SHORT_VIDEOS_WATERFALL")
                 .put("PC_WANT_EPISODE_V2").put("PC_WANT_EPISODE").put("RECOMMEND_AI_QUERY"))
-        val connection = Jsoup.connect("https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vversion_platform=2")
+        val connection = NetworkHttp.connect("https://pbaccess.video.qq.com/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vversion_platform=2")
             .userAgent(agent).header("Referer", "https://v.qq.com/").header("Origin", "https://v.qq.com")
             .header("Content-Type", "application/json").ignoreContentType(true).timeout(20_000).method(org.jsoup.Connection.Method.POST)
             .requestBody(body.toString()).execute()
@@ -812,7 +812,7 @@ internal object NetworkSiteSearchAdapters {
         val url = "https://mobileso.bz.mgtv.com/pc/search/v1?q=${enc(query)}&pn=1&pc=10&uid=&corr=0"
         val searchPage = "https://so.mgtv.com/so?k=${enc(query)}"
         val apiResults = runCatching { parseMango(getJson(url, searchPage)) }
-            .onFailure { android.util.Log.w("NetworkSearchMango", "public search API unavailable; trying the official search page", it) }
+            .onFailure { NetworkDiagnostics.warn("NetworkSearchMango", "public search API unavailable; trying the official search page", it) }
             .getOrDefault(emptyList())
             .let { selectProviderSearchResults("mango", it) }
         if (apiResults.isNotEmpty()) return apiResults
@@ -822,7 +822,7 @@ internal object NetworkSiteSearchAdapters {
         // another provider or unrelated recommendation cards into the search.
         val site = NetworkSites.defaults.first { it.id == "mango" }
         return runCatching {
-            val document = Jsoup.connect(searchPage)
+            val document = NetworkHttp.connect(searchPage)
                 .userAgent(agent)
                 .header("Referer", "https://www.mgtv.com/")
                 .header("Accept-Language", "zh-CN,zh;q=0.9")
@@ -832,7 +832,7 @@ internal object NetworkSiteSearchAdapters {
             NetworkCatalog.parse(site, searchPage, document)
                 .let { selectProviderSearchResults("mango", it) }
                 .distinctBy { it.url }
-        }.onFailure { android.util.Log.w("NetworkSearchMango", "official HTML search fallback failed", it) }
+        }.onFailure { NetworkDiagnostics.warn("NetworkSearchMango", "official HTML search fallback failed", it) }
             .getOrDefault(emptyList())
     }
 
@@ -884,7 +884,7 @@ internal object NetworkSiteSearchAdapters {
                 "https://api.bilibili.com/pgc/view/web/season?media_id=${enc(seasonId)}"
             ).mapNotNull { url ->
                 runCatching { getJson(url, "https://www.bilibili.com/") }
-                    .onFailure { android.util.Log.w("NetworkEpisodeBilibiliSeason", "request failed: $url", it) }
+                    .onFailure { NetworkDiagnostics.warn("NetworkEpisodeBilibiliSeason", "request failed: $url", it) }
                     .getOrNull()
             }
                 .filter {
@@ -901,7 +901,7 @@ internal object NetworkSiteSearchAdapters {
                 }
             }
             seasonEpisodes = mergeBilibiliEpisodeLists(seasonPayloads.map { parseBilibiliEpisodes(it) })
-            android.util.Log.i(
+            NetworkDiagnostics.info(
                 "NetworkSearchBilibili",
                 "series title=${video.title} url=${video.url.substringBefore('?')} declared=${video.episodeCount} season=$seasonId seasonResponses=${seasonPayloads.size} seasonEpisodes=${seasonEpisodes.size}"
             )
@@ -909,7 +909,7 @@ internal object NetworkSiteSearchAdapters {
                 return expandBilibiliEpisodeRanges(seasonEpisodes, video.episodeCount, ::fetchBilibiliEpisodeRangeView)
             }
             if (seasonEpisodes.isEmpty()) {
-                android.util.Log.w("NetworkEpisodeBilibiliSeason", "season=$seasonId public API returned no usable payload")
+                NetworkDiagnostics.warn("NetworkEpisodeBilibiliSeason", "season=$seasonId public API returned no usable payload")
             }
         }
         val bvid = Regex("BV[0-9A-Za-z]+").find(video.url)?.value
@@ -929,7 +929,7 @@ internal object NetworkSiteSearchAdapters {
                 parsed.takeIf { it.isNotEmpty() }?.let { response to it }
             }
             .toList()
-        android.util.Log.i(
+        NetworkDiagnostics.info(
             "NetworkSearchBilibili",
             "ugc title=${video.title} url=${video.url.substringBefore('?')} declared=${video.episodeCount} bvid=${bvid.orEmpty()} aid=${aid.orEmpty()} responses=${payloads.map { it.second.size }}"
         )
@@ -1239,7 +1239,7 @@ internal object NetworkSiteSearchAdapters {
     }
 
     private fun getJson(url: String, referer: String = ""): JSONObject {
-        val connection = Jsoup.connect(url).userAgent(agent).header("Accept-Language", "zh-CN,zh;q=0.9")
+        val connection = NetworkHttp.connect(url).userAgent(agent).header("Accept-Language", "zh-CN,zh;q=0.9")
             .ignoreContentType(true).timeout(20_000)
         if (referer.isNotBlank()) connection.header("Referer", referer)
         return JSONObject(connection.execute().body())

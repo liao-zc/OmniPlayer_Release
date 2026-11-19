@@ -276,9 +276,14 @@ class NetworkPlayerActivity : ComponentActivity() {
                     if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
                     delay(VIDEO_FRAME_TIMEOUT_MS)
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
-                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
+                    val audioWithoutVideo = player.isPlaying && player.videoSize.width == 0
+                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} audioOnly=$audioWithoutVideo video=${player.videoSize.width}x${player.videoSize.height}")
                     player.pause()
-                    playbackGateMessage = "播放器一直未显示视频画面。请重试，或返回剧集列表选择其他线路。"
+                    playbackGateMessage = if (audioWithoutVideo) {
+                        "当前解析地址只有声音、没有视频画面，正在尝试下一解析线路。"
+                    } else {
+                        "播放器未能及时显示视频画面，正在尝试下一解析线路。"
+                    }
                     launchNextParser()
                 }
                 val parserStatus by NetworkParserUiState.message.collectAsState()
@@ -780,7 +785,7 @@ class NetworkPlayerActivity : ComponentActivity() {
 
         private fun mediaHost(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
 
-        private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
+        private const val VIDEO_FRAME_TIMEOUT_MS = 12_000L
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
         const val EXTRA_SERIES_TITLE = "network-media-series-title"

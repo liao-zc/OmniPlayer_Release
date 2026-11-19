@@ -44,15 +44,6 @@ internal class NetworkOfficialSearchRenderer(
                     override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
                 }
             }
-            System.getProperty("omni.search.testProxyPort")?.toIntOrNull()?.let { port ->
-                runCatching {
-                    ProxyController.getInstance().setProxyOverride(
-                        ProxyConfig.Builder().addProxyRule("127.0.0.1:$port").build(),
-                        java.util.concurrent.Executor { it.run() },
-                        Runnable {}
-                    )
-                }
-            }
             val layout = FrameLayout.LayoutParams(1, 1)
             container.addView(webView, layout)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -147,7 +138,26 @@ internal class NetworkOfficialSearchRenderer(
                     }
                 }
             }
-            webView.loadUrl(pageUrl)
+            val loadPage = {
+                if (!finished) webView.loadUrl(pageUrl)
+            }
+            val proxyPort = System.getProperty("omni.search.testProxyPort")?.toIntOrNull()
+                ?.takeIf { it in 1..65535 }
+            if (proxyPort == null) {
+                loadPage()
+            } else {
+                runCatching {
+                    ProxyController.getInstance().setProxyOverride(
+                        ProxyConfig.Builder().addProxyRule("127.0.0.1:$proxyPort").build(),
+                        java.util.concurrent.Executor { it.run() },
+                        Runnable { handler.post { loadPage() } }
+                    )
+                }.onFailure {
+                    handler.post { loadPage() }
+                }.onSuccess {
+                    android.util.Log.i("NetworkSearchProxy", "Official search WebView uses the acceptance proxy")
+                }
+            }
         }
     }
 

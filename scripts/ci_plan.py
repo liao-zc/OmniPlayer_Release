@@ -181,6 +181,7 @@ SCRIPT_ANDROID_TESTS = {
 WORKFLOW_GROUPS = {
     ".github/workflows/network-adapters.yml": ("network",),
     ".github/workflows/network-site-acceptance.yml": ("network",),
+    ".github/workflows/network-online-acceptance.yml": ("network",),
     ".github/workflows/real-search.yml": ("network",),
     ".github/workflows/pagination.yml": ("magnet",),
     ".github/workflows/single-magnet.yml": ("magnet",),

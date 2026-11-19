@@ -14,6 +14,7 @@ models = read("network/src/main/java/com/omniplayer/network/model/NetworkModels.
 search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 detail = read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
 catalog_tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
+search_matrix_test = read("network/src/test/java/com/omniplayer/network/NetworkSearchMatrixFixtureTest.kt")
 network_gradle = read("network/build.gradle.kts")
 network_home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
 network_settings = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
@@ -39,7 +40,7 @@ checks = {
     "portrait home cards expose Network Playback with compact scrollable layout": "NetworkHomeActivity::class.java" in home and 'Text("网络播放"' in home and "verticalScroll(rememberScrollState())" in home and "height(if (landscape) 90.dp else 94.dp)" in home,
     "global setting uses the requested 网播设置 label": 'SettingCategory("网播设置"' in global_settings and "NetworkSettingsActivity::class.java" in global_settings,
     "exactly five default video sites retain their requested addresses": all(row in sites for row in expected) and 'NetworkSite("1905"' not in sites and 'NetworkSite("ixigua"' not in sites,
-    "search history retains at most 50 recent terms and supports clearing": 'Uri.encode(query)' in models and '.take(50)' in sites and "clearHistory(context" in sites,
+    "search query URLs are encoded and history caps at 50 recent terms with clearing": "URLEncoder.encode(" in models and "everyBuiltInSiteEncodesQueryAndReturnsItsOwnOfficialFixtureResult" in search_matrix_test and '.take(50)' in sites and "clearHistory(context" in sites,
     "network home uses native extracted cards, search/history, and management tabs": all(token in network_home for token in ("NetworkSearchAcceptance.fetch", "Icons.Default.Search", "Icons.Default.History", "NetworkTab.Playlist", "NetworkTab.Tasks", "NetworkTab.History")),
     "switching sites refreshes the selected site's home without task polling navigating away": "LaunchedEffect(site.id) { if (query.isBlank()) loadPage(site.homepage) }" in network_home and "LaunchedEffect(tab) { while (true)" in network_home,
     "website entries show name and homepage only, and custom-site deletion is available": 'OmniManagedEntryCard(title = site.name, subtitle = site.homepage' in network_settings and 'Text(title,' in read('core/src/main/java/com/omniplayer/core/ui/OmniActions.kt') and 'Text(subtitle,' in read('core/src/main/java/com/omniplayer/core/ui/OmniActions.kt') and "搜索地址模板：" not in network_settings and "删除视频网站" in network_settings,

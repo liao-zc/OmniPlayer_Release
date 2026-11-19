@@ -16,6 +16,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+tasks.withType<Test>().configureEach {
+    if (providers.gradleProperty("networkOnlineAcceptance").orNull == "true") {
+        systemProperty("omni.network.onlineAcceptance", "true")
+    }
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
