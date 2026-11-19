@@ -247,7 +247,8 @@ jobs:
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
           $proxy = $null
           try {
-            & $adb wait-for-device
+            & $adb -t 60 wait-for-device
+            if ($LASTEXITCODE -ne 0) { throw 'ADB did not detect the acceptance emulator within 60 seconds.' }
             $deadline = (Get-Date).AddMinutes(10)
             do {
               Start-Sleep -Seconds 3
