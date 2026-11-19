@@ -989,11 +989,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         """
 
         /**
-         * Reports audible playback from inside every frame. Cross-origin player
-         * iframes are invisible to the main-document scanners, so without this
-         * the parser page looks idle while its iframe already outputs sound.
-         * Only unmuted, audible elements count: muted autoplay adverts must not
-         * pin the route forever.
+         * Reports rendered video from every frame. Cross-origin player iframes
+         * are invisible to the main-document scanner. Audio alone must not pin
+         * a parser route when the embedded player has no video frame.
          */
         private const val FRAME_PLAYBACK_REPORT_SCRIPT = SILENCE_MEDIA_SCRIPT + """
             (function(){
@@ -1005,10 +1003,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
               function report(){
                 var playing=false;
                 try {
-                  var nodes=document.querySelectorAll('video,audio');
+                  var nodes=document.querySelectorAll('video');
                   for(var i=0;i<nodes.length;i++){
-                    var media=nodes[i];
-                    if(!media.paused&&!media.ended&&!media.muted&&(media.volume||0)>0&&media.readyState>=2){playing=true;break;}
+                    var video=nodes[i];
+                    if(!video.paused&&!video.ended&&video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0){playing=true;break;}
                   }
                 } catch(e) { playing=false; }
                 try { if(window.OmniMediaResolver) window.OmniMediaResolver.onFramePlaybackState(frameId,playing); } catch(e) {}
@@ -1126,16 +1124,48 @@ internal object NetworkNormalVideoProcessor {
         }
     }
 
+    internal fun shouldRetryWithOfficialEpisodeReferer(
+        responseCode: Int?,
+        currentReferer: String,
+        officialEpisodeReferer: String,
+        alreadyRetried: Boolean
+    ): Boolean = !alreadyRetried && responseCode in 401..403 &&
+        officialEpisodeReferer.startsWith("https://", ignoreCase = true) &&
+        currentReferer != officialEpisodeReferer
+
     internal fun shouldRetryParserAfterAccessFailure(
         error: androidx.media3.common.PlaybackException,
-        fromFallbackPage: Boolean,
+        siteId: String,
+        mediaUrl: String,
         remainingPages: List<String>
     ): Boolean {
-        if (!fromFallbackPage || remainingPages.isEmpty()) return false
         val responseCode = generateSequence(error.cause) { it.cause }
             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()?.responseCode
-        return responseCode != null && responseCode in 401..403
+        return shouldRetryParserAfterHttpFailure(responseCode, siteId, mediaUrl, remainingPages)
+    }
+
+    internal fun shouldRetryParserAfterHttpFailure(
+        responseCode: Int?,
+        siteId: String,
+        mediaUrl: String,
+        remainingPages: List<String>
+    ): Boolean = responseCode != null && responseCode in 401..403 && remainingPages.isNotEmpty() &&
+        !isProviderOwnedMedia(siteId, mediaUrl)
+
+    internal fun isProviderOwnedMedia(siteId: String, mediaUrl: String): Boolean {
+        val host = runCatching { URI(mediaUrl).host.orEmpty().lowercase().removePrefix("www.") }
+            .getOrDefault("")
+        if (host.isBlank()) return false
+        val providerDomains = when (siteId) {
+            "youku" -> setOf("youku.com", "ykimg.com")
+            "iqiyi" -> setOf("iqiyi.com", "qiyi.com", "pps.tv")
+            "tencent" -> setOf("qq.com", "gtimg.com", "tencent.com")
+            "mango" -> setOf("mgtv.com", "hunantv.com")
+            "bilibili" -> setOf("bilibili.com", "bilivideo.com", "bilivideo.cn", "hdslb.com")
+            else -> emptySet()
+        }
+        return providerDomains.any { host == it || host.endsWith(".$it") }
     }
 
     private const val USER_AGENT =

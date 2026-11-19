@@ -803,18 +803,11 @@ object TorrentTasks {
             task.streamRangeStart = first
             task.streamRangeEnd = last
             task.sequentialStartupActive = true
-            // Finish the header piece first. Urgent deadlines on four 8 MiB
-            // pieces and the file tail scattered blocks before any piece was
-            // complete enough for the decoder to read.
+            // Keep the file prefix contiguous while startup is buffering.
+            // Exact parser index reads receive urgent deadlines in the data source.
             handle.setSequentialRange(first, last)
-            // 起播阶段先不启用顺序下载：MP4 的 moov、MKV 的 cues、AVI 的索引
-            // 位于文件尾部，顺序游标会把它们排在整个文件之后，播放器解析元
-            // 数据时会一直阻塞（表现为永远停在“等待首个可读分片”）。此时让
-            // 头部与尾部索引分片走优先级/期限通道，首帧渲染完成后再恢复顺序
-            // 下载，保证读前预取足够平滑。
+            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             val startup = task.renderedFrameAt == 0L && !task.tailRefillPending
-            if (startup) handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            else handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             if (!handle.havePiece(first)) {
                 handle.piecePriority(first, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(first, 0)

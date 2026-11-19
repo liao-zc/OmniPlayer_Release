@@ -87,6 +87,61 @@ class NetworkMediaResolverTest {
                 episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = false))
     }
 
+    @Test fun rejectedParserMediaRetriesOnceWithOfficialEpisodeReferer() {
+        assertTrue(NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 403,
+            currentReferer = "https://parser.example/play/123",
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = false
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 403,
+            currentReferer = "https://parser.example/play/123",
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = true
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 403,
+            currentReferer = episode.pageUrl,
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = false
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 404,
+            currentReferer = "https://parser.example/play/123",
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = false
+        ))
+    }
+
+    @Test fun parserHostAccessFailureAdvancesButProviderRestrictionStaysVisible() {
+        val remainingRoutes = listOf("https://parser.example/?url=episode")
+        assertTrue(NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
+            responseCode = 403,
+            siteId = "tencent",
+            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
+            remainingPages = remainingRoutes
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
+            responseCode = 403,
+            siteId = "tencent",
+            mediaUrl = "https://v.qq.com/video.m3u8",
+            remainingPages = remainingRoutes
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
+            responseCode = 403,
+            siteId = "tencent",
+            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
+            remainingPages = emptyList()
+        ))
+        assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
+            responseCode = 404,
+            siteId = "tencent",
+            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
+            remainingPages = remainingRoutes
+        ))
+    }
+
     @Test fun scriptExtractionWithoutPublicMediaReturnsAPlayerMessage() {
         val invalid = NetworkNormalVideoProcessor.finishScriptExtraction(
             ScriptExtractionResult.Video(1L, "blob:https://video.example/episode", episode.pageUrl,

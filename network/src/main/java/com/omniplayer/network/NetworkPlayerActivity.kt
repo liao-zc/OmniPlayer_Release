@@ -72,6 +72,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         private set
     private var trackedMediaUrl: String = ""
     private var parserRecoveryLaunched = false
+    private var parserProviderRefererRetryAttempted = false
     private var playbackGateMessage by mutableStateOf("")
     private var fullScreen = false
     private var floating by mutableStateOf(false)
@@ -159,19 +160,41 @@ class NetworkPlayerActivity : ComponentActivity() {
                     .firstOrNull()?.responseCode
                 val causeType = generateSequence(error.cause) { it.cause }
                     .firstOrNull()?.javaClass?.simpleName.orEmpty()
-                val fromParserFallback = intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false)
                 Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
+                val providerEpisodeUrl = intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty()
+                    .ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+                if (!local && NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+                        responseCode = responseCode,
+                        currentReferer = requestHeaders["Referer"].orEmpty(),
+                        officialEpisodeReferer = providerEpisodeUrl,
+                        alreadyRetried = parserProviderRefererRetryAttempted
+                    )) {
+                    parserProviderRefererRetryAttempted = true
+                    requestHeaders["Referer"] = providerEpisodeUrl
+                    runCatching { URL(providerEpisodeUrl).let { "${it.protocol}://${it.host}" } }
+                        .getOrNull()?.let { requestHeaders["Origin"] = it }
+                    httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    intent.putExtra(EXTRA_REFERER, providerEpisodeUrl)
+                    playbackGateMessage = "解析地址拒绝当前来源，正在使用官方剧集页重新请求"
+                    Log.i(TAG, "retrying rejected public media with official episode referer")
+                    player.stop()
+                    player.prepare()
+                    player.playWhenReady = true
+                    return
+                }
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
                         error,
-                        fromParserFallback,
+                        siteId,
+                        trackedMediaUrl,
                         intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty()
                     )) {
                     launchNextParser()
                     if (parserRecoveryLaunched) return
                 }
-                // Parser/CDN 4xx responses describe that route, not provider membership.
-                val restriction = if (fromParserFallback) "" else
+                // Only provider-owned media can establish a provider access restriction.
+                val restriction = if (NetworkNormalVideoProcessor.isProviderOwnedMedia(siteId, trackedMediaUrl)) {
                     NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
+                } else ""
                 if (restriction.isNotBlank()) {
                     playbackRestrictionReason = restriction
                     playbackGateMessage = restriction

@@ -385,8 +385,8 @@ class NetworkSearchParityAcceptanceTest {
                         val restrictionField = NetworkPlayerActivity::class.java.getDeclaredField("playbackRestrictionReason").apply { isAccessible = true }
                         val restriction = restrictionField.get(activity) as? String ?: ""
                         if (restriction.isNotBlank()) accessRestriction.compareAndSet("", restriction)
-                        val gateField = NetworkPlayerActivity::class.java.getDeclaredField("playbackGateMessage").apply { isAccessible = true }
-                        val gateMessage = gateField.get(activity) as? String ?: ""
+                        val gateField = NetworkPlayerActivity::class.java.getDeclaredField("playbackGateMessage\$delegate").apply { isAccessible = true }
+                        val gateMessage = (gateField.get(activity) as? androidx.compose.runtime.State<*>)?.value as? String ?: ""
                         if (gateMessage.contains("未发现可公开播放的媒体")) {
                             terminalResolutionFailure.compareAndSet("", gateMessage)
                         }

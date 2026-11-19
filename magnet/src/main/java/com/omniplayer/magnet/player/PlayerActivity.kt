@@ -236,19 +236,9 @@ class PlayerActivity : ComponentActivity() {
                                         current.streamRangeStart >= 0 && handle.havePiece(current.streamRangeStart)
                                     } == true
                                 }
-                                val waitForAviFirstPiece = isAvi && !CachePlaybackPolicy.canStartAviStream(
-                                    metadataAvailable = current.files.isNotEmpty(),
-                                    firstPieceVerified = firstStreamPieceVerified,
-                                    completeLocalCopyExists = completeLocalFile?.index == requestedVideo?.index
-                                )
                                 if (attached && requested && requestedVideo != null && !current.streaming && completeLocalFile == null) {
-                                    // Start streaming AVI as soon as its first startup piece is verified.
+                                    // Start the stream when metadata is ready; the data source waits for verified pieces.
                                     TorrentTasks.playFile(current, requestedVideo.index)
-                                }
-                                if (waitForAviFirstPiece && player == null) {
-                                    playerMessage = waitingPlaybackMessage(current, requestedVideo, renderedFrame = false)
-                                } else if (playerMessage.startsWith("正在等待首个可读分片")) {
-                                    playerMessage = ""
                                 }
                                 // 移动中的任务无法从稳定的本地路径读取，这里给出明确
                                 // 原因，避免界面一直停在“等待首个可读分片”。
@@ -293,7 +283,7 @@ class PlayerActivity : ComponentActivity() {
                                         retryAfter = System.currentTimeMillis() + 3000
                                     }
                                 }
-                                if (attached && requested && player == null && !waitForAviFirstPiece && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
+                                if (attached && requested && player == null && (completeLocalFile != null || torrentReadyForStream) && current.files.isNotEmpty() && System.currentTimeMillis() > retryAfter) {
                                     val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
                                         ?: current.files.filter { it.video && it.index !in current.deletedFiles }.sortedWith(compareByDescending<TaskFile> { it.index in current.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()
                                     if (file != null) {
@@ -347,7 +337,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("playbackMilliseconds", if (current.playbackAt > 0) current.playbackAt - current.startedAt else -1).put("rebufferCount", current.rebufferCount)
                                         .put("peerEvents", JSONArray(current.engine?.recentPeerEvents() ?: emptyList<String>())).put("selectionEvents", JSONArray(current.recentSelectionChanges())).put("activityInstance", System.identityHashCode(this@PlayerActivity)).put("diskBackend", "POSIX").put("peerDetails", peerRows).put("files", rows).put("localPlaybackPath", localPath?.absolutePath.orEmpty()).put("localPlaybackCandidates", localCandidates).put("decoder", if (player is VlcTorrentPlayer) "LibVLC" else "Media3").put("playing", player?.isPlaying == true).put("position", player?.currentPosition ?: 0)
                                         .put("renderedFrameAt", current.renderedFrameAt).put("playRequested", requested).put("playWhenReady", player?.playWhenReady == true).put("duration", player?.duration?.takeIf { it > 0L } ?: currentVideo?.let { MediaFacts.read(this@PlayerActivity, StoredVideos.fileSource(current, it)).first } ?: 0L).put("buffered", player?.bufferedPosition ?: 0).put("playerError", playerMessage).put("retainedCache", current.retainedCache).put("speed", speed).put("status", current.status).put("folder", current.folder.absolutePath).put("paused", current.paused)
-                                        .put("aviWaitForFirstPiece", waitForAviFirstPiece).put("aviFirstPieceVerified", firstStreamPieceVerified)
+                                        .put("aviFirstPieceVerified", firstStreamPieceVerified)
                                         .put("payloadRate", current.payloadRate).put("payloadBytes", current.payloadBytes)
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
@@ -366,21 +356,6 @@ class PlayerActivity : ComponentActivity() {
                 if (fullscreen || floating) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
                         VideoSurface(Modifier.fillMaxSize(), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
-                        if ((player == null || current?.renderedFrameAt == 0L) && !floating) Column(Modifier.align(Alignment.Center).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (requested) CircularProgressIndicator(color = Color.White)
-                            else TextButton(onClick = { requestPlayback(true) }) { Text("重试播放", color = Color.White) }
-                            Text(current?.unplayableReason.orEmpty().ifBlank {
-                                playerMessage.ifBlank { waitingPlaybackMessage(current, activeFile, current?.renderedFrameAt?.let { it > 0L } == true) }
-                            }, color = if (current?.unplayableReason.orEmpty().isNotBlank()) Color(0xFFFF8A80) else Color.White)
-                            activeFile?.let { file ->
-                                val knownFacts = mediaFactsFor(StoredVideos.fileSource(current!!, file), current, file)
-                                val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
-                                val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
-                                val fraction = (file.done.toDouble() * 100.0 / file.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
-                                Text(file.path.substringAfterLast('/'), color = Color.White, maxLines = 1)
-                                Text("${if (duration > 0) historyTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"} · ${bytes(file.size)} · ${"%.1f".format(fraction)}% · 下载 ${bytes(current?.payloadRate?.toLong() ?: 0L)}/秒", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
                     }
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -398,28 +373,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)
-                        if (player != null) {
-                            VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
-                        } else {
-                            Box(
-                                Modifier.fillMaxWidth().height(playbackSurfaceHeight).background(Color.Black),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (requested && !current.cancelled) CircularProgressIndicator(color = Color.White)
-                                    Text(
-                                        if (current.cancelled) "任务已取消"
-                                        else if (requested) waitingPlaybackMessage(current, activeFile, current.renderedFrameAt > 0L)
-                                        else "选择视频后播放或下载",
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
+                        VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
                                 when {
@@ -648,6 +602,7 @@ class PlayerActivity : ComponentActivity() {
         hasAudioTrackWithoutDecoder: Boolean
     ) {
         task.playbackFailed = false
+        playerMessage = ""
         val isMatroska = MediaFormats.extension(file.path) == "mkv"
         // Keep MKV on LibVLC before and after download completion. Switching a
         // completed file to Media3 can silently drop an audio track that LibVLC
@@ -996,7 +951,37 @@ class PlayerActivity : ComponentActivity() {
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
                         useController = false
                     }
-                }, modifier = Modifier.fillMaxSize())
+                }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
+                if (!floating) {
+                    Box(Modifier.align(Alignment.Center).padding(20.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (requested && currentTask?.cancelled != true) CircularProgressIndicator(color = Color.White)
+                            else TextButton(onClick = { requestPlayback(true) }) { Text("播放", color = Color.White) }
+                            Text(
+                                playerMessage.ifBlank {
+                                    waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Color(0xB8000000)).padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        if (resourceInfo.isNotBlank()) {
+                            Text(resourceInfo, color = Color.White, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
+                            view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
+                        }, modifier = Modifier.fillMaxWidth().height(12.dp))
+                    }
+                }
             } else {
                 PlayerGestureLayer(
                     player = active,

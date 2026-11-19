@@ -11,21 +11,20 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-/** Read only verified torrent pieces, including after seeking into an uncached region. */
+/** Read fully written blocks; v2 data also needs a verified Merkle proof. */
 class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any, private val pieceSignal: java.lang.Object, private val startupRangeEnd: () -> Int? = { null }, private val startupRangeStart: () -> Int? = { null }) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
     private var position = 0L
     private var remaining = 0L
     private var torrentOffset = 0L
-    private var fileName = ""
     private var opened = false
     @Volatile private var closed = false
     private var pieceLength = 0L
     private var lastPrefetched = -1
     private var lastPriorityRefreshAt = 0L
     private var pieceWaitStartedAt = 0L
-    private val flushed = mutableSetOf<Int>()
+    private var waitingBlockKey = -1L
     @Volatile private var debugFileOffset = -1L
     @Volatile private var debugPiece = -1
     @Volatile private var debugPieceAvailable = false
@@ -33,7 +32,11 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
     @Volatile private var debugFlushGeneration = -1L
 
     private companion object {
-        const val PIECE_PRIORITY_REFRESH_MS = 5_000L
+        const val SAFE_BLOCK_SIZE = 16 * 1024
+        // libtorrent piece deadlines are short-lived scheduling hints. Refresh
+        // while the demuxer is blocked so a slow peer cannot leave its requested
+        // index piece behind the sequential range for several seconds.
+        const val PIECE_PRIORITY_REFRESH_MS = 1_000L
         const val PIECE_WAIT_TIMEOUT_MS = 10 * 60_000L
     }
 
@@ -59,7 +62,6 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         position = dataSpec.position
         remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
         uri = dataSpec.uri
-        fileName = local.name
         // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
         if (position < size) {
             val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
@@ -95,9 +97,18 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         val piece = (absolute / pieceLength).toInt()
         val pieceOffset = (absolute % pieceLength).toInt()
         debugPiece = piece
-        val count = minOf(length.toLong(), remaining, pieceLength - pieceOffset).toInt()
-        if (piece != lastPrefetched) pieceWaitStartedAt = System.currentTimeMillis()
-        while (piece !in flushed) {
+        val blockOffset = pieceOffset % SAFE_BLOCK_SIZE
+        val block = pieceOffset / SAFE_BLOCK_SIZE
+        val count = minOf(
+            length.toLong(), remaining, pieceLength - pieceOffset,
+            (SAFE_BLOCK_SIZE - blockOffset).toLong()
+        ).toInt()
+        val blockKey = (piece.toLong() shl 32) or block.toLong()
+        if (waitingBlockKey != blockKey) {
+            waitingBlockKey = blockKey
+            pieceWaitStartedAt = System.currentTimeMillis()
+        }
+        while (true) {
             if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
             if (System.currentTimeMillis() - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
                 throw IOException("等待已校验分片超时（分片 $piece），可跳转到时间轴标记的缓存区间或重试")
@@ -111,17 +122,10 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
                         handle.piecePriority(lastPrefetched, Priority.DEFAULT)
                     }
-                    val startupStart = startupRangeStart()
-                    // AVI demuxers probe their tail index before decoding frame 1.
-                    // Keep those speculative reads from overriding sequential startup.
-                    if (CachePlaybackPolicy.prioritizeReadPiece(fileName, startupStart, startupStart == null, piece)) {
-                        handle.piecePriority(piece, Priority.TOP_PRIORITY)
-                        handle.setPieceDeadline(piece, 0)
-                    } else if (CachePlaybackPolicy.isStartupTailRead(fileName, startupStart, startupRangeEnd(), piece)) {
-                        // Preserve immediate head priority while fetching AVI's end index
-                        // in parallel with the sequential startup data.
-                        handle.setPieceDeadline(piece, 10_000)
-                    }
+                    // Prioritize the exact piece requested by the demuxer, including
+                    // tail indexes. Keep sequential mode enabled for all other pieces.
+                    handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                    handle.setPieceDeadline(piece, 0)
                     debugDeadlinePiece = piece
                     // AVI/OpenDML parsers seek across the file while opening.
                     // Speculative deadlines for many large BT pieces expire
@@ -132,18 +136,16 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     lastPrefetched = piece
                     lastPriorityRefreshAt = now
                 }
-                debugPieceAvailable = handle.havePiece(piece)
+                debugPieceAvailable = handle.isBlockReadSafe(piece, block)
                 debugFlushGeneration = flushGeneration()
-                // libtorrent 2.x removed the 1.x disk cache. havePiece() is only
-                // true after the verified piece has been written, so the bytes are
-                // already readable; waiting for CACHE_FLUSHED only adds latency.
-                if (debugPieceAvailable) flushed.add(piece)
             }
-            if (piece in flushed) break
+            if (debugPieceAvailable) break
             try {
                 synchronized(pieceSignal) {
                     if (closed) throw IOException("read cancelled")
-                    val available = synchronized(nativeLock) { handleProvider()?.takeIf { it.isValid }?.havePiece(piece) == true }
+                    val available = synchronized(nativeLock) {
+                        handleProvider()?.takeIf { it.isValid }?.isBlockReadSafe(piece, block) == true
+                    }
                     if (!available) pieceSignal.wait(250)
                 }
             } catch (interrupted: InterruptedException) {
@@ -169,9 +171,10 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         try { file?.close() } finally {
             file = null
             uri = null
-            flushed.clear(); lastPrefetched = -1
-            lastPriorityRefreshAt = 0L; pieceWaitStartedAt = 0L
+            lastPrefetched = -1
+            lastPriorityRefreshAt = 0L; pieceWaitStartedAt = 0L; waitingBlockKey = -1L
             if (opened) { opened = false; transferEnded() }
         }
     }
+
 }
