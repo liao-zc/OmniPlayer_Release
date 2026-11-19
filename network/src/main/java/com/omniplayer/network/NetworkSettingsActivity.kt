@@ -124,6 +124,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                                         runCatching { NetworkScriptConfig.saveRemote(this@NetworkSettingsActivity, scriptUrl) }
                                             .onSuccess {
                                                 NetworkScriptLoader.invalidate()
+                                                NetworkScriptLoader.preload(applicationContext)
                                                 scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                                                 message = "已保存并使用网络脚本"
                                             }
@@ -140,6 +141,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                                         onClick = {
                                             NetworkScriptConfig.useDefault(this@NetworkSettingsActivity)
                                             NetworkScriptLoader.invalidate()
+                                            NetworkScriptLoader.preload(applicationContext)
                                             scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                                             scriptUrl = scriptConfig.remoteUrl
                                             message = "已恢复默认脚本地址"
@@ -250,6 +252,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                             NetworkScriptConfig.saveLocal(this@NetworkSettingsActivity, file)
                         }.onSuccess {
                             NetworkScriptLoader.invalidate()
+                            NetworkScriptLoader.preload(applicationContext)
                             scriptConfig = NetworkScriptConfig.load(this@NetworkSettingsActivity)
                             showScriptFileChooser = false
                             message = "已导入并使用本地脚本文件"

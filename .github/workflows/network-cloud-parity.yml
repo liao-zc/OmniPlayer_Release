@@ -20,7 +20,7 @@ jobs:
   playback:
     if: ${{ inputs.site != 'magnet' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +54,7 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            set -e
+            set -euo pipefail
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             failures=0
@@ -62,9 +62,18 @@ jobs:
               if [ -n "$NETWORK_SITE" ] && [ "$site" != "$NETWORK_SITE" ]; then continue; fi
               for query in boy-detective singer voice; do
                 if [ -n "$NETWORK_QUERY" ] && [ "$query" != "$NETWORK_QUERY" ]; then continue; fi
-                adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"
-                if grep -q 'INSTRUMENTATION_CODE: -1' "network-$site-$query.log"; then
-                  echo "PASS $site $query"
+                adb logcat -c
+                if adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"; then
+                  instrumentation_passed=true
+                else
+                  instrumentation_passed=false
+                fi
+                evidence="network-$site-$query-evidence.log"
+                adb logcat -d -s NetworkPlaybackEvidence:I '*:S' > "$evidence"
+                cat "$evidence" | tee -a "network-$site-$query.log"
+                if [ "$instrumentation_passed" = true ] && grep -q 'INSTRUMENTATION_CODE: -1' "network-$site-$query.log" && grep -q 'OK (1 test)' "network-$site-$query.log" && grep -Eq 'frame=true.*ttffMs=[0-9]+' "$evidence"; then
+                  grep -E 'frame=true.*ttffMs=[0-9]+' "$evidence"
+                  echo "PASS $site $query with first-frame evidence"
                 else
                   echo "FAIL $site $query"
                   failures=$((failures + 1))

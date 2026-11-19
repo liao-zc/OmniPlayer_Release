@@ -63,6 +63,7 @@ private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkScriptLoader.preload(applicationContext)
         NetworkDownloads.resumePending(this)
         window.statusBarColor = android.graphics.Color.WHITE
         window.navigationBarColor = android.graphics.Color.WHITE

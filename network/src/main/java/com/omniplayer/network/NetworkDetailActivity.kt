@@ -64,6 +64,7 @@ class NetworkDetailActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkScriptLoader.preload(applicationContext)
         val video = NetworkVideo(
             id = intent.getStringExtra(EXTRA_VIDEO_ID).orEmpty(),
             title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
