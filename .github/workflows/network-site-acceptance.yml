@@ -208,9 +208,14 @@ jobs:
             $priorJobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUnitRunId/jobs" | ConvertFrom-Json
             $priorUnitStep = $priorJobs.jobs | ForEach-Object { $_.steps } | Where-Object { $_.name -eq 'Compile app and run module unit tests' -and $_.conclusion -eq 'success' } | Select-Object -First 1
             if ($priorRun.conclusion -in @('success','failure') -and $priorUnitStep) {
-              $moduleTestPaths = @('app/src/main','app/src/test','core/src/main','core/src/test','magnet/src/main','magnet/src/test','live/src/main','live/src/test','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml')
+              $moduleTestRoots = @('app/src/main','app/src/test','core/src/main','core/src/test','magnet/src/main','magnet/src/test','live/src/main','live/src/test','network/src/main','network/src/test')
+              $moduleTestFiles = @('app/build.gradle.kts','core/build.gradle.kts','magnet/build.gradle.kts','live/build.gradle.kts','network/build.gradle.kts','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml')
               $priorChangedPaths = @(Get-GitHubChangedPaths $priorRun.head_sha $env:GITHUB_SHA)
-              $moduleSourceChanges = @($priorChangedPaths | Where-Object { $_ -in $moduleTestPaths })
+              $moduleSourceChanges = @($priorChangedPaths | Where-Object {
+                $changedPath = $_
+                ($moduleTestFiles -contains $changedPath) -or
+                    @($moduleTestRoots | Where-Object { $changedPath.StartsWith("$_/", [System.StringComparison]::Ordinal) }).Count -gt 0
+              })
               $moduleTestsReusable = $moduleSourceChanges.Count -eq 0
             }
           }
@@ -225,9 +230,9 @@ jobs:
           $buildExitCode = 0
           if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
             if ((Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
-              Write-Output 'Reusing the verified app APKs and unchanged app/core/magnet/live module tests.'
+              Write-Output 'Reusing the verified app APKs and unchanged app/core/magnet/live/network module tests.'
             } else {
-              Write-Output 'Reusing unchanged module test results; rebuilding missing app APKs.'
+              Write-Output 'Reusing unchanged app/core/magnet/live/network module test results; rebuilding missing app APKs.'
               & gradle --no-daemon assembleDebug assembleDebugAndroidTest
               $buildExitCode = $LASTEXITCODE
             }
