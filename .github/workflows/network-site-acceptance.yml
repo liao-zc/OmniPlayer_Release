@@ -243,7 +243,7 @@ jobs:
           $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
           $avd = $env:ACCEPTANCE_AVD
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
-          $arguments = "-avd $avd -read-only -memory 2048 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $arguments = "-avd $avd -read-only -memory 3072 -cores 6 -no-window -gpu auto -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $emulatorOutput = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.out.txt"
           $emulatorError = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.err.txt"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $emulatorOutput -RedirectStandardError $emulatorError
