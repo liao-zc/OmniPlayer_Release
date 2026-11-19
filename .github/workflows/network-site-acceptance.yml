@@ -87,6 +87,10 @@ jobs:
           "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $gradle = Get-Command gradle -ErrorAction SilentlyContinue
+          if (-not $gradle) { throw 'Gradle is not installed on the acceptance runner.' }
+          & $gradle.Source --version
+          if ($LASTEXITCODE -ne 0) { throw 'The installed Gradle could not start.' }
       - name: Verify installed Android SDK packages
         shell: powershell
         working-directory: ${{ github.workspace }}
@@ -106,9 +110,6 @@ jobs:
           $avd = @('omniplayer-api35', 'Medium_Phone_API_37.0') | Where-Object { $_ -in $available } | Select-Object -First 1
           if (-not $avd) { $availableText = $available -join ', '; throw "No configured acceptance AVD found. Available: $availableText" }
           "ACCEPTANCE_AVD=$avd" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
       - name: Install GitHub CLI for acceptance scripts
         shell: powershell
         working-directory: ${{ github.workspace }}
