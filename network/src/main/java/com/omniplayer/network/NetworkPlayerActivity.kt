@@ -159,16 +159,19 @@ class NetworkPlayerActivity : ComponentActivity() {
                     .firstOrNull()?.responseCode
                 val causeType = generateSequence(error.cause) { it.cause }
                     .firstOrNull()?.javaClass?.simpleName.orEmpty()
+                val fromParserFallback = intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false)
                 Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
                         error,
-                        intent.getBooleanExtra(EXTRA_FROM_FALLBACK_PAGE, false),
+                        fromParserFallback,
                         intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty()
                     )) {
                     launchNextParser()
                     if (parserRecoveryLaunched) return
                 }
-                val restriction = NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
+                // Parser/CDN 4xx responses describe that route, not provider membership.
+                val restriction = if (fromParserFallback) "" else
+                    NetworkVipVideoProcessor.classifyPublicAccessFailure(error)
                 if (restriction.isNotBlank()) {
                     playbackRestrictionReason = restriction
                     playbackGateMessage = restriction

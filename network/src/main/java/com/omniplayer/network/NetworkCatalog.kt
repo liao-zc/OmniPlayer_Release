@@ -262,6 +262,20 @@ object NetworkCatalog {
 
     fun isOfficialSitePage(site: NetworkSite, url: String): Boolean = isSitePage(url, registrableHost(site.homepage))
 
+    internal fun isOfficialSearchVideoPage(site: NetworkSite, url: String): Boolean {
+        if (!isOfficialSitePage(site, url)) return false
+        val path = runCatching { URI(url).rawPath.orEmpty() }.getOrDefault("")
+        return when (site.id.lowercase()) {
+            "youku" -> path.startsWith("/v_show/") || path.startsWith("/show_page/")
+            "iqiyi" -> Regex("/(?:a|v|w)_[A-Za-z0-9]+\\.html$").containsMatchIn(path)
+            "tencent" -> path.startsWith("/x/cover/") || path.startsWith("/x/page/") || path.startsWith("/video/")
+            "mango" -> Regex("/b/\\d+/\\d+").containsMatchIn(path)
+            "bilibili" -> Regex("/video/BV[0-9A-Za-z]+").containsMatchIn(path) ||
+                Regex("/bangumi/play/(?:ss|ep)\\d+").containsMatchIn(path)
+            else -> false
+        }
+    }
+
     internal fun parseDetail(site: NetworkSite, video: NetworkVideo, document: org.jsoup.nodes.Document): NetworkDetail {
         val rules = NetworkSiteAdapters.forSite(site.id)
         val detailTitle = document.selectFirst(rules.detailTitleSelectors)?.text()?.trim().orEmpty().ifBlank { video.title }

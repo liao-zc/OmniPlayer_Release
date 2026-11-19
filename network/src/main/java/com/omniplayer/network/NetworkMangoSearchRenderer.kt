@@ -69,33 +69,34 @@ internal class NetworkOfficialSearchRenderer(
                         var image = anchor.querySelector('img');
                         return (anchor.getAttribute('title') || anchor.innerText || (image && image.alt) || '').trim();
                       };
+                      var providerId = ${org.json.JSONObject.quote(site.id)};
                       var isVideoLink = function(anchor) {
                         var title = label(anchor);
-                        return /^https:\/\//.test(anchor.href) && /mgtv\.com\/b\/\d+\/\d+/.test(anchor.href) &&
-                          title.length > 2 && !/^\d{1,2}:\d{2}$/.test(title);
+                        if (title.length < 2 || /^\d{1,2}:\d{2}$/.test(title)) return false;
+                        try {
+                          var url = new URL(anchor.href);
+                          if (url.protocol !== 'https:') return false;
+                          var host = url.hostname.toLowerCase();
+                          var path = url.pathname;
+                          switch (providerId) {
+                            case 'youku': return (host === 'youku.com' || host.endsWith('.youku.com')) && /\/(v_show|show_page)\//.test(path);
+                            case 'iqiyi': return (host === 'iqiyi.com' || host.endsWith('.iqiyi.com')) && /\/(a|v|w)_[A-Za-z0-9]+\.html$/.test(path);
+                            case 'tencent': return host === 'v.qq.com' && /^\/(x\/(cover|page)|video)\//.test(path);
+                            case 'mango': return (host === 'mgtv.com' || host.endsWith('.mgtv.com')) && /\/b\/\d+\/\d+/.test(path);
+                            case 'bilibili': return (host === 'bilibili.com' || host.endsWith('.bilibili.com')) &&
+                              (/\/video\/BV[0-9A-Za-z]+/.test(path) || /\/bangumi\/play\/(ss|ep)\d+/.test(path));
+                            default: return false;
+                          }
+                        } catch (ignored) { return false; }
                       };
-                      var cards = Array.from(document.querySelectorAll(
-                        '.m-search-video,[class*=search-item],[class*=searchItem],[class*=video-item],[class*=videoItem]'));
-                      var rows = cards.map(function(card) {
-                        var preferred = card.querySelector('.proright .m-serach-title a') || card.querySelector('.proleft a[href]');
-                        var anchor = preferred && isVideoLink(preferred) ? preferred :
-                          Array.from(card.querySelectorAll('a[href]')).find(isVideoLink);
-                        if (!anchor) return null;
-                        var image = card.querySelector('img');
-                        var description = card.querySelector('[class*=desc],[class*=intro]');
-                        return {title: label(anchor), url: anchor.href,
-                          poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
-                          description: description ? (description.innerText || '') : ''};
-                      }).filter(function(row) { return row !== null; });
-                      if (!rows.length) {
-                        rows = Array.from(document.querySelectorAll('a[href*="/b/"]'))
-                          .filter(isVideoLink).map(function(anchor) {
-                            var image = anchor.querySelector('img') || anchor.parentElement?.querySelector('img');
-                            return {title: label(anchor), url: anchor.href,
-                              poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
-                              description: anchor.parentElement?.innerText || ''};
-                          });
-                      }
+                      var rows = Array.from(document.querySelectorAll('a[href]'))
+                        .filter(isVideoLink).map(function(anchor) {
+                          var image = anchor.querySelector('img') || anchor.parentElement?.querySelector('img');
+                          var description = anchor.parentElement;
+                          return {title: label(anchor), url: anchor.href,
+                            poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
+                            description: description ? (description.innerText || '') : ''};
+                        });
                       return JSON.stringify(rows);
                     })()
                 """.trimIndent()
@@ -107,9 +108,9 @@ internal class NetworkOfficialSearchRenderer(
                     val query = NetworkCatalog.extractSearchQuery(pageUrl).filterNot(Char::isWhitespace)
                     val videos = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
                         .filter { video ->
-                            video.siteId == site.id && NetworkCatalog.isOfficialSitePage(site, video.url) &&
+                            video.siteId == site.id && NetworkCatalog.isOfficialSearchVideoPage(site, video.url) &&
                                 (query.isBlank() || video.title.filterNot(Char::isWhitespace).contains(query, ignoreCase = true))
-                        }
+                        }.distinctBy { it.url }
                     if (videos.isNotEmpty()) {
                         cleanup(videos)
                     } else if (android.os.SystemClock.uptimeMillis() >= deadline) cleanup(emptyList())

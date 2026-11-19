@@ -4,6 +4,9 @@ package com.omniplayer.magnet
 data class CacheRange(val start: Long, val endExclusive: Long)
 
 object CacheCoverage {
+    fun contiguousPrefixBytes(ranges: List<CacheRange>): Long =
+        ranges.firstOrNull()?.takeIf { it.start == 0L }?.endExclusive ?: 0L
+
     fun fileRanges(
         fileOffset: Long,
         fileSize: Long,

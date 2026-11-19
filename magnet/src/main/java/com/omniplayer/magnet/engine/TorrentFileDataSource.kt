@@ -23,12 +23,19 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
     @Volatile private var closed = false
     private var pieceLength = 0L
     private var lastPrefetched = -1
+    private var lastPriorityRefreshAt = 0L
+    private var pieceWaitStartedAt = 0L
     private val flushed = mutableSetOf<Int>()
     @Volatile private var debugFileOffset = -1L
     @Volatile private var debugPiece = -1
     @Volatile private var debugPieceAvailable = false
     @Volatile private var debugDeadlinePiece = -1
     @Volatile private var debugFlushGeneration = -1L
+
+    private companion object {
+        const val PIECE_PRIORITY_REFRESH_MS = 5_000L
+        const val PIECE_WAIT_TIMEOUT_MS = 10 * 60_000L
+    }
 
     fun debugInfo() = JSONObject().put("fileOffset", debugFileOffset).put("pieceLength", pieceLength)
         .put("readPiece", debugPiece).put("readPieceAvailable", debugPieceAvailable)
@@ -89,13 +96,18 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         val pieceOffset = (absolute % pieceLength).toInt()
         debugPiece = piece
         val count = minOf(length.toLong(), remaining, pieceLength - pieceOffset).toInt()
+        if (piece != lastPrefetched) pieceWaitStartedAt = System.currentTimeMillis()
         while (piece !in flushed) {
             if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
+            if (System.currentTimeMillis() - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
+                throw IOException("等待已校验分片超时（分片 $piece），可跳转到时间轴标记的缓存区间或重试")
+            }
             synchronized(nativeLock) {
                 val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
                 if (!handle.isValid || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
                 handle.torrentFile() ?: throw IOException("元数据不可用")
-                if (lastPrefetched != piece) {
+                val now = System.currentTimeMillis()
+                if (lastPrefetched != piece || now - lastPriorityRefreshAt >= PIECE_PRIORITY_REFRESH_MS) {
                     if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
                         handle.piecePriority(lastPrefetched, Priority.DEFAULT)
                     }
@@ -118,6 +130,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                     // sequential range for read-ahead; keep only this exact
                     // currently requested piece urgent.
                     lastPrefetched = piece
+                    lastPriorityRefreshAt = now
                 }
                 debugPieceAvailable = handle.havePiece(piece)
                 debugFlushGeneration = flushGeneration()
@@ -157,6 +170,7 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
             file = null
             uri = null
             flushed.clear(); lastPrefetched = -1
+            lastPriorityRefreshAt = 0L; pieceWaitStartedAt = 0L
             if (opened) { opened = false; transferEnded() }
         }
     }

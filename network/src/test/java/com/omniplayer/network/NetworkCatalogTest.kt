@@ -24,6 +24,23 @@ class NetworkCatalogTest {
         assertEquals("少年包青天", NetworkCatalog.extractSearchQuery("https://example.test/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9"))
     }
 
+    @Test fun officialSearchFallbackAcceptsOnlyProviderVideoRoutes() {
+        val sites = NetworkSites.defaults.associateBy { it.id }
+        val validPages = mapOf(
+            "youku" to "https://v.youku.com/v_show/id_Xabc.html",
+            "iqiyi" to "https://www.iqiyi.com/a_19abc.html",
+            "tencent" to "https://v.qq.com/x/cover/abc/def.html",
+            "mango" to "https://www.mgtv.com/b/123/456.html",
+            "bilibili" to "https://www.bilibili.com/video/BV1abc"
+        )
+
+        validPages.forEach { (siteId, url) ->
+            assertTrue("$siteId official video route", NetworkCatalog.isOfficialSearchVideoPage(sites.getValue(siteId), url))
+        }
+        assertFalse(NetworkCatalog.isOfficialSearchVideoPage(sites.getValue("iqiyi"), "https://v.qq.com/x/cover/abc/def.html"))
+        assertFalse(NetworkCatalog.isOfficialSearchVideoPage(sites.getValue("iqiyi"), "https://www.iqiyi.com/search/少年包青天"))
+    }
+
     @Test fun providerMembershipGateIsRecognizedWithoutTreatingGenericVipCopyAsABlock() {
         val membership = Jsoup.parse("<div class='vip-dialog'>会员专享，登录后观看</div>")
         val promotional = Jsoup.parse("<footer>开通VIP享受更多服务</footer>")

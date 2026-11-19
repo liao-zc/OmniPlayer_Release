@@ -608,7 +608,8 @@ class PlayerActivity : ComponentActivity() {
         val localFile = verifiedPath ?: File(task.folder, file.path)
         val verifiedBytes = if (task.complete && file.index in task.selected) file.size else file.done
         val verifiedLocalFile = verifiedPath != null && CachePlaybackPolicy.useVerifiedLocalFile(file.size, verifiedBytes, true, localFile.length())
-        val shouldProbeLocalAudio = verifiedLocalFile && !forceSoftware && !MediaFormats.useSoftware(file.path)
+        val isMatroska = MediaFormats.extension(file.path) == "mkv"
+        val shouldProbeLocalAudio = verifiedLocalFile && !isMatroska && !forceSoftware && !MediaFormats.useSoftware(file.path)
         if (!shouldProbeLocalAudio) {
             invalidatePendingAudioProbe()
             startPlaybackResolved(task, file, forceSoftware, localFile, verifiedLocalFile, hasAudioTrackWithoutDecoder = false)
@@ -647,15 +648,13 @@ class PlayerActivity : ComponentActivity() {
         hasAudioTrackWithoutDecoder: Boolean
     ) {
         task.playbackFailed = false
-        // Media3's Matroska extractor may synchronously seek to end-of-file cues
-        // before emitting the first frame. The verified-piece Media3 source is
-        // sequential, so that tail read can hold startup until the whole MKV
-        // arrives. Use LibVLC's range-aware stream for partial MKV playback;
-        // complete local MKVs retain the regular Media3 hardware path.
-        val streamingMkv = !verifiedLocalFile && MediaFormats.extension(file.path) == "mkv"
-        // Media3 can silently omit an unsupported audio track in a completed file.
-        // Probe on IO before entering this function; route that file through LibVLC.
-        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path) || streamingMkv || hasAudioTrackWithoutDecoder
+        val isMatroska = MediaFormats.extension(file.path) == "mkv"
+        // Keep MKV on LibVLC before and after download completion. Switching a
+        // completed file to Media3 can silently drop an audio track that LibVLC
+        // decoded during streaming, even when Media3 reports no playback error.
+        // For other completed containers, route detected unsupported audio codecs
+        // through LibVLC after the local-file probe.
+        val realMedia = forceSoftware || MediaFormats.useSoftware(file.path) || isMatroska || hasAudioTrackWithoutDecoder
         if (verifiedLocalFile) lifecycleScope.launch(Dispatchers.IO) {
             val facts = MediaFacts.probeLocalFile(localFile)
             if (facts.first > 0L || facts.second > 0) {
@@ -957,8 +956,15 @@ class PlayerActivity : ComponentActivity() {
         val known = if (currentTask != null && activeFile != null) mediaFactsFor(link, currentTask, activeFile) else 0L to 0
         val mediaDuration = player?.duration?.takeIf { it > 0 } ?: known.first
         val mediaHeight = player?.videoSize?.height?.takeIf { it > 0 } ?: known.second
+        val coverage = when {
+            currentTask == null || activeFile == null -> emptyList()
+            currentTask.complete && StoredVideos.verifiedLocalFile(currentTask, activeFile) != null -> listOf(CacheRange(0L, activeFile.size))
+            else -> TorrentTasks.verifiedRanges(currentTask, activeFile)
+        }
         val resourceInfo = if (activeFile != null && currentTask != null) {
-            val percent = (activeFile.done.toDouble() * 100 / activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
+            val downloadedPercent = (activeFile.done.toDouble() * 100 / activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
+            val prefixPercent = (CacheCoverage.contiguousPrefixBytes(coverage).toDouble() * 100 /
+                activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
             val transferInProgress = PlayerControlsLayoutPolicy.showConnectedPeers(
                 currentTask.download, currentTask.paused, currentTask.queued,
                 currentTask.complete, currentTask.cancelled
@@ -967,16 +973,12 @@ class PlayerActivity : ComponentActivity() {
                 add(if (mediaDuration > 0) historyTime(mediaDuration) else "\u65f6\u957f\u8bfb\u53d6\u4e2d")
                 add(if (mediaHeight > 0) "${mediaHeight}P" else "\u5206\u8fa8\u7387\u8bfb\u53d6\u4e2d")
                 add(bytes(activeFile.size))
-                add("${"%.1f".format(percent)}%")
+                add("\u7d2f\u8ba1\u4e0b\u8f7d ${"%.1f".format(downloadedPercent)}%")
+                add("\u6587\u4ef6\u5934\u8fde\u7eed\u7f13\u5b58 ${"%.1f".format(prefixPercent)}%")
                 add("\u4e0b\u8f7d ${bytes(currentTask.payloadRate.toLong())}/s")
                 if (transferInProgress) add("\u8fde\u63a5\u8282\u70b9 ${currentTask.peers}")
             }.joinToString("  \u00b7  ")
         } else ""
-        val coverage = when {
-            currentTask == null || activeFile == null -> emptyList()
-            currentTask.complete && StoredVideos.verifiedLocalFile(currentTask, activeFile) != null -> listOf(CacheRange(0L, activeFile.size))
-            else -> TorrentTasks.verifiedRanges(currentTask, activeFile)
-        }
         val coverageDescription = CacheCoverage.describe(coverage, activeFile?.size ?: 0L, mediaDuration)
         val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
         val active = player
@@ -1209,22 +1211,32 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun waitingPlaybackMessage(target: TorrentTask?, file: TaskFile?, renderedFrame: Boolean): String {
-        if (target == null) return "正在连接磁力资源，准备播放"
+        if (target == null) return "\u6b63\u5728\u8fde\u63a5\u78c1\u529b\u8d44\u6e90\uff0c\u51c6\u5907\u64ad\u653e"
         target.unplayableReason.takeIf(String::isNotBlank)?.let { return it }
-        val prefix = if (renderedFrame) "播放缓冲中，等待播放位置附近的已校验分片" else "正在等待首个可读分片"
+        val prefix = if (renderedFrame) {
+            "\u64ad\u653e\u7f13\u51b2\u4e2d\uff0c\u7b49\u5f85\u5f53\u524d\u64ad\u653e\u4f4d\u7f6e\u6240\u9700\u5206\u7247\u5b8c\u6210\u6821\u9a8c"
+        } else {
+            "\u6b63\u5728\u7b49\u5f85\u64ad\u653e\u5668\u6240\u9700\u5206\u7247\u5b8c\u6210\u6821\u9a8c"
+        }
         val progress = file?.let {
             val percent = (it.done.toDouble() * 100.0 / it.size.coerceAtLeast(1L)).coerceIn(0.0, 100.0)
-            "已下载 ${"%.1f".format(percent)}%"
+            "\u7d2f\u8ba1\u4e0b\u8f7d ${"%.1f".format(percent)}%"
         }
         val connection = when {
-            target.cancelled -> "任务已取消"
-            target.paused -> "任务已暂停"
-            target.queued -> "任务排队中"
-            target.complete -> "文件已完整校验"
-            target.peers == 0 -> "等待可用节点连接"
-            else -> "连接节点 ${target.peers} 个"
+            target.cancelled -> "\u4efb\u52a1\u5df2\u53d6\u6d88"
+            target.paused -> "\u4efb\u52a1\u5df2\u6682\u505c"
+            target.queued -> "\u4efb\u52a1\u6392\u961f\u4e2d"
+            target.complete -> "\u6587\u4ef6\u5df2\u5b8c\u6574\u6821\u9a8c"
+            target.peers == 0 -> "\u7b49\u5f85\u53ef\u7528\u8282\u70b9"
+            else -> "\u8fde\u63a5\u8282\u70b9 ${target.peers} \u4e2a\uff0c\u5f53\u524d\u6240\u9700\u5206\u7247\u5c1a\u672a\u6821\u9a8c"
         }
-        return listOfNotNull(prefix, progress, connection, "${bytes(target.payloadRate.toLong())}/秒").joinToString(" · ")
+        return listOfNotNull(
+            prefix,
+            progress,
+            connection,
+            "${bytes(target.payloadRate.toLong())}/\u79d2",
+            "\u65f6\u95f4\u8f74\u767d\u8272\u6807\u8bb0\u662f\u5df2\u6821\u9a8c\u7f13\u5b58\u533a\u95f4\uff0c\u53ef\u8df3\u8f6c\u5230\u8fd9\u4e9b\u533a\u95f4"
+        ).joinToString(" \u00b7 ")
     }
 
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {

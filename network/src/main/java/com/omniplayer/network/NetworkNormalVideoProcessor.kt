@@ -1167,7 +1167,7 @@ internal object NetworkNormalVideoProcessor {
         if (selectedSource == null && prefersSiteScriptFirst(site.id)) {
             return ResolvedMedia.NeedsScript(
                 pageUrl = episode.pageUrl,
-                reason = "姝ｅ湪浣跨敤绔欑偣鑴氭湰鎻愬彇鍏紑瑙嗛銆?"
+                reason = "正在使用站点脚本提取公开视频。"
             )
         }
 

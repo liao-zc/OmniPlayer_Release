@@ -283,6 +283,7 @@ class NetworkSearchParityAcceptanceTest {
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
         val observedResolver = java.util.concurrent.atomic.AtomicReference<NetworkWebPlayerActivity?>()
         val accessRestriction = java.util.concurrent.atomic.AtomicReference("")
+        val terminalResolutionFailure = java.util.concurrent.atomic.AtomicReference("")
         fun onMain(action: () -> Unit) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
             else instrumentation.runOnMainSync(action)
@@ -369,7 +370,7 @@ class NetworkSearchParityAcceptanceTest {
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.
             val deadline = System.currentTimeMillis() + MAX_PUBLIC_RESOLUTION_WAIT_MS
-            while (System.currentTimeMillis() < deadline && accessRestriction.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
+            while (System.currentTimeMillis() < deadline && accessRestriction.get().isBlank() && terminalResolutionFailure.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
                 onMain {
                     ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -379,8 +380,16 @@ class NetworkSearchParityAcceptanceTest {
                 }
                 observedPlayer.get()?.let { activity ->
                     onMain {
-                        val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-                        position.set((field.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
+                        val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                        position.set((playerField.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
+                        val restrictionField = NetworkPlayerActivity::class.java.getDeclaredField("playbackRestrictionReason").apply { isAccessible = true }
+                        val restriction = restrictionField.get(activity) as? String ?: ""
+                        if (restriction.isNotBlank()) accessRestriction.compareAndSet("", restriction)
+                        val gateField = NetworkPlayerActivity::class.java.getDeclaredField("playbackGateMessage").apply { isAccessible = true }
+                        val gateMessage = gateField.get(activity) as? String ?: ""
+                        if (gateMessage.contains("未发现可公开播放的媒体")) {
+                            terminalResolutionFailure.compareAndSet("", gateMessage)
+                        }
                     }
                 }
                 observedResolver.get()?.let { activity ->
@@ -390,6 +399,9 @@ class NetworkSearchParityAcceptanceTest {
                         if (reason.isNotBlank()) accessRestriction.compareAndSet("", reason)
                     }
                 }
+            }
+            if (terminalResolutionFailure.get().isNotBlank()) {
+                throw AssertionError("${site.name} / ${episode.title}: ${terminalResolutionFailure.get()}")
             }
             if (accessRestriction.get().isNotBlank()) {
                 throw AssertionError("${site.name} / ${episode.title}: playback stopped at a provider restriction: ${accessRestriction.get()}")
