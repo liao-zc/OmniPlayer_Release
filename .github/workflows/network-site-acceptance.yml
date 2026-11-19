@@ -301,6 +301,10 @@ jobs:
             if (-not $proxyReady) { throw 'The live-site test proxy did not start.' }
             & $adb reverse tcp:18888 tcp:18888
             if ($LASTEXITCODE -ne 0) { throw 'Could not expose the live-site test proxy to the emulator.' }
+            & $adb shell settings put global http_proxy 127.0.0.1:18888
+            if ($LASTEXITCODE -ne 0) { throw 'Could not route emulator HTTP traffic through the live-site test proxy.' }
+            $emulatorProxy = (& $adb shell settings get global http_proxy).Trim()
+            if ($emulatorProxy -ne '127.0.0.1:18888') { throw "Unexpected emulator proxy setting: $emulatorProxy" }
             $testGroups = @(
               'com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest',
               'com.omniplayer.NetworkPlaybackUiTest',
@@ -436,6 +440,7 @@ jobs:
             [System.IO.File]::WriteAllLines($resultFile, $acceptanceResults, [System.Text.UTF8Encoding]::new($true))
             if ($acceptanceFailed) { throw 'One or more Android acceptance groups failed; see the complete per-group results above.' }
           } finally {
+            try { & $adb shell settings delete global http_proxy 2>$null | Out-Null } catch { }
             try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
             if ($proxy -and -not $proxy.HasExited) { Stop-Process -Id $proxy.Id -Force -ErrorAction SilentlyContinue }
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
