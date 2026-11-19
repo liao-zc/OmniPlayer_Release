@@ -219,13 +219,22 @@ jobs:
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt'
+          $mainApk = Join-Path $PWD.Path 'app\build\outputs\apk\debug\app-debug.apk'
+          $testApk = Join-Path $PWD.Path 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+          $buildExitCode = 0
           if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
-            Write-Output 'Reusing unchanged app/core/magnet/live module tests from the verified prior run and current network tests from Network provider adapter CI.'
-            & gradle --no-daemon assembleDebug assembleDebugAndroidTest
+            if ((Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
+              Write-Output 'Reusing the verified app APKs and unchanged app/core/magnet/live module tests.'
+            } else {
+              Write-Output 'Reusing unchanged module test results; rebuilding missing app APKs.'
+              & gradle --no-daemon assembleDebug assembleDebugAndroidTest
+              $buildExitCode = $LASTEXITCODE
+            }
           } else {
             & gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+            $buildExitCode = $LASTEXITCODE
           }
-          if ($LASTEXITCODE -ne 0) { throw 'Android build or required module tests failed.' }
+          if ($buildExitCode -ne 0) { throw 'Android build or required module tests failed.' }
       - name: Run five-site episode and shared player acceptance on installed AVD
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
