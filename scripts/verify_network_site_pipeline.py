@@ -22,7 +22,9 @@ for profile in re.findall(r'"([a-z0-9]+)" to generic\.copy\((.*?\n        )\)', 
 assert "fun fetchDetail" in catalog and "internal fun parseDetail" in catalog
 assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
-assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail and "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail
+assert "fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode)" in catalog
+assert "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
 assert "NetworkDetailActivity" in manifest
 assert '".m3u8"' in catalog and '".mpd"' in catalog
@@ -65,7 +67,9 @@ assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
 assert "LazyRow(" in player and "items(episodes" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
-assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media), media))" in player and "requiresMembership = episode.vipRequired || NetworkCatalog.isVipRequired(episode.title)" in player and "playbackGateMessage" in player
+assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media.url), media.url))" in player
+assert "NetworkVipVideoProcessor.isVipVideo(episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+assert "playbackGateMessage" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
 assert "isOfficialSitePage" in catalog and "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in player
 assert "officialPlaybackFallbackStaysOnSelectedProviderHost" in tests

@@ -285,6 +285,7 @@ jobs:
             . scripts/github_fingerprints.ps1
             Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
             New-Item -ItemType File -Path $resultFile -Force | Out-Null
+            $acceptanceFailed = $false
             foreach ($testClasses in $testGroups) {
             $reuseControls = $false
             $reuseNetworkPlayerUi = $false
@@ -381,11 +382,13 @@ jobs:
                       $line | Add-Content -LiteralPath $resultFile -Encoding utf8
                     }
                   }
-                  throw "Android instrumentation failed or returned no passing summary: $testClasses site=$($target.Site) query=$($target.Query)"
+                  $acceptanceFailed = $true
+                  continue
                 }
                 "Android acceptance group passed: $testClasses site=$($target.Site) query=$($target.Query)" | Add-Content -LiteralPath $resultFile -Encoding utf8
               }
             }
+            if ($acceptanceFailed) { throw 'One or more Android acceptance groups failed; see the complete per-group results above.' }
           } finally {
             try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
             if ($proxy -and -not $proxy.HasExited) { Stop-Process -Id $proxy.Id -Force -ErrorAction SilentlyContinue }
