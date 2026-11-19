@@ -143,8 +143,9 @@ jobs:
         run: |
           $source = Join-Path $env:GITHUB_WORKSPACE 'ci-source'
           if (-not (Test-Path (Join-Path $source '.git'))) { throw "Workflow source checkout is missing: $source" }
-          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          $sourceCommit = (git -C $source rev-parse HEAD).Trim()
+          if ($sourceCommit -ne $env:GITHUB_SHA) { throw "Checked-out commit $sourceCommit does not match dispatched commit $env:GITHUB_SHA." }
+          $expectedTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
           $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
           if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
           $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
@@ -184,8 +185,8 @@ jobs:
         run: |
           $verificationTranscript = Join-Path $env:GITHUB_WORKSPACE "acceptance-preflight-$env:GITHUB_RUN_ID.txt"
           Start-Transcript -LiteralPath $verificationTranscript -Force | Out-Null
-          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
-          if ($LASTEXITCODE -ne 0 -or (git rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'The tested source tree does not match the dispatched GitHub commit.' }
+          $testedCommit = (git rev-parse HEAD).Trim()
+          if ($testedCommit -ne $env:GITHUB_SHA) { throw "Tested commit $testedCommit does not match dispatched commit $env:GITHUB_SHA." }
           if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
           if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
           if (-not (Get-Command gradle -ErrorAction SilentlyContinue)) { throw 'Gradle 8.9 is missing from PATH.' }
@@ -314,8 +315,13 @@ jobs:
             foreach ($testClasses in $testGroups) {
             $reuseControls = $false
             $reuseNetworkPlayerUi = $false
-            $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
             $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
+            $priorUiRunId = '${{ inputs.reuse_verified_network_player_ui_from_run }}'
+            $workflowId = ''
+            if ((-not [string]::IsNullOrWhiteSpace($priorRunId)) -or (-not [string]::IsNullOrWhiteSpace($priorUiRunId))) {
+              $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
+              if ($LASTEXITCODE -ne 0 -or -not $workflowId) { throw 'Could not verify workflow identity for requested test reuse.' }
+            }
             if ($testClasses.StartsWith('com.omniplayer.FullscreenPlaybackControlsTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
               $priorHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.head_sha').Trim()
               $priorWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.workflow_id').Trim()
@@ -329,7 +335,6 @@ jobs:
               if ($controlSourceChanges.Count -gt 0) { throw "Cannot reuse player-control tests; changed fingerprints: $($controlSourceChanges -join ', ')." }
               $reuseControls = $true
             }
-            $priorUiRunId = '${{ inputs.reuse_verified_network_player_ui_from_run }}'
             if ($testClasses -eq 'com.omniplayer.NetworkPlaybackUiTest' -and -not [string]::IsNullOrWhiteSpace($priorUiRunId)) {
               $priorUiHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.head_sha').Trim()
               $priorUiWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.workflow_id').Trim()
