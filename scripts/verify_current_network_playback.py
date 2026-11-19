@@ -57,6 +57,7 @@ checks = {
     "live acceptance fails instead of skipping when Bilibili is unreachable": "assumeTrue" not in live and "Bilibili API is unreachable" in live,
     "live acceptance asks Media3 to render a publicly playable episode": "onRenderedFirstFrame" in live and "val resolved = publicEpisodes.map" in live,
     "remote site workflow includes settings UI and selected-episode playback acceptance": "com.omniplayer.NetworkPlaybackUiTest" in site_workflow and "everyPublicShowboyEpisodeMapsToItsOwnPlayableMedia" in live and "position >= 1_000L" in live and "EXTRA_CURRENT_EPISODE_ID" in live,
+    "network acceptance reuses installed GitHub CLI before attempting network install": "Get-Command gh.exe -ErrorAction SilentlyContinue" in site_workflow and "The installed GitHub CLI could not start." in site_workflow,
 }
 checks["selected provider episode starts its own page media before native handoff"] = "START_SELECTED_EPISODE_SCRIPT" in web_player and "candidate.play()" in web_player and "onRenderedFirstFrame" in live
 checks["ad and trailer media requests are not promoted before the selected visible video is confirmed"] = "shouldInterceptRequest" in web_player and "if(!activeVideo) return" in web_player and 'if (!payload.optBoolean("selectedPageVideo")) return' in web_player and 'val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return' in web_player and "sameProviderHost(page, url)" not in web_player
