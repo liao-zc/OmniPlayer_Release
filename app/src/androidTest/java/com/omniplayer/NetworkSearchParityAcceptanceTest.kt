@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
@@ -38,14 +39,14 @@ class NetworkSearchParityAcceptanceTest {
     @Test
     fun selectedOfficialEpisodeRendersAndAdvances() {
         val arguments = InstrumentationRegistry.getArguments()
-        val siteId = requireNotNull(arguments.getString("networkSite")).takeIf(String::isNotBlank)
-            ?: error("networkSite is required")
-        val episodeUrl = requireNotNull(arguments.getString("episodeUrl")).takeIf(String::isNotBlank)
-            ?: error("episodeUrl is required")
-        val seriesTitle = requireNotNull(arguments.getString("seriesTitle")).takeIf(String::isNotBlank)
-            ?: error("seriesTitle is required")
-        val episodeTitle = requireNotNull(arguments.getString("episodeTitle")).takeIf(String::isNotBlank)
-            ?: error("episodeTitle is required")
+        val siteId = arguments.getString("networkSite").orEmpty()
+        val episodeUrl = arguments.getString("episodeUrl").orEmpty()
+        val seriesTitle = arguments.getString("seriesTitle").orEmpty()
+        val episodeTitle = arguments.getString("episodeTitle").orEmpty()
+        assumeTrue(
+            "Pass provider, series, episode and episode URL to run player-only acceptance",
+            siteId.isNotBlank() && episodeUrl.isNotBlank() && seriesTitle.isNotBlank() && episodeTitle.isNotBlank()
+        )
         val site = NetworkSites.defaults.firstOrNull { it.id == siteId }
             ?: error("Unknown provider: $siteId")
         assertTrue("Selected episode must belong to $siteId", NetworkCatalog.isOfficialSitePage(site, episodeUrl))
