@@ -246,13 +246,27 @@ jobs:
           $arguments = "-avd $avd -read-only -memory 1280 -cores 1 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
           $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
           $proxy = $null
+          function Invoke-BoundedAdb([string[]]$adbArguments, [int]$timeoutMs, [string]$operation) {
+            $stdout = Join-Path $env:RUNNER_TEMP ("adb-" + [guid]::NewGuid().ToString('N') + '.out.txt')
+            $stderr = Join-Path $env:RUNNER_TEMP ("adb-" + [guid]::NewGuid().ToString('N') + '.err.txt')
+            $command = Start-Process -FilePath $adb -ArgumentList $adbArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if (-not $command.WaitForExit($timeoutMs)) {
+              Stop-Process -Id $command.Id -Force -ErrorAction SilentlyContinue
+              throw "ADB $operation timed out after $([int]($timeoutMs / 1000)) seconds."
+            }
+            if ($command.ExitCode -ne 0) {
+              $details = if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' }
+              throw "ADB $operation failed with exit code $($command.ExitCode): $details"
+            }
+            if (Test-Path -LiteralPath $stdout) { return (Get-Content -LiteralPath $stdout -Raw).Trim() }
+            return ''
+          }
           try {
-            & $adb -t 60 wait-for-device
-            if ($LASTEXITCODE -ne 0) { throw 'ADB did not detect the acceptance emulator within 60 seconds.' }
+            Invoke-BoundedAdb @('wait-for-device') 60000 'wait-for-device' | Out-Null
             $deadline = (Get-Date).AddMinutes(10)
             do {
               Start-Sleep -Seconds 3
-              $boot = (& $adb shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+              $boot = Invoke-BoundedAdb @('shell','getprop','sys.boot_completed') 15000 'boot status probe'
             } while ($boot -ne '1' -and (Get-Date) -lt $deadline)
             if ($boot -ne '1') { throw 'Android emulator did not finish booting within 10 minutes.' }
             & $adb shell settings put global window_animation_scale 0
