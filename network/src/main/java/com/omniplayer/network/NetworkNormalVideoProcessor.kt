@@ -995,37 +995,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
          * Only unmuted, audible elements count: muted autoplay adverts must not
          * pin the route forever.
          */
-        private const val FRAME_PLAYBACK_REPORT_SCRIPT = """
+        private const val FRAME_PLAYBACK_REPORT_SCRIPT = SILENCE_MEDIA_SCRIPT + """
             (function(){
-              function silence(root){
-                try {
-                  var nodes=root.querySelectorAll('video,audio');
-                  for(var i=0;i<nodes.length;i++){
-                    if(!nodes[i].muted) nodes[i].muted=true;
-                    if(nodes[i].volume!==0) nodes[i].volume=0;
-                  }
-                } catch(e) {}
-              }
-              silence(document);
-              if(!window.__omniSilenceObserver){
-                window.__omniSilenceObserver=true;
-                try {
-                  new MutationObserver(function(){silence(document);}).observe(document,{childList:true,subtree:true});
-                  var silenceEvent=function(event){
-                    if(event.target instanceof HTMLMediaElement){event.target.muted=true;event.target.volume=0;}
-                  };
-                  document.addEventListener('play',silenceEvent,true);
-                  document.addEventListener('volumechange',silenceEvent,true);
-                  var prototype=window.HTMLMediaElement&&HTMLMediaElement.prototype;
-                  if(prototype&&!prototype.__omniMutedPlay){
-                    var originalPlay=prototype.play;
-                    prototype.play=function(){this.muted=true;this.volume=0;return originalPlay.apply(this,arguments);};
-                    prototype.__omniMutedPlay=true;
-                  }
-                } catch(e) {}
-              }
-              if(window.__omniFramePlaybackReporter) return;
-              window.__omniFramePlaybackReporter=true;
+              try { if(window.__omniFramePlaybackReporter) return; window.__omniFramePlaybackReporter=true; } catch(e) { return; }
               var isSubFrame=false;
               try { isSubFrame = window.top !== window; } catch(e) { isSubFrame = true; }
               if(!isSubFrame) return;
@@ -1083,8 +1055,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 });
                 var candidate=videos.find(function(v){return v.readyState>0;});
                 if(candidate){
-                  candidate.muted=true;
-                  candidate.volume=0;
                   // A configured source can be handed to Media3 before the WebView
                   // starts its own decoder. This avoids a duplicate web player and
                   // lets the native player surface auth/DRM restrictions directly.
