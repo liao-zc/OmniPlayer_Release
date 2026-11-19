@@ -286,12 +286,7 @@ class NetworkDetailActivity : ComponentActivity() {
             val mediaUrl = direct.url
             val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
             if (download) {
-                val mediaExtension = mediaUrl.substringBefore('?').substringAfterLast('.', "").lowercase()
-                if (mediaExtension == "m3u8" || mediaExtension == "mpd") {
-                    onMessage("\u8be5\u7ad9\u70b9\u63d0\u4f9b\u7684\u662f HLS/DASH \u6d41\uff0c\u53ef\u76f4\u63a5\u5728\u5e94\u7528\u5185\u64ad\u653e\uff0c\u76ee\u524d\u4e0d\u4f5c\u4e3a\u5355\u6587\u4ef6\u4e0b\u8f7d\u3002")
-                    return
-                }
-                NetworkDownloads.enqueue(this, playable, siteForIntent().name)
+                NetworkDownloads.enqueue(this, playable, siteForIntent().name, direct.headers)
                 onMessage("\u5df2\u52a0\u5165\u4e0b\u8f7d\u4efb\u52a1")
             } else {
                 val record = NetworkRecord(episode.id, title, mediaUrl, siteForIntent().name, playable.poster)

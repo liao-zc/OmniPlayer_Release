@@ -5,7 +5,7 @@ import com.omniplayer.network.model.*
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import com.omniplayer.core.SettingsStore
+import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,12 +30,14 @@ data class NetworkDownloadTask(
     val total: Long = 0,
     val speed: Long = 0,
     val status: String = "queued",
-    val rootPath: String = ""
+    val rootPath: String = "",
+    val headers: Map<String, String> = emptyMap()
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
 }
 
-/** Resumable public-media downloader. It only downloads the explicitly selected direct media URL. */
+/** Resumable public-media downloader for direct files and selected HLS/DASH streams. */
+@UnstableApi
 object NetworkDownloads {
     private const val PREFS = "network-player-downloads"
     private const val KEY = "tasks"
@@ -94,17 +96,29 @@ object NetworkDownloads {
         }
     }
 
-    fun enqueue(context: Context, video: NetworkVideo, siteName: String): String {
+    fun enqueue(
+        context: Context,
+        video: NetworkVideo,
+        siteName: String,
+        headers: Map<String, String> = emptyMap()
+    ): String {
         val old = list(context).firstOrNull { it.url == video.mediaUrl }
-        if (old != null) { resume(context, old.id); return old.id }
+        if (old != null) {
+            if (old.status != "completed") resume(context, old.id)
+            return old.id
+        }
+        val adaptive = NetworkAdaptiveDownload.isAdaptiveUrl(video.mediaUrl)
         val ext = video.mediaUrl.substringBefore('?').substringAfterLast('.', "mp4").take(5).lowercase().let {
-            if (it in setOf("mp4", "m4v", "m3u8", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts")) it else "mp4"
+            if (it in setOf("mp4", "m4v", "m3u8", "mpd", "webm", "mkv", "mov", "avi", "mpg", "mpeg", "3gp", "ogv", "ts")) it else "mp4"
         }
         val base = video.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifBlank { "video" }
         val id = UUID.randomUUID().toString()
         val contextPath = NetworkSites.downloadPath(context)
         val filename = "$base.$ext"
-        val outputPath = if (contextPath.startsWith("content://")) {
+        val safeHeaders = headers.filterKeys { it.lowercase() in setOf("user-agent", "referer", "origin", "accept", "accept-language") }
+        val outputPath = if (adaptive) {
+            "network-cache://$id"
+        } else if (contextPath.startsWith("content://")) {
             val root = DocumentFile.fromTreeUri(context, Uri.parse(contextPath)) ?: error("下载目录不可用")
             val taskFolder = root.createDirectory(id) ?: error("无法创建任务目录")
             (taskFolder.createFile(mimeFor(ext), filename) ?: error("无法在任务目录创建文件")).uri.toString()
@@ -113,7 +127,7 @@ object NetworkDownloads {
             check(root.isDirectory || root.mkdirs()) { "下载目录不可用" }
             File(root, filename).absolutePath
         }
-        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath)
+        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath, headers = safeHeaders)
         mutateRows(context, KEY) { it + row }
         resume(context, row.id)
         return row.id
@@ -123,12 +137,14 @@ object NetworkDownloads {
         resumeAfterPause -= id
         paused += id
         connections.remove(id)?.disconnect()
+        NetworkAdaptiveDownload.cancel(id)
+        jobs[id]?.cancel()
         update(context, id) { it.copy(status = "paused", speed = 0) }
     }
 
     fun resume(context: Context, id: String) {
         ensureService(context.applicationContext)
-        jobs[id]?.takeIf { it.isActive }?.let { active ->
+        jobs[id]?.takeIf { !it.isCompleted }?.let { active ->
             resumeAfterPause += id
             update(context, id) { it.copy(status = "downloading") }
             active.invokeOnCompletion {
@@ -154,6 +170,7 @@ object NetworkDownloads {
         resumeAfterPause -= id
         paused += id
         connections.remove(id)?.disconnect()
+        NetworkAdaptiveDownload.cancel(id)
         val activeJob = jobs.remove(id)?.also { it.cancel() }
         if (!removeFile) {
             if (row.status == "completed") {
@@ -181,12 +198,21 @@ object NetworkDownloads {
         val partial = target?.let { File(it.path + ".part") }
         var connection: HttpURLConnection? = null
         try {
+            if (NetworkAdaptiveDownload.isAdaptiveUrl(original.url)) {
+                transferAdaptive(context, original)
+                return
+            }
             target?.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建下载目录" } }
             val document = if (isDocument) DocumentFile.fromSingleUri(context, Uri.parse(original.path)) ?: error("下载文件不可用") else null
             val offset = if (document != null) document.length() else partial!!.length()
             connection = (URL(original.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "OmniPlayer/Android")
+                val userAgent = original.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+                    ?: "OmniPlayer/Android"
+                setRequestProperty("User-Agent", userAgent)
+                original.headers.forEach { (name, value) ->
+                    if (name.lowercase() != "user-agent") setRequestProperty(name, value)
+                }
                 if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
             }
             connections[original.id] = connection
@@ -232,13 +258,55 @@ object NetworkDownloads {
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
     }
 
+    private suspend fun transferAdaptive(context: Context, task: NetworkDownloadTask) {
+        var rateWindowStarted = android.os.SystemClock.elapsedRealtime()
+        var rateWindowBytes = task.bytes
+        try {
+            NetworkAdaptiveDownload.download(context, task) { total, downloaded, percent ->
+                if (!idPaused(task.id)) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val rate = if (now - rateWindowStarted >= 1000L) {
+                        ((downloaded - rateWindowBytes).coerceAtLeast(0L) * 1000L / (now - rateWindowStarted))
+                            .also { rateWindowStarted = now; rateWindowBytes = downloaded }
+                    } else task.speed
+                    val estimatedTotal = when {
+                        total > 0L -> total
+                        percent in 0.1f..100f -> (downloaded * 100f / percent).toLong()
+                        else -> task.total
+                    }
+                    update(context, task.id) {
+                        it.copy(
+                            bytes = downloaded.coerceAtLeast(it.bytes),
+                            total = estimatedTotal.coerceAtLeast(it.total),
+                            speed = rate,
+                            status = "downloading"
+                        )
+                    }
+                }
+            }
+            if (idPaused(task.id)) {
+                update(context, task.id) { it.copy(speed = 0, status = "paused") }
+                return
+            }
+            val downloaded = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath)
+            check(downloaded > 0L) { "流媒体清单没有可下载的公开视频分片" }
+            update(context, task.id) {
+                it.copy(bytes = downloaded, total = downloaded, speed = 0, status = "completed")
+            }
+        } finally {
+            NetworkAdaptiveDownload.release(task.id)
+        }
+    }
+
     private fun mimeFor(extension: String): String = when (extension.lowercase()) {
         "mp4", "m4v" -> "video/mp4"; "webm" -> "video/webm"; "m3u8" -> "application/vnd.apple.mpegurl"; "mkv" -> "video/x-matroska"; "mov" -> "video/quicktime"; "avi" -> "video/x-msvideo"; "3gp" -> "video/3gpp"; else -> "video/*"
     }
 
     private fun deleteTarget(context: Context, task: NetworkDownloadTask) {
         val path = task.path
-        if (path.startsWith("content://")) {
+        if (path.startsWith("network-cache://")) {
+            NetworkAdaptiveDownload.delete(context, task.id, task.rootPath)
+        } else if (path.startsWith("content://")) {
             val tree = task.rootPath.ifBlank { NetworkSites.downloadPath(context) }
             val taskFolder = tree.takeIf { it.startsWith("content://") }
                 ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it))?.findFile(task.id) }
@@ -274,7 +342,8 @@ object NetworkDownloads {
     private fun saveRows(context: Context, key: String, rows: List<NetworkDownloadTask>) {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
-            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)) }
+            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)
+            .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
     }
     private fun readRows(context: Context, key: String): List<NetworkDownloadTask> = runCatching {
@@ -282,5 +351,15 @@ object NetworkDownloads {
         (0 until array.length()).map { i -> array.getJSONObject(i).toTask() }.sortedBy { it.createdAt }
     }.getOrDefault(emptyList())
 
-    private fun JSONObject.toTask() = NetworkDownloadTask(getString("id"), getString("title"), getString("url"), getString("path"), optString("site"), optLong("created"), optLong("bytes"), optLong("total"), optLong("speed"), optString("status"), optString("rootPath"))
+    private fun JSONObject.toTask(): NetworkDownloadTask {
+        val savedHeaders = optJSONObject("headers")
+        val headers = buildMap {
+            savedHeaders?.keys()?.forEach { key -> savedHeaders.optString(key).takeIf(String::isNotBlank)?.let { put(key, it) } }
+        }
+        return NetworkDownloadTask(
+            getString("id"), getString("title"), getString("url"), getString("path"),
+            optString("site"), optLong("created"), optLong("bytes"), optLong("total"),
+            optLong("speed"), optString("status"), optString("rootPath"), headers
+        )
+    }
 }

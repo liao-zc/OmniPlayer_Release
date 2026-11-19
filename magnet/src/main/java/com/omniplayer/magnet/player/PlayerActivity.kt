@@ -401,9 +401,24 @@ class PlayerActivity : ComponentActivity() {
                         if (player != null) {
                             VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         } else {
-                            Card(Modifier.fillMaxWidth().height(playbackSurfaceHeight)) { Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(if (current.cancelled) "任务已取消" else if (requested) waitingPlaybackMessage(current, activeFile, current.renderedFrameAt > 0L) else "选择视频后播放或下载")
-                            } }
+                            Box(
+                                Modifier.fillMaxWidth().height(playbackSurfaceHeight).background(Color.Black),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (requested && !current.cancelled) CircularProgressIndicator(color = Color.White)
+                                    Text(
+                                        if (current.cancelled) "任务已取消"
+                                        else if (requested) waitingPlaybackMessage(current, activeFile, current.renderedFrameAt > 0L)
+                                        else "选择视频后播放或下载",
+                                        color = Color.White
+                                    )
+                                }
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {

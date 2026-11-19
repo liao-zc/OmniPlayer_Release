@@ -91,6 +91,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         trackedMediaUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
+        val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
+        val offlineCacheRoot = intent.getStringExtra(EXTRA_OFFLINE_CACHE_ROOT).orEmpty()
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
         val initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra(EXTRA_POSITION, 0L)
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
@@ -117,10 +119,13 @@ class NetworkPlayerActivity : ComponentActivity() {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
+        val mediaDataSourceFactory = if (offlineCacheTaskId.isNotBlank()) {
+            NetworkAdaptiveDownload.openPlaybackFactory(this, offlineCacheTaskId, offlineCacheRoot)
+        } else {
+            DefaultDataSource.Factory(this, httpDataSourceFactory)
+        }
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(
-            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                DefaultDataSource.Factory(this, httpDataSourceFactory)
-            )
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
         ).build()
         exoPlayer = player
         player.addListener(object : Player.Listener {
@@ -377,12 +382,17 @@ class NetworkPlayerActivity : ComponentActivity() {
                 fun toggleDownload() {
                     val task = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull { it.url == activeMediaUrl }
                     if (task == null) {
-                        val ext = activeMediaUrl.substringBefore('?').substringAfterLast('.', "").lowercase()
-                        if (ext == "m3u8" || ext == "mpd") {
-                            android.widget.Toast.makeText(this@NetworkPlayerActivity, "HLS/DASH 流暂不支持单文件下载", android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                            NetworkDownloads.enqueue(this@NetworkPlayerActivity, NetworkVideo(currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = activeMediaUrl), siteName)
+                        val headers = buildMap {
+                            intent.getStringExtra(EXTRA_USER_AGENT)?.takeIf(String::isNotBlank)?.let { put("User-Agent", it) }
+                            intent.getStringExtra(EXTRA_REFERER)?.takeIf(String::isNotBlank)?.let { put("Referer", it) }
                         }
+                        NetworkDownloads.enqueue(
+                            this@NetworkPlayerActivity,
+                            NetworkVideo(currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl,
+                                intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = activeMediaUrl),
+                            siteName,
+                            headers
+                        )
                     } else if (task.status != "completed") {
                         NetworkDownloads.delete(this@NetworkPlayerActivity, task.id)
                     }
@@ -744,6 +754,8 @@ class NetworkPlayerActivity : ComponentActivity() {
             player.release()
         }
         exoPlayer = null
+        intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID)?.takeIf(String::isNotBlank)
+            ?.let(NetworkAdaptiveDownload::release)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
@@ -776,6 +788,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_PROVIDER_EPISODE_URL = "network-media-provider-episode-url"
         const val EXTRA_FALLBACK_URLS = "network-media-fallback-urls"
         const val EXTRA_FROM_FALLBACK_PAGE = "network-media-from-fallback-page"
+        const val EXTRA_OFFLINE_CACHE_TASK_ID = "network-media-offline-cache-task-id"
+        const val EXTRA_OFFLINE_CACHE_ROOT = "network-media-offline-cache-root"
     }
 
 }

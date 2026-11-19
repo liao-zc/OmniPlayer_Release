@@ -150,7 +150,10 @@ class SettingsActivity : ComponentActivity() {
                         Spacer(Modifier.weight(1f))
                     }
                     when (section) {
-                        "menu" -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        "menu" -> Column(
+                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             SettingCategory("直播设置", "直播源管理", onClick = { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) })
                             SettingCategory("磁播设置", "存储位置 · 搜索源 · 并发任务", onClick = { section = "magnet" })
                             SettingCategory("网播设置", "视频网站 · 解析源 · 下载目录", onClick = { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) })

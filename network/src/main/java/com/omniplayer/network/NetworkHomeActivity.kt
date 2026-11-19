@@ -194,10 +194,19 @@ class NetworkHomeActivity : ComponentActivity() {
                             onDeleteTask = { id, removeFile -> NetworkDownloads.delete(this@NetworkHomeActivity, id, removeFile); listRefresh++ },
                             onPurgeTask = { id -> NetworkDownloads.purgeTrash(this@NetworkHomeActivity, id); listRefresh++ },
                             onOpenTask = { task ->
-                                if (task.status == "completed") startActivity(Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
-                                    .putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
-                                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
-                                    .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true))
+                                if (task.status == "completed") {
+                                    val intent = Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
+                                        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
+                                    if (task.path.startsWith("network-cache://")) {
+                                        intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
+                                            .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_TASK_ID, task.id)
+                                            .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_ROOT, task.rootPath)
+                                    } else {
+                                        intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
+                                            .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true)
+                                    }
+                                    startActivity(intent)
+                                }
                             }
                         )
                     }
