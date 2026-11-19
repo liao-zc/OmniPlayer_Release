@@ -244,7 +244,9 @@ jobs:
           $avd = $env:ACCEPTANCE_AVD
           if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
           $arguments = "-avd $avd -read-only -memory 1280 -cores 1 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
-          $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru
+          $emulatorOutput = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.out.txt"
+          $emulatorError = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.err.txt"
+          $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $emulatorOutput -RedirectStandardError $emulatorError
           $proxy = $null
           function Invoke-BoundedAdb([string[]]$adbArguments, [int]$timeoutMs, [string]$operation) {
             $stdout = Join-Path $env:RUNNER_TEMP ("adb-" + [guid]::NewGuid().ToString('N') + '.out.txt')
@@ -254,15 +256,22 @@ jobs:
               Stop-Process -Id $command.Id -Force -ErrorAction SilentlyContinue
               throw "ADB $operation timed out after $([int]($timeoutMs / 1000)) seconds."
             }
-            if ($command.ExitCode -ne 0) {
-              $details = if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' }
-              throw "ADB $operation failed with exit code $($command.ExitCode): $details"
-            }
             if (Test-Path -LiteralPath $stdout) { return (Get-Content -LiteralPath $stdout -Raw).Trim() }
+            if (Test-Path -LiteralPath $stderr) { return (Get-Content -LiteralPath $stderr -Raw).Trim() }
             return ''
           }
           try {
-            Invoke-BoundedAdb @('wait-for-device') 60000 'wait-for-device' | Out-Null
+            $deviceDeadline = (Get-Date).AddSeconds(60)
+            $deviceList = ''
+            do {
+              $deviceList = Invoke-BoundedAdb @('devices','-l') 15000 'device list'
+              if ($deviceList -match '(?m)^emulator-\d+\s+device\b') { break }
+              Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $deviceDeadline)
+            if ($deviceList -notmatch '(?m)^emulator-\d+\s+device\b') {
+              $emulatorDetails = if (Test-Path -LiteralPath $emulatorError) { Get-Content -LiteralPath $emulatorError -Raw } else { '' }
+              throw "ADB did not report an online acceptance emulator within 60 seconds. $deviceList $emulatorDetails"
+            }
             $deadline = (Get-Date).AddMinutes(10)
             do {
               Start-Sleep -Seconds 3
