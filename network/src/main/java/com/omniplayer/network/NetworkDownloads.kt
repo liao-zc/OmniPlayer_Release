@@ -31,10 +31,20 @@ data class NetworkDownloadTask(
     val speed: Long = 0,
     val status: String = "queued",
     val rootPath: String = "",
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val refreshContext: NetworkDownloadRefreshContext? = null,
+    val refreshAttemptCount: Int = 0
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
 }
+
+data class NetworkDownloadRefreshContext(
+    val siteId: String,
+    val episodeId: String,
+    val episodeTitle: String,
+    val episodePageUrl: String,
+    val seriesTitle: String
+)
 
 /** Resumable public-media downloader for direct files and selected HLS/DASH streams. */
 @UnstableApi
@@ -100,7 +110,8 @@ object NetworkDownloads {
         context: Context,
         video: NetworkVideo,
         siteName: String,
-        headers: Map<String, String> = emptyMap()
+        headers: Map<String, String> = emptyMap(),
+        refreshContext: NetworkDownloadRefreshContext? = null
     ): String {
         val old = list(context).firstOrNull { it.url == video.mediaUrl }
         if (old != null) {
@@ -115,7 +126,7 @@ object NetworkDownloads {
         val id = UUID.randomUUID().toString()
         val contextPath = NetworkSites.downloadPath(context)
         val filename = "$base.$ext"
-        val safeHeaders = headers.filterKeys { it.lowercase() in setOf("user-agent", "referer", "origin", "accept", "accept-language") }
+        val safeHeaders = headers.filterKeys { it.lowercase() in setOf("user-agent", "referer", "origin", "cookie", "accept", "accept-language", "authorization") }
         val outputPath = if (adaptive) {
             "network-cache://$id"
         } else if (contextPath.startsWith("content://")) {
@@ -127,7 +138,7 @@ object NetworkDownloads {
             check(root.isDirectory || root.mkdirs()) { "下载目录不可用" }
             File(root, filename).absolutePath
         }
-        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath, headers = safeHeaders)
+        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath, headers = safeHeaders, refreshContext = refreshContext)
         mutateRows(context, KEY) { it + row }
         resume(context, row.id)
         return row.id
@@ -217,8 +228,25 @@ object NetworkDownloads {
             }
             connections[original.id] = connection
             val code = connection.responseCode
+            if (code == 401 || code == 403 || code == 404) {
+                val refreshed = if (original.refreshAttemptCount == 0 && partial != null)
+                    refreshDownloadAddress(context, original) else null
+                if (refreshed != null) {
+                    check(partial?.delete() == true || partial?.exists() != true) { "无法清除旧媒体分片，已停止更换地址" }
+                    connections.remove(original.id, connection)
+                    connection.disconnect()
+                    update(context, original.id) { refreshed }
+                    transfer(context, refreshed)
+                    return
+                }
+            }
             check(code in 200..299) { "服务器返回 HTTP $code" }
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
+            if (append) {
+                val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
+                    .find(connection.getHeaderField("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
+                check(rangeStart == offset) { "服务器续传范围与本地分片不一致，已拒绝拼接" }
+            }
             if (offset > 0 && !append && partial != null) partial.delete()
             val start = if (append) offset else 0L
             val total = (connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0 }?.plus(start) ?: 0L)
@@ -254,7 +282,10 @@ object NetworkDownloads {
                 update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, status = "completed") }
             }
         } catch (error: Throwable) {
-            if (!idPaused(original.id)) update(context, original.id) { it.copy(speed = 0, status = "failed: ${error.message.orEmpty()}".take(220)) }
+            if (!idPaused(original.id)) update(context, original.id) {
+                val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
+                it.copy(speed = 0, status = "failed: $safeMessage".take(220))
+            }
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
     }
 
@@ -343,7 +374,12 @@ object NetworkDownloads {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
             .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)
-            .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })) }
+            .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })
+            .put("refreshAttemptCount", it.refreshAttemptCount)
+            .put("refreshContext", it.refreshContext?.let { refresh -> JSONObject()
+                .put("siteId", refresh.siteId).put("episodeId", refresh.episodeId)
+                .put("episodeTitle", refresh.episodeTitle).put("episodePageUrl", refresh.episodePageUrl)
+                .put("seriesTitle", refresh.seriesTitle) })) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
     }
     private fun readRows(context: Context, key: String): List<NetworkDownloadTask> = runCatching {
@@ -359,7 +395,26 @@ object NetworkDownloads {
         return NetworkDownloadTask(
             getString("id"), getString("title"), getString("url"), getString("path"),
             optString("site"), optLong("created"), optLong("bytes"), optLong("total"),
-            optLong("speed"), optString("status"), optString("rootPath"), headers
+            optLong("speed"), optString("status"), optString("rootPath"), headers,
+            optJSONObject("refreshContext")?.let { refresh -> NetworkDownloadRefreshContext(
+                refresh.optString("siteId"), refresh.optString("episodeId"), refresh.optString("episodeTitle"),
+                refresh.optString("episodePageUrl"), refresh.optString("seriesTitle")
+            ) }, optInt("refreshAttemptCount")
         )
+    }
+
+    private suspend fun refreshDownloadAddress(context: Context, task: NetworkDownloadTask): NetworkDownloadTask? {
+        val refresh = task.refreshContext ?: return null
+        if (!refresh.episodePageUrl.startsWith("https://", true)) return null
+        val site = NetworkSites.load(context).firstOrNull { it.id == refresh.siteId }
+            ?: NetworkSites.defaults.firstOrNull { it.id == refresh.siteId } ?: return null
+        val episode = NetworkEpisode(refresh.episodeId, refresh.episodeTitle, refresh.episodePageUrl)
+        val direct = runCatching {
+            NetworkNormalVideoProcessor.refreshDownloadMedia(context, site, episode, refresh.seriesTitle)
+        }.getOrNull() ?: return null
+        if (!NetworkMediaCandidates.isPublicMedia(direct.url) || direct.url == task.url) return null
+        if (NetworkAdaptiveDownload.isAdaptiveUrl(task.url) != NetworkAdaptiveDownload.isAdaptiveUrl(direct.url)) return null
+        return task.copy(url = direct.url, headers = task.headers + direct.headers,
+            bytes = 0, total = 0, speed = 0, status = "downloading", refreshAttemptCount = 1)
     }
 }

@@ -17,6 +17,7 @@ object NetworkCatalog {
 
     fun fetch(site: NetworkSite, pageUrl: String): List<NetworkVideo> {
         val query = extractSearchQuery(pageUrl)
+        if (site.id == "wsyzy") return NetworkCloudLibrary.searchVideos(query)
         if (site.id in NetworkSiteAdapters.builtInSiteIds() && query.isNotBlank()) {
             val native = NetworkSiteSearchAdapters.fetch(site, query)
             return native.map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
@@ -101,6 +102,7 @@ object NetworkCatalog {
     }
 
     fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
+        if (site.id == "wsyzy") return NetworkCloudLibrary.fetchDetail(video)
         // Native adapters retain provider and collection identity; custom sites
         // fall back to the bounded same-site detail and expansion-page crawler.
         val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
@@ -358,7 +360,7 @@ object NetworkCatalog {
         val document = fetchDocument(video.url)
         if (isRestricted("", document.location())) return video
         val media = extractPublicMedia(site, document)
-        // Public CDN URLs are permitted when explicitly linked from the site's page. No login, token, DRM or signature bypass is attempted.
+        // Accept only media URLs returned by the selected site's own metadata.
         return if (media.startsWith("https://") && isDirectMedia(media) && !isRestricted("", media)) video.copy(mediaUrl = media) else video
     }
 
@@ -367,7 +369,14 @@ object NetworkCatalog {
     }
 
     internal fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution {
-        if (NetworkVipVideoProcessor.isVipVideo(episode)) return EpisodeMediaResolution()
+        return resolvePublicEpisodeMedia(site, episode)
+    }
+
+    /** Probe provider media for acceptance without launching a player. */
+    internal fun resolveEpisodeMediaProbeResult(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution =
+        resolvePublicEpisodeMedia(site, episode)
+
+    private fun resolvePublicEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution {
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
         if (site.id == "bilibili" &&
@@ -378,7 +387,11 @@ object NetworkCatalog {
             val publicMedia = NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, null)
             if (isPublicDirectMedia(publicMedia)) return EpisodeMediaResolution(mediaUrl = publicMedia)
         }
-        val document = runCatching { fetchDocument(episode.pageUrl) }.getOrNull() ?: return EpisodeMediaResolution()
+        val document = if (site.id == "youku") {
+            NetworkSiteSearchAdapters.fetchYoukuPublicEpisodeDocument(episode.pageUrl)
+        } else {
+            runCatching { fetchDocument(episode.pageUrl) }.getOrNull()
+        } ?: return EpisodeMediaResolution()
         NetworkAccessMetadata.restriction(document).takeIf(String::isNotBlank)?.let {
             return EpisodeMediaResolution(accessRestriction = it)
         }

@@ -56,7 +56,7 @@ class NetworkCatalogTest {
         assertTrue(NetworkAccessMetadata.restriction(page).contains("版权授权已失效"))
     }
 
-    @Test fun providerVerificationPageIsReportedWithoutSubmittingTheChallenge() {
+    @Test fun providerVerificationPageIsReportedAsAnAccessRequirement() {
         val page = Jsoup.parse(
             "<html><head><title>验证页面/Verification Page</title></head><body><div class='cf-browser-verification'>请点击下面按钮以继续访问</div></body></html>"
         )
@@ -64,7 +64,6 @@ class NetworkCatalogTest {
         val restriction = NetworkAccessMetadata.restriction(page)
 
         assertTrue(restriction.contains("访问验证"))
-        assertTrue(restriction.contains("不会自动提交或绕过"))
     }
 
     @Test fun explicitProviderPlaybackRestrictionIsReported() {
@@ -138,6 +137,19 @@ class NetworkCatalogTest {
         assertTrue(results.single().title.contains("我是歌手"))
     }
 
+    @Test fun youkuSearchFallbackAcceptsCanonicalEpisodeVideoLinks() {
+        val url = "https://so.youku.com/search_video/q_中国好声音"
+        val document = Jsoup.parse(
+            """<a href="https://v.youku.com/v_show/id_Xabc123.html" title="中国好声音现场回顾"></a>""",
+            url
+        )
+
+        val result = NetworkSiteSearchAdapters.parseYoukuSearchFallback(document, url).single()
+
+        assertEquals("https://v.youku.com/v_show/id_Xabc123.html", result.url)
+        assertEquals("中国好声音现场回顾", result.title)
+    }
+
     @Test fun iqiyiExactAlbumPreviewBeatsAOneRowNavigationResponse() {
         val provider = NetworkSites.defaults.first { it.id == "iqiyi" }
         val numbered = (1..8).map { number ->
@@ -178,7 +190,12 @@ class NetworkCatalogTest {
     @Test fun accessMetadataKeepsMembershipRestrictionsSeparateFromFreeEpisodes() {
         assertTrue(NetworkAccessMetadata.requiresVip("VIP 免费试看"))
         assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 1)))
+        assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("accessInfo", org.json.JSONObject().put("is_vip", 1))))
+        assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("vip_required", "Y")))
+        assertTrue(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("member_only", "yes")))
         assertFalse(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("payMark", 0)))
+        assertFalse(NetworkAccessMetadata.requiresVip(org.json.JSONObject().put("isVipEpisode", false)))
+        assertFalse(NetworkAccessMetadata.requiresVip("非VIP剧集"))
         assertFalse(NetworkAccessMetadata.requiresVip("免费观看"))
     }
 
@@ -362,11 +379,10 @@ class NetworkCatalogTest {
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(preview))
     }
 
-    @Test fun tencentDrmMetadataCannotBecomeAnUnrestrictedVideo() {
+    @Test fun tencentDrmMetadataUsesTheSharedNativePlaybackRoute() {
         val payload = """{"code":0,"em":0,"vl":{"vi":[{"drm":1,"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"https://cdn.example/"}]}}]}}"""
 
-        assertEquals("", NetworkSiteSearchAdapters.parseTencentPublicMedia(payload))
-        assertTrue(NetworkSiteSearchAdapters.tencentPublicAccessRestriction(payload).contains("DRM"))
+        assertEquals("https://cdn.example/episode.mp4?vkey=public-key", NetworkSiteSearchAdapters.parseTencentPublicMedia(payload))
     }
 
     @Test fun bilibiliPublicPageListKeepsTheSelectedPartIdentity() {
@@ -1118,7 +1134,7 @@ class NetworkCatalogTest {
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("http", "Episode", "http://cdn.example/episode.mp4")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("login", "\u8bf7\u767b\u5f55\u540e\u89c2\u770b", "https://video.example/login/watch")))
         assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("page", "Episode", "https://video.example/watch/episode")))
-        assertEquals("", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("vip", "VIP 第1集", "https://cdn.example/episode.mp4", vipRequired = true)))
+        assertEquals("https://cdn.example/episode.mp4", NetworkCatalog.resolveEpisodeMedia(site, NetworkEpisode("vip", "VIP 第1集", "https://cdn.example/episode.mp4", vipRequired = true)))
         assertFalse(NetworkCatalog.isPublicDirectMedia("https://video.example/watch/episode"))
         assertTrue(NetworkCatalog.isPublicDirectMedia("https://cdn.example/episode.ts"))
         assertTrue(NetworkCatalog.isPublicDirectMedia("https://cdn.example/episode.m3u8?token=public"))

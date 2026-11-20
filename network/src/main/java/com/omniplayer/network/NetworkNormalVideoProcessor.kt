@@ -79,8 +79,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var framePlaybackReporter: androidx.webkit.ScriptHandler? = null
     private val requestedMediaCandidates = ConcurrentLinkedQueue<String>()
     @Volatile private var activePageUrl: String = ""
-    @Volatile internal var accessRestrictionReason: String = ""
-        private set
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val fallbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val fallbackPageUrls by lazy { intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty() }
@@ -94,9 +92,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private val usesSiteScriptFirst get() = scriptFirstProvider && !scriptResolutionFallbackActive
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scriptResolutionFallback = Runnable {
-        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() ||
-            !scriptFirstProvider || scriptResolutionFallbackActive
-        ) return@Runnable
+        if (isFinishing || resolvedMediaUrl != null || !scriptFirstProvider || scriptResolutionFallbackActive) return@Runnable
         lifecycleScope.launch {
             val clearManifest = findClearSelectedYoukuManifest()
             if (clearManifest != null) openNativePlayer(clearManifest)
@@ -105,7 +101,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun resumeAfterSiteScript() {
-        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || scriptResolutionFallbackActive) return
+        if (isFinishing || resolvedMediaUrl != null || scriptResolutionFallbackActive) return
         scriptResolutionFallbackActive = true
         fallbackStarted = false
         requestedMediaCandidates.clear()
@@ -171,12 +167,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         }
         val fallbackEntryUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val officialEntryUrl = providerEpisodeUrl.ifBlank { fallbackEntryUrl }
+        val cloudPlayerEntry = isCloudPlayerPage(fallbackEntryUrl)
         val selectedParserId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
         val resumeFallback = intent.getBooleanExtra(EXTRA_START_FALLBACK, false)
         val selectedParserUrl = if (resumeFallback) fallbackPageUrls.firstOrNull() else
             NetworkParseSources.pageUrl(this, selectedParserId, officialEntryUrl)
                 .takeUnless { scriptFirstProvider && selectedParserId.isBlank() }
-        val initialUrl = selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
+        val initialUrl = fallbackEntryUrl.takeIf { cloudPlayerEntry } ?: selectedParserUrl ?: officialEntryUrl.takeIf { candidate ->
             candidate.startsWith("http://", true) || candidate.startsWith("https://", true)
         } ?: fallbackEntryUrl
         if (!initialUrl.startsWith("http://", true) && !initialUrl.startsWith("https://", true)) {
@@ -186,7 +183,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         activePageUrl = initialUrl
         fallbackPageReadyFor = null
         fallbackStarted = selectedParserUrl != null
-        scriptResolutionFallbackActive = resumeFallback || (scriptFirstProvider && selectedParserUrl != null)
+        scriptResolutionFallbackActive = cloudPlayerEntry || resumeFallback || (scriptFirstProvider && selectedParserUrl != null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -242,8 +239,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     val target = request?.url?.toString().orEmpty()
                     val statusCode = errorResponse?.statusCode ?: return
                     if (resolvedMediaUrl == null && request?.isForMainFrame == true && isOfficialProviderPage(target)) {
-                        NetworkAccessMetadata.restrictionForHttpStatus(statusCode)
-                            .takeIf(String::isNotBlank)?.let(::reportAccessRestriction)
+                        showDiagnostic("站点页面请求返回 HTTP $statusCode，继续尝试其他解析线路")
+                        startFallbackPages()
                     }
                 }
 
@@ -258,12 +255,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                         val failedUrl = request.url.toString()
                         val message = "视频网站页面加载失败（$code），无法获取公开播放地址"
                         showDiagnostic(message)
-                        if (accessRestrictionReason.isBlank()) {
-                            if (isOfficialProviderPage(failedUrl)) {
-                                startFallbackPages()
-                            } else if (failedUrl in fallbackPageUrls) {
-                                scheduleNextFallbackPage(failedUrl, FAILED_PARSER_RETRY_MS)
-                            }
+                        if (isOfficialProviderPage(failedUrl)) {
+                            startFallbackPages()
+                        } else if (failedUrl in fallbackPageUrls) {
+                            scheduleNextFallbackPage(failedUrl, FAILED_PARSER_RETRY_MS)
                         }
                     }
                 }
@@ -314,7 +309,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 }
 
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    // Keep the provider WebView hidden; only extracted media belongs on the player surface.
                     callback?.onCustomViewHidden()
                     webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
                     webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
@@ -332,16 +326,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webView = webView,
             scope = lifecycleScope,
             onStatus = ::showDiagnostic,
-            onMedia = ::openNativePlayer
+            onMedia = ::openScriptMedia,
+            onOpenTab = ::openScriptParserPage
         ).also { it.install() }
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (webView.canGoBack()) webView.goBack() else finish() }
+        })
         showDiagnostic("正在连接视频网站并检查公开播放地址")
-        val selectedEpisode = selectedEpisodeForResolution()
-        if (selectedEpisode != null && NetworkVipVideoProcessor.isVipVideo(selectedEpisode)) {
-            launchPendingNativePlayer()
-            reportAccessRestriction(NetworkVipVideoProcessor.processVipVideo().reason)
-            return
-        }
         timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
         webView.loadUrl(initialUrl)
         if (initialUrl in fallbackPageUrls) scheduleNextFallbackPage(initialUrl)
@@ -356,11 +348,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 continueResolutionAfterProbe()
             }
         }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
-            }
-        })
     }
 
     override fun onPause() {
@@ -408,11 +395,35 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             }
             when (result) {
                 is ResolvedMedia.Direct -> openNativePlayer(result)
-                is ResolvedMedia.Empty -> reportAccessRestriction(result.reason)
-                is ResolvedMedia.NeedsScript -> Unit
+                is ResolvedMedia.Empty -> {
+                    showDiagnostic(result.reason)
+                    if (fallbackPageUrls.isNotEmpty()) startFallbackPages()
+                    else lifecycleScope.launch { continueResolutionAfterProbe() }
+                }
+                is ResolvedMedia.NeedsScript -> {
+                    if (isCloudPlayerPage(result.pageUrl)) openCloudPlayerPage(result.pageUrl)
+                }
             }
         }
     }
+
+    private fun openCloudPlayerPage(address: String) {
+        if (isFinishing || resolvedMediaUrl != null || !isCloudPlayerPage(address)) return
+        if (activePageUrl == address) return
+        scriptResolutionFallbackActive = true
+        fallbackHandler.removeCallbacksAndMessages(null)
+        requestedMediaCandidates.clear()
+        playbackActivityMonitor.reset()
+        activePageUrl = address
+        fallbackPageReadyFor = null
+        showDiagnostic("正在使用云解析播放器提取当前剧集媒体")
+        webView.loadUrl(address)
+    }
+
+    private fun isCloudPlayerPage(address: String): Boolean = runCatching {
+        val uri = java.net.URI(address)
+        uri.scheme in setOf("http", "https") && uri.host.equals("wsyzy.vip", true) && uri.path.startsWith("/m3u8/")
+    }.getOrDefault(false)
 
     private fun selectedEpisodeForResolution(): NetworkEpisode? {
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
@@ -428,7 +439,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private fun startFallbackPages() {
-        if (fallbackStarted || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (providerSite?.id == "wsyzy") return
+        if (fallbackStarted || isFinishing || resolvedMediaUrl != null) return
         if (scriptFirstProvider && !scriptResolutionFallbackActive) {
             if (!scriptResolutionAttempted) {
                 lifecycleScope.launch { startScriptResolution() }
@@ -457,8 +469,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (currentIndex < 0) return
         if (currentIndex >= fallbackPageUrls.lastIndex) {
             fallbackHandler.postDelayed({
-                if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+                if (isFinishing || resolvedMediaUrl != null || activePageUrl != currentUrl) return@postDelayed
                 if (holdRouteForPlayback(currentUrl)) return@postDelayed
+                if (resumeWsyzyPlayback()) return@postDelayed
                 val routeLabel = routeLabelFor(currentUrl, currentIndex)
                 val message = "$routeLabel 未发现可公开播放的媒体，可重试或返回选择其他线路"
                 finishWithoutVideo(message)
@@ -466,7 +479,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         fallbackHandler.postDelayed({
-            if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || activePageUrl != currentUrl) return@postDelayed
+            if (isFinishing || resolvedMediaUrl != null || activePageUrl != currentUrl) return@postDelayed
             if (holdRouteForPlayback(currentUrl)) return@postDelayed
             val nextUrl = fallbackPageUrls.getOrNull(currentIndex + 1) ?: return@postDelayed
             requestedMediaCandidates.clear()
@@ -479,6 +492,27 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
             scheduleNextFallbackPage(nextUrl)
         }, delayMs)
+    }
+
+    /** Keep the site's own media route as the final fallback after its selected parser list. */
+    private fun resumeWsyzyPlayback(): Boolean {
+        if (providerSite?.id != "wsyzy" || NetworkParseSources.explicitlySelectedId(this).isNullOrBlank()) return false
+        val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        if (NetworkCloudLibrary.isDirectMedia(episodeUrl)) {
+            openNativePlayer(
+                ResolvedMedia.Direct(
+                    url = episodeUrl,
+                    headers = NetworkCloudLibrary.mediaHeaders(),
+                    sourceId = "wsyzy",
+                    sourceName = "全网视频",
+                    attemptNumber = fallbackPageUrls.size + 1,
+                    mimeType = networkMediaMimeType(episodeUrl).orEmpty()
+                )
+            )
+        } else {
+            openCloudPlayerPage(NetworkCloudLibrary.playerPage(episodeUrl))
+        }
+        return true
     }
 
     /** 当前解析页的“线路N · 解析源名称”，无法匹配时退回线路序号。 */
@@ -532,7 +566,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         framePlaybackReporter = runCatching {
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
                 target,
-                FRAME_PLAYBACK_REPORT_SCRIPT,
+                FRAME_MEDIA_SCAN_SCRIPT + FRAME_PLAYBACK_REPORT_SCRIPT,
                 setOf("*")
             )
         }.getOrNull()
@@ -548,7 +582,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private suspend fun continueResolutionAfterProbe() {
-        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+        if (isFinishing || resolvedMediaUrl != null) return
+        if (providerSite?.id == "wsyzy") {
+            showDiagnostic("正在从全网视频站点提取所选剧集")
+            return
+        }
         if (scriptFirstProvider && !scriptResolutionFallbackActive) {
             startScriptResolution()
             return
@@ -557,7 +595,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             startFallbackPages()
             return
         }
-        showDiagnostic("尚未发现公开媒体地址，正在启用辅助解析；登录、会员或 DRM 内容仍受网站限制")
+        showDiagnostic("尚未发现媒体地址，正在启用辅助解析")
         val code = NetworkScriptLoader.load(this)
         if (code != null) {
             runtime?.start(code, scriptSourceName)
@@ -569,7 +607,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     }
 
     private suspend fun startScriptResolution() {
-        if (isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank() || scriptResolutionInFlight) return
+        if (isFinishing || resolvedMediaUrl != null || scriptResolutionInFlight) return
         scriptResolutionInFlight = true
         scriptResolutionAttempted = true
         fallbackHandler.removeCallbacksAndMessages(null)
@@ -577,24 +615,24 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         // Otherwise the seven parser pages may never be reached before timeout.
         fallbackHandler.postDelayed(scriptResolutionFallback, SCRIPT_RESOLUTION_TIMEOUT_MS + PROVIDER_PAGE_LOAD_GRACE_MS)
         try {
-            showDiagnostic("正在使用站点脚本解析，继续检查登录、会员或 DRM 限制")
+            showDiagnostic("正在使用站点脚本解析")
             val code = try {
                 NetworkScriptLoader.load(this)
             } catch (error: Exception) {
                 Log.w(TAG, "userscript load failed", error)
                 null
             }
-            if (scriptResolutionFallbackActive || isFinishing || resolvedMediaUrl != null || accessRestrictionReason.isNotBlank()) return
+            if (scriptResolutionFallbackActive || isFinishing || resolvedMediaUrl != null) return
             if (code == null) {
                 fallbackHandler.removeCallbacks(scriptResolutionFallback)
                 scriptResolutionFallbackActive = true
                 scanHandler.removeCallbacks(scanRunnable)
                 scanHandler.post(scanRunnable)
                 if (fallbackPageUrls.isNotEmpty()) {
-                    showDiagnostic("站点脚本暂不可用，正在尝试已启用的辅助解析线路；登录、会员或 DRM 内容仍按网站要求访问")
+                    showDiagnostic("站点脚本暂不可用，正在尝试已启用的辅助解析线路")
                     startFallbackPages()
                 } else {
-                    showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置；登录、会员或 DRM 内容仍按网站要求访问")
+                    showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置")
                 }
                 return
             }
@@ -607,7 +645,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private fun retryPlaybackRoute() {
         if (isFinishing) return
-        accessRestrictionReason = ""
         validatedYoukuManifestUrl = null
         siteScriptPageReady = false
         extractionFinished = false
@@ -619,6 +656,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        if (providerSite?.id == "wsyzy") {
+            val target = if (NetworkCloudLibrary.isDirectMedia(episodeUrl)) episodeUrl else NetworkCloudLibrary.playerPage(episodeUrl)
+            resolvedMediaUrl = null
+            scriptResolutionFallbackActive = true
+            fallbackStarted = true
+            activePageUrl = target
+            fallbackPageReadyFor = null
+            showDiagnostic("正在重试全网视频剧集")
+            webView.loadUrl(target)
+            return
+        }
         val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
         val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
         if (scriptFirstProvider && selectedPage == null) {
@@ -648,12 +696,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             kotlinx.coroutines.delay(PUBLIC_MEDIA_PROBE_WINDOW_MS)
             continueResolutionAfterProbe()
         }
-    }
-
-    private fun reportAccessRestriction(reason: String) {
-        accessRestrictionReason = reason
-        Log.i(TAG, "access-restricted")
-        finishWithoutVideo(reason)
     }
 
     private fun finishWithoutVideo(reason: String) {
@@ -726,21 +768,84 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             runOnUiThread { openNativePlayer(urls.first()) }
         }
 
-        @JavascriptInterface
-        fun onAccessRestricted(reason: String) {
-            runOnUiThread {
-                if (resolvedMediaUrl == null && !isFinishing && isOfficialProviderPage(activePageUrl)) {
-                    reportAccessRestriction(reason.take(240))
-                }
-            }
-        }
     }
 
     private fun openNativePlayer(mediaUrl: String) = openNativePlayer(mediaUrl, emptyMap())
 
-    private fun openNativePlayer(media: ResolvedMedia.Direct) = openNativePlayer(media.url, media.headers)
-
     private fun openNativePlayer(mediaUrl: String, mediaHeaders: Map<String, String>) {
+        openNativePlayer(ResolvedMedia.Direct(mediaUrl, mediaHeaders))
+    }
+
+    private fun openScriptMedia(payload: String) {
+        val descriptor = runCatching { org.json.JSONObject(payload) }.getOrNull()
+        if (descriptor == null) {
+            openNativePlayer(payload)
+            return
+        }
+        val url = descriptor.optString("url")
+        if (url.isBlank()) return
+        val headers = descriptor.optJSONObject("headers")?.let { values ->
+            buildMap {
+                values.keys().forEach { key ->
+                    values.optString(key).takeIf(String::isNotBlank)?.let { put(key, it) }
+                }
+            }
+        }.orEmpty()
+        val drmJson = descriptor.optJSONObject("drm")
+        val drm = drmJson?.let { value ->
+            val schemeUuid = value.optString("schemeUuid")
+            if (schemeUuid.isBlank()) return@let null
+            val licenseHeaders = value.optJSONObject("requestHeaders")?.let { values ->
+                buildMap {
+                    values.keys().forEach { key ->
+                        values.optString(key).takeIf(String::isNotBlank)?.let { put(key, it) }
+                    }
+                }
+            }.orEmpty()
+            NetworkDrmConfiguration(
+                schemeUuid = schemeUuid,
+                licenseUri = value.optString("licenseUri"),
+                requestHeaders = licenseHeaders
+            )
+        }
+        openNativePlayer(ResolvedMedia.Direct(
+            url = url,
+            headers = headers,
+            sourceId = descriptor.optString("sourceId"),
+            sourceName = descriptor.optString("sourceName"),
+            attemptNumber = descriptor.optInt("attemptNumber"),
+            mimeType = descriptor.optString("mimeType"),
+            drmConfiguration = drm
+        ))
+    }
+
+    private fun openScriptParserPage(address: String) {
+        if (isFinishing || resolvedMediaUrl != null) return
+        val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
+        val configuredPage = NetworkParseSources.enabled(this)
+            .asSequence()
+            .filter { it.kind == ParseKind.WEB_PAGE }
+            .map { it.pageUrl(episodeUrl) }
+            .firstOrNull { it == address && it in fallbackPageUrls }
+        if (configuredPage == null) {
+            showDiagnostic("脚本请求打开未配置的页面：${hostOf(address)}")
+            return
+        }
+        scriptResolutionFallbackActive = true
+        fallbackStarted = true
+        fallbackHandler.removeCallbacksAndMessages(null)
+        requestedMediaCandidates.clear()
+        playbackActivityMonitor.reset()
+        activePageUrl = configuredPage
+        fallbackPageReadyFor = null
+        showDiagnostic("脚本正在打开解析线路：${routeLabelFor(configuredPage, fallbackPageUrls.indexOf(configuredPage))}")
+        webView.loadUrl(configuredPage, mapOf("Referer" to episodeUrl))
+        scheduleNextFallbackPage(configuredPage)
+    }
+
+    private fun openNativePlayer(media: ResolvedMedia.Direct) {
+        val mediaUrl = media.url
+        val mediaHeaders = media.headers
         if (resolvedMediaUrl != null || extractionFinished || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
         if (NetworkMediaCandidates.isYoukuManifest(mediaUrl) && validatedYoukuManifestUrl != mediaUrl) return
         resolvedMediaUrl = mediaUrl
@@ -752,11 +857,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         showDiagnostic("已提取播放地址，正在打开内置播放器")
         val attemptedPage = fallbackPageUrls.indexOf(activePageUrl)
         val officialEpisodePageUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
-        val referer = mediaHeaders["Referer"] ?: NetworkNormalVideoProcessor.mediaReferer(
-            officialEpisodePageUrl,
-            activePageUrl.ifBlank { webView.url.orEmpty() },
-            attemptedPage >= 0
-        )
+        val referer = mediaHeaders["Referer"] ?: if (isCloudPlayerPage(activePageUrl)) activePageUrl else
+            NetworkNormalVideoProcessor.mediaReferer(
+                officialEpisodePageUrl,
+                activePageUrl.ifBlank { webView.url.orEmpty() },
+                attemptedPage >= 0
+            )
         val remainingPages = if (attemptedPage < 0) fallbackPageUrls else fallbackPageUrls.drop(attemptedPage + 1)
         NetworkParserUiState.complete(ScriptExtractionResult.Video(
             sessionId = extractionSessionId,
@@ -766,7 +872,14 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 ?: CookieManager.getInstance().getCookie(referer).orEmpty(),
             userAgent = mediaHeaders["User-Agent"] ?: webView.settings.userAgentString,
             remainingPages = remainingPages,
-            fromFallbackPage = attemptedPage >= 0
+            fromFallbackPage = attemptedPage >= 0,
+            sourceId = NetworkParseSources.sourceForPage(this, officialEpisodePageUrl, activePageUrl)?.id
+                ?: if (isCloudPlayerPage(activePageUrl)) "cloud-wsyzy" else "official-${providerSite?.id.orEmpty()}",
+            sourceName = NetworkParseSources.sourceForPage(this, officialEpisodePageUrl, activePageUrl)?.name
+                ?: if (isCloudPlayerPage(activePageUrl)) "无损云解析" else "${providerSite?.name ?: intent.getStringExtra(EXTRA_SITE).orEmpty()}站点脚本",
+            attemptNumber = if (isCloudPlayerPage(activePageUrl)) 1 else NetworkParseSources.attemptNumber(fallbackPageUrls, activePageUrl),
+            mimeType = media.mimeType,
+            drmConfiguration = media.drmConfiguration
         ))
         NetworkParserUiState.clear()
         finish()
@@ -869,22 +982,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
               try {
                 document.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
-                var loginRequired=false;
-                var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
-                if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u8d26\u53f7.{0,12}\u53d7\u9650|\u56e0\u7248\u6743.{0,12}\u65e0\u6cd5\u64ad\u653e|\u5185\u5bb9\u4e0d\u53ef\u5728\u5f53\u524d\u5730\u533a\u64ad\u653e|playback restricted|content unavailable in your region)/i.test(pageText)){
-                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u89c6\u9891\u88ab\u89c6\u9891\u7f51\u7ad9\u9650\u5236\u64ad\u653e');
-                  return;
-                }
-                if(/(?:\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u5f00\u901a(?:vip|\u4f1a\u5458).{0,8}(?:\u89c2\u770b|\u64ad\u653e|\u89e3\u9501)|\u4ed8\u8d39\u89c2\u770b|vip only|sign in to watch|log in to watch|login required)/i.test(pageText)){
-                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
-                  return;
-                }
                 dialogs.forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
                   var requiresLogin=/登录后观看|登录后继续|请先登录|需要登录|会员专享|vip only|sign in to watch|log in to watch|login required/i.test(dialogText);
                   if(requiresLogin){
-                    loginRequired=true;
-                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('该内容需要登录或会员权限，无法提取为公开播放地址');
                     return;
                   }
                   var controls=dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]');
@@ -900,7 +1001,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     }
                   }
                 });
-                if(loginRequired) return;
                 var activeVideo=null,activeArea=0,selectedPagePlaying=false,selectedPageLongForm=false;
                 var pageIsPlaying=false;
                 document.querySelectorAll('video').forEach(function(v){
@@ -936,10 +1036,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             })();
         """
 
-        /** Scan visible same-origin player frames while retaining the selected page's access gates. */
+        /** Scan visible video elements in the selected page and same-origin frames. */
         private const val FRAME_MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
+                if(window.__omniFrameMediaScan) return;
+                window.__omniFrameMediaScan=true;
+                function scan(){ try {
                 var docs=[document], seen=[];
                 for(var i=0;i<docs.length&&i<12;i++){
                   var doc=docs[i];
@@ -954,10 +1057,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
-                  if(/(?:\u5df2\u9650\u5236\u64ad\u653e|\u64ad\u653e\u53d7\u9650|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u767b\u5f55\u540e\u89c2\u770b|\u9700\u8981\u767b\u5f55|\u4ed8\u8d39\u89c2\u770b|vip only|login required)/i.test(text)){
-                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5267\u96c6\u9700\u8981\u7f51\u7ad9\u6388\u6743\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u5a92\u4f53');
-                    return;
-                  }
                   doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                   doc.querySelectorAll('video').forEach(function(v){
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
@@ -984,6 +1083,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 if(active&&window.OmniMediaResolver){
                   window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:active,resources:urls}));
                 }
+                } catch(e) {} }
+                scan();
+                setInterval(scan,700);
               } catch(e) {}
             })();
         """
@@ -1019,24 +1121,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             })();
         """
 
-        /** Starts the selected page's player only after the page-level access checks pass. */
+        /** Starts site-page playback when available; media extraction runs independently. */
         private const val START_SELECTED_EPISODE_SCRIPT = """
             (function(){
               try {
                 var closeLabels=/^(close|dismiss|skip|later|maybe later|not now|no thanks|continue without login|\u5173\u95ed|\u53d6\u6d88|\u7a0d\u540e|\u8df3\u8fc7)$/i;
-                var loginRequired=false;
-                var pageText=(document.body && (document.body.innerText||document.body.textContent)||'').toLowerCase();
-                if(/(?:\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip\u4e13\u4eab|\u5f00\u901a(?:vip|\u4f1a\u5458).{0,8}(?:\u89c2\u770b|\u64ad\u653e|\u89e3\u9501)|\u4ed8\u8d39\u89c2\u770b|vip only|sign in to watch|log in to watch|login required)/i.test(pageText)){
-                  if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
-                  return;
-                }
                 document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"]').forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
-                  if(/\u767b\u5f55\u540e\u89c2\u770b|\u767b\u5f55\u540e\u7ee7\u7eed|\u8bf7\u5148\u767b\u5f55|\u9700\u8981\u767b\u5f55|\u4f1a\u5458\u4e13\u4eab|vip only|sign in to watch|log in to watch|login required/i.test(dialogText)){
-                    loginRequired=true;
-                    if(window.OmniMediaResolver) window.OmniMediaResolver.onAccessRestricted('\u8be5\u5185\u5bb9\u9700\u8981\u767b\u5f55\u6216\u4f1a\u5458\u6743\u9650\uff0c\u65e0\u6cd5\u63d0\u53d6\u4e3a\u516c\u5f00\u64ad\u653e\u5730\u5740');
-                    return;
-                  }
                   dialog.querySelectorAll('button,a,[role="button"],[aria-label],[title],[data-dismiss],[class*="close"],[id*="close"]').forEach(function(control){
                     var rect=control.getBoundingClientRect(), style=getComputedStyle(control);
                     if(rect.width<=0||rect.height<=0||style.display==='none'||style.visibility==='hidden') return;
@@ -1044,7 +1135,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if(closeLabels.test(label)||/close|dismiss|popup-close|modal-close|dialog-close/i.test(String(control.className||''))) control.click();
                   });
                 });
-                if(loginRequired) return;
                 var videos=Array.prototype.slice.call(document.querySelectorAll('video')).filter(function(v){
                   var r=v.getBoundingClientRect(),s=window.getComputedStyle(v);
                   return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
@@ -1055,7 +1145,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 if(candidate){
                   // A configured source can be handed to Media3 before the WebView
                   // starts its own decoder. This avoids a duplicate web player and
-                  // lets the native player surface auth/DRM restrictions directly.
+                  // lets the native player report playback errors directly.
                   if(candidate.currentSrc || candidate.src){
                     var configuredResult=candidate.play();
                     if(configuredResult && typeof configuredResult.catch==='function') configuredResult.catch(function(){});
@@ -1117,7 +1207,7 @@ internal object NetworkNormalVideoProcessor {
                     put("User-Agent", result.userAgent)
                     put("Referer", result.referer)
                     result.cookie.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
-                })
+                }, result.sourceId, result.sourceName, result.attemptNumber, result.mimeType, result.drmConfiguration)
             } else {
                 ResolvedMedia.Empty("解析源未返回可供内置播放器播放的有效视频地址。请重试或切换线路。")
             }
@@ -1135,38 +1225,18 @@ internal object NetworkNormalVideoProcessor {
 
     internal fun shouldRetryParserAfterAccessFailure(
         error: androidx.media3.common.PlaybackException,
-        siteId: String,
-        mediaUrl: String,
         remainingPages: List<String>
     ): Boolean {
         val responseCode = generateSequence(error.cause) { it.cause }
             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()?.responseCode
-        return shouldRetryParserAfterHttpFailure(responseCode, siteId, mediaUrl, remainingPages)
+        return shouldRetryParserAfterHttpFailure(responseCode, remainingPages)
     }
 
     internal fun shouldRetryParserAfterHttpFailure(
         responseCode: Int?,
-        siteId: String,
-        mediaUrl: String,
         remainingPages: List<String>
-    ): Boolean = responseCode != null && responseCode in 401..403 && remainingPages.isNotEmpty() &&
-        !isProviderOwnedMedia(siteId, mediaUrl)
-
-    internal fun isProviderOwnedMedia(siteId: String, mediaUrl: String): Boolean {
-        val host = runCatching { URI(mediaUrl).host.orEmpty().lowercase().removePrefix("www.") }
-            .getOrDefault("")
-        if (host.isBlank()) return false
-        val providerDomains = when (siteId) {
-            "youku" -> setOf("youku.com", "ykimg.com")
-            "iqiyi" -> setOf("iqiyi.com", "qiyi.com", "pps.tv")
-            "tencent" -> setOf("qq.com", "gtimg.com", "tencent.com")
-            "mango" -> setOf("mgtv.com", "hunantv.com")
-            "bilibili" -> setOf("bilibili.com", "bilivideo.com", "bilivideo.cn", "hdslb.com")
-            else -> emptySet()
-        }
-        return providerDomains.any { host == it || host.endsWith(".$it") }
-    }
+    ): Boolean = responseCode != null && responseCode in 401..403 && remainingPages.isNotEmpty()
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -1185,6 +1255,33 @@ internal object NetworkNormalVideoProcessor {
         episode: NetworkEpisode,
         seriesTitle: String
     ): ResolvedMedia {
+        if (site.id == "wsyzy") {
+            if (NetworkCloudLibrary.isDirectMedia(episode.pageUrl)) {
+                return ResolvedMedia.Direct(
+                    url = episode.pageUrl,
+                    headers = NetworkCloudLibrary.mediaHeaders(),
+                    sourceId = "wsyzy",
+                    sourceName = "全网视频",
+                    attemptNumber = 1,
+                    mimeType = networkMediaMimeType(episode.pageUrl).orEmpty()
+                )
+            }
+            val siteParsers = NetworkParseSources.choicesForSite(
+                NetworkParseSources.enabled(context), site.id
+            )
+            val selectedParser = NetworkParseSources.explicitlySelectedId(context)
+                ?.let { selectedId -> siteParsers.firstOrNull { it.id == selectedId } }
+            if (selectedParser != null) {
+                return ResolvedMedia.NeedsScript(
+                    pageUrl = selectedParser.pageUrl(episode.pageUrl),
+                    reason = "正在使用指定的全网视频解析接口提取当前剧集。"
+                )
+            }
+            return ResolvedMedia.NeedsScript(
+                pageUrl = NetworkCloudLibrary.playerPage(episode.pageUrl),
+                reason = "正在从全网视频播放器提取当前剧集媒体。"
+            )
+        }
         val selectedSource = NetworkParseSources.explicitlySelectedId(context)
             ?.let { id -> NetworkParseSources.enabled(context).firstOrNull { it.id == id } }
         if (selectedSource?.kind == ParseKind.WEB_PAGE) {
@@ -1213,13 +1310,23 @@ internal object NetworkNormalVideoProcessor {
                     NetworkCloudLibrary.findEpisode(seriesTitle, targetEpisode)
                 }.getOrNull()
                 if (cloudEpisode != null &&
-                    !NetworkCatalog.isVipRequired(cloudEpisode.name) &&
                     NetworkCloudLibrary.currentEpisodeNumber(cloudEpisode.url, cloudEpisode.name) == targetEpisode &&
-                    NetworkCatalog.isPublicDirectMedia(cloudEpisode.url)
+                    (cloudEpisode.url.startsWith("http://", true) || cloudEpisode.url.startsWith("https://", true))
                 ) {
-                    return@withContext ResolvedMedia.Direct(
-                        cloudEpisode.url,
-                        NetworkCloudLibrary.mediaHeaders() + ("Referer" to episode.pageUrl)
+                    val cloudSource = selectedSource?.takeIf { it.kind == ParseKind.CLOUD }
+                        ?: enabledSources.firstOrNull { it.kind == ParseKind.CLOUD }
+                    if (NetworkCatalog.isPublicDirectMedia(cloudEpisode.url)) {
+                        return@withContext ResolvedMedia.Direct(
+                            cloudEpisode.url,
+                            NetworkCloudLibrary.mediaHeaders() + ("Referer" to episode.pageUrl),
+                            sourceId = cloudSource?.id.orEmpty(),
+                            sourceName = cloudSource?.name ?: "无损云解析",
+                            attemptNumber = 1
+                        )
+                    }
+                    return@withContext ResolvedMedia.NeedsScript(
+                        NetworkCloudLibrary.playerPage(cloudEpisode.url),
+                        "正在使用无损云播放器提取当前剧集媒体。"
                     )
                 }
             }
@@ -1231,6 +1338,14 @@ internal object NetworkNormalVideoProcessor {
             }
         }
     }
+
+    /** Re-resolve a stale download URL from the same provider episode. */
+    internal suspend fun refreshDownloadMedia(
+        context: Context,
+        site: NetworkSite,
+        episode: NetworkEpisode,
+        seriesTitle: String
+    ): ResolvedMedia.Direct? = processNormalVideo(context, site, episode, seriesTitle) as? ResolvedMedia.Direct
 
     internal fun prefersSiteScriptFirst(siteId: String): Boolean = siteId in SCRIPT_FIRST_SITE_IDS
 
@@ -1247,12 +1362,19 @@ internal object NetworkNormalVideoProcessor {
         resolution: EpisodeMediaResolution
     ): ResolvedMedia {
         if (resolution.accessRestriction.isNotBlank()) {
-            return ResolvedMedia.Empty(resolution.accessRestriction)
+            return ResolvedMedia.NeedsScript(episode.pageUrl, resolution.accessRestriction)
         }
         if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl)) {
+            val headers = buildMap {
+                put("User-Agent", USER_AGENT)
+                put("Referer", episode.pageUrl)
+                NetworkHttp.cookieHeader(resolution.mediaUrl).takeIf(String::isNotBlank)
+                    ?.let { put("Cookie", it) }
+            }
             return ResolvedMedia.Direct(
                 url = resolution.mediaUrl,
-                headers = mapOf("User-Agent" to USER_AGENT, "Referer" to episode.pageUrl)
+                headers = headers,
+                sourceId = "official-${site.id}", sourceName = "${site.name}官方源", attemptNumber = 1
             )
         }
 

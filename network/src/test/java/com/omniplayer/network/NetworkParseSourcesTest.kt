@@ -74,8 +74,34 @@ class NetworkParseSourcesTest {
         assertEquals(ParseKind.JSON_API, imported[1].kind)
     }
 
+    @Test fun actualAttemptNumberIgnoresEnabledCloudAndApiSources() {
+        val pages = NetworkParseSources.fallbackWebPages(
+            listOf(
+                NetworkParseSource("cloud", "Cloud", ParseKind.CLOUD, "https://cloud.example/"),
+                NetworkParseSource("api", "API", ParseKind.JSON_API, "https://api.example/{title}/{episode}"),
+                NetworkParseSource("first", "First", ParseKind.WEB_PAGE, "https://first.example/?url={url}"),
+                NetworkParseSource("second", "Second", ParseKind.WEB_PAGE, "https://second.example/?url={url}")
+            ),
+            selectedId = "second", explicitSelection = true,
+            episodeUrl = "https://video.example/watch"
+        )
+        assertEquals(1, NetworkParseSources.attemptNumber(pages, pages.first()))
+        assertEquals(2, NetworkParseSources.attemptNumber(pages, pages.last()))
+    }
+
     @Test fun visibleLineLabelsAreOneBasedAndStable() {
         assertEquals("线路1 · Default", NetworkParseSources.lineLabel(0, "Default"))
         assertEquals("线路8 · Parser", NetworkParseSources.lineLabel(7, "Parser"))
+    }
+
+    @Test fun wsyzyChoicesMatchTheWebsiteInterfaceListAndUseZeroBasedLabels() {
+        val choices = NetworkParseSources.choicesForSite(NetworkParseSources.defaults, "wsyzy")
+        assertEquals(7, choices.size)
+        assertEquals(
+            listOf("臻享解析", "LX解析", "七哥解析", "TXNP解析", "789解析", "冰豆解析", "麒麟解析"),
+            choices.map { it.name }
+        )
+        assertEquals("接口0 臻享解析", NetworkParseSources.choiceLabel("wsyzy", 0, choices.first()))
+        assertEquals("接口6 麒麟解析", NetworkParseSources.choiceLabel("wsyzy", 6, choices.last()))
     }
 }

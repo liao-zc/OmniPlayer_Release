@@ -26,7 +26,7 @@ class NetworkMediaResolverTest {
         assertEquals("https://cdn.example/ep-1.m3u8?token=public", (result as ResolvedMedia.Direct).url)
     }
 
-    @Test fun vipEpisodeReturnsEmptyBeforeConsideringAPlayableCandidate() {
+    @Test fun vipEpisodeUsesTheSameNativeMediaRouteAsOtherEpisodes() {
         val vipEpisode = episode.copy(vipRequired = true)
         val result = NetworkMediaResolver.classifyResolution(
             site,
@@ -34,8 +34,8 @@ class NetworkMediaResolverTest {
             EpisodeMediaResolution(mediaUrl = "https://cdn.example/ep-1.mp4")
         )
 
-        assertTrue(result is ResolvedMedia.Empty)
-        assertTrue((result as ResolvedMedia.Empty).reason.contains("会员"))
+        assertTrue(result is ResolvedMedia.Direct)
+        assertEquals("https://cdn.example/ep-1.mp4", (result as ResolvedMedia.Direct).url)
     }
 
     @Test fun unresolvedOfficialEpisodeUsesTheBoundedPageProbeFallback() {
@@ -53,7 +53,7 @@ class NetworkMediaResolverTest {
         assertTrue(result is ResolvedMedia.Empty)
     }
 
-    @Test fun providerAccessRestrictionRemainsVisible() {
+    @Test fun accessRestrictionStaysInTheSharedExtractionFlow() {
         val reason = "该视频需要会员权限"
         val result = NetworkMediaResolver.classifyResolution(
             site,
@@ -61,7 +61,9 @@ class NetworkMediaResolverTest {
             EpisodeMediaResolution(accessRestriction = reason)
         )
 
-        assertEquals(ResolvedMedia.Empty(reason), result)
+        assertTrue(result is ResolvedMedia.NeedsScript)
+        val providerRoute = result as ResolvedMedia.NeedsScript
+        assertEquals(reason, providerRoute.reason)
     }
 
     @Test fun scriptExtractionReturnsAPlayableVideoWithRequestContext() {
@@ -73,6 +75,30 @@ class NetworkMediaResolverTest {
         assertEquals(ResolvedMedia.Direct("https://cdn.example/episode.mp4", mapOf(
             "User-Agent" to "Fixture agent", "Referer" to episode.pageUrl, "Cookie" to "session=public"
         )), result)
+    }
+
+    @Test fun scriptExtractionPreservesSiteDrmLicenseConfiguration() {
+        val drm = NetworkDrmConfiguration(
+            schemeUuid = "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",
+            licenseUri = "https://license.example/widevine",
+            requestHeaders = mapOf("Authorization" to "Bearer session")
+        )
+        val result = NetworkNormalVideoProcessor.finishScriptExtraction(
+            ScriptExtractionResult.Video(
+                sessionId = 1L,
+                url = "https://cdn.example/episode.mpd",
+                referer = episode.pageUrl,
+                cookie = "",
+                userAgent = "Fixture agent",
+                remainingPages = emptyList(),
+                mimeType = androidx.media3.common.MimeTypes.APPLICATION_MPD,
+                drmConfiguration = drm
+            )
+        )
+
+        assertTrue(result is ResolvedMedia.Direct)
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_MPD, (result as ResolvedMedia.Direct).mimeType)
+        assertEquals(drm, result.drmConfiguration)
     }
 
     @Test fun parserMediaUsesParserPageAsReferer() {
@@ -114,30 +140,22 @@ class NetworkMediaResolverTest {
         ))
     }
 
-    @Test fun parserHostAccessFailureAdvancesButProviderRestrictionStaysVisible() {
+    @Test fun accessFailureAdvancesForProviderAndParserMedia() {
         val remainingRoutes = listOf("https://parser.example/?url=episode")
         assertTrue(NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
             responseCode = 403,
-            siteId = "tencent",
-            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
+            remainingPages = remainingRoutes
+        ))
+        assertTrue(NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
+            responseCode = 403,
             remainingPages = remainingRoutes
         ))
         assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
             responseCode = 403,
-            siteId = "tencent",
-            mediaUrl = "https://v.qq.com/video.m3u8",
-            remainingPages = remainingRoutes
-        ))
-        assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
-            responseCode = 403,
-            siteId = "tencent",
-            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
             remainingPages = emptyList()
         ))
         assertTrue(!NetworkNormalVideoProcessor.shouldRetryParserAfterHttpFailure(
             responseCode = 404,
-            siteId = "tencent",
-            mediaUrl = "https://jiexi.ag9y.vip/video.m3u8",
             remainingPages = remainingRoutes
         ))
     }

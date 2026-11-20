@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
+public data class NetworkDrmConfiguration(
+    val schemeUuid: String,
+    val licenseUri: String = "",
+    val requestHeaders: Map<String, String> = emptyMap()
+)
+
 /** Final result of asynchronous script extraction. Pending progress stays in [message]. */
 internal sealed interface ScriptExtractionResult {
     val sessionId: Long
@@ -16,7 +22,12 @@ internal sealed interface ScriptExtractionResult {
         val cookie: String,
         val userAgent: String,
         val remainingPages: List<String>,
-        val fromFallbackPage: Boolean = false
+        val fromFallbackPage: Boolean = false,
+        val sourceId: String = "",
+        val sourceName: String = "",
+        val attemptNumber: Int = 0,
+        val mimeType: String = "",
+        val drmConfiguration: NetworkDrmConfiguration? = null
     ) : ScriptExtractionResult
 
     data class Empty(override val sessionId: Long, val reason: String) : ScriptExtractionResult

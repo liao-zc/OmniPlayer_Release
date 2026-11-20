@@ -20,14 +20,16 @@ import java.net.URL
 /**
  * 用户脚本运行环境。
  * 提供文档开始注入（含 iframe）、最小 GM API 桥、控制台诊断和媒体地址回传。
- * 属于通用 userscript 宿主，不针对任何站点的会员或付费内容做适配。
+ * 属于通用 userscript 宿主；脚本可用 `omniSubmitMedia` 回传 URL 或播放描述：
+ * `{url, mimeType, headers, drm: {schemeUuid, licenseUri, requestHeaders}}`。
  */
 class NetworkUserScriptRuntime(
     private val context: Context,
     private val webView: WebView,
     private val scope: CoroutineScope,
     private val onStatus: (String) -> Unit,
-    private val onMedia: (String) -> Unit
+    private val onMedia: (String) -> Unit,
+    private val onOpenTab: (String) -> Unit
 ) {
     private var wrapper: String? = null
     private var namespace: String = "default"
@@ -258,9 +260,16 @@ class NetworkUserScriptRuntime(
         }
 
         @JavascriptInterface
-        fun submitMedia(url: String) {
+        fun submitMedia(media: String) {
+            val url = runCatching { JSONObject(media).optString("url") }.getOrDefault(media)
             if (!isHttpUrl(url)) return
-            webView.post { onMedia(url) }
+            webView.post { onMedia(media) }
+        }
+
+        @JavascriptInterface
+        fun openTab(address: String) {
+            if (!isHttpUrl(address)) return
+            webView.post { onOpenTab(address) }
         }
     }
 
@@ -357,7 +366,12 @@ private const val GM_SETUP = """
     (document.head || document.documentElement).appendChild(style);
     return style;
   };
+  window.GM_openInTab = function(url){
+    try { bridge().openTab(String(url || '')); } catch (error) {}
+  };
   window.unsafeWindow = window;
-  window.omniSubmitMedia = function(url){ try { bridge().submitMedia(String(url)); } catch (error) {} };
+  window.omniSubmitMedia = function(media){
+    try { bridge().submitMedia(typeof media === 'string' ? media : JSON.stringify(media)); } catch (error) {}
+  };
 })();
 """

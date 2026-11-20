@@ -96,14 +96,19 @@ class NetworkHomeActivity : ComponentActivity() {
                         }
                         result.onSuccess {
                             videos = it
-                            if (it.isEmpty()) error = "网站暂未提供可公开提取的搜索结果；如果页面要求验证、登录、会员或 DRM 权限，应用不会绕过这些限制。"
+                            if (it.isEmpty()) error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
                         }
                             .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
                         loading = false
                     }
                 }
                 // 切换视频源时，搜索栏有内容就直接搜索；没有内容才加载新站点首页。
-                LaunchedEffect(site.id) { if (query.isBlank()) loadPage(site.homepage) }
+                LaunchedEffect(site.id) {
+                    if (query.isBlank() && site.id == "wsyzy") {
+                        videos = emptyList()
+                        error = "输入关键词搜索全网视频"
+                    } else if (query.isBlank()) loadPage(site.homepage)
+                }
                 BackHandler(enabled = showHistoryPicker || tab != NetworkTab.Browse) {
                     if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
                 }

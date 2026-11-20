@@ -29,7 +29,7 @@ object NetworkParseSources {
         NetworkParseSource("jx-aibox", "臻享解析", ParseKind.WEB_PAGE, "https://aibox.eu.org/?url={url}"),
         NetworkParseSource("jx-lxyy", "LX解析", ParseKind.WEB_PAGE, "https://jx.lxyy.club/index.php?url={url}"),
         NetworkParseSource("jx-qige", "七哥解析", ParseKind.WEB_PAGE, "https://jx.202617.xyz/tv.php?url={url}"),
-        NetworkParseSource("jx-txnq", "TXNQ解析", ParseKind.WEB_PAGE, "https://bfq.txnp.cn/player?url={url}"),
+        NetworkParseSource("jx-txnq", "TXNP解析", ParseKind.WEB_PAGE, "https://bfq.txnp.cn/player?url={url}"),
         NetworkParseSource("jx-789", "789解析", ParseKind.WEB_PAGE, "https://jiexi.789jiexi.com/?url={url}"),
         NetworkParseSource("jx-bingdou", "冰豆解析", ParseKind.WEB_PAGE, "https://bd.jx.cn/?url={url}"),
         NetworkParseSource("jx-qilin", "麒麟解析", ParseKind.WEB_PAGE, "https://free.maccms.xyz/?url={url}")
@@ -68,6 +68,12 @@ object NetworkParseSources {
 
     fun enabled(context: Context): List<NetworkParseSource> = load(context).filter { it.enabled }
 
+    internal fun choicesForSite(sources: List<NetworkParseSource>, siteId: String): List<NetworkParseSource> =
+        if (siteId == "wsyzy") sources.filter { it.kind == ParseKind.WEB_PAGE } else sources
+
+    internal fun choiceLabel(siteId: String, index: Int, source: NetworkParseSource): String =
+        if (siteId == "wsyzy") "接口$index ${source.name}" else lineLabel(index, source.name)
+
     fun pageUrl(context: Context, id: String, episodeUrl: String): String? =
         enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
 
@@ -94,17 +100,24 @@ object NetworkParseSources {
 
     internal fun lineLabel(index: Int, sourceName: String): String = "线路${index + 1} · $sourceName"
 
-    fun lineNumberForPage(context: Context, episodeUrl: String, parserUrl: String): Int = enabled(context)
-        .indexOfFirst { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
-        .takeIf { it >= 0 }?.plus(1) ?: 0
+    internal fun attemptNumber(attemptedPages: List<String>, parserUrl: String): Int =
+        attemptedPages.indexOf(parserUrl).takeIf { it >= 0 }?.plus(1) ?: 1
+
+    fun lineNumberForPage(context: Context, episodeUrl: String, parserUrl: String): Int =
+        fallbackWebPages(context, episodeUrl).indexOf(parserUrl).takeIf { it >= 0 }?.plus(1) ?: 0
 
     /** 当前解析页对应的“线路N · 解析源名称”，无法匹配时返回空串。 */
     fun labelForPage(context: Context, episodeUrl: String, parserUrl: String): String {
-        val sources = enabled(context)
-        val index = sources.indexOfFirst { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
-        if (index < 0) return ""
-        return lineLabel(index, sources[index].name)
+        val pages = fallbackWebPages(context, episodeUrl)
+        val attempt = pages.indexOf(parserUrl)
+        if (attempt < 0) return ""
+        val source = enabled(context).firstOrNull { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
+            ?: return ""
+        return lineLabel(attempt, source.name)
     }
+
+    fun sourceForPage(context: Context, episodeUrl: String, parserUrl: String): NetworkParseSource? =
+        enabled(context).firstOrNull { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }
 
     fun selected(context: Context): String {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)

@@ -9,17 +9,26 @@ internal object NetworkAccessMetadata {
     private val vipTerms = listOf("vip", "\u5927\u4f1a\u5458", "\u4f1a\u5458\u4e13\u4eab", "\u4f1a\u5458\u62a2\u5148", "\u4ed8\u8d39", "\u9700\u8981\u4f1a\u5458", "\u4ec5\u4f1a\u5458")
     private val freeTerms = listOf("\u514d\u8d39\u89c2\u770b", "\u65e0\u9700\u4f1a\u5458", "\u975e\u4f1a\u5458", "\u514d\u8d39\u8bd5\u770b")
     private val flagKeys = listOf(
-        "payMark", "pay_mark", "vipMark", "vip_mark", "isVip", "is_vip", "vip", "needVip", "need_vip",
-        "needPay", "need_pay", "isPay", "is_pay", "paid", "prePaid", "chargeType", "charge_type", "payType", "pay_type"
+        "payMark", "vipMark", "isVip", "vip", "needVip", "needPay", "isPay", "paid", "prePaid",
+        "chargeType", "payType", "isVipEpisode", "vipEpisode", "vipRequired", "memberOnly",
+        "isMemberOnly", "isCharge", "isPaid", "chargeStatus", "payStatus", "isNeedPay",
+        "needPayPlay", "needVipPlay", "ugcPay"
     )
-    private val labelKeys = listOf("badge", "mark", "payText", "pay_text", "vipLabel", "vip_label", "subtitle", "long_title", "index_title")
+    private val labelKeys = listOf(
+        "badge", "mark", "payText", "vipLabel", "payLabel", "vipTag", "tagText",
+        "badgeText", "subtitle", "long_title", "index_title", "accessLabel", "accessText"
+    )
 
     fun requiresVip(text: String): Boolean {
         val normalized = text.lowercase()
+        if (Regex("非\\s*vip|non[- ]vip|not\\s+vip", RegexOption.IGNORE_CASE).containsMatchIn(normalized)) return false
         if (vipTerms.any(normalized::contains)) return true
         if (freeTerms.any(normalized::contains)) return false
         return false
     }
+
+    fun isVipEpisode(episode: NetworkEpisode): Boolean =
+        episode.vipRequired || requiresVip(episode.title)
 
     fun restrictionForHttpStatus(responseCode: Int): String = when (responseCode) {
         401, 403 -> "视频网站要求登录或站点授权，当前无法获取公开播放地址"
@@ -49,7 +58,7 @@ internal object NetworkAccessMetadata {
             document.title().contains("验证页面") ||
             document.select(".cf-browser-verification, .cf-im-under-attack, #challenge-form, #sufei-captcha").isNotEmpty() ||
             document.text().contains("请点击下面按钮以继续访问")
-        if (verificationPage) return "视频网站要求完成访问验证，应用不会自动提交或绕过验证，当前无法读取公开剧集信息"
+        if (verificationPage) return "视频网站要求完成访问验证，当前无法读取剧集信息"
         return ""
     }
 
@@ -60,9 +69,20 @@ internal object NetworkAccessMetadata {
         }
     }
 
-    fun requiresVip(value: JSONObject): Boolean {
-        if (flagKeys.any { key -> value.has(key) && isPositiveAccessFlag(value.opt(key)) }) return true
-        return labelKeys.any { key -> requiresVip(value.optString(key)) }
+    fun requiresVip(value: JSONObject): Boolean = containsVipMetadata(value)
+
+    private fun containsVipMetadata(value: Any?): Boolean = when (value) {
+        is JSONObject -> value.keys().asSequence().any { key ->
+            val normalizedKey = key.replace("_", "").lowercase()
+            val entry = value.opt(key)
+            when {
+                flagKeys.any { it.replace("_", "").lowercase() == normalizedKey } -> isPositiveAccessFlag(entry)
+                labelKeys.any { it.replace("_", "").lowercase() == normalizedKey } -> requiresVip(entry?.toString().orEmpty())
+                else -> containsVipMetadata(entry)
+            }
+        }
+        is org.json.JSONArray -> (0 until value.length()).any { containsVipMetadata(value.opt(it)) }
+        else -> false
     }
 
     private fun isPositiveAccessFlag(value: Any?): Boolean = when (value) {
@@ -71,39 +91,12 @@ internal object NetworkAccessMetadata {
         is String -> {
             val normalized = value.trim().lowercase()
             when {
-                normalized.isBlank() || normalized in setOf("0", "false", "no", "free", "normal", "none", "null") -> false
-                normalized in setOf("1", "true", "yes", "vip", "paid") -> true
+                normalized.isBlank() || normalized in setOf("0", "false", "n", "no", "free", "normal", "none", "null") -> false
+                normalized in setOf("1", "true", "y", "yes", "vip", "paid") -> true
                 normalized.toDoubleOrNull() != null -> normalized.toDouble() > 0.0
                 else -> requiresVip(normalized)
             }
         }
         else -> false
-    }
-}
-
-/** The playback branch for episodes marked as VIP by the provider or title. */
-internal object NetworkVipVideoProcessor {
-    fun isVipVideo(episode: NetworkEpisode): Boolean =
-        episode.vipRequired || NetworkAccessMetadata.requiresVip(episode.title)
-
-    fun processVipVideo(): ResolvedMedia.Empty =
-        ResolvedMedia.Empty(
-            "\u8be5\u5267\u96c6\u9700\u8981\u89c6\u9891\u7f51\u7ad9\u4f1a\u5458\u6743\u9650\uff0c\u8bf7\u5728\u539f\u7ad9\u6309\u8981\u6c42\u767b\u5f55\u6216\u5f00\u901a\u4f1a\u5458\uff1b\u5e94\u7528\u4e0d\u4f1a\u7ed5\u8fc7\u4f1a\u5458\u6216 DRM \u9650\u5236\u3002"
-        )
-
-    fun classifyPublicAccessFailure(error: androidx.media3.common.PlaybackException): String {
-        val responseCode = generateSequence(error.cause) { it.cause }
-            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
-            .firstOrNull()?.responseCode
-        if (responseCode in setOf(401, 402, 403)) {
-            return "视频站点拒绝了公开播放请求（HTTP $responseCode），该内容可能需要登录、会员或站点授权。"
-        }
-        return when (error.errorCode) {
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
-            androidx.media3.common.PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
-                "视频站点要求 DRM 授权，当前无法通过公开媒体地址播放。"
-            else -> ""
-        }
     }
 }

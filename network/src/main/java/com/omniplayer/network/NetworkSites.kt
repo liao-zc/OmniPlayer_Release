@@ -16,18 +16,31 @@ object NetworkSites {
         NetworkSite("iqiyi", "爱奇艺", "https://www.iqiyi.com/", "https://so.iqiyi.com/so/q_{query}"),
         NetworkSite("tencent", "腾讯视频", "https://v.qq.com/", "https://v.qq.com/x/search/?q={query}"),
         NetworkSite("mango", "芒果TV", "https://www.mgtv.com/", "https://so.mgtv.com/so?k={query}"),
-        NetworkSite("bilibili", "哔哩哔哩", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}")
+        NetworkSite("bilibili", "哔哩哔哩", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}"),
+        NetworkSite("wsyzy", "全网视频", "https://go.88lin.eu.org/vip/", "https://go.88lin.eu.org/vip/?q={query}")
     )
 
     fun load(context: Context): List<NetworkSite> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SITES, null)
-            ?: return defaults
-        return runCatching {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SITES, null)
+        if (raw == null) {
+            prefs.edit().putBoolean(KEY_WSYZY_MIGRATED, true).apply()
+            return defaults
+        }
+        val storedSites = runCatching {
             val json = JSONArray(raw)
             (0 until json.length()).map { i -> json.getJSONObject(i).toSite() }
                 .filterNot { it.id == "1905" || it.id == "ixigua" }
                 .filter { it.id.isNotBlank() && it.isHttp(it.homepage) && it.isHttp(it.searchTemplate.replace("{query}", "test")) }
         }.getOrDefault(defaults)
+        if (!prefs.getBoolean(KEY_WSYZY_MIGRATED, false)) {
+            val upgraded = if (storedSites.any { it.id == "wsyzy" }) storedSites
+            else storedSites + defaults.first { it.id == "wsyzy" }
+            save(context, upgraded)
+            prefs.edit().putBoolean(KEY_WSYZY_MIGRATED, true).apply()
+            return upgraded
+        }
+        return storedSites
     }
 
     fun save(context: Context, sites: List<NetworkSite>) {
@@ -72,4 +85,5 @@ object NetworkSites {
     private const val KEY_SELECTED = "selected-site"
     private const val KEY_HISTORY = "search-history"
     private const val KEY_DOWNLOAD_PATH = "download-path"
+    private const val KEY_WSYZY_MIGRATED = "wsyzy-site-migrated"
 }

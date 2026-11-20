@@ -108,6 +108,11 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     @Volatile var lastSeekPiece = -1
     var viewers = 0
     var playbackFailed = false
+    @Volatile var waitingFileOffset = -1L
+    @Volatile var waitingPiece = -1
+    @Volatile var waitingBlock = -1
+    @Volatile var waitingBlockSafe = false
+    @Volatile var waitingPiecePeers = -1
     @Volatile var handle: TorrentHandle? = null
     @Volatile var engine: TorrentSession? = null
     var job: Job? = null

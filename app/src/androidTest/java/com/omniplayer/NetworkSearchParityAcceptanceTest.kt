@@ -43,6 +43,7 @@ class NetworkSearchParityAcceptanceTest {
         val episodeUrl = arguments.getString("episodeUrl").orEmpty()
         val seriesTitle = arguments.getString("seriesTitle").orEmpty()
         val episodeTitle = arguments.getString("episodeTitle").orEmpty()
+        val parserSourceId = arguments.getString("networkParserSource").orEmpty()
         assumeTrue(
             "Pass provider, series, episode and episode URL to run player-only acceptance",
             siteId.isNotBlank() && episodeUrl.isNotBlank() && seriesTitle.isNotBlank() && episodeTitle.isNotBlank()
@@ -64,41 +65,57 @@ class NetworkSearchParityAcceptanceTest {
             InstrumentationRegistry.getInstrumentation().targetContext,
             site,
             show,
-            episode
+            episode,
+            parserSourceId
         )
     }
 
     @Test fun selectedProviderPublicEpisodeRendersAndAdvances() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         // Local CI forwards this port with `adb reverse` when the AVD has no external NAT route.
-        InstrumentationRegistry.getArguments().getString("networkProxyPort")?.toIntOrNull()?.let { port ->
-            val proxyAddress = java.net.InetSocketAddress("127.0.0.1", port)
-            val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, proxyAddress)
-            val previousSelector = java.net.ProxySelector.getDefault()
-            val selector = object : java.net.ProxySelector() {
-                override fun select(uri: java.net.URI): List<java.net.Proxy> =
-                    if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
-                        uri.host !in setOf("localhost", "127.0.0.1", "::1")
-                    ) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
+        System.clearProperty("omni.search.testProxyPort")
+        InstrumentationRegistry.getArguments().getString("networkProxyPort")
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..65535 }
+            ?.let { port ->
+                val proxyAddress = java.net.InetSocketAddress("127.0.0.1", port)
+                val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, proxyAddress)
+                val previousSelector = java.net.ProxySelector.getDefault()
+                val selector = object : java.net.ProxySelector() {
+                    override fun select(uri: java.net.URI): List<java.net.Proxy> =
+                        if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+                            uri.host !in setOf("localhost", "127.0.0.1", "::1")
+                        ) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
 
-                override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) {
-                    previousSelector?.connectFailed(uri, address, error)
+                    override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) {
+                        previousSelector?.connectFailed(uri, address, error)
+                    }
                 }
+                java.net.ProxySelector.setDefault(selector)
+                check(selector.select(java.net.URI("https://www.youku.com")).single() == proxy) {
+                    "Live-site acceptance must send HTTPS traffic through the self-hosted runner proxy"
+                }
+                System.setProperty("omni.search.testProxyPort", port.toString())
+                android.util.Log.i("NetworkSearchProxy", "HTTP and HTTPS requests route through the self-hosted runner proxy")
             }
-            java.net.ProxySelector.setDefault(selector)
-            check(selector.select(java.net.URI("https://www.youku.com")).single() == proxy) {
-                "Live-site acceptance must send HTTPS traffic through the self-hosted runner proxy"
-            }
-            System.setProperty("omni.search.testProxyPort", port.toString())
-            android.util.Log.i("NetworkSearchProxy", "HTTP and HTTPS requests route through the self-hosted runner proxy")
-        }
         val context = instrumentation.targetContext
+        val selectedParserId = InstrumentationRegistry.getArguments().getString("networkParserSource").orEmpty()
+        if (selectedParserId.isBlank()) {
+            NetworkParseSources.setAutomatic(context)
+        } else {
+            assertTrue(
+                "Requested parser must be enabled for the selected provider",
+                NetworkParseSources.enabled(context).filter { it.kind == com.omniplayer.network.ParseKind.WEB_PAGE }
+                    .any { it.id == selectedParserId }
+            )
+            NetworkParseSources.select(context, selectedParserId)
+        }
         var activity: NetworkHomeActivity? = null
         val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
         try {
             scenario.onActivity { activity = it }
             val sites = NetworkSites.defaults
-            assertTrue("The presets are Youku, iQIYI, Tencent Video, Mango TV and bilibili", sites.map { it.id }.toSet() == setOf("youku", "iqiyi", "tencent", "mango", "bilibili"))
+            assertTrue("The presets include five video providers and 全网视频", sites.map { it.id }.toSet() == setOf("youku", "iqiyi", "tencent", "mango", "bilibili", "wsyzy"))
             val selectedSite = InstrumentationRegistry.getArguments().getString("networkSite").orEmpty()
             val selectedQueryKey = InstrumentationRegistry.getArguments().getString("networkQuery").orEmpty()
             val selectedQuery = mapOf(
@@ -108,7 +125,7 @@ class NetworkSearchParityAcceptanceTest {
             )[selectedQueryKey].orEmpty()
             val testSites = sites.filter { selectedSite.isBlank() || it.id == selectedSite }
             val testQueries = queries.filter { selectedQuery.isBlank() || it == selectedQuery }
-            assertTrue("Requested site must be one of the five presets", selectedSite.isBlank() || testSites.size == 1)
+            assertTrue("Requested site must be one of the built-in presets", selectedSite.isBlank() || testSites.size == 1)
             assertTrue("Requested query must be boy-detective, singer, or voice", selectedQueryKey.isBlank() || testQueries.size == 1)
             var completed = 0
             val pairFailures = mutableListOf<String>()
@@ -117,7 +134,11 @@ class NetworkSearchParityAcceptanceTest {
             testSites.forEach { site ->
                 testQueries.forEach { query ->
                     val searchUrl = site.searchUrl(query)
-                    val result = NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)
+                    val result = if (site.id == "wsyzy") {
+                        NetworkCatalog.fetch(site, searchUrl)
+                    } else {
+                        NetworkSearchAcceptance.fetchOfficialWebView(activity!!, site, searchUrl)
+                    }
                     android.util.Log.i("NetworkParityRows", "${site.id}|$query|${result.take(15).map { it.title + "#" + it.episodeCount + "/" + it.episodes.size }}")
 
                     val exactProviderResults = result.filter { it.siteId == site.id }
@@ -159,7 +180,7 @@ class NetworkSearchParityAcceptanceTest {
                         }
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
-                            NetworkCatalog.isOfficialSitePage(site, it.pageUrl)
+                            (site.id == "wsyzy" || NetworkCatalog.isOfficialSitePage(site, it.pageUrl))
                         }
                         val groupedEpisodeRows = if (site.id == "bilibili") detail.episodes.filter {
                             NetworkCatalog.isGroupedEpisodeLabel(it.title)
@@ -218,27 +239,33 @@ class NetworkSearchParityAcceptanceTest {
             // Complete extraction and link assertions for all 15 site/query pairs before
             // testing media. This keeps a playback limitation from hiding a link defect.
             completeEpisodeLists.forEach { (site, query, show, detail) ->
-                val episode = detail.episodes.firstOrNull { !it.vipRequired }
-                if (episode == null) {
-                    val restriction = if (detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }) {
-                        "all listed episodes require membership"
-                    } else {
-                        "no public non-VIP episode to verify"
-                    }
-                    val diagnostic = "${site.name} / ${show.title}: $restriction"
-                    if (detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }) {
-                        android.util.Log.w("NetworkPlaybackEvidence", "${site.id}|$query|$diagnostic")
-                    } else playbackFailures += diagnostic
+                val vipEpisodes = detail.episodes.filter { it.vipRequired }
+                android.util.Log.i(
+                    "NetworkGateEvidence",
+                    "${site.id}|$query|${show.title}|vipEpisodes=${vipEpisodes.size}|detailRestriction=${detail.accessRestriction.isNotBlank()}"
+                )
+                if (show.vipRequired || vipEpisodes.isNotEmpty() || detail.accessRestriction.isNotBlank()) {
+                    android.util.Log.i(
+                        "NetworkGateEvidence",
+                        "${site.id}|$query|provider gate identified; gated episodes are not sent to the player"
+                    )
+                }
+                val normalEpisode = detail.episodes.firstOrNull { !it.vipRequired }
+                if (normalEpisode == null) {
+                    playbackFailures += "${site.name} / ${show.title}: no publicly marked normal episode"
                 } else {
-                    runCatching { assertBuiltInPlayback(instrumentation, context, site, show, episode) }
+                    runCatching {
+                        assertBuiltInPlayback(instrumentation, context, site, show, normalEpisode, selectedParserId)
+                    }
                         .onFailure {
-                            val diagnostic = "${site.name} / ${show.title} / ${episode.title}: ${it.message.orEmpty()}"
+                            val diagnostic = "${site.name} / ${show.title} / normal ${normalEpisode.title}: ${it.message.orEmpty()}"
                             playbackFailures += diagnostic
                         }
                 }
             }
             assertTrue(
-                "All ${testSites.size * testQueries.size} provider/query pairs must yield a matching public episode with rendered playback. " +
+                "All ${testSites.size * testQueries.size} provider/query pairs must render and advance a public normal episode in the built-in player. " +
+                    "Gated episodes are classified from provider metadata and excluded from playback. " +
                     "Incomplete lists: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
                 pairFailures.isEmpty() && playbackFailures.isEmpty()
             )
@@ -256,8 +283,8 @@ class NetworkSearchParityAcceptanceTest {
 
     private companion object {
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 2
-        // Parser rotation may use its full 150 seconds; leave time to render and advance.
-        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 190_000L
+        // Playback acceptance requires a frame within 30 seconds; allow 5 seconds for teardown.
+        const val MAX_PUBLIC_RESOLUTION_WAIT_MS = 35_000L
     }
 
     private fun isAudioOnlyResult(video: NetworkVideo): Boolean =
@@ -272,17 +299,18 @@ class NetworkSearchParityAcceptanceTest {
         context: android.content.Context,
         site: com.omniplayer.network.model.NetworkSite,
         show: NetworkVideo,
-        episode: NetworkEpisode
+        episode: NetworkEpisode,
+        parserSourceId: String = ""
     ) {
-        NetworkParseSources.setAutomatic(context)
+        if (parserSourceId.isBlank()) NetworkParseSources.setAutomatic(context)
+        else NetworkParseSources.select(context, parserSourceId)
         val playbackStartedAt = android.os.SystemClock.elapsedRealtime()
         val firstFrame = AtomicBoolean(false)
         val firstFrameElapsedMs = AtomicLong(-1L)
         val position = AtomicLong(0L)
         val playbackError = java.util.concurrent.atomic.AtomicReference("")
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
-        val observedResolver = java.util.concurrent.atomic.AtomicReference<NetworkWebPlayerActivity?>()
-        val accessRestriction = java.util.concurrent.atomic.AtomicReference("")
+        val gateMessage = java.util.concurrent.atomic.AtomicReference("")
         val terminalResolutionFailure = java.util.concurrent.atomic.AtomicReference("")
         fun onMain(action: () -> Unit) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
@@ -332,10 +360,7 @@ class NetworkSearchParityAcceptanceTest {
         }
         val lifecycle = ActivityLifecycleCallback { activity, stage ->
             if (stage == Stage.RESUMED) {
-                when (activity) {
-                    is NetworkPlayerActivity -> observePlayer(activity)
-                    is NetworkWebPlayerActivity -> observedResolver.set(activity)
-                }
+                if (activity is NetworkPlayerActivity) observePlayer(activity)
             }
         }
         ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(lifecycle)
@@ -351,7 +376,14 @@ class NetworkSearchParityAcceptanceTest {
             )
             scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
                 Intent(context, NetworkWebPlayerActivity::class.java)
-                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
+                    .putExtra(
+                        NetworkWebPlayerActivity.EXTRA_URL,
+                        if (site.id == "wsyzy" && parserSourceId.isBlank() &&
+                            !com.omniplayer.network.NetworkCloudLibrary.isDirectMedia(episode.pageUrl)
+                        )
+                            com.omniplayer.network.NetworkCloudLibrary.playerPage(episode.pageUrl)
+                        else episode.pageUrl
+                    )
                     .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
                     .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, show.title)
                     .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
@@ -369,8 +401,9 @@ class NetworkSearchParityAcceptanceTest {
             )
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.
-            val deadline = System.currentTimeMillis() + MAX_PUBLIC_RESOLUTION_WAIT_MS
-            while (System.currentTimeMillis() < deadline && accessRestriction.get().isBlank() && terminalResolutionFailure.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
+            val playbackWaitMs = if (site.id == "wsyzy" && parserSourceId.isNotBlank()) 60_000L else MAX_PUBLIC_RESOLUTION_WAIT_MS
+            val deadline = System.currentTimeMillis() + playbackWaitMs
+            while (System.currentTimeMillis() < deadline && terminalResolutionFailure.get().isBlank() && (!firstFrame.get() || position.get() < 500L)) {
                 Thread.sleep(200)
                 onMain {
                     ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -382,38 +415,17 @@ class NetworkSearchParityAcceptanceTest {
                     onMain {
                         val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                         position.set((playerField.get(activity) as? ExoPlayer)?.currentPosition ?: position.get())
-                        val restrictionField = NetworkPlayerActivity::class.java.getDeclaredField("playbackRestrictionReason").apply { isAccessible = true }
-                        val restriction = restrictionField.get(activity) as? String ?: ""
-                        if (restriction.isNotBlank()) accessRestriction.compareAndSet("", restriction)
                         val gateField = NetworkPlayerActivity::class.java.getDeclaredField("playbackGateMessage\$delegate").apply { isAccessible = true }
-                        val gateMessage = (gateField.get(activity) as? androidx.compose.runtime.State<*>)?.value as? String ?: ""
-                        if (gateMessage.contains("未发现可公开播放的媒体")) {
-                            terminalResolutionFailure.compareAndSet("", gateMessage)
+                        val message = (gateField.get(activity) as? androidx.compose.runtime.State<*>)?.value as? String ?: ""
+                        if (message.isNotBlank()) gateMessage.set(message)
+                        if (activity.intent.getBooleanExtra(NetworkPlayerActivity.EXTRA_RESOLUTION_TERMINAL, false)) {
+                            terminalResolutionFailure.compareAndSet("", message.ifBlank { "播放器结束了解析，但未显示媒体画面" })
                         }
-                    }
-                }
-                observedResolver.get()?.let { activity ->
-                    onMain {
-                        val field = NetworkWebPlayerActivity::class.java.getDeclaredField("accessRestrictionReason").apply { isAccessible = true }
-                        val reason = field.get(activity) as? String ?: ""
-                        if (reason.isNotBlank()) accessRestriction.compareAndSet("", reason)
                     }
                 }
             }
             if (terminalResolutionFailure.get().isNotBlank()) {
                 throw AssertionError("${site.name} / ${episode.title}: ${terminalResolutionFailure.get()}")
-            }
-            if (accessRestriction.get().isNotBlank()) {
-                throw AssertionError("${site.name} / ${episode.title}: playback stopped at a provider restriction: ${accessRestriction.get()}")
-            }
-            observedPlayer.get()?.let { activity ->
-                onMain {
-                    val field = NetworkPlayerActivity::class.java.getDeclaredField("playbackRestrictionReason").apply { isAccessible = true }
-                    accessRestriction.set(field.get(activity) as? String ?: "")
-                }
-            }
-            if (accessRestriction.get().isNotBlank()) {
-                throw AssertionError("${site.name} / ${episode.title}: the selected episode requires provider access: ${accessRestriction.get()}")
             }
             val playbackState = java.util.concurrent.atomic.AtomicReference("")
             observedPlayer.get()?.let { activity ->
@@ -423,7 +435,7 @@ class NetworkSearchParityAcceptanceTest {
                     playbackState.set("state=${player?.playbackState}, video=${player?.videoSize?.width}x${player?.videoSize?.height}")
                 }
             }
-            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
+            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; gate=${gateMessage.get()}; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
             assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; ${playbackState.get()}", position.get() >= 500L)
             val ttffMs = firstFrameElapsedMs.get()
             assertTrue("${site.name} / ${episode.title}: first frame took ${ttffMs}ms; target <= 30000ms", ttffMs in 1L..30_000L)

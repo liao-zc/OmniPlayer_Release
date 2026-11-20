@@ -807,17 +807,12 @@ object TorrentTasks {
             // Exact parser index reads receive urgent deadlines in the data source.
             handle.setSequentialRange(first, last)
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            val startup = task.renderedFrameAt == 0L && !task.tailRefillPending
             if (!handle.havePiece(first)) {
                 handle.piecePriority(first, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(first, 0)
             }
-            if (startup) {
-                val tailStart = (last - 1).coerceAtLeast(first)
-                for (piece in tailStart..last) {
-                    if (piece > first + 1 && !handle.havePiece(piece)) handle.setPieceDeadline(piece, 8_000)
-                }
-            }
+            // Index reads at the tail are prioritized by TorrentFileDataSource
+            // when the demuxer requests them. Keep startup bandwidth on the head.
         }
     }
     fun download(task: TorrentTask) {

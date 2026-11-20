@@ -96,8 +96,9 @@ internal object NetworkSiteSearchAdapters {
                         else -> null
                     }
                     ?: continue
-                val vipOnly = common.optJSONObject("posterDTO")?.optJSONObject("iconCorner")
-                    ?.optString("tagText").orEmpty().contains("VIP", ignoreCase = true)
+                val vipOnly = NetworkAccessMetadata.requiresVip(common) ||
+                    common.optJSONObject("posterDTO")?.optJSONObject("iconCorner")
+                        ?.optString("tagText").orEmpty().contains("VIP", ignoreCase = true)
                 val ownedEpisodes = if (vipOnly) youkuEpisodes.map { it.copy(vipRequired = true) } else youkuEpisodes
                 val id = showId.ifBlank { videoId }
                 add(NetworkVideo("youku:$id", clean(title), officialYoukuUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = ownedEpisodes, episodeCollectionId = common.optString("realShowId").ifBlank { showId.ifBlank { id } }, vipRequired = vipOnly))
@@ -114,6 +115,7 @@ internal object NetworkSiteSearchAdapters {
                 val title = album.optString("albumTitle")
                 val target = https(album.optString("albumLink"))
                 if (id.isBlank() || title.isBlank() || !target.startsWith("https://")) continue
+                val albumVip = NetworkAccessMetadata.requiresVip(album)
                 val episodeItems = album.optJSONArray("videoinfos")
                 val episodes = buildList {
                     if (episodeItems != null) for (episodeIndex in 0 until episodeItems.length()) {
@@ -121,11 +123,20 @@ internal object NetworkSiteSearchAdapters {
                         val episodeUrl = https(item.optString("itemLink"))
                         if (episodeUrl.startsWith("https://")) {
                             val label = item.optString("itemTitle").ifBlank { item.optString("itemNumber") }
-                            add(NetworkEpisode("iqiyi:$id:${item.optString("itemNumber").ifBlank { episodeIndex.toString() }}", label, episodeUrl, isVipEpisode(item)))
+                            add(NetworkEpisode(
+                                "iqiyi:$id:${item.optString("itemNumber").ifBlank { episodeIndex.toString() }}",
+                                label, episodeUrl, albumVip || isVipEpisode(item)
+                            ))
                         }
                     }
                 }
-                add(NetworkVideo("iqiyi:$id", clean(title), target, https(album.optString("albumImg")), album.optString("description"), episodeCount = album.optInt("itemTotalNumber"), siteId = "iqiyi", episodes = episodes, episodeCollectionId = album.optString("qipu_id").ifBlank { id }))
+                add(NetworkVideo(
+                    "iqiyi:$id", clean(title), target, https(album.optString("albumImg")),
+                    album.optString("description"), episodeCount = album.optInt("itemTotalNumber"),
+                    siteId = "iqiyi", episodes = episodes,
+                    episodeCollectionId = album.optString("qipu_id").ifBlank { id },
+                    vipRequired = albumVip
+                ))
             }
         }.distinctBy { it.url }
     }
@@ -211,6 +222,14 @@ internal object NetworkSiteSearchAdapters {
         return (hydrated + page).distinctBy { it.pageUrl.substringBefore('?') }
     }
 
+    /** Youku serves player metadata only to its desktop web client on some episode pages. */
+    internal fun fetchYoukuPublicEpisodeDocument(pageUrl: String): org.jsoup.nodes.Document? = runCatching {
+        NetworkHttp.connect(pageUrl).userAgent(youkuPageAgent)
+            .header("Referer", "https://www.youku.com/")
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .timeout(15_000).followRedirects(true).get()
+    }.getOrNull()
+
     /** Resolve only URLs explicitly returned by Youku's public UPS endpoint. If Youku
      * denies playback or returns encrypted/segmented metadata, leave it unresolved. */
     internal fun resolveYoukuPublicMedia(pageUrl: String, document: org.jsoup.nodes.Document): String {
@@ -275,7 +294,7 @@ internal object NetworkSiteSearchAdapters {
     private fun isPublicPlaybackUrl(value: String): Boolean = value.startsWith("https://", true) &&
         listOf(".mp4", ".m3u8", ".mpd", ".m4v", ".webm").any(value.substringBefore('?').lowercase()::endsWith)
 
-    /** Request the provider's anonymous, charge=0 play metadata for a non-VIP clip only. */
+    /** Request the provider's play metadata for the selected episode. */
     internal fun resolveTencentPublicMedia(episode: NetworkEpisode): String =
         resolveTencentPublicMediaResult(episode).mediaUrl
 
@@ -287,9 +306,7 @@ internal object NetworkSiteSearchAdapters {
                 .userAgent(agent).header("Referer", episode.pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
         }.getOrNull() ?: return PublicMediaResolution()
-        val restriction = tencentPublicAccessRestriction(response)
-        return if (restriction.isNotBlank()) PublicMediaResolution(accessRestriction = restriction)
-        else PublicMediaResolution(mediaUrl = parseTencentPublicMedia(response))
+        return PublicMediaResolution(mediaUrl = parseTencentPublicMedia(response))
     }
 
     internal fun tencentVideoId(pageUrl: String): String? {
@@ -304,22 +321,12 @@ internal object NetworkSiteSearchAdapters {
         val payload = tencentPayload(response) ?: return ""
         if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
         val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
-        if (video.optInt("drm", 0) > 0) return ""
         val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") } ?: return ""
         val key = video.optString("fvkey").takeIf { it.isNotBlank() } ?: return ""
         val base = video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url")
             ?.takeIf { it.startsWith("https://", true) } ?: return ""
         val resolved = base.trimEnd('/') + "/" + filename + (if ('?' in base) "&" else "?") + "vkey=" + enc(key)
         return resolved.takeIf(::isPublicPlaybackUrl).orEmpty()
-    }
-
-    internal fun tencentPublicAccessRestriction(response: String): String {
-        val payload = tencentPayload(response) ?: return ""
-        if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
-        val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
-        return if (video.optInt("drm", 0) > 0) {
-            "该视频的公开接口标记了 DRM 授权要求，无法在内置播放器中直接播放；请在原站按要求观看。"
-        } else ""
     }
 
     private fun tencentPayload(response: String): JSONObject? {
@@ -470,10 +477,12 @@ internal object NetworkSiteSearchAdapters {
                                 .mapNotNull { source -> source.optString("index_show").takeIf(String::isNotBlank)?.let(::officialEpisodeCount) }
                                 .firstOrNull { it > 0 } ?: 0
                         } else 0
+                    val cardVip = NetworkAccessMetadata.requiresVip(item) || (media != null && NetworkAccessMetadata.requiresVip(media))
                     add(NetworkVideo(
                         "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
                         episodeCount = maxOf(declaredCount, episodes.size), siteId = "bilibili", episodes = episodes,
-                        episodeCollectionId = seasonId.takeIf { resultType != "video" }.orEmpty()
+                        episodeCollectionId = seasonId.takeIf { resultType != "video" }.orEmpty(),
+                        vipRequired = cardVip
                     ))
                 }
             }
@@ -526,6 +535,8 @@ internal object NetworkSiteSearchAdapters {
                 val title = clean(firstText(info, "title", "name").ifBlank { firstText(subject, "title", "name") })
                 val count = subject?.optInt("videoNum") ?: info.optInt("videoNum")
                 val poster = https(firstText(info, "cover", "image", "pic").ifBlank { firstText(info.optJSONObject("coverDoc"), "imgUrl", "cover") })
+                val cardVip = NetworkAccessMetadata.requiresVip(info) ||
+                    (subject != null && NetworkAccessMetadata.requiresVip(subject))
                 val episodeGroups = listOfNotNull(
                     info.optJSONArray("episodeSites"),
                     subject?.optJSONArray("episodeSites"),
@@ -539,7 +550,11 @@ internal object NetworkSiteSearchAdapters {
                         for (episodeIndex in 0 until list.length()) {
                             val episode = list.optJSONObject(episodeIndex) ?: continue
                             val episodeUrl = https(episode.optString("url").ifBlank { episode.optString("link") })
-                            if (episodeUrl.startsWith("https://")) add(NetworkEpisode("tencent:${episode.optString("id")}", episode.optString("title").ifBlank { episode.optString("name") }, episodeUrl, isVipEpisode(episode)))
+                            if (episodeUrl.startsWith("https://")) add(NetworkEpisode(
+                                "tencent:${episode.optString("id")}",
+                                episode.optString("title").ifBlank { episode.optString("name") },
+                                episodeUrl, cardVip || isVipEpisode(episode)
+                            ))
                         }
                     }
                 }.distinctBy { it.pageUrl }
@@ -552,7 +567,12 @@ internal object NetworkSiteSearchAdapters {
                 val target = firstText(info, "url", "link", "vUrl").let(::https)
                     .ifBlank { firstEpisode?.pageUrl.orEmpty() }
                     .ifBlank { "https://v.qq.com/x/cover/$id.html" }
-                add(NetworkVideo("tencent:$id", title, target, poster, firstText(subject, "description", "desc"), episodeCount = count.coerceAtLeast(episodes.size), siteId = "tencent", episodes = episodes, episodeCollectionId = firstText(subject, "id", "coverId").ifBlank { id }))
+                add(NetworkVideo(
+                    "tencent:$id", title, target, poster, firstText(subject, "description", "desc"),
+                    episodeCount = count.coerceAtLeast(episodes.size), siteId = "tencent",
+                    episodes = episodes, episodeCollectionId = firstText(subject, "id", "coverId").ifBlank { id },
+                    vipRequired = cardVip
+                ))
             }
         }.distinctBy { it.url }
     }
@@ -681,7 +701,14 @@ internal object NetworkSiteSearchAdapters {
                 if (title.isBlank() || !target.startsWith("https://")) continue
                 val id = firstText(item, "vid", "id", "videoId", "cid").ifBlank { target.substringAfterLast('/') }
                 val collectionId = Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
-                output.putIfAbsent(target, NetworkVideo("${siteIdFor(target)}:$id", title, target, https(firstText(item, "img", "image", "cover", "pic")), firstText(item, "desc", "description"), episodeCount = item.optInt("videoCount", item.optInt("episodeCount")), siteId = siteIdFor(target), episodeCollectionId = collectionId))
+                output.putIfAbsent(target, NetworkVideo(
+                    "${siteIdFor(target)}:$id", title, target,
+                    https(firstText(item, "img", "image", "cover", "pic")),
+                    firstText(item, "desc", "description"),
+                    episodeCount = item.optInt("videoCount", item.optInt("episodeCount")),
+                    siteId = siteIdFor(target), episodeCollectionId = collectionId,
+                    vipRequired = NetworkAccessMetadata.requiresVip(item)
+                ))
             }
         }
         return output.values.toList()
@@ -700,10 +727,11 @@ internal object NetworkSiteSearchAdapters {
         }
         val apiResults = selectProviderSearchResults("youku", parseYouku(searchPayload))
         NetworkDiagnostics.info("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
-        if (apiResults.isNotEmpty()) return apiResults
+        if (apiResults.any { it.episodes.isNotEmpty() }) return apiResults
 
-        // The official API can return federated-only cards for variety/music terms.
-        // Try both public Youku search hosts and keep only links owned by Youku.
+        // The official API can return a show card without selectable episodes for
+        // variety/music terms. Supplement it with first-party search clips, then
+        // keep only links owned by Youku.
         val htmlResults = sequenceOf(
             searchUrl,
             "https://www.youku.com/search_video/q_$encoded"
@@ -728,13 +756,22 @@ internal object NetworkSiteSearchAdapters {
         val query = NetworkCatalog.extractSearchQuery(searchUrl).filterNot(Char::isWhitespace)
         val publicClips = document.select("a[href]").mapNotNull { link ->
             val href = link.absUrl("href")
-            val videoId = runCatching { java.net.URI(href).rawQuery.orEmpty() }
+            val queryVideoId = runCatching { java.net.URI(href).rawQuery.orEmpty() }
                 .getOrDefault("").let { Regex("(?:^|&)vid=(X[A-Za-z0-9=]+)(?:&|$)").find(it)?.groupValues?.getOrNull(1) }
+            val canonicalVideoId = Regex("/v_show/id_(X[A-Za-z0-9+/=]+)\\.html(?:$|[?#])")
+                .find(href)?.groupValues?.getOrNull(1)
+            val videoId = canonicalVideoId ?: queryVideoId
+            val isPublicVideoPage = canonicalVideoId != null ||
+                (queryVideoId != null && href.startsWith("https://v.youku.com/video?"))
             val title = clean(link.attr("title").ifBlank { link.text() })
-            if (videoId == null || !href.startsWith("https://v.youku.com/video?") ||
-                title.isBlank() || (query.isNotBlank() && !title.filterNot(Char::isWhitespace).contains(query))) null
-            else NetworkVideo("youku:$videoId", title, "https://v.youku.com/v_show/id_$videoId.html",
-                link.selectFirst("img")?.absUrl("src").orEmpty(), siteId = "youku")
+            if (!isPublicVideoPage || videoId == null || title.isBlank() ||
+                (query.isNotBlank() && !title.filterNot(Char::isWhitespace).contains(query))) null
+            else NetworkVideo(
+                "youku:$videoId", title,
+                if (canonicalVideoId != null) href.substringBefore('#')
+                else "https://v.youku.com/v_show/id_$videoId.html",
+                link.selectFirst("img")?.absUrl("src").orEmpty(), siteId = "youku"
+            )
         }
         val pageResults = NetworkCatalog.parse(youku, searchUrl, document)
             .filter { isYoukuPage(it.url) &&

@@ -32,6 +32,46 @@ class NetworkSearchMatrixFixtureTest {
             assertEquals("$siteId provider identity", siteId, result.siteId)
             assertTrue("$siteId title retains query", result.title.contains(query))
             assertTrue("$siteId detail stays on official HTTPS host", NetworkCatalog.isOfficialSitePage(site, result.url))
+
+            val episode = com.omniplayer.network.model.NetworkEpisode(
+                id = "${result.id}:selected",
+                title = "$query 第1集",
+                pageUrl = result.url
+            )
+            val mediaUrl = publicMediaFixture(site, episode.pageUrl, queries.indexOf(query))
+            assertTrue("$siteId/$query fixture must be public direct media", NetworkCatalog.isPublicDirectMedia(mediaUrl))
+            val resolved = NetworkMediaResolver.classifyResolution(
+                site,
+                episode,
+                EpisodeMediaResolution(mediaUrl = mediaUrl)
+            )
+            assertTrue("$siteId/$query selected result must resolve to the native player", resolved is ResolvedMedia.Direct)
+            assertEquals("$siteId/$query selected media identity", mediaUrl, (resolved as ResolvedMedia.Direct).url)
+        }
+    }
+
+    private fun publicMediaFixture(site: com.omniplayer.network.model.NetworkSite, episodeUrl: String, queryIndex: Int): String {
+        val fixtureId = "${site.id}-query-$queryIndex"
+        val directUrl = "https://media.example/$fixtureId.mp4?token=fixture"
+        return when (site.id) {
+            "youku" -> NetworkSiteSearchAdapters.parseYoukuUpsMedia(
+                JSONObject().put("data", JSONObject().put("stream", JSONArray().put(
+                    JSONObject().put("m3u8_url", "https://media.example/$fixtureId.m3u8?token=fixture")
+                )))
+            )
+            "tencent" -> NetworkSiteSearchAdapters.parseTencentPublicMedia(
+                """QZOutputJson={"code":0,"em":0,"vl":{"vi":[{"fn":"$fixtureId.mp4","fvkey":"fixture-key","ul":{"ui":[{"url":"https://media.example/tencent/$fixtureId"}]}}]}};"""
+            )
+            "bilibili" -> NetworkSiteSearchAdapters.parseBilibiliPublicMedia(
+                JSONObject().put("code", 0).put("data", JSONObject().put("durl", JSONArray().put(
+                    JSONObject().put("url", directUrl)
+                )))
+            )
+            "iqiyi", "mango" -> NetworkCatalog.extractPublicMedia(
+                site,
+                org.jsoup.Jsoup.parse("<video src=\"$directUrl\"></video>", episodeUrl)
+            )
+            else -> error("Missing public-media fixture for ${site.id}")
         }
     }
 

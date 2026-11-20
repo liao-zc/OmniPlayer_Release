@@ -20,15 +20,23 @@ sealed interface ResolvedMedia {
     /** Final extraction: exactly one playable video or an empty result with a reason. */
     sealed interface Extracted : ResolvedMedia
 
-    data class Direct(val url: String, val headers: Map<String, String> = emptyMap()) : Extracted
-    /** No playable address yet. The selected episode still needs the script and page parser. */
+    data class Direct(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+        val sourceId: String = "",
+        val sourceName: String = "",
+        val attemptNumber: Int = 0,
+        val mimeType: String = "",
+        val drmConfiguration: NetworkDrmConfiguration? = null
+    ) : Extracted
+    /** No playable address yet. The selected episode still needs the shared script and page parser. */
     data class NeedsScript(val pageUrl: String, val reason: String) : ResolvedMedia
 
     /** Extraction ended without a playable address. Show the reason in the native player. */
     data class Empty(val reason: String) : Extracted
 }
 
-/** Routes the selected episode through one VIP or normal-video processor. */
+/** Routes every episode through the same extraction and native playback pipeline. */
 object NetworkMediaResolver {
     suspend fun resolve(
         context: Context,
@@ -36,9 +44,7 @@ object NetworkMediaResolver {
         episode: NetworkEpisode,
         seriesTitle: String
     ): ResolvedMedia {
-        val isVipVideo = NetworkVipVideoProcessor.isVipVideo(episode)
-        return if (isVipVideo) NetworkVipVideoProcessor.processVipVideo()
-        else NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)
+        return NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)
     }
 
     /** The page parser is asynchronous; only its final video or empty result reaches the player. */
@@ -49,9 +55,7 @@ object NetworkMediaResolver {
         site: NetworkSite,
         episode: NetworkEpisode,
         resolution: EpisodeMediaResolution
-    ): ResolvedMedia =
-        if (NetworkVipVideoProcessor.isVipVideo(episode)) NetworkVipVideoProcessor.processVipVideo()
-        else NetworkNormalVideoProcessor.classifyResolution(site, episode, resolution)
+    ): ResolvedMedia = NetworkNormalVideoProcessor.classifyResolution(site, episode, resolution)
 
     internal fun isSelectedProviderPage(site: NetworkSite, pageUrl: String): Boolean =
         NetworkNormalVideoProcessor.isSelectedProviderPage(site, pageUrl)

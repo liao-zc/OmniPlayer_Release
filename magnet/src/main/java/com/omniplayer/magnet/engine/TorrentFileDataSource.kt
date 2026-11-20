@@ -12,7 +12,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 
 /** Read fully written blocks; v2 data also needs a verified Merkle proof. */
-class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any, private val pieceSignal: java.lang.Object, private val startupRangeEnd: () -> Int? = { null }, private val startupRangeStart: () -> Int? = { null }) : BaseDataSource(false) {
+class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any, private val pieceSignal: java.lang.Object, private val startupRangeEnd: () -> Int? = { null }, private val startupRangeStart: () -> Int? = { null }, private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> }) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
     private var position = 0L
@@ -138,6 +138,8 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                 }
                 debugPieceAvailable = handle.isBlockReadSafe(piece, block)
                 debugFlushGeneration = flushGeneration()
+                val availability = handle.pieceAvailability()
+                onReadState(position, piece, block, debugPieceAvailable, availability.getOrNull(piece) ?: 0)
             }
             if (debugPieceAvailable) break
             try {

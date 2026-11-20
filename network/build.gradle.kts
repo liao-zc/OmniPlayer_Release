@@ -20,6 +20,20 @@ tasks.withType<Test>().configureEach {
     if (providers.gradleProperty("networkOnlineAcceptance").orNull == "true") {
         systemProperty("omni.network.onlineAcceptance", "true")
     }
+    providers.gradleProperty("networkSite").orNull?.let { systemProperty("omni.network.site", it) }
+    providers.gradleProperty("networkProxyPort").orNull?.let { port ->
+        require(port.toIntOrNull() in 1..65535) { "Invalid -PnetworkProxyPort=$port" }
+        systemProperty("omni.search.testProxyPort", port)
+    }
+    providers.gradleProperty("networkQuery").orNull?.let { queryKey ->
+        val query = mapOf(
+            "boy-detective" to "少年包青天",
+            "singer" to "我是歌手",
+            "voice" to "中国好声音"
+        )[queryKey]
+        requireNotNull(query) { "Unknown -PnetworkQuery=$queryKey" }
+        systemProperty("omni.network.query", query)
+    }
 }
 
 dependencies {

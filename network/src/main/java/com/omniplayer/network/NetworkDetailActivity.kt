@@ -233,7 +233,7 @@ class NetworkDetailActivity : ComponentActivity() {
         NetworkParseSources.setAutomatic(this@NetworkDetailActivity)
         try {
             val site = siteForIntent()
-            if (!download && !NetworkVipVideoProcessor.isVipVideo(episode)) {
+            if (!download) {
                 startActivity(
                     networkEpisodePlayerIntent(
                         context = this@NetworkDetailActivity,

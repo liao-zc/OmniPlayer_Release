@@ -11,8 +11,9 @@ import java.net.URLEncoder
 
 /** Native port of the userscript "无损云解析" chain: suggest -> detail -> episode match. */
 object NetworkCloudLibrary {
+    const val ENTRY = "https://go.88lin.eu.org/vip/"
     const val SITE = "https://wsyzy.cc"
-    const val API = "https://api.wsyzy.net/api.php/provide/vod/"
+    const val API = "$SITE/api.php/provide/vod/"
     const val PLAYER = "https://wsyzy.vip/m3u8/?url="
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -24,6 +25,41 @@ object NetworkCloudLibrary {
         "土豆网", "土豆", "风行网", "风行", "西瓜视频", "咪咕视频", "咪咕", "AcFun"
     )
     private val SITE_PATTERN = SITE_NAMES.joinToString("|")
+
+    fun searchVideos(query: String): List<NetworkVideo> {
+        val keyword = query.trim()
+        if (keyword.isBlank()) return emptyList()
+        return search(keyword).take(120).map { work ->
+            NetworkVideo(
+                id = work.id,
+                title = work.name,
+                url = "$ENTRY?vodId=${URLEncoder.encode(work.id, "UTF-8")}",
+                poster = work.poster,
+                siteId = "wsyzy"
+            )
+        }
+    }
+
+    fun fetchDetail(video: NetworkVideo): NetworkDetail {
+        val record = fetchDetails(listOf(video.id))[video.id]
+            ?: return NetworkDetail(video, video.description, emptyList())
+        val episodes = record.episodes.mapIndexed { index, episode ->
+            val playableUrl = episode.url.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+            NetworkEpisode(
+                id = "${record.id}:$index",
+                title = episode.name.ifBlank { "第${index + 1}集" },
+                pageUrl = playableUrl
+            )
+        }
+        val enriched = video.copy(
+            title = video.title.ifBlank { record.id },
+            description = listOf(record.typeName, record.year, record.remarks).filter(String::isNotBlank).joinToString(" · "),
+            episodeCount = episodes.size,
+            episodes = episodes
+        )
+        val groups = if (episodes.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("剧集", episodes))
+        return NetworkDetail(enriched, enriched.description, groups)
+    }
 
     suspend fun findEpisode(
         title: String,
@@ -150,9 +186,11 @@ object NetworkCloudLibrary {
             val row = list.optJSONObject(index) ?: return@mapNotNull null
             val id = row.optString("id")
             val name = row.optString("name")
-            if (id.isBlank() || name.isBlank()) null else CloudWork(id, name)
+            if (id.isBlank() || name.isBlank()) null else CloudWork(id, name, poster = httpsImage(row.optString("pic")))
         }
     }
+
+    private fun httpsImage(value: String): String = value.trim().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
 
     private fun fetchDetails(ids: List<String>): Map<String, CloudRecord> {
         if (ids.isEmpty()) return emptyMap()
@@ -189,8 +227,10 @@ object NetworkCloudLibrary {
 
     private fun get(url: String): String = Jsoup.connect(url)
         .userAgent(AGENT)
-        .header("Referer", "$SITE/")
+        .header("Referer", ENTRY)
+        .header("Accept", "application/json,text/plain,*/*")
         .ignoreContentType(true)
+        .maxBodySize(1_500_000)
         .timeout(8_000)
         .execute()
         .body()

@@ -33,6 +33,8 @@ internal class NetworkOfficialSearchRenderer(
                 setBackgroundColor(Color.TRANSPARENT)
                 alpha = 0f
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                isClickable = false
+                isFocusable = false
                 settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -44,8 +46,13 @@ internal class NetworkOfficialSearchRenderer(
                     override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
                 }
             }
-            val layout = FrameLayout.LayoutParams(1, 1)
-            container.addView(webView, layout)
+            // Keep a real viewport so SPA search cards and IntersectionObserver work.
+            // Place the transparent renderer below the visible Compose content.
+            val layout = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            container.addView(webView, 0, layout)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             var finished = false
             var deadline = 0L
@@ -113,15 +120,50 @@ internal class NetworkOfficialSearchRenderer(
                         }.distinctBy { it.url }
                     if (videos.isNotEmpty()) {
                         cleanup(videos)
-                    } else if (android.os.SystemClock.uptimeMillis() >= deadline) cleanup(emptyList())
-                    else handler.postDelayed(poll, 400)
+                    } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                        android.util.Log.w(
+                            "NetworkSearchWebView",
+                            "provider=${site.id} timed out; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} title=${webView.title.orEmpty().take(100)}"
+                        )
+                        cleanup(emptyList())
+                    } else handler.postDelayed(poll, 400)
                 }
             }
-            timeout = Runnable { cleanup(emptyList()) }
+            timeout = Runnable {
+                android.util.Log.w(
+                    "NetworkSearchWebView",
+                    "provider=${site.id} overall timeout; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} title=${webView.title.orEmpty().take(100)}"
+                )
+                cleanup(emptyList())
+            }
             handler.postDelayed(timeout, 25_000L)
             webView.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean =
                     request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        android.util.Log.w(
+                            "NetworkSearchWebView",
+                            "provider=${site.id} main-frame error code=${error?.errorCode} description=${error?.description}"
+                        )
+                    }
+                }
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?,
+                    response: android.webkit.WebResourceResponse?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        android.util.Log.w(
+                            "NetworkSearchWebView",
+                            "provider=${site.id} HTTP ${response?.statusCode}"
+                        )
+                    }
+                }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     deadline = android.os.SystemClock.uptimeMillis() + 12_000
                     handler.post(poll)
@@ -144,13 +186,30 @@ internal class NetworkOfficialSearchRenderer(
             }
             val proxyPort = System.getProperty("omni.search.testProxyPort")?.toIntOrNull()
                 ?.takeIf { it in 1..65535 }
-            if (proxyPort == null) {
+            val proxyController = ProxyController.getInstance()
+            val proxyExecutor = java.util.concurrent.Executor { it.run() }
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                if (proxyPort != null) {
+                    android.util.Log.w("NetworkSearchProxy", "WebView proxy override is unsupported; using system route")
+                }
                 loadPage()
+            } else if (proxyPort == null) {
+                // ProxyController state survives Activity recreation. Always clear a
+                // previous acceptance proxy before a normal in-app search.
+                runCatching {
+                    proxyController.clearProxyOverride(
+                        proxyExecutor,
+                        Runnable { handler.post { loadPage() } }
+                    )
+                }.onFailure {
+                    android.util.Log.w("NetworkSearchProxy", "Could not clear stale WebView proxy", it)
+                    handler.post { loadPage() }
+                }
             } else {
                 runCatching {
-                    ProxyController.getInstance().setProxyOverride(
+                    proxyController.setProxyOverride(
                         ProxyConfig.Builder().addProxyRule("127.0.0.1:$proxyPort").build(),
-                        java.util.concurrent.Executor { it.run() },
+                        proxyExecutor,
                         Runnable { handler.post { loadPage() } }
                     )
                 }.onFailure {
@@ -184,6 +243,10 @@ object NetworkSearchAcceptance {
     suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> {
         val extracted = withContext(Dispatchers.IO) { NetworkCatalog.fetch(site, pageUrl) }
         if (extracted.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) return extracted
-        return NetworkOfficialSearchRenderer(activity, site).search(pageUrl)
+        return fetchOfficialWebView(activity, site, pageUrl)
     }
+
+    /** Exercises the same official-page WebView renderer even when a native adapter has results. */
+    suspend fun fetchOfficialWebView(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> =
+        NetworkOfficialSearchRenderer(activity, site).search(pageUrl)
 }

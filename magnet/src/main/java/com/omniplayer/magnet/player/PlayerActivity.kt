@@ -633,7 +633,14 @@ class PlayerActivity : ComponentActivity() {
                 else DataSource.Factory { TorrentFileDataSource(
                     { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                     startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
-                    startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } }
+                    startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
+                    onReadState = { offset, piece, block, safe, peers ->
+                        task.waitingFileOffset = offset
+                        task.waitingPiece = piece
+                        task.waitingBlock = block
+                        task.waitingBlockSafe = safe
+                        task.waitingPiecePeers = peers
+                    }
                 ) }
             )).build()
         var playedOnce = false
@@ -929,7 +936,17 @@ class PlayerActivity : ComponentActivity() {
                 add(if (mediaHeight > 0) "${mediaHeight}P" else "\u5206\u8fa8\u7387\u8bfb\u53d6\u4e2d")
                 add(bytes(activeFile.size))
                 add("\u7d2f\u8ba1\u4e0b\u8f7d ${"%.1f".format(downloadedPercent)}%")
-                add("\u6587\u4ef6\u5934\u8fde\u7eed\u7f13\u5b58 ${"%.1f".format(prefixPercent)}%")
+                add("\u5b8c\u6574 piece \u8fde\u7eed\u7f13\u5b58 ${"%.1f".format(prefixPercent)}%")
+                if (currentTask.waitingPiece >= 0 && !currentTask.waitingBlockSafe &&
+                    player?.playbackState == Player.STATE_BUFFERING) {
+                    val peerAvailability = when {
+                        currentTask.waitingBlockSafe -> "\u53ef\u8bfb"
+                        currentTask.waitingPiecePeers > 0 -> "${currentTask.waitingPiecePeers} \u4e2a\u8282\u70b9\u6709\u6b64 piece"
+                        currentTask.waitingPiecePeers == 0 -> "\u5f53\u524d\u8282\u70b9\u65e0\u6b64 piece"
+                        else -> "\u8282\u70b9\u53ef\u7528\u6027\u672a\u77e5"
+                    }
+                    add("\u5f85\u8bfb block ${currentTask.waitingBlock} / piece ${currentTask.waitingPiece} @ ${bytes(currentTask.waitingFileOffset)}: $peerAvailability")
+                }
                 add("\u4e0b\u8f7d ${bytes(currentTask.payloadRate.toLong())}/s")
                 if (transferInProgress) add("\u8fde\u63a5\u8282\u70b9 ${currentTask.peers}")
             }.joinToString("  \u00b7  ")
@@ -947,7 +964,7 @@ class PlayerActivity : ComponentActivity() {
                 AndroidView(factory = { context ->
                     (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
                         useController = false
                     }
@@ -997,7 +1014,7 @@ class PlayerActivity : ComponentActivity() {
                     AndroidView(factory = { context ->
                         (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                             setShutterBackgroundColor(android.graphics.Color.BLACK)
                             useController = false
                             this.player = active
