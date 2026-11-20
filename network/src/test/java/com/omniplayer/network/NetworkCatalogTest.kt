@@ -8,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun allNetworkVideoSiteIsTheFirstDefaultEntry() {
+        assertEquals("wsyzy", NetworkSites.defaults.first().id)
+        assertEquals("全网视频", NetworkSites.defaults.first().name)
+    }
+
     @Test fun youkuSearchUsesTheV0521PublicApiRequestShape() {
         assertEquals(
             "https://search.youku.com/api/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9",

@@ -967,6 +967,8 @@ class PlayerActivity : ComponentActivity() {
                         setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
                         useController = false
+                        findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
+                        findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
                     }
                 }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
                 if (!floating) {
@@ -1018,9 +1020,13 @@ class PlayerActivity : ComponentActivity() {
                             setShutterBackgroundColor(android.graphics.Color.BLACK)
                             useController = false
                             this.player = active
+                            findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
+                            findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
                         }
                     }, update = { view ->
                         if (view.player !== player) view.player = player
+                        view.findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
+                        view.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
                         if (player is VlcTorrentPlayer) view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
                     }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
                     if (active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {

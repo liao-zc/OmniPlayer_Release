@@ -30,7 +30,8 @@ checks = {
     "live-site emulator networking uses the checked-in CONNECT proxy": "scripts/search_test_proxy.py" in workflow and "adb reverse tcp:18888 tcp:18888" in workflow and "networkProxyPort" in workflow and ("-e networkProxyPort 18888" in workflow or "'networkProxyPort','18888'" in workflow),
     "website picker automation matches selected labels with checkmarks": 'removePrefix("\\u2713 ") == label' in ui_test,
     "site-query acceptance verifies search, detail, complete episodes and in-app playback": "testSites.size * testQueries.size * 3" in search_test and "assertBuiltInPlayback" in search_test and "onRenderedFirstFrame" in search_test,
-    "optional popups are dismissed while required login and membership gates remain visible": all(token in web_player for token in ('[class*="download"]', "requiresLogin", "onAccessRestricted", "login required", "continue without login", "control.click()")) and "submit()" not in web_player,
+    "one self-hosted run covers seven 全网视频 parsers across three queries with source evidence": all(token in workflow for token in ("all_network_parser_matrix", "timeout-minutes: 360", "'jx-aibox','jx-lxyy','jx-qige','jx-txnq','jx-789','jx-bingdou','jx-qilin'", "@{ Site = 'wsyzy'; Query = $queryId; Parser = $parserId; Test = '' }", "'networkParserSource',$target.Parser")) and all(token in search_test for token in ("NetworkParseSources.select(context, selectedParserId)", "The requested 全网视频 parser is selected", "requestedParser=$parserSourceId usedSource=${playbackSourceId.get()}", "selected parser produced no source identity")),
+    "optional popups are dismissed while required login and membership gates remain visible": all(token in web_player for token in ('[class*="download"]', "requiresLogin", "if(requiresLogin){", "login required", "continue without login", "control.click()")) and "submit()" not in web_player,
 }
 
 for name, passed in checks.items():

@@ -7,7 +7,7 @@ local_runner = (root / "scripts/run_user_magnet_acceptance.ps1").read_text(encod
 book = (root / "scripts/build_requirements_workbook.ps1").read_text(encoding="utf-8")
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
 player = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
-tests = (root / "app/src/androidTest/java/com/omniplayer/CachePlaybackPolicyTest.kt").read_text(encoding="utf-8")
+tests = (root / "magnet/src/test/java/com/omniplayer/magnet/CachePlaybackPolicyTest.kt").read_text(encoding="utf-8")
 summary = (root / "scripts/summarize_user_magnet_state.py").read_text(encoding="utf-8")
 vlc = (root / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
 surface = (root / "magnet/src/main/res/layout/player_surface.xml").read_text(encoding="utf-8")
@@ -30,7 +30,7 @@ checks = {
     "job summary includes selected torrent file and LibVLC track diagnostics": all(field in summary for field in ("Selected torrent file", "playerDebug", "selected_index")),
     "summary reports peer, payload, decoder, dimensions and playback position": all(field in summary for field in ("peers", "downloaded", "decoder", "videoHeight", "position", "playerError")),
     "CI workbook maps case to cloud workflow": "user-magnet-acceptance.yml" in book and "CI-93" in book,
-    "failed streaming playback retries from a verified complete local file once": "retryFailedStreamFromLocalFile" in policy and "completeLocalCopyExists = completeLocalCopy" in player and "failedStreamRetriesOnceFromACompleteVerifiedLocalCopy" in tests,
+    "failed streaming playback retries from a verified complete local file once": "retryFailedStreamFromLocalFile" in policy and "completeLocalCopyExists = completeLocalCopy" in player and "failedStreamRetriesOnlyOnceFromCompleteLocalCopy" in tests,
 }
 for label, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + label)

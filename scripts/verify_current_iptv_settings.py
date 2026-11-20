@@ -14,6 +14,7 @@ store = read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt")
 global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 test = read("app/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt")
+policy_test = read("live/src/test/java/com/omniplayer/live/IptvM3uParserTest.kt")
 
 checks = {
     "live settings title follows the back button at the left edge": 'Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically)' in settings and 'Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)' in settings and "Arrangement.SpaceBetween" not in settings,
@@ -22,10 +23,10 @@ checks = {
     "selected M3U file is parsed immediately and its original path is shown as the source address": 'IptvPlaylistRepository.fetch(picked.absolutePath)' in settings and 'IptvStore.parseM3u(body, picked.name)' in settings and 'copy(url = picked.absolutePath)' in settings and "playlist-${System.currentTimeMillis()}" not in settings,
     "playlist repository reads a direct local path and validates readable files": 'url.startsWith("file:", true) || !url.contains("://")' in repository and 'file.isFile && file.canRead()' in repository,
     "direct local playlist paths are retained by source persistence": '(!url.contains("://") && java.io.File(url).isFile)' in store,
-    "a live page refreshes on entry only when its cached playlist has no valid channel": 'IptvStore.needsInitialPlaylistRefresh(cached)' in activity and 'if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)' in activity and 'fun needsInitialPlaylistRefresh(channels: List<IptvChannel>): Boolean' in store and 'emptyOrInvalidCachedPlaylistRequiresAnInitialRefresh' in test and 'validCachedPlaylistDoesNotRequireAnInitialRefresh' in test,
+    "a live page refreshes on entry only when its cached playlist has no valid channel": 'IptvStore.needsInitialPlaylistRefresh(cached)' in activity and 'if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)' in activity and 'fun needsInitialPlaylistRefresh(channels: List<IptvChannel>): Boolean' in store and 'cachedPlaylistRequiresRefreshOnlyWhenNoValidHttpChannelExists' in policy_test,
     "new installations default automatic update checks to enabled": 'getBoolean("auto-update-check", true)' in global_settings and 'getBoolean("auto-update-check", true)' in main,
     "a saved automatic update choice overrides the default": 'prefs.edit().putBoolean("auto-update-check", it).apply()' in global_settings,
-    "instrumentation covers parsing from the original selected-file path": 'loadsPlaylistFromTheSelectedPhoneFilePath' in test and 'IptvPlaylistRepository.fetch(file.absolutePath)' in test,
+    "unit test covers parsing from the original selected-file path": 'localPlaylistRepositoryReadsSelectedUtf8File' in policy_test and 'IptvPlaylistRepository.fetch(file.absolutePath)' in policy_test,
 }
 
 for name, passed in checks.items():

@@ -69,7 +69,9 @@ planner_android_classes = set(planner["SHARED_ANDROID_CLASSES"]).union(
     *(set(class_names) for class_names in planner["ANDROID_CLASSES"].values())
 )
 android_test_files = {path.stem: path for path in (ROOT / "app/src/androidTest").rglob("*.kt")}
-unrouted_android_tests = sorted(set(android_test_files) - planner_android_classes)
+unrouted_android_tests = sorted(
+    set(android_test_files) - planner_android_classes - set(planner["MIGRATED_JVM_TEST_GROUPS"])
+)
 assert not unrouted_android_tests, f"Android tests missing from ci_plan.py: {unrouted_android_tests}"
 assert set(planner["select_android_tests"]([], ["magnet", "live", "network"], True)) == {
     f"com.omniplayer.{name}" for name in planner_android_classes
@@ -126,6 +128,14 @@ for row in all_rows:
         for test_name in re.findall(r"\b([A-Z][A-Za-z0-9]+Test)\b", group_entries[group]):
             assert re.search(rf"\bclass\s+{re.escape(test_name)}\b", android_tests), f"Missing instrumentation test: {row[5]} -> {test_name}"
             if test_name in android_test_files:
-                assert test_name in planner_android_classes, f"Workbook Android test is not routed by ci_plan.py: {row[5]} -> {test_name}"
+                if test_name in planner["MIGRATED_JVM_TEST_GROUPS"]:
+                    owner = planner["MIGRATED_JVM_TEST_GROUPS"][test_name]
+                    module_test_name = {
+                        "PlaybackSelectionTest": "PlaybackSelectionPolicyTest",
+                    }.get(test_name, test_name)
+                    module_test = ROOT / owner / "src/test" / "java/com/omniplayer" / owner / f"{module_test_name}.kt"
+                    assert module_test.is_file(), f"Migrated JVM test is missing: {row[5]} -> {module_test_name}"
+                else:
+                    assert test_name in planner_android_classes, f"Workbook Android test is not routed by ci_plan.py: {row[5]} -> {test_name}"
 assert "集成回归" not in " ".join(row[6] for row in all_rows), "Aggregated integration rows should not be present"
 print(f"PASS: {len(requirements)} requirements, {len(all_rows)} atomic test rows, {len(names)} module sheets, {len(known_ci)} CI groups")

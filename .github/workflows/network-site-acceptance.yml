@@ -27,13 +27,18 @@ on:
         required: false
         type: string
         default: ''
+      all_network_parser_matrix:
+        description: Also test all seven 全网视频 web parser interfaces against all three queries and require in-app frame evidence
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   five-site-episodes:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
-    timeout-minutes: 180
+    timeout-minutes: 360
     defaults:
       run:
         shell: powershell
@@ -375,7 +380,7 @@ jobs:
                 Write-Output "Reused the passing network-player UI group from run $priorUiRunId; its player and test source fingerprints match."
                 continue
               }
-              $targets = @(@{ Site = ''; Query = '' })
+              $targets = @(@{ Site = ''; Query = ''; Parser = ''; Test = '' })
               if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
                 $siteIds = @('youku','iqiyi','tencent','mango','bilibili')
                 $queryIds = @('boy-detective','singer','voice')
@@ -383,12 +388,23 @@ jobs:
                 $selectedQuery = '${{ inputs.network_query }}'
                 if (-not [string]::IsNullOrWhiteSpace($selectedSite)) { $siteIds = @($selectedSite) }
                 if (-not [string]::IsNullOrWhiteSpace($selectedQuery)) { $queryIds = @($selectedQuery) }
-                $targets = @(foreach ($siteId in $siteIds) { foreach ($queryId in $queryIds) { @{ Site = $siteId; Query = $queryId } } })
+                $targets = @(foreach ($siteId in $siteIds) { foreach ($queryId in $queryIds) { @{ Site = $siteId; Query = $queryId; Parser = ''; Test = '' } } })
+                if ('${{ inputs.all_network_parser_matrix }}' -eq 'true') {
+                  $parserIds = @('jx-aibox','jx-lxyy','jx-qige','jx-txnq','jx-789','jx-bingdou','jx-qilin')
+                  $targets += @(foreach ($parserId in $parserIds) { foreach ($queryId in $queryIds) { @{ Site = 'wsyzy'; Query = $queryId; Parser = $parserId; Test = '' } } })
+                }
+                if (($selectedSite -eq '' -or $selectedSite -eq 'wsyzy') -and $selectedQuery -eq '') {
+                  $targets += @{ Site = 'wsyzy'; Query = ''; Parser = ''; Test = 'NetworkSearchParityAcceptanceTest#wsyzySeasonFourEpisodesKeepTheSelectedSeriesTitle' }
+                }
               }
               foreach ($target in $targets) {
-                $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testClasses,'-e','networkProxyPort','18888')
+                $testSelector = if ([string]::IsNullOrWhiteSpace($target.Test)) { $testClasses } else { $target.Test }
+                $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testSelector,'-e','networkProxyPort','18888')
                 if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
                   $instrumentationArguments += @('-e','networkSite',$target.Site,'-e','networkQuery',$target.Query)
+                  if (-not [string]::IsNullOrWhiteSpace($target.Parser)) {
+                    $instrumentationArguments += @('-e','networkParserSource',$target.Parser)
+                  }
                 }
                 $instrumentationArguments += 'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
                 $stdoutFile = Join-Path $env:GITHUB_WORKSPACE "instrumentation-$($target.Site)-$($target.Query).out.txt"
@@ -397,7 +413,7 @@ jobs:
                 $instrumentationProcess = Start-Process -FilePath $adb -ArgumentList $instrumentationArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
                 if (-not $instrumentationProcess.WaitForExit(420000)) {
                   Stop-Process -Id $instrumentationProcess.Id -Force -ErrorAction SilentlyContinue
-                  $acceptanceResults.Add("Android acceptance group timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query)")
+                  $acceptanceResults.Add("Android acceptance group timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
                   $acceptanceFailed = $true
                   $timeoutLog = Join-Path $env:RUNNER_TEMP "network-timeout-$($target.Site)-$($target.Query).log"
                   $cleanupProcess = Start-Process -FilePath $adb -ArgumentList @('shell','am','force-stop','com.OmniPlayer') -PassThru -WindowStyle Hidden
@@ -423,7 +439,7 @@ jobs:
                 $successfulInstrumentation = $instrumentationText -match 'INSTRUMENTATION_CODE: -1' -and $instrumentationText -match 'OK \(\d+ tests?\)' -and $instrumentationText -notmatch 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2'
                 if (-not $successfulInstrumentation) {
                   $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
-                  $acceptanceResults.Add("Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query)")
+                  $acceptanceResults.Add("Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
                   foreach ($line in $safeInstrumentationText) { $acceptanceResults.Add($line) }
                   $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback|NetworkNativePlayer'
                   if ($diagnostics) {
@@ -444,7 +460,7 @@ jobs:
                   $acceptanceFailed = $true
                   continue
                 }
-                $acceptanceResults.Add("Android acceptance group passed: $testClasses site=$($target.Site) query=$($target.Query)")
+                $acceptanceResults.Add("Android acceptance group passed: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
               }
             }
             [System.IO.File]::WriteAllLines($resultFile, $acceptanceResults, [System.Text.UTF8Encoding]::new($true))

@@ -34,7 +34,7 @@ for site_id in site_ids:
     assert f'"{site_id}" to ' in tests, f"Missing site-specific fixture for {site_id}"
 assert "extractPublicMedia(site, fixture)" in tests
 assert "customSiteUsesGenericEpisodeRules" in tests
-assert "WebView" not in home and "eval(" not in catalog and "DRM" in catalog
+assert "WebView" not in home and "fun isLoginOrDownload" in catalog and "setDrmConfiguration(drm)" in player
 search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2", "search_type=media_bangumi", "parseBilibiliMediaSearch"))
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
@@ -67,8 +67,9 @@ assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail
 assert "LazyRow(" in player and "items(episodes" in player
 assert "currentEpisodeId" in player and "currentEpisodeId = episode.id" in player
-assert "player.setMediaItem(buildNetworkMediaItem(Uri.parse(media.url), media.url))" in player
-assert "NetworkVipVideoProcessor.isVipVideo(episode)" in read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+assert "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))" in player and "setMediaItem(buildNetworkMediaItem(" in player
+resolver = read("network/src/main/java/com/omniplayer/network/NetworkMediaResolver.kt")
+assert "NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)" in resolver
 assert "playbackGateMessage" in player
 assert "episodeMergeRemovesMoreRowsAndDuplicateUrls" in tests
 assert "isOfficialSitePage" in catalog and "Intent(Intent.ACTION_VIEW" not in detail and "Intent.ACTION_VIEW" not in player
@@ -80,6 +81,6 @@ assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "the selected episode requires provider access" in acceptance
+assert "accessRestrictedCandidates" in acceptance and "detail.accessRestriction" in acceptance
 assert "built-in player did not render a video frame" in acceptance and "built-in player position did not advance" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

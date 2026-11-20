@@ -49,8 +49,8 @@ checks = {
         "listOfNotNull(active) + resources" in media_candidates and "extension in manifestExtensions -> 0" in media_candidates,
     "CI covers ad candidates, segment rejection, active-source precedence, and VIP blocking":
         all(token in fixtures for token in ("webPlayerPrefersCompleteManifestsAndRejectsPagesAndTransportSegments", "webPlayerKeepsActiveDirectVideoAheadOfPreloadedAdResources", "vipRequired = true")) and all(token in requirements for token in ("'N65'", "'CI-172'")),
-    "remote network acceptance runs all five-site and three-keyword playback checks":
-        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "testSites.size * testQueries.size * 3" in acceptance and "timeout-minutes: 180" in workflow and "self-hosted, Windows, X64, omniplayer-release" in workflow and "Seed the exact remote source tree" in workflow and "uses: actions/checkout@v4" in workflow and "ref: ${{ github.sha }}" in workflow and "path: ci-source" in workflow,
+    "remote network acceptance runs five-site and three-keyword checks plus all seven 全网视频 parsers":
+        "NetworkSearchParityAcceptanceTest" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow and "testSites.size * testQueries.size * 3" in acceptance and "timeout-minutes: 360" in workflow and "all_network_parser_matrix" in workflow and all(token in workflow for token in ("jx-aibox", "jx-lxyy", "jx-qige", "jx-txnq", "jx-789", "jx-bingdou", "jx-qilin")) and "self-hosted, Windows, X64, omniplayer-release" in workflow and "Seed the exact remote source tree" in workflow and "uses: actions/checkout@v4" in workflow and "ref: ${{ github.sha }}" in workflow and "path: ci-source" in workflow,
 }
 
 for name, passed in checks.items():

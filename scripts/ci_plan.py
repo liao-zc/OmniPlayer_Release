@@ -53,9 +53,11 @@ ANDROID_CLASSES = {
                "CachePlaybackPolicyTest",
                "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest",
                "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest",
-               "MagnetSettingsEncodingTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest"),
+               "MagnetSettingsEncodingTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest",
+               "CiliduoPublisherTest", "RealCiliduoSearchTest"),
     "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest"),
-    "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest"),
+    "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest",
+                "NetworkDownloadDeletionTest"),
 }
 SHARED_ANDROID_CLASSES = (
     "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",

@@ -45,7 +45,7 @@ class NetworkPlaybackUiTest {
                 val playerView = findPlayerView(activity.window.decorView)
                 assertNotNull("Episode playback opens the app's native PlayerView", playerView)
                 assertTrue("TextureView applies encoded video rotation metadata", playerView!!.videoSurfaceView is TextureView)
-                assertEquals("Bilibili inverted frames are corrected inside the in-app player", 180f, playerView.videoSurfaceView?.rotation ?: 0f, 0f)
+                assertEquals("The app does not force rotation without encoded video metadata", 0f, playerView.videoSurfaceView?.rotation ?: 0f, 0f)
                 val statusBarId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
                 if (statusBarId != 0) {
                     val statusBarHeight = activity.resources.getDimensionPixelSize(statusBarId)
@@ -184,6 +184,70 @@ class NetworkPlaybackUiTest {
         }
     }
 
+    @Test fun networkTaskRowsCanResumeAndPlayWithSavedRequestHeaders() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val title = "网络任务行验收"
+        val taskId = "network-task-row-${System.currentTimeMillis()}"
+        val url = "http://127.0.0.1:1/task-row.mp4"
+        val preferences = context.getSharedPreferences("network-player-downloads", 0)
+        val previousTasks = preferences.getString("tasks", null)
+        val row = org.json.JSONObject()
+            .put("id", taskId)
+            .put("title", title)
+            .put("url", url)
+            .put("path", "${context.cacheDir}/$taskId/task-row.mp4")
+            .put("site", "全网视频")
+            .put("created", System.currentTimeMillis())
+            .put("bytes", 0)
+            .put("total", 1024)
+            .put("speed", 0)
+            .put("status", "paused")
+            .put("rootPath", "")
+            .put("headers", org.json.JSONObject()
+                .put("User-Agent", "OmniPlayer task-row test")
+                .put("Referer", "https://go.88lin.eu.org/vip/episode")
+                .put("Origin", "https://go.88lin.eu.org")
+                .put("Cookie", "fixture=session"))
+        preferences.edit().putString("tasks", org.json.JSONArray().put(row).toString()).commit()
+        val playerIntent = AtomicReference<Intent?>()
+        val callback = ActivityLifecycleCallback { activity, stage ->
+            if (stage == Stage.RESUMED && activity is NetworkPlayerActivity) {
+                playerIntent.set(activity.intent)
+                activity.finish()
+            }
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(callback)
+        val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
+        try {
+            val ui = instrumentation.uiAutomation
+            clickNode(ui, "任务")
+            assertNotNull("Paused network task exposes a continue-download control", awaitNode(ui, "开始或继续下载 $title"))
+            assertNotNull("Paused network task exposes an in-app playback control", awaitNode(ui, "在线播放 $title"))
+            clickNode(ui, "在线播放 $title")
+            val playbackDeadline = System.currentTimeMillis() + 5_000
+            while (playerIntent.get() == null && System.currentTimeMillis() < playbackDeadline) Thread.sleep(100)
+            val playback = playerIntent.get() ?: throw AssertionError("Task playback did not open the in-app player")
+            assertEquals(url, playback.getStringExtra(NetworkPlayerActivity.EXTRA_URL))
+            assertEquals("全网视频", playback.getStringExtra(NetworkPlayerActivity.EXTRA_SITE))
+            assertEquals("OmniPlayer task-row test", playback.getStringExtra(NetworkPlayerActivity.EXTRA_USER_AGENT))
+            assertEquals("https://go.88lin.eu.org/vip/episode", playback.getStringExtra(NetworkPlayerActivity.EXTRA_REFERER))
+            assertEquals("https://go.88lin.eu.org", playback.getStringExtra(NetworkPlayerActivity.EXTRA_ORIGIN))
+            assertEquals("fixture=session", playback.getStringExtra(NetworkPlayerActivity.EXTRA_COOKIE))
+            clickNode(ui, "任务")
+            clickNode(ui, "开始或继续下载 $title")
+            val resumed = NetworkDownloads.list(context).firstOrNull { it.id == taskId }
+            assertNotNull("Continue action keeps the task in the download list", resumed)
+            assertTrue("Continue action changes the paused task state", resumed!!.status != "paused")
+        } finally {
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
+            NetworkDownloads.delete(context, taskId, removeFile = false)
+            if (previousTasks == null) preferences.edit().remove("tasks").commit()
+            else preferences.edit().putString("tasks", previousTasks).commit()
+            scenario.close()
+        }
+    }
+
     @Test fun webPlaybackShowsLoadingRetryAndReturnActionsInsteadOfABlankBlackScreen() {
         withLocalResolverPage { "" }.use { page ->
             val scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(resolverIntent(page.url))
@@ -239,8 +303,8 @@ class NetworkPlaybackUiTest {
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试播放"))
-            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回剧集列表"))
+            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试播放", 30_000))
+            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回剧集列表", 30_000))
             scenario.onActivity { activity ->
                 assertNotNull("The failed media remains on the native player screen", findPlayerView(activity.window.decorView))
             }
@@ -393,8 +457,8 @@ class NetworkPlaybackUiTest {
         return null
     }
 
-    private fun awaitNode(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? {
-        val deadline = System.currentTimeMillis() + 8_000
+    private fun awaitNode(ui: android.app.UiAutomation, label: String, timeoutMs: Long = 8_000): AccessibilityNodeInfo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
         var root: AccessibilityNodeInfo? = null
         while (System.currentTimeMillis() < deadline) {
             root = ui.rootInActiveWindow

@@ -42,7 +42,7 @@ internal fun networkEpisodePlayerIntent(
     testHold: Boolean = false
 ): Intent = Intent(context, NetworkWebPlayerActivity::class.java)
     .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
-    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+    .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = site.id == "wsyzy"))
     .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
     .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
     .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
@@ -729,6 +729,15 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     private inner class MediaCandidateBridge {
         @JavascriptInterface
+        fun onAccessRestricted(reason: String) {
+            runOnUiThread {
+                if (isFinishing || resolvedMediaUrl != null) return@runOnUiThread
+                val message = reason.trim().ifBlank { "当前解析页没有提取到媒体。请重试或返回剧集列表。" }
+                finishWithoutVideo(message)
+            }
+        }
+
+        @JavascriptInterface
         fun onPagePlaybackState(isPlaying: Boolean) {
             runOnUiThread { onPlaybackStateReported(isPlaying, mainFrame = true) }
         }
@@ -1256,31 +1265,12 @@ internal object NetworkNormalVideoProcessor {
         seriesTitle: String
     ): ResolvedMedia {
         if (site.id == "wsyzy") {
-            if (NetworkCloudLibrary.isDirectMedia(episode.pageUrl)) {
-                return ResolvedMedia.Direct(
-                    url = episode.pageUrl,
-                    headers = NetworkCloudLibrary.mediaHeaders(),
-                    sourceId = "wsyzy",
-                    sourceName = "全网视频",
-                    attemptNumber = 1,
-                    mimeType = networkMediaMimeType(episode.pageUrl).orEmpty()
-                )
-            }
             val siteParsers = NetworkParseSources.choicesForSite(
                 NetworkParseSources.enabled(context), site.id
             )
             val selectedParser = NetworkParseSources.explicitlySelectedId(context)
                 ?.let { selectedId -> siteParsers.firstOrNull { it.id == selectedId } }
-            if (selectedParser != null) {
-                return ResolvedMedia.NeedsScript(
-                    pageUrl = selectedParser.pageUrl(episode.pageUrl),
-                    reason = "正在使用指定的全网视频解析接口提取当前剧集。"
-                )
-            }
-            return ResolvedMedia.NeedsScript(
-                pageUrl = NetworkCloudLibrary.playerPage(episode.pageUrl),
-                reason = "正在从全网视频播放器提取当前剧集媒体。"
-            )
+            return resolveWsyzyMedia(episode.pageUrl, selectedParser)
         }
         val selectedSource = NetworkParseSources.explicitlySelectedId(context)
             ?.let { id -> NetworkParseSources.enabled(context).firstOrNull { it.id == id } }
@@ -1337,6 +1327,28 @@ internal object NetworkNormalVideoProcessor {
                 official ?: ResolvedMedia.NeedsScript(episode.pageUrl, "正在按顺序尝试可用解析线路。")
             }
         }
+    }
+
+    internal fun resolveWsyzyMedia(
+        episodeUrl: String,
+        selectedParser: NetworkParseSource?
+    ): ResolvedMedia = when {
+        selectedParser != null -> ResolvedMedia.NeedsScript(
+            pageUrl = selectedParser.pageUrl(episodeUrl),
+            reason = "正在使用指定的全网视频解析接口提取当前剧集。"
+        )
+        NetworkCloudLibrary.isDirectMedia(episodeUrl) -> ResolvedMedia.Direct(
+            url = episodeUrl,
+            headers = NetworkCloudLibrary.mediaHeaders(),
+            sourceId = "wsyzy",
+            sourceName = "全网视频",
+            attemptNumber = 1,
+            mimeType = networkMediaMimeType(episodeUrl).orEmpty()
+        )
+        else -> ResolvedMedia.NeedsScript(
+            pageUrl = NetworkCloudLibrary.playerPage(episodeUrl),
+            reason = "正在从全网视频播放器提取当前剧集媒体。"
+        )
     }
 
     /** Re-resolve a stale download URL from the same provider episode. */

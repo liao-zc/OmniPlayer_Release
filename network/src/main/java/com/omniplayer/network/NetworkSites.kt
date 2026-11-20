@@ -18,7 +18,7 @@ object NetworkSites {
         NetworkSite("mango", "芒果TV", "https://www.mgtv.com/", "https://so.mgtv.com/so?k={query}"),
         NetworkSite("bilibili", "哔哩哔哩", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={query}"),
         NetworkSite("wsyzy", "全网视频", "https://go.88lin.eu.org/vip/", "https://go.88lin.eu.org/vip/?q={query}")
-    )
+    ).sortedBy { if (it.id == "wsyzy") 0 else 1 }
 
     fun load(context: Context): List<NetworkSite> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -33,14 +33,25 @@ object NetworkSites {
                 .filterNot { it.id == "1905" || it.id == "ixigua" }
                 .filter { it.id.isNotBlank() && it.isHttp(it.homepage) && it.isHttp(it.searchTemplate.replace("{query}", "test")) }
         }.getOrDefault(defaults)
+        val defaultWsyzySite = defaults.first { it.id == "wsyzy" }
+        val canonicalSites = storedSites.map { site ->
+            if (site.id == defaultWsyzySite.id) site.copy(
+                name = defaultWsyzySite.name,
+                homepage = defaultWsyzySite.homepage,
+                searchTemplate = defaultWsyzySite.searchTemplate
+            ) else site
+        }
+        val orderedSites = canonicalSites.sortedBy { if (it.id == "wsyzy") 0 else 1 }
         if (!prefs.getBoolean(KEY_WSYZY_MIGRATED, false)) {
-            val upgraded = if (storedSites.any { it.id == "wsyzy" }) storedSites
-            else storedSites + defaults.first { it.id == "wsyzy" }
+            val upgraded = (orderedSites + defaults.first { it.id == "wsyzy" })
+                .distinctBy { it.id }
+                .sortedBy { if (it.id == "wsyzy") 0 else 1 }
             save(context, upgraded)
             prefs.edit().putBoolean(KEY_WSYZY_MIGRATED, true).apply()
             return upgraded
         }
-        return storedSites
+        if (orderedSites != storedSites) save(context, orderedSites)
+        return orderedSites
     }
 
     fun save(context: Context, sites: List<NetworkSite>) {
@@ -51,7 +62,15 @@ object NetworkSites {
 
     fun selected(context: Context): String {
         val enabled = load(context).filter { it.enabled }
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SELECTED, null)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DEFAULT_WSYZY_MIGRATED, false)) {
+            val defaultSite = enabled.firstOrNull { it.id == "wsyzy" }
+            prefs.edit()
+                .putBoolean(KEY_DEFAULT_WSYZY_MIGRATED, true)
+                .putString(KEY_SELECTED, defaultSite?.id ?: prefs.getString(KEY_SELECTED, null))
+                .apply()
+        }
+        val saved = prefs.getString(KEY_SELECTED, null)
         return enabled.firstOrNull { it.id == saved }?.id ?: enabled.firstOrNull()?.id ?: defaults.first().id
     }
     fun select(context: Context, id: String) {
@@ -86,4 +105,5 @@ object NetworkSites {
     private const val KEY_HISTORY = "search-history"
     private const val KEY_DOWNLOAD_PATH = "download-path"
     private const val KEY_WSYZY_MIGRATED = "wsyzy-site-migrated"
+    private const val KEY_DEFAULT_WSYZY_MIGRATED = "wsyzy-default-site-migrated"
 }

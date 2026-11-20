@@ -1,4 +1,4 @@
-"""CI checks for the six UI and AVI playback changes requested for v0.5.8."""
+"""CI checks for current playback, site selection, task management, and title handling."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,15 +17,22 @@ favorite_test = read("app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDe
 stream_test = read("app/src/androidTest/java/com/omniplayer/CachePlaybackPolicyTest.kt")
 acceptance = read("app/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt")
 network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
+network_sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
+network_episode_display = read("network/src/main/java/com/omniplayer/network/NetworkEpisodeDisplay.kt")
+network_episode_test = read("network/src/test/java/com/omniplayer/network/NetworkEpisodeDisplayTest.kt")
 
 checks = {
     "download-folder action uses the exact requested wording": 'Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939")' in magnet_settings and '\u9009\u62e9\u4e0b\u8f7d\u76ee\u5f55\u2026' not in magnet_settings,
     "IPTV source cards use the shared editable and deletable management card": "OmniManagedEntryCard" in live_settings and "onEdit =" in live_settings and "onDelete =" in live_settings,
-    "website selector omits duplicate settings entry while global settings retain it": "DropdownMenuItem" in network_home and "SettingCategory(" in global_settings and "".join(map(chr, (0x7f51,0x64ad,0x8bbe,0x7f6e))) in global_settings and "selectedSiteLabel" in network_ui_test and "Network settings are not duplicated" in network_ui_test,
+    "website selector, settings entry, selection, and persistence are covered": "DropdownMenuItem" in network_home and "SettingCategory(" in global_settings and "".join(map(chr, (0x7f51,0x64ad,0x8bbe,0x7f6e))) in global_settings and "Network settings gear is available" in network_ui_test and "selectedSiteLabel" in network_ui_test and "Selected website is persisted" in network_ui_test,
     "magnet parse title matches the bold large settings title": 'Text(title, modifier = Modifier.weight(1f)' in player and 'style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold' in player,
     "parse-result favorite prompts for an editable name and stores that name": 'OutlinedTextField(' in player and 'label = { Text("\u6536\u85cf\u540d\u79f0") }' in player and 'addTorrentFavorite(this@PlayerActivity, torrentFavoriteName' in player and 'title.trim().ifBlank' in library and 'My saved parse' in favorite_test and 'first { it.favoriteScope == "torrent" }.title' in favorite_test,
-    "AVI starts after metadata and first verified piece instead of waiting for full completion": 'canStartAviStream' in policy and 'metadataAvailable && firstPieceVerified' in policy and 'waitForAviDownloadToFinish' not in policy and 'waitForAviFirstPiece' in player and 'waitForAviCompletion' not in player,
-    "AVI startup policy and real-hash acceptance check playback before file completion": 'canStartAviStream(true, true, false)' in stream_test and 'firstFrameDownloadedBytes in 0 until firstFrameFileSize' in acceptance,
+    "AVI starts after metadata and first verified piece instead of waiting for full completion": 'canStartAviStream' in policy and 'metadataAvailable && firstPieceVerified' in policy and 'waitForAviDownloadToFinish' not in player and 'waitForAviFirstPiece' not in player and 'waitForAviCompletion' not in player and 'firstPieceVerified && partialFile != null' in player,
+    "AVI playback acceptance checks a first frame before file completion": 'firstFrameDownloadedBytes in 0 until firstFrameFileSize' in acceptance,
+    "magnet player hides duplicate Media3 error and controller surfaces": 'setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)' in player and player.count('findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE') >= 2 and player.count('findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE') >= 2,
+    "all-network video is first and migrates to the initial default": 'sortedBy { if (it.id == "wsyzy") 0 else 1 }' in network_sites and 'KEY_DEFAULT_WSYZY_MIGRATED' in network_sites,
+    "network task list supports download controls, playback, and partial preview": 'Icons.Default.Download' in network_home and 'Icons.Default.PlayArrow' in network_home and 'onOpenTask = { task -> openNetworkTask(task) }' in network_home and 'task.url' in network_home,
+    "selected all-network result title survives incorrect episode metadata": 'preferSelectedSeries = site.id == "wsyzy"' in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt") and 'selectedCloudSearchResultRemainsCanonicalWhenEpisodeMetadataContainsDatePrefixes' in network_episode_test and 'preferSelectedSeries = siteId == "wsyzy"' in read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"),
 }
 
 for name, passed in checks.items():

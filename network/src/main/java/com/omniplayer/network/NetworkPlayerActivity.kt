@@ -94,6 +94,12 @@ private fun buildNetworkMediaItem(
         }
     }.build()
 
+internal fun networkVideoFrameTimeoutMs(siteId: String): Long =
+    if (siteId == "wsyzy") WSYZY_VIDEO_FRAME_TIMEOUT_MS else VIDEO_FRAME_TIMEOUT_MS
+
+private const val VIDEO_FRAME_TIMEOUT_MS = 12_000L
+private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 30_000L
+
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
@@ -145,6 +151,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 runCatching { URL(it).let { url -> "${url.protocol}://${url.host}" } }
                     .getOrNull()?.let { origin -> put("Origin", origin) }
             }
+            intent.getStringExtra(EXTRA_ORIGIN)?.takeIf(String::isNotBlank)?.let { put("Origin", it) }
         }
         val requestHeaders = headers.toMutableMap()
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -286,7 +293,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         .getOrNull()?.let { requestHeaders["Origin"] = it }
                     // Keep provider request context tied to the selected episode.
                     httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-                    val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it) } ?: currentTitle
+                    val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it, preferSelectedSeries = siteId == "wsyzy") } ?: currentTitle
                     val episodeId = episode?.id ?: currentEpisodeId
                     player.setMediaItem(buildNetworkMediaItem(
                         Uri.parse(media.url), media.url, requestHeaders, media.mimeType, media.drmConfiguration
@@ -333,7 +340,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
                     if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
-                    delay(VIDEO_FRAME_TIMEOUT_MS)
+                    delay(networkVideoFrameTimeoutMs(siteId))
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
                     val audioWithoutVideo = player.isPlaying && player.videoSize.width == 0
                     Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} audioOnly=$audioWithoutVideo video=${player.videoSize.width}x${player.videoSize.height}")
@@ -387,7 +394,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         }
                         showEmptyMedia("正在提取所选剧集的公开播放地址")
                         currentEpisodeId = episode.id
-                        currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode)
+                        currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy")
                         intent.putExtra(EXTRA_CURRENT_EPISODE_ID, episode.id)
                         try {
                             val selectedSite = NetworkSites.load(this@NetworkPlayerActivity).firstOrNull { it.id == siteId }
@@ -425,7 +432,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 startActivity(
                                     Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
-                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+                                        .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy"))
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, selectedSite.name)
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
@@ -652,7 +659,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             modifier = Modifier.clickable(enabled = !episodeSwitching) { selectEpisode(episode) }
                                         ) {
                                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode), color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy"), color = if (selected) Color.White else Color(0xFFE8EAED), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
                                     }
@@ -713,7 +720,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             startActivity(Intent(this@NetworkPlayerActivity, NetworkWebPlayerActivity::class.java)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_URL, episode.pageUrl)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
-                                                .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+                                                .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy"))
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, siteName)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, siteId)
@@ -744,7 +751,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode),
+                                Text(NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy"),
                                     color = if (episode.id == currentEpisodeId) Color(0xFF46D4C8) else Color.White,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -850,7 +857,6 @@ class NetworkPlayerActivity : ComponentActivity() {
 
         private fun mediaHost(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
 
-        private const val VIDEO_FRAME_TIMEOUT_MS = 12_000L
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
         const val EXTRA_SERIES_TITLE = "network-media-series-title"

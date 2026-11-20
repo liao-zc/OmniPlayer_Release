@@ -93,6 +93,7 @@ foreach ($fixture in $temporaryFixtures) { if (Test-Path -LiteralPath $fixture) 
 if ($plan.run_android) {
 $oldFastUi = $env:FMP_FAST_UI
 $oldSkipLiveSiteAcceptance = $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE
+$oldPythonBin = $env:PYTHON_BIN
 $fixtureProcesses = @()
 try {
     if ($plan.run_groups -contains 'network') {
@@ -131,6 +132,7 @@ try {
         }
     }
     $env:FMP_FAST_UI = '1'
+    $env:PYTHON_BIN = $python
     $env:OMNI_CI_GROUPS = ($plan.run_groups -join ',')
     $env:OMNI_CI_ANDROID_TESTS = ($plan.android_tests -join ',')
     $env:OMNI_CI_UI_CHECKS = ($plan.ui_checks -join ',')
@@ -155,6 +157,7 @@ try {
 } finally {
     if ($oldFastUi) { $env:FMP_FAST_UI = $oldFastUi } else { Remove-Item Env:FMP_FAST_UI -ErrorAction SilentlyContinue }
     if ($oldSkipLiveSiteAcceptance) { $env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE = $oldSkipLiveSiteAcceptance } else { Remove-Item Env:OMNI_SKIP_LIVE_SITE_ACCEPTANCE -ErrorAction SilentlyContinue }
+    if ($oldPythonBin) { $env:PYTHON_BIN = $oldPythonBin } else { Remove-Item Env:PYTHON_BIN -ErrorAction SilentlyContinue }
     Remove-Item Env:OMNI_NETWORK_TEST_PROXY_PORT -ErrorAction SilentlyContinue
     Remove-Item Env:OMNI_CI_GROUPS -ErrorAction SilentlyContinue
     Remove-Item Env:OMNI_CI_ANDROID_TESTS -ErrorAction SilentlyContinue

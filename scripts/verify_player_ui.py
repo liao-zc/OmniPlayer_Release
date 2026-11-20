@@ -1,4 +1,4 @@
-"""Static regression checks for player controls, navigation, search and rotation."""
+﻿"""Static regression checks for player controls, navigation, search and rotation."""
 from pathlib import Path
 import json
 import re
@@ -29,23 +29,23 @@ checks = {
     "shared playback toolbar follows the requested action order": all(
         player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(token) < player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(next_token)
         for token, next_token in zip(
-            ("if (onPrev != null)", "Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "Icons.Default.Speed", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)"),
-            ("Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "Icons.Default.Speed", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)", "object FloatingPlayback"),
+            ("if (onPrev != null)", "Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)"),
+            ("Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)", "object FloatingPlayback"),
         )
     ) and "Icons.Default.HighQuality" in magnet and "showTrackMenu()" in magnet and "Icons.Default.PlaylistPlay" in magnet,
     "all in-app video players put their common controls below the video image":
         "height(videoHeight + 92.dp)" in local and "PlayerControlsOverlay(" in local
-        and "height(inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp))" in magnet and "PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)" in magnet
-        and "screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp + 92.dp" in network
+        and "PlayerControlsOverlay(" in magnet and "val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)" in magnet
+        and "PlayerControlsOverlay(" in network and "coerceAtLeast(190f).dp + 92.dp" in network
         and "val channelListTop = videoTop + videoHeight + 8.dp" in live and "Row(Modifier.align(Alignment.BottomCenter)" in live,
     "embedded player controls show every action in a compact single row": "Modifier.fillMaxWidth()," in player_ui and "PlayerControlButton(" in player_ui and "FlowRow(" not in player_ui and "horizontalScroll" not in player_ui and "embeddedHeight(width: Dp)" in player_ui and "128.dp" in player_ui and "PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)" in magnet,
-    "playback timeline separates loaded content from the playhead": "activeTrackColor = Color.Transparent" in player_ui and "drawRoundRect(Color(0xFF55595E)" in player_ui and "drawRoundRect(Color(0xFFF1F3F5)" in player_ui and "snapshot.bufferedMs" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "size(10.dp).background(Color.White, CircleShape)" in player_ui and "resources.displayMetrics.density * 4f" in read("magnet/src/main/java/com/omniplayer/magnet/player/CacheCoverageView.kt"),
+    "playback timeline separates loaded content from the playhead": "activeTrackColor = Color.Transparent" in player_ui and "drawRoundRect(Color(0xFF55595E)" in player_ui and "drawRoundRect(Color(0xFFF1F3F5)" in player_ui and "snapshot.bufferedMs" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "thumbColor = Color(0xFF29CEC0)" in player_ui and "resources.displayMetrics.density * 4f" in read("magnet/src/main/java/com/omniplayer/magnet/player/CacheCoverageView.kt"),
     "download status keeps its compact card and shows connected peers only while active": "Surface(" in player_ui and "showConnectedPeers(" in magnet and "transferInProgress) add(" in magnet and "currentTask.peers" in magnet and "!complete && !cancelled" in player_ui,
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "showEmbeddedControls()" in magnet.split("override fun onConfigurationChanged", 1)[1].split("private fun requestPlayback", 1)[0] and "formatPlaybackTime(duration)" in player_ui,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,
     "home navigation provides home and global settings": "else OmniBottomNavigation" in main and "OmniNavigationIcons.Home" in main and "OmniNavigationIcons.Settings" in main and "SettingsActivity::class.java" in main,
-    "magnet category has no duplicate update/home action": 'putExtra("section", "magnet")' in magnet and 'TextButton(onClick = { section = "about" })' not in settings and 'TextButton(onClick = { finish() }) { Text("首页") }' not in settings and 'updateStatus' in settings,
+    "magnet category has no duplicate update/home action": 'putExtra("section", "magnet")' in magnet and 'TextButton(onClick = { section = "about" })' not in settings and 'TextButton(onClick = { finish() }) { Text("棣栭〉") }' not in settings and 'updateStatus' in settings,
     "search scanner dismisses marked ads and JS dialogs do not block": "dismissAds()" in search and "onJsAlert" in main and "onJsConfirm" in main,
     "live layout adapts to orientation": "configuration.orientation" in live and "videoHeight" in live and "channelListTop" in live,
     "fullscreen touch gestures use the shared core layer and prioritize seek operations": "PlayerGestureLayer(" in magnet and "enabled = fullscreen" in magnet and "pointerInput(enabled)" in player_ui and "FullscreenPlaybackPolicy.seekForSwipe" in player_ui and "fun rewindTarget" in gesture and "fun forwardTarget" in gesture and "TorrentTasks.prioritizeSeek" in magnet and "FullscreenPlaybackGestureTest" in gesture_tests,

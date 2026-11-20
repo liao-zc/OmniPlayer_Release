@@ -93,7 +93,8 @@ class NetworkDetailActivity : ComponentActivity() {
                 val choices by cloudChoices
                 val displaySeriesTitle = NetworkEpisodeDisplay.normalizeSeriesTitle(
                     video.title.ifBlank { detail?.video?.title.orEmpty() },
-                    detail?.episodes.orEmpty()
+                    detail?.episodes.orEmpty(),
+                    preferSelectedSeries = site.id == "wsyzy"
                 )
                 LaunchedEffect(site.id, video.url, detailReload) {
                     loading = true
@@ -153,7 +154,7 @@ class NetworkDetailActivity : ComponentActivity() {
                             detail!!.groups.forEach { group ->
                                 item(key = "group-${group.title}") { Text(group.title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
                                 items(group.episodes, key = { it.id }) { episode ->
-                                    val displayTitle = NetworkEpisodeDisplay.title(displaySeriesTitle, episode)
+                                    val displayTitle = NetworkEpisodeDisplay.title(displaySeriesTitle, episode, preferSelectedSeries = site.id == "wsyzy")
                                     Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(displayTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -255,7 +256,7 @@ class NetworkDetailActivity : ComponentActivity() {
                 else showPlaybackMessage(resolved.reason, episode, seriesTitle)
                 return
             }
-            val title = NetworkEpisodeDisplay.title(seriesTitle, episode)
+            val title = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteForIntent().id == "wsyzy")
             if (resolved is ResolvedMedia.NeedsScript) {
                 if (download) {
                     onMessage("该站点尚未提供可下载的公开媒体地址。")
@@ -320,7 +321,7 @@ class NetworkDetailActivity : ComponentActivity() {
             .putExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, true)
             .putExtra(NetworkPlayerActivity.EXTRA_RESOLUTION_MESSAGE, reason)
             .putExtra(NetworkPlayerActivity.EXTRA_RESOLUTION_TERMINAL, true)
-            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode))
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = site.id == "wsyzy"))
             .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)

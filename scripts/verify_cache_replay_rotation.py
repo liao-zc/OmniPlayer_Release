@@ -20,7 +20,7 @@ manifests = [
     read("magnet/src/main/AndroidManifest.xml"),
     read("live/src/main/AndroidManifest.xml"),
 ]
-inline_file_card = player.split("activeFile?.let { file ->")[2].split("Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F3F5)))")[0]
+inline_file_card = player.split("activeFile?.let { file ->", 1)[1].split("if (current.files.isNotEmpty())", 1)[0]
 
 checks = {
     "completed cached files are selected for disk playback before torrent streaming":

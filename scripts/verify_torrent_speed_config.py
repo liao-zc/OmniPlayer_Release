@@ -9,12 +9,14 @@ stream = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpS
 session = (root / "magnet/src/main/java/com/masterwok/simpletorrentandroid/TorrentSession.kt").read_text(encoding="utf-8")
 tasks = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt").read_text(encoding="utf-8")
 
-assert 'SearchProvider("clg.im"' not in search
-assert 'SearchProvider("clg63.top"' in search
+assert 'SearchProvider("clg.im", "https://clg.im/")' in search
 assert 'isRemovedEngine(it.homepage)' in settings
-assert 'host == "clg.im"' in settings
+assert 'host == "clg63.top"' in settings
+assert 'engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = null)' in settings
+assert 'host == "mjf2020.com"' in settings
 assert source.count('Thread.sleep(20)') == 1
-assert 'if (debugPieceAvailable) flushed.add(piece)' in source
+assert 'if (debugPieceAvailable) break' in source
+assert 'handle.isBlockReadSafe(piece, block)' in source
 assert 'val buffer = ByteArray(256 * 1024)' in stream
 assert 'AlertType.PIECE_FINISHED -> torrentSession.get()?.onPieceFinished' in session
 assert 'listener?.onPieceFinished(' in session

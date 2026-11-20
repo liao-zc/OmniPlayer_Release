@@ -9,17 +9,17 @@ assert "SystemClock.elapsedRealtime() + 60_000" not in source, "Slow verified-pi
 assert "pieceSignal.wait(250)" in source and "closed = true" in source and "pieceSignal.notifyAll()" in source, "A waiting read must remain cancellable and wake promptly when playback closes"
 assert "64L * 1024 * 1024 / pieceLength" not in source and "handle.setPieceDeadline(piece, 0)" in source, "Only the piece the demuxer is reading may receive an immediate deadline"
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
-assert "CachePlaybackPolicy.prioritizeReadPiece" in source and "piece <= startupRangeStart + 1" in policy, "AVI tail probes must not preempt sequential startup before a frame renders"
+assert "handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)" in source and "handle.setPieceDeadline(firstPiece, 0)" in source, "The demuxer's current read must receive immediate piece priority"
 assert "CachePlaybackPolicy.aviStartupReadAheadPiece" in source and "setPieceDeadline(aheadPiece, 10_000)" in source, "AVI startup may pipeline exactly the next piece to avoid a boundary stall"
 player_activity = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
 assert "canStartAviStream" in policy and "firstPieceVerified" in policy and "waitForAviDownloadToFinish" not in policy, "AVI startup must not wait for estimated swarm throughput or a complete download"
-assert "waitForAviFirstPiece" in player_activity and "waitForAviCompletion" not in player_activity, "AVI starts when its first verified piece is available"
-assert "CachePlaybackPolicy.isStartupTailRead" in source and "piece >= startupRangeEnd - 1" in policy and "setPieceDeadline(piece, 10_000)" in source, "AVI end-index pieces must be fetched with a lower deadline alongside the sequential head"
+assert "TorrentTasks.playFile(current, requestedVideo.index)" in player_activity and "waitForAviCompletion" not in player_activity, "AVI starts from metadata and lets verified reads wait for bytes"
+assert "CachePlaybackPolicy.aviStartupReadAheadPiece" in source and "piece == startupStart" in policy and "setPieceDeadline(aheadPiece, 10_000)" in source, "AVI startup may pipeline one adjacent piece"
 stream = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt").read_text(encoding="utf-8")
-assert "CachePlaybackPolicy.deferStartupTailRange" in stream and "Content-Range: bytes */$size" in stream, "Only startup AVI tail-index Range probes may be deferred until a frame appears"
-assert "networkAviTailIndexRangeIsDeferredOnlyUntilStartupFrame" in android_test, "HTTP integration must reject only the pre-frame AVI tail probe and restore ranges after startup"
+assert 'val status = if (range == null) "200 OK" else "206 Partial Content"' in stream and "Content-Range: bytes $start-$end/$size" in stream, "Valid tail-index ranges are served immediately"
+assert "networkAviTailIndexRangeIsServedDuringStartup" in android_test and "startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers" in android_test, "HTTP integration keeps startup tail ranges valid across containers"
 tasks = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt").read_text(encoding="utf-8")
-assert "task.renderedFrameAt > 0L) task.sequentialStartupActive = false" in tasks, "Startup priority window must remain active until a video frame renders"
+assert "if (task.renderedFrameAt > 0L) {" in tasks and "task.sequentialStartupActive = false" in tasks, "Startup priority window must remain active until a video frame renders"
 assert 'private val networkCachingMs = 250' in player and '"--drop-late-frames"' in player, "Verified-piece torrent reads use a short network cache and drop late frames"
 assert 'media.addOption(if (readVerifiedLocalFile) ":demux=avformat" else ":demux=avi")' in player, "Network AVI uses streaming demux while complete local playback retains indexed seeking"
 assert "publishVideoSizeFromSelectedTrack()" in player and "lastVoutCount <= 0" in player and "> 120_000" in player, "AVI Vout dimensions must survive missing layout callbacks without a 10-second false error"

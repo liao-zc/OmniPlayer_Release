@@ -35,14 +35,14 @@ checks = {
     "episode URL resolver feeds Media3 inside the app": (
         "NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)" in catalog
         and "NetworkMediaResolver.resolve(" in read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
-        and "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))" in player
-        and "networkMediaMimeType(sourceUrl)?.let(::setMimeType)" in player
+        and "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))" in player
+        and "networkMediaMimeType(sourceUrl).orEmpty()" in player
     ),
     "Media3 player uses rotation-aware TextureView": 'app:surface_type="texture_view"' in layout and "RESIZE_MODE_FIT" in player,
     "network home settings opens the network settings feature": "NetworkSettingsActivity::class.java" in home and '"section", "magnet"' not in home,
     "script and parser preferences live behind a network settings subpage": all(token in settings_screen for token in ("showScriptParseSettings", "parse-actions", "if (!showScriptParseSettings) Text(folderPath", "\\u6253\\u5f00\\u811a\\u672c\\u914d\\u7f6e")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
     "episode playback retains the exact selected episode and complete hydrated list": "NetworkEpisodeJson.encode(allEpisodes)" in detail and "EXTRA_CURRENT_EPISODE_ID, episode.id" in detail and "EXTRA_EPISODES, episodesPayload" in live and "EXTRA_CURRENT_EPISODE_ID, episode.id" in live,
-    "episode playback resolves from the selected site and episode": "networkEpisodePlayerIntent(" in detail and "NetworkVipVideoProcessor.isVipVideo(episode)" in detail and "NetworkMediaResolver.resolve(this@NetworkWebPlayerActivity, site, episode, seriesTitle)" in web_player and "NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)" in resolver,
+    "episode playback resolves from the selected site and episode": "networkEpisodePlayerIntent(" in detail and "NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)" in detail and "NetworkMediaResolver.resolve(this@NetworkWebPlayerActivity, site, episode, seriesTitle)" in web_player and "NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)" in resolver,
     "episode fallback stays on the selected provider page": "if (isSelectedProviderPage(site, episode.pageUrl))" in web_player and "ResolvedMedia.NeedsScript(" in web_player and "NetworkParseSources.enabled(context)" not in resolver,
     "provider page uses the in-app player handoff": "NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl" in detail and "NetworkPlayerActivity.EXTRA_URL" in detail and "Intent.ACTION_VIEW" not in detail,
     "visible ad and login popups are dismissed without submitting credentials": all(token in web_player for token in ('[role="dialog"]', "aria-modal", "closeGlyph", "no thanks", "\u7a0d\u540e", "control.click()")) and "submit()" not in web_player and "signIn" not in web_player,
@@ -50,8 +50,8 @@ checks = {
     "Bilibili detail uses identity-scoped episodes without adjacent seasons": "selectSeriesEpisodeCandidates" in catalog and "val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()" in catalog and "adjacent seasons" in catalog,
     "cloud episode lookup rejects absent and ambiguous episode numbers": "selectExactEpisode" in read("network/src/main/java/com/omniplayer/network/NetworkCloudLibrary.kt") and "cloudEpisodeSelectionNeverFallsBackToFirst" in tests,
     "network player explicitly applies system-bar insets outside fullscreen": "WindowInsets.systemBars" in player and "if (fullScreen) Modifier else Modifier.windowInsetsPadding" in player,
-    "native player uses Media3 inside the app": "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl))" in player,
-    "network player corrects the Bilibili inverted frame": 'siteId == "bilibili"' in player and "videoSurfaceView?.rotation = 180f" in player,
+    "native player uses Media3 inside the app": "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))" in player,
+    "network player uses metadata rotation without provider-wide rotation": 'app:surface_type="texture_view"' in layout and "TextureView applies rotation metadata from the selected video format" in player and "videoSurfaceView?.rotation = 180f" not in player,
     "Bilibili detail hydration merges provider endpoint episode lists": "mergeBilibiliEpisodeLists" in adapter and "bilibiliHydrationCombinesPreviewAndCompletePublicEndpointLists" in tests,
     "network player retains shared native playback controls": all(token in player for token in ("PlaybackCommands.toggle", "PlaybackCommands.seekTo", "TrackPickerDialog", "PlayerControlsOverlay(", "LazyRow(")),
     "live acceptance fails instead of skipping when Bilibili is unreachable": "assumeTrue" not in live and "Bilibili API is unreachable" in live,

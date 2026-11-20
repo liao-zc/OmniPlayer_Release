@@ -10,7 +10,8 @@ tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt"
 library = read("magnet/src/main/java/com/omniplayer/magnet/library/LibraryStore.kt")
 updater = read("core/src/main/java/com/omniplayer/core/update/AppUpdater.kt")
 transfer = read("core/src/main/java/com/omniplayer/core/update/UpdateTransferService.kt")
-tests = read("app/src/androidTest/java/com/omniplayer/LegacyTaskAndDownloadPolicyTest.kt")
+restore_test = read("magnet/src/test/java/com/omniplayer/magnet/TaskRestorePolicyTest.kt")
+transfer_test = read("app/src/androidTest/java/com/omniplayer/UpdateTransferPolicyTest.kt")
 matrix = read("scripts/build_requirements_workbook.ps1")
 
 checks = {
@@ -20,7 +21,7 @@ checks = {
     "orphaned download rows are removed after restoration": "LibraryStore.pruneOrphanDownloads(c, tasks.keys)" in tasks and "fun pruneOrphanDownloads" in library,
     "release lookup retries transient Wi-Fi/server errors": "for (attempt in 0..2)" in updater and "kotlinx.coroutines.delay(800L shl attempt)" in updater,
     "update package retries and resumes the partial Range download": "attempt >= 5" in transfer and 'setRequestProperty("Range", "bytes=$requestedOffset-")' in transfer,
-    "instrumentation tests and requirement/CI mappings cover all four changes": "oldDefaultFolderSpellingsAreMigratedToOmniPlayer" in tests and "restoredTaskMustMatchItsPersistedMagnetHash" in tests and "CI-32" in matrix and "CI-35" in matrix,
+    "unit and instrumentation tests plus requirement/CI mappings cover all four changes": "legacyDownloadFolderSpellingsAreRecognizedCaseInsensitively" in restore_test and "persistedTaskMustMatchMagnetIdentityAndSupportedScheme" in restore_test and "transientWifiAndServerFailuresAreRetryableButPermanentErrorsAreNot" in transfer_test and "CI-32" in matrix and "CI-35" in matrix,
 }
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL") + "\t" + name)

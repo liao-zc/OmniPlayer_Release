@@ -25,8 +25,8 @@ checks = {
         token in runtime for token in ("GM_xmlhttpRequest", "GM_getValue", "GM_setValue", "GM_deleteValue", "fun request(payload: String)")
     ),
     "userscript media submissions still enter the native Media3 activity": all(
-        token in activity for token in ("onMedia = ::openNativePlayer", "fun openNativePlayer(mediaUrl: String)", "NetworkPlayerActivity::class.java")
-    ) and "fun submitMedia(url: String)" in runtime,
+        token in activity for token in ("onMedia = ::openScriptMedia", "private fun openNativePlayer(media: ResolvedMedia.Direct)", "NetworkPlayerActivity::class.java")
+    ) and "fun submitMedia(media: String)" in runtime,
     "script settings continue to select remote or local files": all(
         token in config for token in ("DEFAULT_URL", "useLocalFile", "saveLocal", "saveRemote")
     ) and all(token in settings for token in ("NetworkScriptConfig.saveLocal", "NetworkScriptConfig.saveRemote")),

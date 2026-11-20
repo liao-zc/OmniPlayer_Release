@@ -17,8 +17,9 @@ local_ci = read("scripts/run_local_full_ci.ps1")
 ci_plan = read("scripts/ci_plan.py")
 
 ids = re.findall(r'NetworkSite\("([a-z0-9]+)"', sites.split("fun load(context", 1)[0])
-expected = ["youku", "iqiyi", "tencent", "mango", "bilibili"]
-assert ids == expected, f"Preset site order/count mismatch: {ids}"
+expected = {"youku", "iqiyi", "tencent", "mango", "bilibili", "wsyzy"}
+assert set(ids) == expected, f"Preset site set mismatch: {ids}"
+assert '.sortedBy { if (it.id == "wsyzy") 0 else 1 }' in sites, "全网视频 is not sorted to the first position"
 assert 'it.id == "1905" || it.id == "ixigua"' in sites, "Old saved site entries are not migrated out"
 for endpoint in (
     "search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage",
@@ -31,12 +32,12 @@ assert "videoinfos" in search and "episodeInfoList" in search and "componentMap"
 assert "fun fetch(site: NetworkSite, pageUrl: String)" in catalog
 assert "NetworkSiteSearchAdapters.fetch(site, query)" in catalog
 assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)" in home
-assert "class NetworkOfficialSearchRenderer" in renderer and ".m-search-video" in renderer and "return {title:" in renderer
+assert "class NetworkOfficialSearchRenderer" in renderer and "document.querySelectorAll('a[href]')" in renderer and "return {title:" in renderer
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
 assert "shouldOverrideUrlLoading" in renderer and "request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false" in renderer
 assert "WebView" not in home, "Search cards must remain app-native"
 assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
-assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
+assert "NetworkSearchAcceptance.fetchOfficialWebView(activity!!, site, searchUrl)" in test
 assert "siteIdForSearchUrl" in search
 assert "result.filter { it.siteId == site.id }" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
@@ -59,4 +60,4 @@ query_count = len(re.findall(r"\(U ", query_block))
 check_count = len(re.findall(r"^    \(U ", check_block, re.M))
 assert (site_count, query_count, check_count) == (5, 3, 3), (site_count, query_count, check_count)
 assert site_count * query_count * check_count == 45
-print("PASS: five live site adapters; five sites x three phrases x three comparisons = 45 instrumented checks")
+print("PASS: 全网视频 is first; five native site adapters retain five sites x three phrases x three comparisons = 45 instrumented checks")

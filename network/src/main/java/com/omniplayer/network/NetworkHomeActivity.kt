@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -198,21 +197,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             onResumeTask = { id -> NetworkDownloads.resume(this@NetworkHomeActivity, id); listRefresh++ },
                             onDeleteTask = { id, removeFile -> NetworkDownloads.delete(this@NetworkHomeActivity, id, removeFile); listRefresh++ },
                             onPurgeTask = { id -> NetworkDownloads.purgeTrash(this@NetworkHomeActivity, id); listRefresh++ },
-                            onOpenTask = { task ->
-                                if (task.status == "completed") {
-                                    val intent = Intent(this@NetworkHomeActivity, NetworkPlayerActivity::class.java)
-                                        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
-                                    if (task.path.startsWith("network-cache://")) {
-                                        intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
-                                            .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_TASK_ID, task.id)
-                                            .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_ROOT, task.rootPath)
-                                    } else {
-                                        intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
-                                            .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true)
-                                    }
-                                    startActivity(intent)
-                                }
-                            }
+                            onOpenTask = { task -> openNetworkTask(task) }
                         )
                     }
                     listRefresh.hashCode()
@@ -240,6 +225,32 @@ class NetworkHomeActivity : ComponentActivity() {
     private fun search(site: NetworkSite, raw: String, submit: (String) -> Unit) {
         val value = raw.trim()
         if (value.isNotEmpty()) submit(value)
+    }
+
+    private fun openNetworkTask(task: NetworkDownloadTask) {
+        val headers = task.headers
+        fun header(name: String): String = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value.orEmpty()
+        val intent = Intent(this, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE, task.siteName)
+            .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, task.refreshContext?.siteId.orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, header("User-Agent"))
+            .putExtra(NetworkPlayerActivity.EXTRA_REFERER, header("Referer"))
+            .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, header("Origin"))
+            .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, header("Cookie"))
+        if (task.status == "completed" && task.path.startsWith("network-cache://")) {
+            intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
+                .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_TASK_ID, task.id)
+                .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_ROOT, task.rootPath)
+        } else if (task.status == "completed") {
+            intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
+                .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true)
+        } else {
+            // Network downloads write to a temporary file until validation completes.
+            // Preview the same media URL with its saved request headers instead of opening that partial file.
+            intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
+        }
+        startActivity(intent)
     }
 
     private fun openDetail(video: NetworkVideo, site: NetworkSite, autoDownload: Boolean) {
@@ -419,7 +430,7 @@ private fun NetworkManagementTab(
             NetworkTab.Tasks -> if (sortedTasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text(if (showRecycleBin) "回收站为空" else "暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sortedTasks, key = { it.id }) { task ->
                     val progress = if (task.total > 0L) task.progress / 100f else 0f
-                    Card(Modifier.fillMaxWidth().clickable { onOpenTask(task) }) {
+                    Card(Modifier.fillMaxWidth().clickable(enabled = !showRecycleBin && task.status != "deleting") { onOpenTask(task) }) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(task.id in selected, { checked -> selected = if (checked) selected + task.id else selected - task.id })
@@ -438,9 +449,20 @@ private fun NetworkManagementTab(
                                     TextButton(onClick = { onRestoreTask(task.id) }) { Text("恢复") }
                                     IconButton(onClick = { selected = setOf(task.id); confirmDelete = true }) { Icon(Icons.Default.Delete, "永久删除 ${task.title}") }
                                 } else {
-                                    if (task.status == "downloading") IconButton(onClick = { onPauseTask(task.id) }) { Icon(Icons.Default.Pause, "暂停 ${task.title}") }
-                                    else if (task.status != "completed" && task.status != "deleting") IconButton(onClick = { onResumeTask(task.id) }) { Icon(Icons.Default.PlayArrow, "继续 ${task.title}") }
-                                    if (task.status == "completed") IconButton(onClick = { onOpenTask(task) }) { Icon(Icons.Default.PlayArrow, "播放 ${task.title}") }
+                                    val transferActive = task.status in setOf("downloading", "queued")
+                                    IconButton(
+                                        onClick = { if (transferActive) onPauseTask(task.id) else onResumeTask(task.id) },
+                                        enabled = task.status != "completed" && task.status != "deleting"
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Download,
+                                            if (transferActive) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
+                                            tint = if (transferActive) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    IconButton(onClick = { onOpenTask(task) }, enabled = task.status != "deleting") {
+                                        Icon(Icons.Default.PlayArrow, if (task.status == "completed") "播放 ${task.title}" else "在线播放 ${task.title}")
+                                    }
                                     IconButton(onClick = { selected = setOf(task.id); deleteData = true; confirmDelete = true }) { Icon(Icons.Default.Delete, "删除 ${task.title}") }
                                 }
                             }

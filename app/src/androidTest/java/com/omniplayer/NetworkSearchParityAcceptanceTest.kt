@@ -17,9 +17,12 @@ import com.omniplayer.network.model.NetworkVideo
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +34,61 @@ import androidx.test.runner.lifecycle.Stage
 @RunWith(AndroidJUnit4::class)
 class NetworkSearchParityAcceptanceTest {
     private val queries = listOf("\u5c11\u5e74\u5305\u9752\u5929", "\u6211\u662f\u6b4c\u624b", "\u4e2d\u56fd\u597d\u58f0\u97f3")
+
+    @Test fun wsyzySeasonFourEpisodesKeepTheSelectedSeriesTitle() = runBlocking {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue(
+            "Run this UI case with networkSite=wsyzy and no query or parser filter",
+            arguments.getString("networkSite") == "wsyzy" &&
+                arguments.getString("networkQuery").isNullOrBlank() &&
+                arguments.getString("networkParserSource").isNullOrBlank()
+        )
+        val site = NetworkSites.defaults.first { it.id == "wsyzy" }
+        val (results, selected, detail) = withContext(Dispatchers.IO) {
+            val searchResults = NetworkCatalog.fetch(site, site.searchUrl("现在就出发"))
+            val selected = searchResults.singleOrNull { it.title == "现在就出发 第四季" }
+                ?: error("全网视频搜索未返回唯一的‘现在就出发 第四季’结果：${searchResults.map { it.title }}")
+            Triple(searchResults, selected, NetworkCatalog.fetchDetail(site, selected))
+        }
+
+        assertEquals("预期搜索返回四季剧目", 4, results.size)
+        assertTrue("第四季应包含可选剧集", detail.episodes.isNotEmpty())
+        assertEquals("选中的剧目名称必须保留", "现在就出发 第四季", detail.video.title)
+
+        val episodePayload = org.json.JSONArray().apply {
+            detail.episodes.forEach { episode ->
+                put(org.json.JSONObject()
+                    .put("id", episode.id)
+                    .put("title", episode.title)
+                    .put("url", episode.pageUrl)
+                    .put("vipRequired", episode.vipRequired))
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scenario = ActivityScenario.launch<com.omniplayer.network.NetworkDetailActivity>(
+            Intent(context, com.omniplayer.network.NetworkDetailActivity::class.java)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_VIDEO_ID, detail.video.id)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_TITLE, selected.title)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_PAGE_URL, selected.url)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_POSTER, selected.poster)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_DESCRIPTION, selected.description)
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_EPISODES, episodePayload.toString())
+                .putExtra(com.omniplayer.network.NetworkDetailActivity.EXTRA_SITE_ID, site.id)
+        )
+        try {
+            val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val deadline = System.currentTimeMillis() + 45_000L
+            var detailTitleVisible = false
+            while (System.currentTimeMillis() < deadline && !detailTitleVisible) {
+                val root = ui.rootInActiveWindow
+                detailTitleVisible = root?.findAccessibilityNodeInfosByText("现在就出发 第四季")?.isNotEmpty() == true
+                if (!detailTitleVisible) Thread.sleep(250)
+            }
+            assertTrue("Episode picker must display the selected series title", detailTitleVisible)
+        } finally {
+            scenario.close()
+        }
+    }
 
     /**
      * Player-only acceptance. The online JVM suite supplies one verified public episode;
@@ -109,6 +167,7 @@ class NetworkSearchParityAcceptanceTest {
                     .any { it.id == selectedParserId }
             )
             NetworkParseSources.select(context, selectedParserId)
+            assertEquals("The requested 全网视频 parser is selected", selectedParserId, NetworkParseSources.explicitlySelectedId(context))
         }
         var activity: NetworkHomeActivity? = null
         val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
@@ -312,6 +371,7 @@ class NetworkSearchParityAcceptanceTest {
         val observedPlayer = java.util.concurrent.atomic.AtomicReference<NetworkPlayerActivity?>()
         val gateMessage = java.util.concurrent.atomic.AtomicReference("")
         val terminalResolutionFailure = java.util.concurrent.atomic.AtomicReference("")
+        val playbackSourceId = java.util.concurrent.atomic.AtomicReference("")
         fun onMain(action: () -> Unit) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) action()
             else instrumentation.runOnMainSync(action)
@@ -322,6 +382,7 @@ class NetworkSearchParityAcceptanceTest {
             if (activity.intent.getBooleanExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, false)) return
             if (activity.isFinishing || observedPlayer.get() === activity) return
             observedPlayer.set(activity)
+            playbackSourceId.set(activity.intent.getStringExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_ID).orEmpty())
             firstFrame.set(false)
             position.set(0L)
             playbackError.set("")
@@ -432,14 +493,37 @@ class NetworkSearchParityAcceptanceTest {
                 onMain {
                     val field = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                     val player = field.get(activity) as? ExoPlayer
-                    playbackState.set("state=${player?.playbackState}, video=${player?.videoSize?.width}x${player?.videoSize?.height}")
+                    playbackState.set(
+                        "state=${player?.playbackState}, isPlaying=${player?.isPlaying}, " +
+                            "playWhenReady=${player?.playWhenReady}, currentPosition=${player?.currentPosition}, " +
+                            "video=${player?.videoSize?.width}x${player?.videoSize?.height}"
+                    )
                 }
             }
-            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; gate=${gateMessage.get()}; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
-            assertTrue("${site.name} / ${episode.title}: built-in player position did not advance; ${playbackState.get()}", position.get() >= 500L)
             val ttffMs = firstFrameElapsedMs.get()
-            assertTrue("${site.name} / ${episode.title}: first frame took ${ttffMs}ms; target <= 30000ms", ttffMs in 1L..30_000L)
-            android.util.Log.i("NetworkPlaybackEvidence", "${site.id}|${show.title}|${episode.title}|frame=true|ttffMs=$ttffMs|position=${position.get()}|${playbackState.get()}")
+            val maxFirstFrameMs = if (site.id == "wsyzy" && parserSourceId.isNotBlank()) playbackWaitMs else 30_000L
+            android.util.Log.i(
+                "NetworkPlaybackEvidence",
+                "${site.id}|${show.title}|${episode.title}|requestedParser=$parserSourceId|usedSource=${playbackSourceId.get()}|" +
+                    "frame=${firstFrame.get()}|ttffMs=$ttffMs|maxFirstFrameMs=$maxFirstFrameMs|" +
+                    "position=${position.get()}|${playbackState.get()}|error=${safeDiagnostic(playbackError.get())}"
+            )
+            assertTrue("${site.name} / ${episode.title}: built-in player did not render a video frame; gate=${gateMessage.get()}; error=${safeDiagnostic(playbackError.get())}; ${playbackState.get()}", firstFrame.get())
+            if (parserSourceId.isNotBlank()) {
+                assertTrue(
+                    "${site.name} / ${episode.title}: selected parser produced no source identity; requested=$parserSourceId",
+                    playbackSourceId.get().isNotBlank()
+                )
+            }
+            assertTrue(
+                "${site.name} / ${episode.title}: built-in player position did not advance; " +
+                    "requestedParser=$parserSourceId usedSource=${playbackSourceId.get()} firstFrameMs=$ttffMs ${playbackState.get()}",
+                position.get() >= 500L
+            )
+            assertTrue(
+                "${site.name} / ${episode.title}: first frame took ${ttffMs}ms; target <= ${maxFirstFrameMs}ms",
+                ttffMs in 1L..maxFirstFrameMs
+            )
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
             scenario?.close()

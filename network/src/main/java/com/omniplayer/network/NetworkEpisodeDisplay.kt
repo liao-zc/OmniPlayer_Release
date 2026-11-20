@@ -11,7 +11,11 @@ internal object NetworkEpisodeDisplay {
     private val chineseDigits = mapOf('零' to 0, '〇' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
         '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9)
 
-    fun normalizeSeriesTitle(preferredTitle: String, episodes: List<NetworkEpisode>): String {
+    fun normalizeSeriesTitle(
+        preferredTitle: String,
+        episodes: List<NetworkEpisode>,
+        preferSelectedSeries: Boolean = false
+    ): String {
         val preferred = preferredTitle.trim()
         val inferred = episodes.mapNotNull { embeddedSeries(it.title) }
             .groupingBy { it }
@@ -19,7 +23,7 @@ internal object NetworkEpisodeDisplay {
             .maxByOrNull { it.value }
             ?.key
             .orEmpty()
-        return chooseSeriesTitle(preferred, inferred)
+        return if (preferSelectedSeries && preferred.isNotBlank()) preferred else chooseSeriesTitle(preferred, inferred)
     }
 
     private fun chooseSeriesTitle(preferred: String, inferred: String): String = when {
@@ -28,11 +32,29 @@ internal object NetworkEpisodeDisplay {
             else -> preferred
     }
 
-    fun title(seriesTitle: String, episode: NetworkEpisode): String {
+    fun title(seriesTitle: String, episode: NetworkEpisode, preferSelectedSeries: Boolean = false): String {
         val raw = episode.title.trim().replace(Regex("\\s+"), " ")
         val vipRequired = episode.vipRequired || NetworkCatalog.isVipRequired(raw)
         val displayRaw = if (vipRequired) raw.replace(Regex("(?i)\\s*(?:VIP|大会员|会员)$"), "").trim() else raw
-        val series = chooseSeriesTitle(seriesTitle.trim(), embeddedSeries(displayRaw).orEmpty())
+        val selectedSeries = seriesTitle.trim()
+        if (preferSelectedSeries && selectedSeries.isNotBlank()) {
+            val cloudLabel = displayRaw.replaceFirst(Regex("^\\d{8}(?=\\D)"), "").trim()
+            val numberedCloudLabel = Regex("第\\s*([0-9零〇一二三四五六七八九十百千两]{1,6})\\s*(?:集|期|话)(.*)$")
+                .find(cloudLabel)
+            val cloudNumber = numberedCloudLabel?.groupValues?.get(1)?.let(::parseNumber)
+            if (cloudNumber != null) {
+                val descriptor = numberedCloudLabel.groupValues[2].trim().trimStart(' ', '·', '-', '–', '—', ':', '：')
+                val episodeLabel = "第${cloudNumber}集" + descriptor.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()
+                val base = "$selectedSeries - $episodeLabel"
+                return if (vipRequired && !base.endsWith("VIP", ignoreCase = true)) "$base VIP" else base
+            }
+            if (cloudLabel != displayRaw && cloudLabel.isNotBlank()) {
+                val base = "$selectedSeries - $cloudLabel"
+                return if (vipRequired && !base.endsWith("VIP", ignoreCase = true)) "$base VIP" else base
+            }
+        }
+        val series = if (preferSelectedSeries && selectedSeries.isNotBlank()) selectedSeries
+            else chooseSeriesTitle(selectedSeries, embeddedSeries(displayRaw).orEmpty())
         val withoutSeries = displayRaw.removePrefix(series).trimStart(' ', '-', '–', '—', ':', '：')
         val directNumber = episodeNumber(withoutSeries)
         val (displaySeries, normalizedEpisode) = if (directNumber != null) {

@@ -32,6 +32,24 @@ class NetworkEpisodeDisplayTest {
         assertEquals("少年包青天 - 第31集", NetworkEpisodeDisplay.title(series, episodes[1]))
     }
 
+    @Test fun selectedCloudSearchResultRemainsCanonicalWhenEpisodeMetadataContainsDatePrefixes() {
+        val selectedTitle = "现在就出发 第四季"
+        val episodes = listOf(
+            episode("20261010第1期上·捣蛋鱼医生纯享"),
+            episode("20261010第1期下"),
+            episode("20261017第2期上")
+        )
+
+        val series = NetworkEpisodeDisplay.normalizeSeriesTitle(selectedTitle, episodes, preferSelectedSeries = true)
+
+        assertEquals(selectedTitle, series)
+        assertEquals(
+            "现在就出发 第四季 - 第1集 · 上·捣蛋鱼医生纯享",
+            NetworkEpisodeDisplay.title(series, episodes[0], preferSelectedSeries = true)
+        )
+        assertEquals("现在就出发 第四季 - 第1集 · 下", NetworkEpisodeDisplay.title(series, episodes[1], preferSelectedSeries = true))
+    }
+
     @Test fun seriesPrefixIsNotDuplicated() {
         assertEquals("少年包青天 - 第1集", NetworkEpisodeDisplay.title("少年包青天", episode("少年包青天 第1集")))
     }
