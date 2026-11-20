@@ -11,8 +11,20 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
+class TorrentBlockWaitTimeoutException(val piece: Int, val block: Int) :
+    IOException("[BLOCK_WAIT_TIMEOUT] piece $piece block $block")
+
 /** Read fully written blocks; v2 data also needs a verified Merkle proof. */
-class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, private val flushGeneration: () -> Long, private val nativeLock: Any, private val pieceSignal: java.lang.Object, private val startupRangeEnd: () -> Int? = { null }, private val startupRangeStart: () -> Int? = { null }, private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> }) : BaseDataSource(false) {
+class TorrentFileDataSource(
+    private val handleProvider: () -> TorrentHandle?,
+    private val flushGeneration: () -> Long,
+    private val nativeLock: Any,
+    private val pieceSignal: java.lang.Object,
+    private val startupRangeEnd: () -> Int? = { null },
+    private val startupRangeStart: () -> Int? = { null },
+    private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> },
+    private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> }
+) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
     private var position = 0L
@@ -23,6 +35,8 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
     private var pieceLength = 0L
     private var lastPrefetched = -1
     private var lastPriorityRefreshAt = 0L
+    private var lastAvailabilityRefreshAt = 0L
+    private var cachedPieceAvailability = 0
     private var pieceWaitStartedAt = 0L
     private var waitingBlockKey = -1L
     @Volatile private var debugFileOffset = -1L
@@ -37,7 +51,10 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         // while the demuxer is blocked so a slow peer cannot leave its requested
         // index piece behind the sequential range for several seconds.
         const val PIECE_PRIORITY_REFRESH_MS = 1_000L
-        const val PIECE_WAIT_TIMEOUT_MS = 10 * 60_000L
+        const val PIECE_AVAILABILITY_REFRESH_MS = 1_000L
+        // Recover a stalled read before Media3 stays in BUFFERING for minutes.
+        // PeerPool applies its own 15-second reconnect cooldown across readers.
+        const val PIECE_WAIT_TIMEOUT_MS = 15_000L
     }
 
     fun debugInfo() = JSONObject().put("fileOffset", debugFileOffset).put("pieceLength", pieceLength)
@@ -107,11 +124,13 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
             pieceWaitStartedAt = System.currentTimeMillis()
+            lastAvailabilityRefreshAt = 0L
         }
         while (true) {
             if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
             if (System.currentTimeMillis() - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
-                throw IOException("等待已校验分片超时（分片 $piece），可跳转到时间轴标记的缓存区间或重试")
+                runCatching { onReadTimeout(piece, block) }
+                throw TorrentBlockWaitTimeoutException(piece, block)
             }
             synchronized(nativeLock) {
                 val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
@@ -138,8 +157,11 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
                 }
                 debugPieceAvailable = handle.isBlockReadSafe(piece, block)
                 debugFlushGeneration = flushGeneration()
-                val availability = handle.pieceAvailability()
-                onReadState(position, piece, block, debugPieceAvailable, availability.getOrNull(piece) ?: 0)
+                if (lastAvailabilityRefreshAt == 0L || now - lastAvailabilityRefreshAt >= PIECE_AVAILABILITY_REFRESH_MS) {
+                    cachedPieceAvailability = handle.pieceAvailability().getOrNull(piece) ?: 0
+                    lastAvailabilityRefreshAt = now
+                }
+                onReadState(position, piece, block, debugPieceAvailable, cachedPieceAvailability)
             }
             if (debugPieceAvailable) break
             try {
@@ -174,7 +196,8 @@ class TorrentFileDataSource(private val handleProvider: () -> TorrentHandle?, pr
             file = null
             uri = null
             lastPrefetched = -1
-            lastPriorityRefreshAt = 0L; pieceWaitStartedAt = 0L; waitingBlockKey = -1L
+            lastPriorityRefreshAt = 0L; lastAvailabilityRefreshAt = 0L
+            pieceWaitStartedAt = 0L; waitingBlockKey = -1L; cachedPieceAvailability = 0
             if (opened) { opened = false; transferEnded() }
         }
     }

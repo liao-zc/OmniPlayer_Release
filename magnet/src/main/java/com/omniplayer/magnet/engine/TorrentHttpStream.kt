@@ -93,7 +93,8 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                     task.waitingBlock = block
                     task.waitingBlockSafe = safe
                     task.waitingPiecePeers = peers
-                }
+                },
+                onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
             )
             lastDataSource = source
             clients[socket] = source

@@ -789,6 +789,23 @@ object TorrentTasks {
         applyPriorities(task)
     }
 
+    /** Reissue a stalled read without pausing the user's stream task. */
+    fun recoverBlockedRead(task: TorrentTask, piece: Int, block: Int) {
+        task.readWaitTimeoutAt = System.currentTimeMillis()
+        task.readWaitTimeoutPiece = piece
+        task.readWaitTimeoutBlock = block
+        synchronized(task.nativeLock) {
+            val handle = task.handle?.takeIf { it.isValid } ?: return
+            if (handle.havePiece(piece)) return
+            handle.piecePriority(piece, Priority.TOP_PRIORITY)
+            handle.setPieceDeadline(piece, 0)
+            handle.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+            handle.forceDHTAnnounce()
+            runCatching { PeerPool.reconnect(context, task.id, handle) }
+        }
+        task.status = "\u6b63\u5728\u91cd\u65b0\u8bf7\u6c42\u5206\u7247 $piece \u7684\u7b2c $block \u5757"
+    }
+
     private fun applyPriorities(task: TorrentTask) {
         val handle = task.handle ?: return
         synchronized(task.nativeLock) {

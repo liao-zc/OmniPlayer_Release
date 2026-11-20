@@ -196,7 +196,7 @@ class NetworkSearchParityAcceptanceTest {
                     val result = if (site.id == "wsyzy") {
                         NetworkCatalog.fetch(site, searchUrl)
                     } else {
-                        NetworkSearchAcceptance.fetchOfficialWebView(activity!!, site, searchUrl)
+                        NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)
                     }
                     android.util.Log.i("NetworkParityRows", "${site.id}|$query|${result.take(15).map { it.title + "#" + it.episodeCount + "/" + it.episodes.size }}")
 

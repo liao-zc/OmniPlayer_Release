@@ -601,6 +601,7 @@ class PlayerActivity : ComponentActivity() {
         verifiedLocalFile: Boolean,
         hasAudioTrackWithoutDecoder: Boolean
     ) {
+        val playbackAttemptStartedAt = System.currentTimeMillis()
         task.playbackFailed = false
         playerMessage = ""
         val isMatroska = MediaFormats.extension(file.path) == "mkv"
@@ -640,7 +641,8 @@ class PlayerActivity : ComponentActivity() {
                         task.waitingBlock = block
                         task.waitingBlockSafe = safe
                         task.waitingPiecePeers = peers
-                    }
+                    },
+                    onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
                 ) }
             )).build()
         var playedOnce = false
@@ -716,6 +718,18 @@ class PlayerActivity : ComponentActivity() {
                 window.decorView.post {
                     if (player === media && !isDestroyed) {
                         savedPosition = media.currentPosition
+                        val stalledRead = generateSequence(error as Throwable?) { it.cause }
+                            .filterIsInstance<TorrentBlockWaitTimeoutException>().firstOrNull()
+                            ?: if (task.readWaitTimeoutAt >= playbackAttemptStartedAt) {
+                                TorrentBlockWaitTimeoutException(task.readWaitTimeoutPiece, task.readWaitTimeoutBlock)
+                            } else null
+                        if (stalledRead != null) {
+                            task.playbackFailed = false
+                            playerMessage = "\u5206\u7247 ${stalledRead.piece} / \u5757 ${stalledRead.block} \u7b49\u5f85\u8d85\u65f6\uff0c\u5df2\u91cd\u65b0\u8bf7\u6c42\uff0c\u6b63\u5728\u81ea\u52a8\u91cd\u8bd5"
+                            retryAfter = System.currentTimeMillis() + 1_000L
+                            releasePlayer()
+                            return@post
+                        }
                         val localRetryKey = "${task.id}:${file.index}"
                         val completeLocalCopy = StoredVideos.verifiedLocalFile(task, file) != null
                         if (CachePlaybackPolicy.retryFailedStreamFromLocalFile(
