@@ -18,6 +18,14 @@ object NetworkCloudLibrary {
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val MEDIA_EXTENSIONS = ".mp4,.m3u8,.mpd,.webm,.mkv,.ts,.flv"
+    private const val API_TIMEOUT_MS = 5_000
+    private const val SEARCH_CACHE_TTL_MS = 15 * 60_000L
+
+    private data class CachedSearch(val videos: List<NetworkVideo>, val fetchedAt: Long)
+
+    private val searchCache = object : LinkedHashMap<String, CachedSearch>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearch>?): Boolean = size > 32
+    }
 
     private val SITE_NAMES = listOf(
         "爱奇艺", "腾讯视频", "腾讯", "优酷", "芒果TV", "芒果", "哔哩哔哩", "bilibili", "B站",
@@ -27,17 +35,51 @@ object NetworkCloudLibrary {
     private val SITE_PATTERN = SITE_NAMES.joinToString("|")
 
     fun searchVideos(query: String): List<NetworkVideo> {
+        return searchVideos(query, ::get)
+    }
+
+    internal fun searchVideos(query: String, fetchBody: (String) -> String): List<NetworkVideo> {
         val keyword = query.trim()
         if (keyword.isBlank()) return emptyList()
-        return search(keyword).take(120).map { work ->
+        val cacheKey = keyword.lowercase()
+        val now = System.currentTimeMillis()
+        val cached = synchronized(searchCache) {
+            searchCache[cacheKey]?.takeIf { now - it.fetchedAt <= SEARCH_CACHE_TTL_MS }?.videos.orEmpty()
+        }
+        val requestUrl = "$SITE/index.php/ajax/suggest?mid=1&wd=" + URLEncoder.encode(keyword, "UTF-8")
+        val fresh = runCatching { parseSearchResponse(fetchBody(requestUrl)) }
+            .onFailure { NetworkDiagnostics.warn("NetworkSearch", "all-network API search failed", it) }
+            .getOrDefault(emptyList())
+        if (fresh.isNotEmpty()) {
+            synchronized(searchCache) { searchCache[cacheKey] = CachedSearch(fresh, System.currentTimeMillis()) }
+        }
+        return fresh.ifEmpty { cached }.take(120)
+    }
+
+    internal fun parseSearchResponse(body: String): List<NetworkVideo> {
+        val payload = JSONObject(body)
+        val rows = payload.optJSONArray("list")
+            ?: payload.optJSONObject("data")?.optJSONArray("list")
+            ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optString("id").ifBlank { row.optString("vod_id") }
+            val title = row.optString("name").ifBlank { row.optString("title") }
+            if (id.isBlank() || title.isBlank()) return@mapNotNull null
             NetworkVideo(
-                id = work.id,
-                title = work.name,
-                url = "$ENTRY?vodId=${URLEncoder.encode(work.id, "UTF-8")}",
-                poster = work.poster,
+                id = id,
+                title = title,
+                url = "$ENTRY?vodId=${URLEncoder.encode(id, "UTF-8")}",
+                poster = httpsImage(row.optString("pic").ifBlank { row.optString("vod_pic") }),
                 siteId = "wsyzy"
             )
-        }
+        }.distinctBy(NetworkVideo::id)
+    }
+
+    internal fun clearSearchCache() = synchronized(searchCache) { searchCache.clear() }
+
+    private fun search(title: String): List<CloudWork> = searchVideos(title).map { video ->
+        CloudWork(video.id, video.title, poster = video.poster)
     }
 
     fun fetchDetail(video: NetworkVideo): NetworkDetail {
@@ -179,18 +221,13 @@ object NetworkCloudLibrary {
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) CloudEpisode(name, url) else null
         }
     }
-    private fun search(title: String): List<CloudWork> {
-        val body = get("$SITE/index.php/ajax/suggest?mid=1&wd=" + URLEncoder.encode(title, "UTF-8"))
-        val list = JSONObject(body).optJSONArray("list") ?: return emptyList()
-        return (0 until list.length()).mapNotNull { index ->
-            val row = list.optJSONObject(index) ?: return@mapNotNull null
-            val id = row.optString("id")
-            val name = row.optString("name")
-            if (id.isBlank() || name.isBlank()) null else CloudWork(id, name, poster = httpsImage(row.optString("pic")))
+    private fun httpsImage(value: String): String = value.trim().let { image ->
+        when {
+            image.startsWith("//") -> "https:$image"
+            image.startsWith("http://", ignoreCase = true) -> image.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+            else -> image
         }
     }
-
-    private fun httpsImage(value: String): String = value.trim().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
 
     private fun fetchDetails(ids: List<String>): Map<String, CloudRecord> {
         if (ids.isEmpty()) return emptyMap()
@@ -231,7 +268,7 @@ object NetworkCloudLibrary {
         .header("Accept", "application/json,text/plain,*/*")
         .ignoreContentType(true)
         .maxBodySize(1_500_000)
-        .timeout(8_000)
+        .timeout(API_TIMEOUT_MS)
         .execute()
         .body()
 }

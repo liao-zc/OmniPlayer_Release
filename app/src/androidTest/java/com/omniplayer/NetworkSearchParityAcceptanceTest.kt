@@ -5,6 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.network.NetworkCatalog
+import com.omniplayer.network.NetworkCloudLibrary
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkParseSources
@@ -13,12 +14,11 @@ import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkSites
 import com.omniplayer.network.model.NetworkDetail
 import com.omniplayer.network.model.NetworkEpisode
+import com.omniplayer.network.model.NetworkEpisodeGroup
 import com.omniplayer.network.model.NetworkVideo
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertTrue
@@ -44,12 +44,22 @@ class NetworkSearchParityAcceptanceTest {
                 arguments.getString("networkParserSource").isNullOrBlank()
         )
         val site = NetworkSites.defaults.first { it.id == "wsyzy" }
-        val (results, selected, detail) = withContext(Dispatchers.IO) {
-            val searchResults = NetworkCatalog.fetch(site, site.searchUrl("现在就出发"))
-            val selected = searchResults.singleOrNull { it.title == "现在就出发 第四季" }
-                ?: error("全网视频搜索未返回唯一的‘现在就出发 第四季’结果：${searchResults.map { it.title }}")
-            Triple(searchResults, selected, NetworkCatalog.fetchDetail(site, selected))
+        // API JSON and timeout fallback use offline fixtures in NetworkCloudSearchTest.
+        // Keep this UI check offline so regression runs do not depend on the live search endpoint.
+        val results = (1..4).map { season ->
+            val id = "fixture-season-$season"
+            val episode = NetworkEpisode("$id:episode-1", "第1期", "${NetworkCloudLibrary.ENTRY}?vodId=$id&episode=1")
+            NetworkVideo(
+                id = id,
+                title = "现在就出发 第${listOf("一", "二", "三", "四")[season - 1]}季",
+                url = "${NetworkCloudLibrary.ENTRY}?vodId=$id",
+                episodeCount = 1,
+                siteId = site.id,
+                episodes = listOf(episode)
+            )
         }
+        val selected = results.single { it.title == "现在就出发 第四季" }
+        val detail = NetworkDetail(selected, "fixture", listOf(NetworkEpisodeGroup("剧集", selected.episodes)))
 
         assertEquals("预期搜索返回四季剧目", 4, results.size)
         assertTrue("第四季应包含可选剧集", detail.episodes.isNotEmpty())

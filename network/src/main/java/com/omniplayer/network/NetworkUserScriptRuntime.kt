@@ -48,7 +48,7 @@ class NetworkUserScriptRuntime(
         namespace = sourceKey.take(120).ifBlank { "default" }
         scope.launch(Dispatchers.IO) {
             val metadata = UserScriptMetadata.parse(scriptCode)
-            val requires = metadata.requires.mapNotNull { fetchText(it) }
+            val requires = loadScriptDependencies(metadata.requires, ::fetchText)
             val body = buildString {
                 requires.forEach { append(it).append("\n;\n") }
                 append(scriptCode)
@@ -280,7 +280,7 @@ class NetworkUserScriptRuntime(
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
         const val DEFAULT_TIMEOUT_MS = 15_000
         const val MAX_TIMEOUT_MS = 30_000
-        const val REQUIRE_TIMEOUT_MS = 8_000
+        const val REQUIRE_TIMEOUT_MS = 4_000
         const val MAX_RESPONSE_BYTES = 1024 * 1024
     }
 }
