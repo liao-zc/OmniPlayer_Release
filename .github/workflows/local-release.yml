@@ -28,7 +28,7 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) { throw "Configured source is not a Git checkout: $source" }
           $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
           if ($LASTEXITCODE -ne 0) { throw 'Could not read the configured source tree.' }
-          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq '.commit.tree.sha' | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
           if ($sourceTree -ne $expectedTree) { throw "Configured local source tree $sourceTree does not match dispatched commit tree $expectedTree." }
           $dirty = git -C $source status --porcelain --untracked-files=no
