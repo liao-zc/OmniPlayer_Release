@@ -25,8 +25,11 @@ class NetworkSearchMatrixFixtureTest {
         for (query in queries) for ((siteId, parse) in parsers) {
             val site = sites.getValue(siteId)
             val searchUrl = site.searchUrl(query)
+            val secondPageUrl = site.searchUrl(query, 2)
             assertFalse("$siteId URL must percent-encode the query", searchUrl.contains(query))
             assertEquals("$siteId query round-trips", query, NetworkCatalog.extractSearchQuery(searchUrl))
+            assertEquals("$siteId page number round-trips", 2, NetworkCatalog.extractSearchPage(secondPageUrl))
+            assertTrue("$siteId page 2 must differ from page 1", searchUrl != secondPageUrl)
 
             val result = parse(query).single()
             assertEquals("$siteId provider identity", siteId, result.siteId)

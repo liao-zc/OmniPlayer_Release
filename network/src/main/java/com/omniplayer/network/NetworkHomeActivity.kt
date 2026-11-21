@@ -77,25 +77,36 @@ class NetworkHomeActivity : ComponentActivity() {
                 var query by remember { mutableStateOf("") }
                 var videos by remember { mutableStateOf(emptyList<NetworkVideo>()) }
                 var loading by remember { mutableStateOf(false) }
+                var currentSearchPage by remember { mutableIntStateOf(1) }
+                var hasNextSearchPage by remember { mutableStateOf(false) }
+                var nextSearchPageUrl by remember { mutableStateOf("") }
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(NetworkTab.Browse) }
                 var favorites by remember { mutableStateOf(NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()) }
                 var showHistoryPicker by remember { mutableStateOf(false) }
                 var showSearchActions by remember { mutableStateOf(false) }
                 var listRefresh by remember { mutableIntStateOf(0) }
+                val searchRequestTracker = remember { NetworkSearchRequestTracker() }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-                fun loadPage(url: String, target: NetworkSite = site) {
+                fun loadPage(url: String, target: NetworkSite = site, page: Int = 1) {
+                    val request = searchRequestTracker.begin()
                     loading = true; error = ""; tab = NetworkTab.Browse
+                    currentSearchPage = page.coerceAtLeast(1)
+                    hasNextSearchPage = false
+                    nextSearchPageUrl = ""
                     scope.launch {
                         val result = runCatching {
-                            NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)
+                            NetworkSearchAcceptance.fetchPage(this@NetworkHomeActivity, target, url)
                         }
+                        if (!searchRequestTracker.isCurrent(request)) return@launch
                         result.onSuccess {
-                            videos = it
-                            if (it.isEmpty()) error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
+                            videos = it.videos
+                            hasNextSearchPage = it.hasNext
+                            nextSearchPageUrl = it.nextPageUrl
+                            if (it.videos.isEmpty()) error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
                         }
                             .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
                         loading = false
@@ -128,9 +139,9 @@ class NetworkHomeActivity : ComponentActivity() {
                             shape = RoundedCornerShape(18.dp),
                             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } })
+                            keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value), site, 1) } })
                         )
-                        IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value)) } }) {
+                        IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value), site, 1) } }) {
                             Icon(Icons.Default.Search, "\u641c\u7d22", tint = Color.White)
                         }
                         IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "\u641c\u7d22\u5386\u53f2", tint = Color.White) }
@@ -147,7 +158,7 @@ class NetworkHomeActivity : ComponentActivity() {
                                         showSearchActions = false
                                         if (keyword.isNotEmpty()) {
                                             NetworkSites.addHistory(this@NetworkHomeActivity, keyword)
-                                            loadPage(item.searchUrl(keyword), item)
+                                            loadPage(item.searchUrl(keyword), item, 1)
                                         }
                                     })
                                 }
@@ -200,6 +211,30 @@ class NetworkHomeActivity : ComponentActivity() {
                             onOpenTask = { task -> openNetworkTask(task) }
                         )
                     }
+                    if (tab == NetworkTab.Browse && query.isNotBlank() && !loading &&
+                        (error.isBlank() || currentSearchPage > 1)) {
+                        Row(
+                            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                enabled = currentSearchPage > 1,
+                                onClick = { loadPage(site.searchUrl(query, currentSearchPage - 1), site, currentSearchPage - 1) }
+                            ) { Text("上一页") }
+                            Text("第 $currentSearchPage 页", color = Color(0xFF455A64), modifier = Modifier.padding(horizontal = 12.dp))
+                            TextButton(
+                                enabled = hasNextSearchPage && error.isBlank(),
+                                onClick = {
+                                    loadPage(
+                                        nextSearchPageUrl.ifBlank { site.searchUrl(query, currentSearchPage + 1) },
+                                        site,
+                                        currentSearchPage + 1
+                                    )
+                                }
+                            ) { Text("下一页") }
+                        }
+                    }
                     listRefresh.hashCode()
                     OmniBottomNavigation(listOf(
                         OmniNavigationItem("\u64ad\u653e", OmniNavigationIcons.Play, tab == NetworkTab.Browse || tab == NetworkTab.Playlist) { tab = NetworkTab.Playlist; listRefresh++ },
@@ -212,7 +247,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     onDismissRequest = { showHistoryPicker = false }, title = { Text("搜索历史") },
                     text = { LazyColumn(Modifier.heightIn(max = 420.dp)) {
                         items(NetworkSites.history(this@NetworkHomeActivity), key = { it }) { term ->
-                            TextButton(onClick = { query = term; showHistoryPicker = false; loadPage(site.searchUrl(term)) }, modifier = Modifier.fillMaxWidth()) { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()) }
+                            TextButton(onClick = { query = term; showHistoryPicker = false; loadPage(site.searchUrl(term), site, 1) }, modifier = Modifier.fillMaxWidth()) { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()) }
                         }
                     } },
                     confirmButton = { TextButton(onClick = { NetworkSites.clearHistory(this@NetworkHomeActivity); showHistoryPicker = false }) { Text("清空") } },

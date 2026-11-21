@@ -354,6 +354,14 @@
     // number and their own next link to the native pager.
     window.__fmpAppPage=target;
     button.click();
+    // Some WebViews skip inline handlers on javascript:void(0) pager links.
+    // Invoke the handler if the source's active page did not change.
+    if(button.getAttribute('href')?.toLowerCase().startsWith('javascript:')&&
+       activeNumericPageNumber(true)!==target){
+      const handler=button.getAttribute('onclick');
+      if(handler)try{new Function(handler).call(button);}catch(error){linkErrors.push('pager-click:'+String(error));}
+    }
+    setTimeout(()=>window.__fmpScan(),0);
     // Wait for the site's navigation or DOM mutation. Scanning the old page
     // on a fixed timer can mark the requested page complete with zero rows
     // before its real results arrive.

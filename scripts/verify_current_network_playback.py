@@ -6,6 +6,7 @@ def read(path):
     return (ROOT / path).read_bytes().decode("utf-8", errors="strict")
 settings = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt"))
 adapter = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+search_strategy = read("network/src/main/java/com/omniplayer/network/NetworkBilibiliSearchStrategy.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
@@ -26,7 +27,7 @@ for label, source in (("settings",settings),("adapter",adapter),("player",player
         raise SystemExit("Unreadable replacement text in " + label)
 checks = {
     "magnet engine labels and actions are readable": all(s in settings for s in ("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce", "\u7f16\u8f91\u641c\u7d22\u5f15\u64ce", "\u7f51\u7ad9\u5730\u5740", "\u641c\u7d22\u5730\u5740\u6a21\u677f", "\u4fdd\u5b58", "\u53d6\u6d88")) and all(s in ui_test for s in ("\u540d\u79f0", "\u7f51\u7ad9\u5730\u5740", "\u4fdd\u5b58", "\u53d6\u6d88")),
-    "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in adapter and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
+    "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in search_strategy and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
     "Bilibili AV collection expands all page URLs": 'it.url.contains("/video/av", true)' in live and "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in tests,
     "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in adapter and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
     "Bilibili search never infers a complete episode list from a title claim": "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in tests and "?: previewEpisodes.size" in adapter,
@@ -60,7 +61,7 @@ checks = {
     "network acceptance reuses installed GitHub CLI before attempting network install": "Get-Command gh.exe -ErrorAction SilentlyContinue" in site_workflow and "The installed GitHub CLI could not start." in site_workflow,
 }
 checks["selected provider episode starts its own page media before native handoff"] = "START_SELECTED_EPISODE_SCRIPT" in web_player and "candidate.play()" in web_player and "onRenderedFirstFrame" in live
-checks["ad and trailer media requests are not promoted before the selected visible video is confirmed"] = "shouldInterceptRequest" in web_player and "if(!activeVideo) return" in web_player and 'if (!payload.optBoolean("selectedPageVideo")) return' in web_player and 'val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return' in web_player and "sameProviderHost(page, url)" not in web_player
+checks["cross-origin parser media is promoted only during active parser playback"] = "shouldInterceptRequest" in web_player and "if(!activeVideo) return" in web_player and 'if (!payload.optBoolean("selectedPageVideo")) {' in web_player and "selectCapturedParserMedia" in web_player and "isParserPage = activePageUrl in fallbackPageUrls" in web_player and "playbackActive = isPlaybackActive()" in web_player
 checks["network player exposes quality, audio/subtitles, speed, episode list, favorite, and fullscreen controls"] = all(token in network_player for token in ("Icons.Default.HighQuality", "Icons.Default.Subtitles", "onSpeedSelected", "Icons.Default.PlaylistPlay", "Icons.Default.FavoriteBorder", "onToggleFullscreen", "selectEpisode(episode)")) and "speedMenu = true" in read("core/src/main/java/com/omniplayer/core/media/PlayerUi.kt") and "snapshot.bufferedMs" in read("core/src/main/java/com/omniplayer/core/media/PlayerUi.kt")
 checks["network player track picker only disables captions and can restore automatic audio or quality"] = "index == null && type == C.TRACK_TYPE_TEXT" in network_player and "clearOverridesOfType(type)" in network_player and "parameters.setOverrideForType(TrackSelectionOverride(group, index))" in network_player
 checks["required login and membership gates remain visible instead of being bypassed"] = "onAccessRestricted" in web_player and "login required" in web_player and "candidate.muted=true" not in web_player

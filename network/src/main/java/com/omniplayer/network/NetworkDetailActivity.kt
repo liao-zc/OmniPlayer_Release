@@ -278,7 +278,7 @@ class NetworkDetailActivity : ComponentActivity() {
                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                         .putStringArrayListExtra(
                             NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
-                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkDetailActivity, episode.pageUrl))
+                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkDetailActivity, episode.pageUrl, site.id))
                         )
                 )
                 return

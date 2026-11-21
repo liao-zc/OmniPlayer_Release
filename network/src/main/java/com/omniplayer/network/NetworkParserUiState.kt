@@ -27,7 +27,8 @@ internal sealed interface ScriptExtractionResult {
         val sourceName: String = "",
         val attemptNumber: Int = 0,
         val mimeType: String = "",
-        val drmConfiguration: NetworkDrmConfiguration? = null
+        val drmConfiguration: NetworkDrmConfiguration? = null,
+        val secondaryAudioUrl: String = ""
     ) : ScriptExtractionResult
 
     data class Empty(override val sessionId: Long, val reason: String) : ScriptExtractionResult

@@ -114,6 +114,9 @@ class PlayerActivity : ComponentActivity() {
     private var cachedHistoryDuration = 0L
     private val verifiedLocalRetryAttempts = mutableSetOf<String>()
     private var aviHeaderProbeKey = ""
+    private var mkvHeaderProbeAt = 0L
+    private var mkvHeaderProbeKey = ""
+    private var mkvHeaderProbeJob: Job? = null
     companion object { private var activePlayer = java.lang.ref.WeakReference<PlayerActivity>(null) }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -223,6 +226,32 @@ class PlayerActivity : ComponentActivity() {
                                                 MediaFacts.save(this@PlayerActivity, StoredVideos.fileSource(current, requestedVideo), facts.first, facts.second)
                                                 withContext(Dispatchers.Main) { if (!isFinishing && task === current) durationCacheKey = "" }
                                             } else withContext(Dispatchers.Main) { if (aviHeaderProbeKey == probeKey) aviHeaderProbeKey = "" }
+                                        }
+                                    }
+                                }
+                                if (attached && current.streaming && current.renderedFrameAt == 0L && requestedVideo != null &&
+                                    MediaFormats.extension(requestedVideo.path) == "mkv" && player?.duration?.let { it > 0L } != true) {
+                                    val probeKey = "${current.id}:${requestedVideo.index}"
+                                    val now = System.currentTimeMillis()
+                                    if (mkvHeaderProbeJob?.isActive != true &&
+                                        (mkvHeaderProbeKey != probeKey || now - mkvHeaderProbeAt >= 5_000L)) {
+                                        mkvHeaderProbeKey = probeKey
+                                        mkvHeaderProbeAt = now
+                                        mkvHeaderProbeJob = lifecycleScope.launch(Dispatchers.IO) {
+                                            val duration = readVerifiedMatroskaDuration(current, requestedVideo)
+                                            if (duration > 0L) {
+                                                val source = StoredVideos.fileSource(current, requestedVideo)
+                                                MediaFacts.save(this@PlayerActivity, source, duration, 0)
+                                                withContext(Dispatchers.Main) {
+                                                    if (!isFinishing && task === current && current.playingIndex == requestedVideo.index) {
+                                                        durationCacheKey = ""
+                                                        (player as? VlcTorrentPlayer)?.updateDurationHint(duration)
+                                                    }
+                                                }
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                if (mkvHeaderProbeKey == probeKey) mkvHeaderProbeJob = null
+                                            }
                                         }
                                     }
                                 }
@@ -635,6 +664,9 @@ class PlayerActivity : ComponentActivity() {
                     { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                     startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
                     startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
+                    onOpenPosition = { offset, _ ->
+                        if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+                    },
                     onReadState = { offset, piece, block, safe, peers ->
                         task.waitingFileOffset = offset
                         task.waitingPiece = piece
@@ -783,6 +815,42 @@ class PlayerActivity : ComponentActivity() {
         qualityHeight = 0
         media.seekTo(savedPosition); media.prepare(); media.setPlaybackSpeed(speed); media.playWhenReady = autoPlay
     }
+
+    /** Read a small Matroska prefix through the verified-block source, never raw partial bytes. */
+    private fun readVerifiedMatroskaDuration(task: TorrentTask, file: TaskFile): Long = runCatching {
+        val byteLimit = minOf(file.size, 256L * 1024L)
+        if (byteLimit <= 0L) return@runCatching 0L
+        val source = TorrentFileDataSource(
+            { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
+            startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
+            startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
+            onOpenPosition = { offset, _ ->
+                if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+            },
+            onReadState = { offset, piece, block, safe, peers ->
+                task.waitingFileOffset = offset
+                task.waitingPiece = piece
+                task.waitingBlock = block
+                task.waitingBlockSafe = safe
+                task.waitingPiecePeers = peers
+            },
+            onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
+        )
+        try {
+            source.open(DataSpec.Builder().setUri(Uri.fromFile(File(task.folder, file.path)))
+                .setPosition(0L).setLength(byteLimit).build())
+            val prefix = ByteArray(byteLimit.toInt())
+            var offset = 0
+            while (offset < prefix.size) {
+                val count = source.read(prefix, offset, prefix.size - offset)
+                if (count < 0) break
+                offset += count
+            }
+            MediaFacts.probeMatroskaHeader(prefix.copyOf(offset)).first
+        } finally {
+            source.close()
+        }
+    }.getOrDefault(0L)
     private fun openStored(target: TorrentTask, file: TaskFile) {
         val current = task ?: return
         if (target === current) { switchVideo(current, file.index); return }
@@ -974,17 +1042,28 @@ class PlayerActivity : ComponentActivity() {
             val videoSurfaceHeight = if (fullscreen || floating) maxHeight else
                 (maxHeight - embeddedControlsHeight).coerceAtLeast(120.dp)
             val isFullscreenOverlay = fullscreen || floating
+            // Keep one surface attached while the player is created, retried, or
+            // swapped between Media3 and VLC. Branch-local AndroidViews destroyed
+            // and recreated the SurfaceView during buffering, causing visible jumps.
+            AndroidView(factory = { context ->
+                (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    useController = false
+                    this.player = active
+                    findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
+                    findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
+                }
+            }, update = { view ->
+                if (view.player !== active) view.player = active
+                view.findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
+                view.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
+                view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility =
+                    if (active is VlcTorrentPlayer) View.GONE else View.VISIBLE
+            }, onRelease = { view -> view.player = null },
+                modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
             if (active == null) {
-                AndroidView(factory = { context ->
-                    (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                        setShutterBackgroundColor(android.graphics.Color.BLACK)
-                        useController = false
-                        findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
-                        findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
-                    }
-                }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
                 if (!floating) {
                     Box(Modifier.align(Alignment.Center).padding(20.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1027,22 +1106,6 @@ class PlayerActivity : ComponentActivity() {
                     },
                     onSeekTo = { seekWithPriority(active, it) }
                 ) {
-                    AndroidView(factory = { context ->
-                        (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
-                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                            setShutterBackgroundColor(android.graphics.Color.BLACK)
-                            useController = false
-                            this.player = active
-                            findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
-                            findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
-                        }
-                    }, update = { view ->
-                        if (view.player !== player) view.player = player
-                        view.findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
-                        view.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
-                        if (player is VlcTorrentPlayer) view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.GONE
-                    }, onRelease = { view -> view.player = null }, modifier = Modifier.fillMaxWidth().height(videoSurfaceHeight).align(Alignment.TopCenter))
                     if (active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
                         val message = playerMessage.ifBlank {
                             waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)

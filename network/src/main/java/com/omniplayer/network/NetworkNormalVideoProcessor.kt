@@ -54,7 +54,7 @@ internal fun networkEpisodePlayerIntent(
     .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
     .putStringArrayListExtra(
         NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
-        ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl))
+        ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl, site.id))
     )
     .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, testHold)
 
@@ -68,6 +68,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private var extractionFinished = false
     private var fallbackStarted = false
     private var fallbackPageReadyFor: String? = null
+    private var failedParserPageUrl: String? = null
     private var pendingPlayerLaunched = false
     private var pendingPlayerCovered = false
     private var scriptResolutionFallbackActive = false
@@ -114,8 +115,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         if (fallbackPageUrls.isNotEmpty()) {
             startFallbackPages()
         } else {
-            showDiagnostic("站点脚本尚未发现媒体，继续检查当前页面的公开播放地址")
+            showDiagnostic("站点脚本未返回媒体，正在完成公开地址检查")
+            fallbackHandler.removeCallbacks(emptyResolutionDeadline)
+            fallbackHandler.postDelayed(emptyResolutionDeadline, NO_FALLBACK_SETTLE_MS)
         }
+    }
+
+    private val emptyResolutionDeadline = Runnable {
+        if (isFinishing || resolvedMediaUrl != null || extractionFinished) return@Runnable
+        val captured = requestedMediaCandidates.firstOrNull(NetworkMediaCandidates::isPublicMedia)
+        if (captured != null) openNativePlayer(captured)
+        else finishWithoutVideo("站点脚本与公开页面均未取得可播放媒体地址。可重试解析或切换线路。")
     }
 
     private suspend fun findClearSelectedYoukuManifest(): String? {
@@ -145,9 +155,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || extractionFinished || !::webView.isInitialized) return
             // The WebView only extracts media. Keep page media silent behind the native player.
-            webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+            webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
     }
@@ -241,6 +251,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     if (resolvedMediaUrl == null && request?.isForMainFrame == true && isOfficialProviderPage(target)) {
                         showDiagnostic("站点页面请求返回 HTTP $statusCode，继续尝试其他解析线路")
                         startFallbackPages()
+                    } else if (resolvedMediaUrl == null && request?.isForMainFrame == true &&
+                        target == activePageUrl && target in fallbackPageUrls &&
+                        NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(statusCode)
+                    ) {
+                        failedParserPageUrl = target
+                        Log.i(TAG, "parser-page-http-failure host=${hostOf(target)} status=$statusCode; advancing")
+                        scheduleNextFallbackPage(target, 0L)
                     }
                 }
 
@@ -270,12 +287,13 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                         url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     }
                     val currentFallback = activePageUrl.takeIf { it in fallbackPageUrls }
-                    val currentPageReady = currentFallback != null && url != null && sameProviderHost(url, currentFallback)
+                    val currentPageReady = currentFallback != null && url != null &&
+                        sameProviderHost(url, currentFallback) && failedParserPageUrl != currentFallback
                     if (currentFallback != null && currentPageReady && fallbackPageReadyFor != currentFallback) {
                         fallbackPageReadyFor = currentFallback
                         // Loading has its own deadline. Give the loaded page a full
                         // probe window for its video element and media requests.
-                        scheduleNextFallbackPage(currentFallback)
+                        scheduleNextFallbackPage(currentFallback, PARSER_PAGE_PROBE_WINDOW_MS)
                     }
                     Log.i(TAG, "provider-page-ready host=${hostOf(activePageUrl)}")
                     runtime?.injectCurrentPage()
@@ -334,7 +352,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if (webView.canGoBack()) webView.goBack() else finish() }
         })
         showDiagnostic("正在连接视频网站并检查公开播放地址")
-        timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
+        timeoutHandler.postDelayed(resolutionTimeout, resolutionDeadlineMs())
         webView.loadUrl(initialUrl)
         if (initialUrl in fallbackPageUrls) scheduleNextFallbackPage(initialUrl)
         scanHandler.post(scanRunnable)
@@ -459,10 +477,10 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         val providerReferer = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         playbackActivityMonitor.reset()
         webView.loadUrl(firstUrl, mapOf("Referer" to providerReferer))
-        scheduleNextFallbackPage(firstUrl)
+        scheduleNextFallbackPage(firstUrl, PARSER_PAGE_LOAD_TIMEOUT_MS)
     }
 
-    private fun scheduleNextFallbackPage(currentUrl: String, delayMs: Long = PARSER_PAGE_TIMEOUT_MS) {
+    private fun scheduleNextFallbackPage(currentUrl: String, delayMs: Long = PARSER_PAGE_LOAD_TIMEOUT_MS) {
         if (currentUrl != activePageUrl) return
         fallbackHandler.removeCallbacksAndMessages(null)
         val currentIndex = fallbackPageUrls.indexOf(currentUrl)
@@ -490,7 +508,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             showDiagnostic("当前解析源「$currentLabel」未提取到媒体，正在尝试「$nextLabel」")
             playbackActivityMonitor.reset()
             webView.loadUrl(nextUrl, mapOf("Referer" to intent.getStringExtra(EXTRA_REFERER).orEmpty()))
-            scheduleNextFallbackPage(nextUrl)
+            scheduleNextFallbackPage(nextUrl, PARSER_PAGE_LOAD_TIMEOUT_MS)
         }, delayMs)
     }
 
@@ -633,6 +651,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     startFallbackPages()
                 } else {
                     showDiagnostic("站点脚本暂不可用且没有启用辅助解析线路，请检查网络或解析设置")
+                    fallbackHandler.removeCallbacks(emptyResolutionDeadline)
+                    fallbackHandler.postDelayed(emptyResolutionDeadline, NO_FALLBACK_SETTLE_MS)
                 }
                 return
             }
@@ -652,7 +672,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         NetworkParserUiState.retryExtraction(extractionSessionId)
         scanHandler.post(scanRunnable)
         timeoutHandler.removeCallbacks(resolutionTimeout)
-        timeoutHandler.postDelayed(resolutionTimeout, MAX_RESOLUTION_TIME_MS)
+        timeoutHandler.postDelayed(resolutionTimeout, resolutionDeadlineMs())
         fallbackHandler.removeCallbacksAndMessages(null)
         requestedMediaCandidates.clear()
         val episodeUrl = providerEpisodeUrl.ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
@@ -668,6 +688,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             return
         }
         val selectedId = NetworkParseSources.explicitlySelectedId(this).orEmpty()
+        failedParserPageUrl = null
         val selectedPage = NetworkParseSources.pageUrl(this, selectedId, episodeUrl)
         if (scriptFirstProvider && selectedPage == null) {
             resolvedMediaUrl = null
@@ -759,8 +780,21 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onCandidates(json: String) {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
-            if (!payload.optBoolean("selectedPageVideo")) return
-            val resources = payload.optJSONArray("resources") ?: return
+            val resources = payload.optJSONArray("resources")
+            val resourceUrls = buildList {
+                resources?.let { rows -> for (index in 0 until rows.length()) add(rows.optString(index)) }
+                addAll(requestedMediaCandidates)
+            }
+            if (!payload.optBoolean("selectedPageVideo")) {
+                val captured = NetworkMediaCandidates.selectCapturedParserMedia(
+                    isParserPage = activePageUrl in fallbackPageUrls,
+                    playbackActive = isPlaybackActive(),
+                    resourceUrls = resourceUrls
+                ) ?: return
+                Log.i(TAG, "parser-frame-media-captured route=${routeLabelFor(activePageUrl, fallbackPageUrls.indexOf(activePageUrl))} host=${hostOf(captured)}")
+                runOnUiThread { openNativePlayer(captured) }
+                return
+            }
             val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return
             val urls = if (usesSiteScriptFirst) {
                 // A resource request alone may be an advert or another episode.
@@ -770,7 +804,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 NetworkMediaCandidates.select(activeVideo, emptyList())
             } else NetworkMediaCandidates.select(
                 activeVideo,
-                (0 until resources.length()).map { resources.optString(it) } + requestedMediaCandidates.toList()
+                resourceUrls
             )
             if (urls.isEmpty()) return
             Log.i(TAG, "media-scan candidates=${urls.size} active=${payload.optString("activeVideo").isNotBlank()}")
@@ -855,7 +889,11 @@ class NetworkWebPlayerActivity : ComponentActivity() {
     private fun openNativePlayer(media: ResolvedMedia.Direct) {
         val mediaUrl = media.url
         val mediaHeaders = media.headers
-        if (resolvedMediaUrl != null || extractionFinished || isFinishing || !NetworkMediaCandidates.isPublicMedia(mediaUrl)) return
+        val validBilibiliDashPair = providerSite?.id == "bilibili" &&
+            NetworkSiteSearchAdapters.isBilibiliDashTrack(mediaUrl) &&
+            NetworkSiteSearchAdapters.isBilibiliDashTrack(media.secondaryAudioUrl)
+        if (resolvedMediaUrl != null || extractionFinished || isFinishing ||
+            (!NetworkMediaCandidates.isPublicMedia(mediaUrl) && !validBilibiliDashPair)) return
         if (NetworkMediaCandidates.isYoukuManifest(mediaUrl) && validatedYoukuManifestUrl != mediaUrl) return
         resolvedMediaUrl = mediaUrl
         timeoutHandler.removeCallbacks(resolutionTimeout)
@@ -888,7 +926,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 ?: if (isCloudPlayerPage(activePageUrl)) "无损云解析" else "${providerSite?.name ?: intent.getStringExtra(EXTRA_SITE).orEmpty()}站点脚本",
             attemptNumber = if (isCloudPlayerPage(activePageUrl)) 1 else NetworkParseSources.attemptNumber(fallbackPageUrls, activePageUrl),
             mimeType = media.mimeType,
-            drmConfiguration = media.drmConfiguration
+            drmConfiguration = media.drmConfiguration,
+            secondaryAudioUrl = media.secondaryAudioUrl
         ))
         NetworkParserUiState.clear()
         finish()
@@ -929,10 +968,12 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val PUBLIC_MEDIA_PROBE_WINDOW_MS = 12_000L
         // Seven parser pages may each need loading and post-load probe time.
         private const val MAX_RESOLUTION_TIME_MS = 150_000L
-        private const val PARSER_PAGE_TIMEOUT_MS = 5_000L
+        private const val NO_FALLBACK_SETTLE_MS = 8_000L
+        private const val PARSER_PAGE_LOAD_TIMEOUT_MS = 2_200L
+        private const val PARSER_PAGE_PROBE_WINDOW_MS = 3_500L
         private const val PLAYBACK_RECHECK_MS = 8_000L
-        private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 12_000L
-        private const val PROVIDER_PAGE_LOAD_GRACE_MS = 8_000L
+        private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 4_000L
+        private const val PROVIDER_PAGE_LOAD_GRACE_MS = 1_000L
         private const val FAILED_PARSER_RETRY_MS = 1_000L
         private const val MAX_CAPTURED_MEDIA_CANDIDATES = 64
         const val EXTRA_URL = "network-web-url"
@@ -989,7 +1030,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                document.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 dialogs.forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
@@ -1066,7 +1106,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
-                  doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                   doc.querySelectorAll('video').forEach(function(v){
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
@@ -1092,6 +1131,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 if(active&&window.OmniMediaResolver){
                   window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:active,resources:urls}));
                 }
+                docs.forEach(function(doc){doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});});
                 } catch(e) {} }
                 scan();
                 setInterval(scan,700);
@@ -1104,7 +1144,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
          * are invisible to the main-document scanner. Audio alone must not pin
          * a parser route when the embedded player has no video frame.
          */
-        private const val FRAME_PLAYBACK_REPORT_SCRIPT = SILENCE_MEDIA_SCRIPT + """
+        private const val FRAME_PLAYBACK_REPORT_SCRIPT = """
             (function(){
               try { if(window.__omniFramePlaybackReporter) return; window.__omniFramePlaybackReporter=true; } catch(e) { return; }
               var isSubFrame=false;
@@ -1179,6 +1219,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             })();
         """
     }
+
+    private fun resolutionDeadlineMs(): Long =
+        networkResolutionDeadlineMs(scriptFirstProvider, fallbackStarted, fallbackPageUrls.size)
 }
 
 /** Resolves only the selected provider's selected episode and public media. */
@@ -1216,7 +1259,8 @@ internal object NetworkNormalVideoProcessor {
                     put("User-Agent", result.userAgent)
                     put("Referer", result.referer)
                     result.cookie.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
-                }, result.sourceId, result.sourceName, result.attemptNumber, result.mimeType, result.drmConfiguration)
+                }, result.sourceId, result.sourceName, result.attemptNumber, result.mimeType,
+                    result.drmConfiguration, result.secondaryAudioUrl)
             } else {
                 ResolvedMedia.Empty("解析源未返回可供内置播放器播放的有效视频地址。请重试或切换线路。")
             }
@@ -1228,7 +1272,7 @@ internal object NetworkNormalVideoProcessor {
         currentReferer: String,
         officialEpisodeReferer: String,
         alreadyRetried: Boolean
-    ): Boolean = !alreadyRetried && responseCode in 401..403 &&
+    ): Boolean = !alreadyRetried && responseCode in setOf(400, 401, 402, 403, 405) &&
         officialEpisodeReferer.startsWith("https://", ignoreCase = true) &&
         currentReferer != officialEpisodeReferer
 
@@ -1245,7 +1289,9 @@ internal object NetworkNormalVideoProcessor {
     internal fun shouldRetryParserAfterHttpFailure(
         responseCode: Int?,
         remainingPages: List<String>
-    ): Boolean = responseCode != null && responseCode in 401..403 && remainingPages.isNotEmpty()
+    ): Boolean = responseCode != null && responseCode in setOf(400, 401, 402, 403) && remainingPages.isNotEmpty()
+
+    internal fun shouldAdvancePastParserHttpFailure(responseCode: Int): Boolean = responseCode in 400..599
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -1278,13 +1324,6 @@ internal object NetworkNormalVideoProcessor {
             return ResolvedMedia.NeedsScript(
                 pageUrl = episode.pageUrl,
                 reason = "正在使用指定解析线路提取公开媒体地址。"
-            )
-        }
-
-        if (selectedSource == null && prefersSiteScriptFirst(site.id)) {
-            return ResolvedMedia.NeedsScript(
-                pageUrl = episode.pageUrl,
-                reason = "正在使用站点脚本提取公开视频。"
             )
         }
 
@@ -1376,7 +1415,10 @@ internal object NetworkNormalVideoProcessor {
         if (resolution.accessRestriction.isNotBlank()) {
             return ResolvedMedia.NeedsScript(episode.pageUrl, resolution.accessRestriction)
         }
-        if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl)) {
+        val hasPublicBilibiliDashTracks = site.id == "bilibili" &&
+            NetworkSiteSearchAdapters.isBilibiliDashTrack(resolution.mediaUrl) &&
+            NetworkSiteSearchAdapters.isBilibiliDashTrack(resolution.audioUrl)
+        if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl) || hasPublicBilibiliDashTracks) {
             val headers = buildMap {
                 put("User-Agent", USER_AGENT)
                 put("Referer", episode.pageUrl)
@@ -1386,7 +1428,8 @@ internal object NetworkNormalVideoProcessor {
             return ResolvedMedia.Direct(
                 url = resolution.mediaUrl,
                 headers = headers,
-                sourceId = "official-${site.id}", sourceName = "${site.name}官方源", attemptNumber = 1
+                sourceId = "official-${site.id}", sourceName = "${site.name}官方源", attemptNumber = 1,
+                secondaryAudioUrl = resolution.audioUrl
             )
         }
 

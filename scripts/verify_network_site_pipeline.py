@@ -24,6 +24,8 @@ assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
 assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail
 assert "fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode)" in catalog
+assert "filterBilibiliTransportEpisodes(scopedEpisodes)" in catalog
+assert "isBilibiliTransportChunkTitle(episode.title)" in catalog
 assert "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
 assert "NetworkDetailActivity" in manifest
@@ -35,16 +37,22 @@ for site_id in site_ids:
 assert "extractPublicMedia(site, fixture)" in tests
 assert "customSiteUsesGenericEpisodeRules" in tests
 assert "WebView" not in home and "fun isLoginOrDownload" in catalog and "setDrmConfiguration(drm)" in player
-search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
+    read(f"network/src/main/java/com/omniplayer/network/Network{name}SearchStrategy.kt")
+    for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
+)
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2", "search_type=media_bangumi", "parseBilibiliMediaSearch"))
 assert "officialSearchAdaptersKeepSeriesTitlesDetailsAndEpisodeCounts" in tests
 assert "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 assert "fetchIqiyiEpisodes" in search_adapters and "episodeCollectionId" in catalog
-assert '"mango" to ProviderAdapter(::mango' in search_adapters and "fetchMangoEpisodes(video)" in search_adapters
-assert '"tencent" to ProviderAdapter(::tencent' in search_adapters and "fetchTencentEpisodes(video)" in search_adapters
-assert '"bilibili" to ProviderAdapter(::bilibili' in search_adapters and "fetchBilibiliEpisodes(video)" in search_adapters
+for site_id in ("youku", "iqiyi", "tencent", "mango", "bilibili"):
+    strategy = site_id.title()
+    assert f'"{site_id}" -> Network{strategy}SearchStrategy.searchPage(query, page)' in search_adapters
+assert '"tencent" to ProviderAdapter({ query -> NetworkTencentSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchTencentEpisodes(video)" in search_adapters
+assert '"mango" to ProviderAdapter({ query -> NetworkMangoSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchMangoEpisodes(video)" in search_adapters
+assert '"bilibili" to ProviderAdapter({ query -> NetworkBilibiliSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchBilibiliEpisodes(video)" in search_adapters
 assert "fetchYoukuEpisodes" in search_adapters and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
 assert "parseYoukuEpisodeScript" in search_adapters and "parseYoukuEpisodeHydration" in search_adapters
 assert "resolveYoukuPublicMedia" in search_adapters and "parseYoukuUpsMedia" in search_adapters
@@ -78,9 +86,20 @@ assert "collectEpisodePages" in catalog and "episodeExpansionUrls" in catalog
 assert "MAX_EPISODE_PAGES" in catalog and "MAX_EXPANSION_LINKS" in catalog
 assert "followsMoreExpandAndAllLinksThenExtractsEpisodesFromEveryPage" in tests
 assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
+media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
+assert "selectCapturedParserMedia" in media_candidates
+assert "playingParserFrameCanPromoteItsCapturedMediaWhenDomIsCrossOrigin" in tests
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
+assert "parser-frame-media-captured" in web_player
+assert web_player.index("evaluateJavascript(MEDIA_SCAN_SCRIPT") < web_player.index("evaluateJavascript(SILENCE_MEDIA_SCRIPT")
+assert 'ifBlank { value.optString("videoTitle") }' in search_adapters
+assert "youkuHydrationUsesSelectedEpisodeMetadataWhenDetailHasNoEpisodeArray" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
-assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
+assert "incompleteSeries" in acceptance and "no selectable episode page" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "accessRestrictedCandidates" in acceptance and "detail.accessRestriction" in acceptance
+assert "detail.accessRestriction" in acceptance and "episodes still use the shared playback pipeline" in acceptance
+assert "episode = candidateDetail.episodes.firstOrNull()" in acceptance
+assert "candidateDetail.episodes.firstOrNull { !it.vipRequired }" not in acceptance
+assert "if (site.id in playableSites)" not in acceptance
 assert "built-in player did not render a video frame" in acceptance and "built-in player position did not advance" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

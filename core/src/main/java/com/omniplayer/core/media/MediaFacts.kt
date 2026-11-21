@@ -9,6 +9,77 @@ import java.nio.ByteOrder
 
 /** Save observed media headers, never infer duration or resolution from torrent size. */
 object MediaFacts {
+    /** Extract Matroska Duration from a byte prefix read through verified torrent blocks. */
+    fun probeMatroskaHeader(bytes: ByteArray): Pair<Long, Int> = runCatching {
+        data class Element(val id: Long, val payloadStart: Int, val payloadEnd: Int)
+        fun vint(offset: Int, id: Boolean): Pair<Long, Int>? {
+            if (offset !in bytes.indices) return null
+            val first = bytes[offset].toInt() and 0xFF
+            if (first == 0) return null
+            var marker = 0x80
+            var width = 1
+            while (first and marker == 0 && width <= 8) { marker = marker ushr 1; width++ }
+            if (width > 8 || offset + width > bytes.size) return null
+            var value = if (id) first.toLong() else (first and (marker - 1)).toLong()
+            for (index in 1 until width) value = (value shl 8) or (bytes[offset + index].toLong() and 0xFF)
+            return value to width
+        }
+        fun element(offset: Int, limit: Int): Element? {
+            val id = vint(offset, id = true) ?: return null
+            val size = vint(offset + id.second, id = false) ?: return null
+            val start = offset + id.second + size.second
+            val unknownSize = size.first == (1L shl (7 * size.second)) - 1L
+            val end = if (unknownSize) limit else (start.toLong() + size.first).coerceAtMost(limit.toLong()).toInt()
+            if (start > end) return null
+            return Element(id.first, start, end)
+        }
+        fun infoDuration(info: Element): Long {
+            var scale = 1_000_000L
+            var durationTicks: Double? = null
+            var offset = info.payloadStart
+            while (offset < info.payloadEnd) {
+                val child = element(offset, info.payloadEnd) ?: break
+                val length = child.payloadEnd - child.payloadStart
+                when (child.id) {
+                    0x2AD7B1L -> if (length in 1..8) {
+                        scale = (child.payloadStart until child.payloadEnd).fold(0L) { result, index ->
+                            (result shl 8) or (bytes[index].toLong() and 0xFF)
+                        }
+                    }
+                    0x4489L -> durationTicks = when (length) {
+                        4 -> java.nio.ByteBuffer.wrap(bytes, child.payloadStart, 4).order(ByteOrder.BIG_ENDIAN).float.toDouble()
+                        8 -> java.nio.ByteBuffer.wrap(bytes, child.payloadStart, 8).order(ByteOrder.BIG_ENDIAN).double
+                        else -> null
+                    }
+                }
+                if (child.payloadEnd <= offset) break
+                offset = child.payloadEnd
+            }
+            return durationTicks?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * scale / 1_000_000.0).toLong() }?.takeIf { it in 1..604_800_000L } ?: 0L
+        }
+        var duration = 0L
+        var offset = 0
+        while (offset < bytes.size && duration == 0L) {
+            val top = element(offset, bytes.size) ?: break
+            if (top.id == 0x18538067L) {
+                var childOffset = top.payloadStart
+                while (childOffset < top.payloadEnd) {
+                    val child = element(childOffset, top.payloadEnd) ?: break
+                    if (child.id == 0x1549A966L) {
+                        duration = infoDuration(child)
+                        break
+                    }
+                    if (child.payloadEnd <= childOffset) break
+                    childOffset = child.payloadEnd
+                }
+            }
+            if (top.payloadEnd <= offset) break
+            offset = top.payloadEnd
+        }
+        duration to 0
+    }.getOrDefault(0L to 0)
+
     /** Probe completed local files off the UI thread when a decoder delays track metadata. */
     fun probeLocalFile(file: File): Pair<Long, Int> = runCatching {
         val retrieved = runCatching {

@@ -24,7 +24,11 @@ data class NetworkSite(
     val searchTemplate: String,
     val enabled: Boolean = true
 ) {
-    fun searchUrl(query: String): String = searchTemplate.replace(
+    fun searchUrl(query: String): String = searchUrl(query, 1)
+
+    fun searchUrl(query: String, page: Int): String {
+        val requestedPage = page.coerceAtLeast(1)
+        val encodedUrl = searchTemplate.replace(
         "{query}",
         URLEncoder.encode(query, Charsets.UTF_8.name())
             .replace("+", "%20")
@@ -33,7 +37,41 @@ data class NetworkSite(
             .replace("%28", "(")
             .replace("%29", ")")
             .replace("%7E", "~")
-    )
+        )
+        val templateHasPage = "{page}" in encodedUrl
+        val withTemplatePage = encodedUrl.replace("{page}", requestedPage.toString())
+        if (templateHasPage) return withTemplatePage
+
+        val fragmentIndex = withTemplatePage.indexOf('#')
+        val baseUrl = withTemplatePage.substringBefore('#')
+        val fragment = if (fragmentIndex >= 0) withTemplatePage.substring(fragmentIndex) else ""
+        val existingPage = Regex("([?&]page=)[^&#]*", RegexOption.IGNORE_CASE)
+        if (existingPage.containsMatchIn(baseUrl)) {
+            return existingPage.replace(baseUrl) { "${it.groupValues[1]}$requestedPage" } + fragment
+        }
+        if (requestedPage == 1) return withTemplatePage
+        val separator = if ('?' in baseUrl) '&' else '?'
+        return "$baseUrl${separator}page=$requestedPage$fragment"
+    }
+}
+
+data class NetworkSearchPage(
+    val videos: List<NetworkVideo>,
+    val page: Int,
+    val hasPrevious: Boolean,
+    val hasNext: Boolean,
+    val nextPageUrl: String = ""
+)
+
+/** Prevents a slower earlier search page from replacing a newer user request. */
+internal class NetworkSearchRequestTracker {
+    private var generation = 0L
+
+    @Synchronized
+    fun begin(): Long = ++generation
+
+    @Synchronized
+    fun isCurrent(request: Long): Boolean = request == generation
 }
 
 data class NetworkEpisode(
@@ -41,7 +79,9 @@ data class NetworkEpisode(
     val title: String,
     val pageUrl: String,
     /** The provider marks this episode as paid/member-only; the official page URL remains usable. */
-    val vipRequired: Boolean = false
+    val vipRequired: Boolean = false,
+    /** True when provider supplied an access field, including an explicit free value. */
+    val accessClassified: Boolean = false
 )
 
 data class NetworkEpisodeGroup(val title: String, val episodes: List<NetworkEpisode>)

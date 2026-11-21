@@ -46,6 +46,44 @@ class NetworkParseSourcesTest {
         assertTrue(result[2].startsWith("https://three.example/"))
     }
 
+    @Test fun lastSuccessfulSourceMovesFirstOnlyForAutomaticRetries() {
+        val sources = listOf(
+            NetworkParseSource("first", "First", ParseKind.WEB_PAGE, "https://first.example/?url={url}"),
+            NetworkParseSource("fast", "Fast", ParseKind.WEB_PAGE, "https://fast.example/?url={url}"),
+            NetworkParseSource("last", "Last", ParseKind.WEB_PAGE, "https://last.example/?url={url}")
+        )
+        val automatic = NetworkParseSources.fallbackWebPages(
+            sources, selectedId = "first", explicitSelection = false,
+            episodeUrl = "https://video.example/watch", preferredSourceId = "fast"
+        )
+        val manual = NetworkParseSources.fallbackWebPages(
+            sources, selectedId = "last", explicitSelection = true,
+            episodeUrl = "https://video.example/watch", preferredSourceId = "fast"
+        )
+
+        assertTrue(automatic.first().startsWith("https://fast.example/"))
+        assertTrue(manual.first().startsWith("https://last.example/"))
+        assertEquals(3, automatic.size)
+        assertEquals(3, manual.size)
+    }
+
+    @Test fun measuredProviderRoutesCanBePrioritizedWithoutDroppingFallbacks() {
+        assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("tencent"))
+        assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("mango"))
+        assertEquals(null, NetworkParseSources.defaultPreferredSourceId("youku"))
+
+        val routes = NetworkParseSources.fallbackWebPages(
+            NetworkParseSources.defaults.filter { it.id != "cloud-wsyzy" },
+            selectedId = "",
+            explicitSelection = false,
+            episodeUrl = "https://v.qq.com/x/cover/example.html",
+            preferredSourceId = NetworkParseSources.defaultPreferredSourceId("tencent").orEmpty()
+        )
+
+        assertTrue(routes.first().startsWith("https://jiexi.789jiexi.com/"))
+        assertEquals(7, routes.size)
+    }
+
     @Test fun importedTextAcceptsWebAndApiTemplatesButRejectsIncompleteOrUnsafeEntries() {
         val imported = NetworkParseSources.parseImported(
             """

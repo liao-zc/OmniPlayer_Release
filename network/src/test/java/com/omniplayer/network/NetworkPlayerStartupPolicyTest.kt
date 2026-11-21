@@ -10,7 +10,7 @@ class NetworkPlayerStartupPolicyTest {
     }
 
     @Test
-    fun otherProvidersKeepExistingInitialBufferWindow() {
-        assertEquals(12_000L, networkVideoFrameTimeoutMs("youku"))
+    fun otherProvidersAdvanceAfterShortNoFrameWindow() {
+        assertEquals(8_000L, networkVideoFrameTimeoutMs("youku"))
     }
 }

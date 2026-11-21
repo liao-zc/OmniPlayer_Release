@@ -18,10 +18,12 @@ object NetworkCloudLibrary {
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val MEDIA_EXTENSIONS = ".mp4,.m3u8,.mpd,.webm,.mkv,.ts,.flv"
-    private const val API_TIMEOUT_MS = 5_000
+    private const val API_SEARCH_TIMEOUT_MS = 2_500
+    private const val API_DETAIL_TIMEOUT_MS = 8_000
     private const val SEARCH_CACHE_TTL_MS = 15 * 60_000L
 
-    private data class CachedSearch(val videos: List<NetworkVideo>, val fetchedAt: Long)
+    internal data class SearchPage(val videos: List<NetworkVideo>, val page: Int, val hasNext: Boolean)
+    private data class CachedSearch(val page: SearchPage, val fetchedAt: Long)
 
     private val searchCache = object : LinkedHashMap<String, CachedSearch>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearch>?): Boolean = size > 32
@@ -35,33 +37,61 @@ object NetworkCloudLibrary {
     private val SITE_PATTERN = SITE_NAMES.joinToString("|")
 
     fun searchVideos(query: String): List<NetworkVideo> {
-        return searchVideos(query, ::get)
+        return searchVideos(query, 1)
     }
 
-    internal fun searchVideos(query: String, fetchBody: (String) -> String): List<NetworkVideo> {
+    fun searchVideos(query: String, page: Int): List<NetworkVideo> =
+        searchPage(query, page).videos
+
+    internal fun searchPage(query: String, page: Int): SearchPage =
+        searchPage(query, page, ::getSearchResponse, System::currentTimeMillis)
+
+    internal fun searchVideos(query: String, fetchBody: (String) -> String): List<NetworkVideo> =
+        searchVideos(query, 1, fetchBody, System::currentTimeMillis)
+
+    internal fun searchVideos(query: String, page: Int, fetchBody: (String) -> String): List<NetworkVideo> =
+        searchVideos(query, page, fetchBody, System::currentTimeMillis)
+
+    internal fun searchVideos(
+        query: String,
+        page: Int,
+        fetchBody: (String) -> String,
+        nowMillis: () -> Long
+    ): List<NetworkVideo> = searchPage(query, page, fetchBody, nowMillis).videos
+
+    internal fun searchPage(
+        query: String,
+        page: Int,
+        fetchBody: (String) -> String,
+        nowMillis: () -> Long
+    ): SearchPage {
         val keyword = query.trim()
-        if (keyword.isBlank()) return emptyList()
-        val cacheKey = keyword.lowercase()
-        val now = System.currentTimeMillis()
-        val cached = synchronized(searchCache) {
-            searchCache[cacheKey]?.takeIf { now - it.fetchedAt <= SEARCH_CACHE_TTL_MS }?.videos.orEmpty()
-        }
-        val requestUrl = "$SITE/index.php/ajax/suggest?mid=1&wd=" + URLEncoder.encode(keyword, "UTF-8")
-        val fresh = runCatching { parseSearchResponse(fetchBody(requestUrl)) }
+        if (keyword.isBlank()) return SearchPage(emptyList(), page.coerceAtLeast(1), false)
+        val currentPage = page.coerceAtLeast(1)
+        val cacheKey = "${keyword.lowercase()}|$currentPage"
+        val cachedEntry = synchronized(searchCache) { searchCache[cacheKey] }
+        val cached = cachedEntry?.page
+        val cacheAge = cachedEntry?.let { nowMillis() - it.fetchedAt } ?: Long.MAX_VALUE
+        if (cached != null && cached.videos.isNotEmpty() && cacheAge <= SEARCH_CACHE_TTL_MS) return cached
+        val requestUrl = "$API?ac=list&wd=${URLEncoder.encode(keyword, "UTF-8")}&pg=$currentPage"
+        val fresh = runCatching { parseSearchPageResponse(fetchBody(requestUrl), currentPage) }
             .onFailure { NetworkDiagnostics.warn("NetworkSearch", "all-network API search failed", it) }
-            .getOrDefault(emptyList())
-        if (fresh.isNotEmpty()) {
-            synchronized(searchCache) { searchCache[cacheKey] = CachedSearch(fresh, System.currentTimeMillis()) }
+            .getOrDefault(SearchPage(emptyList(), currentPage, false))
+        if (fresh.videos.isNotEmpty()) {
+            synchronized(searchCache) { searchCache[cacheKey] = CachedSearch(fresh, nowMillis()) }
         }
-        return fresh.ifEmpty { cached }.take(120)
+        return if (fresh.videos.isNotEmpty()) fresh.copy(videos = fresh.videos.take(120))
+        else cached ?: fresh
     }
 
-    internal fun parseSearchResponse(body: String): List<NetworkVideo> {
+    internal fun parseSearchResponse(body: String): List<NetworkVideo> = parseSearchPageResponse(body, 1).videos
+
+    internal fun parseSearchPageResponse(body: String, requestedPage: Int): SearchPage {
         val payload = JSONObject(body)
         val rows = payload.optJSONArray("list")
             ?: payload.optJSONObject("data")?.optJSONArray("list")
-            ?: return emptyList()
-        return (0 until rows.length()).mapNotNull { index ->
+            ?: return SearchPage(emptyList(), requestedPage.coerceAtLeast(1), false)
+        val videos = (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
             val id = row.optString("id").ifBlank { row.optString("vod_id") }
             val title = row.optString("name").ifBlank { row.optString("title") }
@@ -74,6 +104,18 @@ object NetworkCloudLibrary {
                 siteId = "wsyzy"
             )
         }.distinctBy(NetworkVideo::id)
+        val metadata = payload.optJSONObject("data") ?: payload
+        val currentPage = metadata.optInt("page", requestedPage).coerceAtLeast(1)
+        val pageCount = metadata.optInt("pagecount", metadata.optInt("pageCount", 0))
+        val limit = metadata.optInt("limit", metadata.optInt("pageSize", 0))
+        val total = metadata.optInt("total", 0)
+        val hasNext = when {
+            pageCount > 0 -> currentPage < pageCount
+            total > 0 && limit > 0 -> currentPage * limit < total
+            limit > 0 -> rows.length() >= limit
+            else -> false
+        }
+        return SearchPage(videos, currentPage, videos.isNotEmpty() && hasNext)
     }
 
     internal fun clearSearchCache() = synchronized(searchCache) { searchCache.clear() }
@@ -268,7 +310,17 @@ object NetworkCloudLibrary {
         .header("Accept", "application/json,text/plain,*/*")
         .ignoreContentType(true)
         .maxBodySize(1_500_000)
-        .timeout(API_TIMEOUT_MS)
+        .timeout(API_DETAIL_TIMEOUT_MS)
+        .execute()
+        .body()
+
+    private fun getSearchResponse(url: String): String = Jsoup.connect(url)
+        .userAgent(AGENT)
+        .header("Referer", ENTRY)
+        .header("Accept", "application/json,text/plain,*/*")
+        .ignoreContentType(true)
+        .maxBodySize(1_500_000)
+        .timeout(API_SEARCH_TIMEOUT_MS)
         .execute()
         .body()
 }

@@ -22,6 +22,7 @@ class TorrentFileDataSource(
     private val pieceSignal: java.lang.Object,
     private val startupRangeEnd: () -> Int? = { null },
     private val startupRangeStart: () -> Int? = { null },
+    private val onOpenPosition: (Long, Int) -> Unit = { _, _ -> },
     private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> },
     private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> }
 ) : BaseDataSource(false) {
@@ -82,6 +83,7 @@ class TorrentFileDataSource(
         // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
         if (position < size) {
             val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
+            onOpenPosition(position, firstPiece)
             handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(firstPiece, 0)
             val aheadPiece = CachePlaybackPolicy.aviStartupReadAheadPiece(

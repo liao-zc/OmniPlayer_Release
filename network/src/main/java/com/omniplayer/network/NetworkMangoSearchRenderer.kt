@@ -26,7 +26,11 @@ internal class NetworkOfficialSearchRenderer(
     private val activity: Activity,
     private val site: NetworkSite
 ) {
-    suspend fun search(pageUrl: String): List<NetworkVideo> = withContext(Dispatchers.Main.immediate) {
+    internal data class RenderedPage(val videos: List<NetworkVideo>, val nextPageUrl: String)
+
+    suspend fun search(pageUrl: String): List<NetworkVideo> = searchPage(pageUrl).videos
+
+    suspend fun searchPage(pageUrl: String): RenderedPage = withContext(Dispatchers.Main.immediate) {
         suspendCancellableCoroutine { continuation ->
             val container = activity.findViewById<ViewGroup>(android.R.id.content)
             val webView = WebView(activity).apply {
@@ -58,7 +62,7 @@ internal class NetworkOfficialSearchRenderer(
             var deadline = 0L
             lateinit var poll: Runnable
             lateinit var timeout: Runnable
-            fun cleanup(result: List<NetworkVideo>) {
+            fun cleanup(result: RenderedPage) {
                 if (finished) return
                 finished = true
                 handler.removeCallbacks(poll)
@@ -104,14 +108,19 @@ internal class NetworkOfficialSearchRenderer(
                             poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
                             description: description ? (description.innerText || '') : ''};
                         });
-                      return JSON.stringify(rows);
+                      var next = document.querySelector('a[rel="next"], link[rel="next"], a.next, .pagination a.next');
+                      if (!next) next = Array.from(document.querySelectorAll('a[href]')).find(function(anchor) {
+                        return (anchor.innerText || '').replace(/\s/g, '').includes(String.fromCharCode(19979,19968,39029));
+                      });
+                      return JSON.stringify({rows: rows, next: next ? next.href : ''});
                     })()
                 """.trimIndent()
                 webView.evaluateJavascript(js) { raw ->
-                    val parsed = runCatching {
+                    val decoded = runCatching {
                         val encoded = JSONTokener(raw).nextValue() as? String ?: "[]"
-                        JSONArray(encoded)
-                    }.getOrDefault(JSONArray())
+                        JSONObject(encoded)
+                    }.getOrDefault(JSONObject())
+                    val parsed = decoded.optJSONArray("rows") ?: JSONArray()
                     val query = NetworkCatalog.extractSearchQuery(pageUrl).filterNot(Char::isWhitespace)
                     val videos = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
                         .filter { video ->
@@ -119,13 +128,13 @@ internal class NetworkOfficialSearchRenderer(
                                 (query.isBlank() || video.title.filterNot(Char::isWhitespace).contains(query, ignoreCase = true))
                         }.distinctBy { it.url }
                     if (videos.isNotEmpty()) {
-                        cleanup(videos)
+                        cleanup(RenderedPage(videos, decoded.optString("next")))
                     } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
                         android.util.Log.w(
                             "NetworkSearchWebView",
                             "provider=${site.id} timed out; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} title=${webView.title.orEmpty().take(100)}"
                         )
-                        cleanup(emptyList())
+                        cleanup(RenderedPage(emptyList(), ""))
                     } else handler.postDelayed(poll, 400)
                 }
             }
@@ -134,7 +143,7 @@ internal class NetworkOfficialSearchRenderer(
                     "NetworkSearchWebView",
                     "provider=${site.id} overall timeout; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} title=${webView.title.orEmpty().take(100)}"
                 )
-                cleanup(emptyList())
+                cleanup(RenderedPage(emptyList(), ""))
             }
             handler.postDelayed(timeout, 25_000L)
             webView.webViewClient = object : WebViewClient() {
@@ -240,10 +249,18 @@ internal class NetworkOfficialSearchRenderer(
 
 /** Search entry point shared by the feature UI and live acceptance tests. */
 object NetworkSearchAcceptance {
-    suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> {
-        val extracted = withContext(Dispatchers.IO) { NetworkCatalog.fetch(site, pageUrl) }
-        if (extracted.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) return extracted
-        return fetchOfficialWebView(activity, site, pageUrl)
+    suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> =
+        fetchPage(activity, site, pageUrl).videos
+
+    suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage {
+        val extracted = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
+        if (extracted.videos.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) return extracted
+        val rendered = NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl)
+        return extracted.copy(
+            videos = rendered.videos,
+            hasNext = rendered.nextPageUrl.isNotBlank(),
+            nextPageUrl = rendered.nextPageUrl
+        )
     }
 
     /** Exercises the same official-page WebView renderer even when a native adapter has results. */

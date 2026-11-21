@@ -50,15 +50,7 @@ if [ "$install_code" -eq 0 ]; then
   test_args=("-Pandroid.testInstrumentationRunnerArguments.class=${OMNI_CI_ANDROID_TESTS}")
   "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" :app:connectedDebugAndroidTest
   instrumentation_code=$?
-  if [ "$instrumentation_code" -ne 0 ]; then
-    # The local emulator can briefly reject streamed package writes while it
-    # finishes installing feature test APKs. Retry once after refreshing both
-    # app packages; a real test failure still fails the second run.
-    adb install -r app/build/outputs/apk/debug/app-debug.apk && \
-      adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk && \
-      "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" :app:connectedDebugAndroidTest
-    instrumentation_code=$?
-  fi
+  # Preserve the first run's complete failure report. Fix the cause before starting another matrix.
   # Instrumentation may leave the Windows ADB daemon down after package
   # streaming. Restart it and reconnect before shell-driven screenshot tests.
   adb start-server

@@ -71,6 +71,35 @@ internal object NetworkAccessMetadata {
 
     fun requiresVip(value: JSONObject): Boolean = containsVipMetadata(value)
 
+    fun hasExplicitVipFlag(value: JSONObject): Boolean = value.keys().asSequence().any { key ->
+        val normalized = key.replace("_", "").lowercase()
+        val entry = value.opt(key)
+        when {
+            flagKeys.any { it.replace("_", "").lowercase() == normalized } -> isPositiveAccessFlag(entry)
+            labelKeys.any { it.replace("_", "").lowercase() == normalized } -> requiresVip(entry?.toString().orEmpty())
+            normalized in setOf("accessinfo", "playaccess", "permission", "vipinfo", "paidinfo") ->
+                (entry as? JSONObject)?.let(::hasDirectVipFlag) == true
+            else -> false
+        }
+    }
+
+    private fun hasDirectVipFlag(value: JSONObject): Boolean = value.keys().asSequence().any { key ->
+        val normalized = key.replace("_", "").lowercase()
+        val entry = value.opt(key)
+        when {
+            flagKeys.any { it.replace("_", "").lowercase() == normalized } -> isPositiveAccessFlag(entry)
+            labelKeys.any { it.replace("_", "").lowercase() == normalized } -> requiresVip(entry?.toString().orEmpty())
+            else -> false
+        }
+    }
+
+    fun hasAccessClassification(value: JSONObject): Boolean = value.keys().asSequence().any { key ->
+        val normalized = key.replace("_", "").lowercase()
+        flagKeys.any { it.replace("_", "").lowercase() == normalized } ||
+            labelKeys.any { it.replace("_", "").lowercase() == normalized }
+    } ||
+        value.keys().asSequence().any { it.replace("_", "").lowercase() in setOf("accessinfo", "playaccess", "permission", "vipinfo", "paidinfo") }
+
     private fun containsVipMetadata(value: Any?): Boolean = when (value) {
         is JSONObject -> value.keys().asSequence().any { key ->
             val normalizedKey = key.replace("_", "").lowercase()

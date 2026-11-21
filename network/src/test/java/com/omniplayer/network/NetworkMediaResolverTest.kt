@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkMediaResolverTest {
+
+    @Test fun pendingPlaybackDeadlineCoversEverySequentialParserRoute() {
+        assertEquals(31_000L, networkResolutionDeadlineMs(true, false, 6))
+        assertEquals(38_000L, networkResolutionDeadlineMs(true, true, 8))
+        assertEquals(150_000L, networkResolutionDeadlineMs(false, false, 8))
+    }
+
     private val site = NetworkSite(
         id = "fixture",
         name = "Fixture",
@@ -24,6 +31,21 @@ class NetworkMediaResolverTest {
 
         assertTrue(result is ResolvedMedia.Direct)
         assertEquals("https://cdn.example/ep-1.m3u8?token=public", (result as ResolvedMedia.Direct).url)
+    }
+
+    @Test fun bilibiliDashKeepsVideoAndAudioResourcesTogetherForTheNativePlayer() {
+        val bilibili = NetworkSites.defaults.first { it.id == "bilibili" }
+        val episode = NetworkEpisode("BV1fixture", "Episode 1", "https://www.bilibili.com/video/BV1fixture")
+        val video = "https://upos-sz-mirrorcos.bilivideo.com/video.m4s?token=v"
+        val audio = "https://upos-sz-mirrorcos.bilivideo.com/audio.m4s?token=a"
+
+        val result = NetworkMediaResolver.classifyResolution(
+            bilibili, episode, EpisodeMediaResolution(mediaUrl = video, audioUrl = audio)
+        )
+
+        assertTrue(result is ResolvedMedia.Direct)
+        assertEquals(video, (result as ResolvedMedia.Direct).url)
+        assertEquals(audio, result.secondaryAudioUrl)
     }
 
     @Test fun vipEpisodeUsesTheSameNativeMediaRouteAsOtherEpisodes() {
@@ -138,6 +160,12 @@ class NetworkMediaResolverTest {
             officialEpisodeReferer = episode.pageUrl,
             alreadyRetried = false
         ))
+        assertTrue(NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 405,
+            currentReferer = "https://parser.example/play/123",
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = false
+        ))
     }
 
     @Test fun accessFailureAdvancesForProviderAndParserMedia() {
@@ -158,6 +186,14 @@ class NetworkMediaResolverTest {
             responseCode = 404,
             remainingPages = remainingRoutes
         ))
+    }
+
+    @Test fun parserMainFrameHttpErrorsSkipTheDeadRouteImmediately() {
+        assertTrue(NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(400))
+        assertTrue(NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(404))
+        assertTrue(NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(503))
+        assertTrue(!NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(200))
+        assertTrue(!NetworkNormalVideoProcessor.shouldAdvancePastParserHttpFailure(302))
     }
 
     @Test fun scriptExtractionWithoutPublicMediaReturnsAPlayerMessage() {
