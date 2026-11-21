@@ -366,6 +366,38 @@ class NetworkCatalogTest {
         assertEquals("https://content.example/show-episode.m3u8?token=public", selected.first())
     }
 
+    @Test fun playingParserFrameCanPromoteItsCapturedMediaWhenDomIsCrossOrigin() {
+        val candidates = listOf(
+            "https://cdn.example/ad.mp4",
+            "https://cdn.example/episode.m3u8"
+        )
+
+        assertEquals(
+            "https://cdn.example/episode.m3u8",
+            NetworkMediaCandidates.selectCapturedParserMedia(
+                isParserPage = true,
+                playbackActive = true,
+                resourceUrls = candidates
+            )
+        )
+        assertEquals(
+            null,
+            NetworkMediaCandidates.selectCapturedParserMedia(
+                isParserPage = false,
+                playbackActive = true,
+                resourceUrls = candidates
+            )
+        )
+        assertEquals(
+            null,
+            NetworkMediaCandidates.selectCapturedParserMedia(
+                isParserPage = true,
+                playbackActive = false,
+                resourceUrls = candidates
+            )
+        )
+    }
+
     @Test fun playbackTrafficRecognizesCrossOriginMediaManifestsAndSegments() {
         assertTrue(NetworkMediaCandidates.isPlaybackTraffic("https://parser.example/master.m3u8"))
         assertTrue(NetworkMediaCandidates.isPlaybackTraffic("https://cdn.example/segment-42.ts?token=public"))
@@ -914,6 +946,22 @@ class NetworkCatalogTest {
         assertEquals("https://www.mgtv.com/b/104622/1077473.html", episodes[0].pageUrl)
     }
 
+    @Test fun mangoStandaloneSearchResultDoesNotAdoptRelatedClipsAsEpisodes() {
+        val site = NetworkSites.defaults.single { it.id == "mango" }
+        val video = NetworkVideo(
+            id = "mango:5786326",
+            title = "李荣浩加盟中国好声音",
+            url = "https://www.mgtv.com/b/328433/5786326.html",
+            siteId = "mango",
+            episodeCollectionId = "328433"
+        )
+
+        val detail = NetworkCatalog.fetchDetail(site, video)
+
+        assertEquals(listOf(video.url), detail.episodes.map { it.pageUrl })
+        assertEquals(listOf(video.title), detail.episodes.map { it.title })
+    }
+
     @Test fun mangoRelatedClipFeedWithoutMatchingSeasonTabsIsNotEpisodeList() {
         val feed = JSONObject("""{"data":{"page":{"total":321,"pageTotal":6},"list":[{"clipId":"329630","videoId":"5658381","serialno":"24","title":"容乐吃下销魂散瞬间白头","type":4}]}}""")
 
@@ -1278,6 +1326,30 @@ class NetworkCatalogTest {
 
         assertEquals(listOf("第1期", "Episode 2"), episodes.map { it.title })
         assertTrue(episodes.all { it.pageUrl.contains("Xshowa-") })
+    }
+
+    @Test fun youkuHydrationUsesSelectedEpisodeMetadataWhenDetailHasNoEpisodeArray() {
+        val root = org.json.JSONObject().put(
+            "pageMap",
+            org.json.JSONObject().put(
+                "extra",
+                org.json.JSONObject()
+                    .put("showId", "show-a")
+                    .put("videoId", "Xselected-episode")
+                    .put("videoTitle", "第二期学员登场")
+            )
+        )
+
+        val episodes = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(
+            root,
+            showTitle = "中国好声音 2013",
+            showId = "show-a",
+            expectedCount = 12
+        )
+
+        assertEquals(1, episodes.size)
+        assertEquals("第二期学员登场", episodes.single().title)
+        assertEquals("https://v.youku.com/v_show/id_Xselected-episode.html", episodes.single().pageUrl)
     }
 
     @Test fun youkuHydrationAcceptsUnnumberedVarietyEpisodesInsideMatchingShowNode() {

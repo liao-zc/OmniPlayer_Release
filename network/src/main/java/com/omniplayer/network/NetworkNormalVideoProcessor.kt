@@ -155,9 +155,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         override fun run() {
             if (isFinishing || resolvedMediaUrl != null || extractionFinished || !::webView.isInitialized) return
             // The WebView only extracts media. Keep page media silent behind the native player.
-            webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+            webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
     }
@@ -780,8 +780,21 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         @JavascriptInterface
         fun onCandidates(json: String) {
             val payload = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
-            if (!payload.optBoolean("selectedPageVideo")) return
-            val resources = payload.optJSONArray("resources") ?: return
+            val resources = payload.optJSONArray("resources")
+            val resourceUrls = buildList {
+                resources?.let { rows -> for (index in 0 until rows.length()) add(rows.optString(index)) }
+                addAll(requestedMediaCandidates)
+            }
+            if (!payload.optBoolean("selectedPageVideo")) {
+                val captured = NetworkMediaCandidates.selectCapturedParserMedia(
+                    isParserPage = activePageUrl in fallbackPageUrls,
+                    playbackActive = isPlaybackActive(),
+                    resourceUrls = resourceUrls
+                ) ?: return
+                Log.i(TAG, "parser-frame-media-captured route=${routeLabelFor(activePageUrl, fallbackPageUrls.indexOf(activePageUrl))} host=${hostOf(captured)}")
+                runOnUiThread { openNativePlayer(captured) }
+                return
+            }
             val activeVideo = payload.optString("activeVideo").takeIf(String::isNotBlank) ?: return
             val urls = if (usesSiteScriptFirst) {
                 // A resource request alone may be an advert or another episode.
@@ -791,7 +804,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 NetworkMediaCandidates.select(activeVideo, emptyList())
             } else NetworkMediaCandidates.select(
                 activeVideo,
-                (0 until resources.length()).map { resources.optString(it) } + requestedMediaCandidates.toList()
+                resourceUrls
             )
             if (urls.isEmpty()) return
             Log.i(TAG, "media-scan candidates=${urls.size} active=${payload.optString("activeVideo").isNotBlank()}")
@@ -1017,7 +1030,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         private const val MEDIA_SCAN_SCRIPT = """
             (function(){
               try {
-                document.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                 var dialogs=document.querySelectorAll('[role="dialog"],[aria-modal="true"],.modal,.popup,.dialog,[class*="modal"],[class*="popup"],[class*="dialog"],[class*="download"],[id*="modal"],[id*="popup"],[id*="download"]');
                 dialogs.forEach(function(dialog){
                   var dialogText=(dialog.innerText||dialog.textContent||'').toLowerCase();
@@ -1094,7 +1106,6 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 var pageIsPlaying=false;
                 docs.forEach(function(doc){
                   var text=(doc.body&&(doc.body.innerText||doc.body.textContent)||'').toLowerCase();
-                  doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});
                   doc.querySelectorAll('video').forEach(function(v){
                     var r=v.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(v);
                     if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden') return;
@@ -1120,6 +1131,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                 if(active&&window.OmniMediaResolver){
                   window.OmniMediaResolver.onCandidates(JSON.stringify({selectedPageVideo:true,selectedPagePlaying:selectedPagePlaying,selectedPageLongForm:selectedPageLongForm,activeVideo:active,resources:urls}));
                 }
+                docs.forEach(function(doc){doc.querySelectorAll('video,audio').forEach(function(media){media.muted=true;media.volume=0;});});
                 } catch(e) {} }
                 scan();
                 setInterval(scan,700);
@@ -1132,7 +1144,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
          * are invisible to the main-document scanner. Audio alone must not pin
          * a parser route when the embedded player has no video frame.
          */
-        private const val FRAME_PLAYBACK_REPORT_SCRIPT = SILENCE_MEDIA_SCRIPT + """
+        private const val FRAME_PLAYBACK_REPORT_SCRIPT = """
             (function(){
               try { if(window.__omniFramePlaybackReporter) return; window.__omniFramePlaybackReporter=true; } catch(e) { return; }
               var isSubFrame=false;
@@ -1260,7 +1272,7 @@ internal object NetworkNormalVideoProcessor {
         currentReferer: String,
         officialEpisodeReferer: String,
         alreadyRetried: Boolean
-    ): Boolean = !alreadyRetried && responseCode in setOf(400, 401, 402, 403) &&
+    ): Boolean = !alreadyRetried && responseCode in setOf(400, 401, 402, 403, 405) &&
         officialEpisodeReferer.startsWith("https://", ignoreCase = true) &&
         currentReferer != officialEpisodeReferer
 

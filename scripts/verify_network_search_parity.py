@@ -48,11 +48,16 @@ assert "siteIdForSearchUrl" in search
 assert "result.filter { it.siteId == site.id }" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
-assert "incompleteSeries" in test and "no matching complete episode list" in test
+assert "incompleteSeries" in test and "no selectable episode page" in test
+assert "inspectedCandidates.firstOrNull" in test
+assert "candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url" in test
 assert "expectedCount == 0 || detail.episodes.size == expectedCount" in test and "effectiveCountMatches" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == testSites.size * testQueries.size * 3" in test
+assert "expectedPairs - detailedPairs" in test and "expectedPairs - playablePairs" in test
+assert "pairFailures.isEmpty() && playbackFailures.isEmpty()" in test
+assert "Every provider/query pair must return matching results" in test
 assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
 assert '"network":' in ci_plan and "scripts/verify_network_search_parity.py" in ci_plan

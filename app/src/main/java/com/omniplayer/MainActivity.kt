@@ -407,6 +407,8 @@ class MainActivity : ComponentActivity() {
                         val ticket = ++completionTicket
                         magnetWebView?.evaluateJavascript("window.__fmpNavigateSourcePage($number)") { clicked ->
                             if (clicked != "true" && pageNumber == number && !searchComplete) {
+                                searchNavigationPending = false
+                                pendingSearchUrl = ""
                                 searchComplete = true
                                 searchState = if (results.isEmpty()) "timeout" else "results"
                                 searchMessage = if (results.isEmpty()) "搜索未完成" else ""
@@ -415,6 +417,8 @@ class MainActivity : ComponentActivity() {
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             if (ticket == completionTicket && pageNumber == number && !searchComplete &&
                                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                searchNavigationPending = false
+                                pendingSearchUrl = ""
                                 searchComplete = true
                                 searchState = if (results.isEmpty()) "timeout" else "results"
                                 searchMessage = if (results.isEmpty()) "搜索未完成" else ""

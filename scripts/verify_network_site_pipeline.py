@@ -86,9 +86,20 @@ assert "collectEpisodePages" in catalog and "episodeExpansionUrls" in catalog
 assert "MAX_EPISODE_PAGES" in catalog and "MAX_EXPANSION_LINKS" in catalog
 assert "followsMoreExpandAndAllLinksThenExtractsEpisodesFromEveryPage" in tests
 assert "expansionLinksOnlyFollowNavigationToTheSameProvider" in tests
+media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
+assert "selectCapturedParserMedia" in media_candidates
+assert "playingParserFrameCanPromoteItsCapturedMediaWhenDomIsCrossOrigin" in tests
+web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
+assert "parser-frame-media-captured" in web_player
+assert web_player.index("evaluateJavascript(MEDIA_SCAN_SCRIPT") < web_player.index("evaluateJavascript(SILENCE_MEDIA_SCRIPT")
+assert 'ifBlank { value.optString("videoTitle") }' in search_adapters
+assert "youkuHydrationUsesSelectedEpisodeMetadataWhenDetailHasNoEpisodeArray" in tests
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
-assert "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance
+assert "incompleteSeries" in acceptance and "no selectable episode page" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "accessRestrictedCandidates" in acceptance and "detail.accessRestriction" in acceptance
+assert "detail.accessRestriction" in acceptance and "episodes still use the shared playback pipeline" in acceptance
+assert "episode = candidateDetail.episodes.firstOrNull()" in acceptance
+assert "candidateDetail.episodes.firstOrNull { !it.vipRequired }" not in acceptance
+assert "if (site.id in playableSites)" not in acceptance
 assert "built-in player did not render a video frame" in acceptance and "built-in player position did not advance" in acceptance
 assert "officialFallback" not in acceptance and "hasOfficialFallback" not in acceptance

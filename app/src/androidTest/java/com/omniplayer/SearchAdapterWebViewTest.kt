@@ -94,6 +94,88 @@ class SearchAdapterWebViewTest {
         }
     }
 
+    @Test fun javascriptOnlyPagerScansTheEighthPageAfterAStaleTotal() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val firstPageInfo = CountDownLatch(1)
+        val eighthPageInfo = CountDownLatch(1)
+        val eighthPageResult = CountDownLatch(1)
+        val reportedPage = java.util.concurrent.atomic.AtomicReference<JSONObject?>(null)
+        val web = arrayOfNulls<WebView>(1)
+        val bridge = object {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) {
+                val values = JSONArray(json)
+                for (index in 0 until values.length()) {
+                    if (values.optJSONObject(index)?.optString("title") == "page-eight.mkv") {
+                        eighthPageResult.countDown()
+                    }
+                }
+            }
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) {
+                val info = JSONObject(json)
+                reportedPage.set(info)
+                if (info.optInt("page") == 7) firstPageInfo.countDown()
+                if (info.optInt("page") == 8) eighthPageInfo.countDown()
+            }
+        }
+        val scanner = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("demo"))
+            .replace("__PROVIDER_JSON__", JSONObject.quote("clg.im"))
+        val html = """
+            <html><meta charset="utf-8"><body>
+              <div>Total 5 pages</div><nav id="pager" class="layui-laypage"></nav><main id="results"></main>
+              <script>
+                const data={7:['page-seven.mkv','7777777777777777777777777777777777777777'],8:['page-eight.mkv','8888888888888888888888888888888888888888']};
+                function render(page){
+                  const row=data[page];
+                  document.querySelector('#results').innerHTML='<article><h2>'+row[0]+'</h2><a href="magnet:?xt=urn:btih:'+row[1]+'&dn='+row[0]+'">magnet</a></article>';
+                  document.querySelector('#pager').innerHTML=[4,5,6,7,8].map(n=>n===page?'<span class="layui-laypage-curr"><em>'+n+'</em></span>':'<a href="javascript:void(0)" onclick="return go('+n+')">'+n+'</a>').join('')+(page<8?'<a rel="next" href="javascript:void(0)" onclick="return go('+(page+1)+')">Next page</a>':'');
+                }
+                function go(page){render(page);return false;} window.__fmpAppPage=7; render(7);
+              </script>
+            </body></html>
+        """.trimIndent()
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript(scanner, null)
+                    }
+                }
+                view.loadDataWithBaseURL("https://clg.im/search?q=demo", html, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("initial page diagnostics timed out", firstPageInfo.await(3, TimeUnit.SECONDS))
+            assertEquals(7, reportedPage.get()?.optInt("page"))
+            val clickDone = CountDownLatch(1)
+            val clickResult = java.util.concurrent.atomic.AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                web[0]?.evaluateJavascript("window.__fmpNavigateSourcePage(8)") { value ->
+                    clickResult.set(value)
+                    clickDone.countDown()
+                }
+            }
+            assertTrue("eighth page navigation timed out", clickDone.await(3, TimeUnit.SECONDS))
+            assertEquals("true", clickResult.get())
+            assertTrue("eighth page magnet was not scanned", eighthPageResult.await(3, TimeUnit.SECONDS))
+            assertTrue("eighth page diagnostics were not reported", eighthPageInfo.await(3, TimeUnit.SECONDS))
+            assertEquals(8, reportedPage.get()?.optInt("page"))
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
+    }
+
     private fun scan(fixture: Fixture): List<JSONObject> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

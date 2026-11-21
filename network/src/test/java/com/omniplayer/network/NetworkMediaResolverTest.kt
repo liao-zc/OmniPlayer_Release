@@ -160,6 +160,12 @@ class NetworkMediaResolverTest {
             officialEpisodeReferer = episode.pageUrl,
             alreadyRetried = false
         ))
+        assertTrue(NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
+            responseCode = 405,
+            currentReferer = "https://parser.example/play/123",
+            officialEpisodeReferer = episode.pageUrl,
+            alreadyRetried = false
+        ))
     }
 
     @Test fun accessFailureAdvancesForProviderAndParserMedia() {

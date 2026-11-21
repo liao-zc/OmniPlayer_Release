@@ -204,6 +204,8 @@ class NetworkSearchParityAcceptanceTest {
             val searchableSites = mutableSetOf<String>()
             val detailedSites = mutableSetOf<String>()
             val playableSites = mutableSetOf<String>()
+            val detailedPairs = mutableSetOf<Pair<String, String>>()
+            val playablePairs = mutableSetOf<Pair<String, String>>()
             val completeEpisodeLists = mutableListOf<PlaybackCase>()
             testSites.forEach { site ->
                 testQueries.forEach { query ->
@@ -240,26 +242,17 @@ class NetworkSearchParityAcceptanceTest {
                     )
                     var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val verifiedCandidates = mutableListOf<Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>>()
+                    val inspectedCandidates = mutableListOf<Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>>()
                     val incompleteSeries = mutableListOf<String>()
-                    val accessRestrictedCandidates = mutableSetOf<String>()
                     // Check enough same-query series candidates to skip incomplete
                     // previews without crawling every recommendation or search page.
                     for (candidate in candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
+                        inspectedCandidates += candidate to detail
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
                         if (detail.accessRestriction.isNotBlank()) {
-                            accessRestrictedCandidates += candidate.id
-                            android.util.Log.i("NetworkAccessRestriction", "${site.id}|$query|${candidate.title}|${detail.accessRestriction}")
-                            continue
-                        }
-                        if (detail.episodes.isNotEmpty() && detail.episodes.all { it.vipRequired }) {
-                            accessRestrictedCandidates += candidate.id
-                            android.util.Log.i(
-                                "NetworkAccessRestriction",
-                                "${site.id}|$query|${candidate.title}|all ${detail.episodes.size} episodes are explicitly marked member-only"
-                            )
-                            continue
+                            android.util.Log.i("NetworkAccessRestriction", "${site.id}|$query|${candidate.title}|provider metadata: ${detail.accessRestriction}")
                         }
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
@@ -291,29 +284,34 @@ class NetworkSearchParityAcceptanceTest {
                         pair.first.episodeCount == 0 && incompleteSeries.isNotEmpty()
                     }
                     if (match == null) {
-                        val checkedCandidates = candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)
-                        if (checkedCandidates.isNotEmpty() && checkedCandidates.all { it.id in accessRestrictedCandidates }) {
-                            android.util.Log.w("NetworkPlaybackEvidence", "${site.id}|$query|restricted by provider; no public episode was played")
-                            completed++
-                            return@forEach
-                        }
                         // Still exercise the provider's actual series playback when
                         // its list is incomplete, but never substitute an unrelated
                         // one-off clip that merely mentions the search phrase.
-                        candidates.firstOrNull { it.episodeCount > 0 }?.let { candidate ->
-                            val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
-                            val partial = runCatching { NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull()
-                            if (partial?.episodes?.isNotEmpty() == true) {
-                                completeEpisodeLists += PlaybackCase(site, query, candidate, partial)
-                            }
+                        val selectable = inspectedCandidates.firstOrNull { (candidate, detail) ->
+                            candidate.episodeCount > 0 && detail.episodes.isNotEmpty()
+                        } ?: inspectedCandidates.firstOrNull { (candidate, detail) ->
+                            candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url
                         }
-                        val diagnostic = "${site.name} / $query: no matching complete episode list; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
-                        pairFailures += diagnostic
+                        if (selectable != null) {
+                            val (candidate, partial) = selectable
+                            detailedSites += site.id
+                            detailedPairs += (site.id to query)
+                            completeEpisodeLists += PlaybackCase(site, query, candidate, partial)
+                            val resultType = if (candidate.episodeCount == 0) "standalone" else "partial-series"
+                            android.util.Log.i(
+                                "NetworkParityPartialDetail",
+                                "${site.id}|$query|${candidate.title}|playableRows=${partial.episodes.size}|declared=${candidate.episodeCount}|type=$resultType; ${incompleteSeries.joinToString("; ")}"
+                            )
+                        } else {
+                            val diagnostic = "${site.name} / $query: no selectable episode page; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
+                            pairFailures += diagnostic
+                        }
                         completed++
                         return@forEach
                     }
                     val (show, detail) = match
                     detailedSites += site.id
+                    detailedPairs += (site.id to query)
                     android.util.Log.i("NetworkParity", "${site.id}|$query|${show.title}|episodes=${detail.episodes.size}|declared=${show.episodeCount}")
                     if (detail.episodes.any { it.title.isBlank() || !it.pageUrl.startsWith("https://") }) {
                         pairFailures += "${site.name} / ${show.title}: one or more episodes lacks a title or HTTPS link"
@@ -326,13 +324,6 @@ class NetworkSearchParityAcceptanceTest {
             // Complete extraction and link assertions for all 15 site/query pairs before
             // testing media. This keeps a playback limitation from hiding a link defect.
             completeEpisodeLists.forEach { (site, query, show, detail, verifiedCandidates) ->
-                if (site.id in playableSites) {
-                    android.util.Log.i(
-                        "NetworkPlaybackEvidence",
-                        "${site.id}|$query|playback skipped; this provider already rendered and advanced a video frame"
-                    )
-                    return@forEach
-                }
                 val vipEpisodes = detail.episodes.filter { it.vipRequired }
                 android.util.Log.i(
                     "NetworkGateEvidence",
@@ -341,7 +332,7 @@ class NetworkSearchParityAcceptanceTest {
                 if (show.vipRequired || vipEpisodes.isNotEmpty() || detail.accessRestriction.isNotBlank()) {
                     android.util.Log.i(
                         "NetworkGateEvidence",
-                        "${site.id}|$query|provider gate identified; gated episodes are not sent to the player"
+                        "${site.id}|$query|access metadata recorded; episodes still use the shared playback pipeline"
                     )
                 }
                 val playbackCandidates = candidatesForPlayback(show, detail, verifiedCandidates)
@@ -349,26 +340,32 @@ class NetworkSearchParityAcceptanceTest {
                 var played = false
                 val candidateFailures = mutableListOf<String>()
                 for ((candidateShow, candidateDetail) in playbackCandidates) {
-                    val normalEpisode = candidateDetail.episodes.firstOrNull { !it.vipRequired } ?: continue
+                    val episode = candidateDetail.episodes.firstOrNull() ?: continue
                     val attempt = runCatching {
-                        assertBuiltInPlayback(instrumentation, context, site, candidateShow, normalEpisode, selectedParserId)
+                        assertBuiltInPlayback(instrumentation, context, site, candidateShow, episode, selectedParserId)
                     }
                     if (attempt.isSuccess) {
                         played = true
                         break
                     }
-                    candidateFailures += "${candidateShow.title} / ${normalEpisode.title}: ${attempt.exceptionOrNull()?.message.orEmpty()}"
+                    candidateFailures += "${candidateShow.title} / ${episode.title}: ${attempt.exceptionOrNull()?.message.orEmpty()}"
                 }
                 if (!played) {
                     playbackFailures += if (candidateFailures.isEmpty()) {
-                        "${site.name} / $query: no publicly marked normal episode in the checked results"
+                        "${site.name} / $query: checked results contain no playable episode row"
                     } else "${site.name} / $query: no checked result played; ${candidateFailures.joinToString(" | ")}"
                 }
-                if (played) playableSites += site.id
+                if (played) {
+                    playableSites += site.id
+                    playablePairs += (site.id to query)
+                }
             }
             val missingSearch = testSites.map { it.id }.filterNot(searchableSites::contains)
             val missingDetails = testSites.map { it.id }.filterNot(detailedSites::contains)
             val missingPlayback = testSites.map { it.id }.filterNot(playableSites::contains)
+            val expectedPairs = testSites.flatMap { site -> testQueries.map { query -> site.id to query } }.toSet()
+            val missingDetailPairs = expectedPairs - detailedPairs
+            val missingPlaybackPairs = expectedPairs - playablePairs
             if (pairFailures.isNotEmpty() || playbackFailures.isNotEmpty()) {
                 android.util.Log.w(
                     "NetworkParityPartial",
@@ -377,10 +374,13 @@ class NetworkSearchParityAcceptanceTest {
                 )
             }
             assertTrue(
-                "Each provider must return results, expose at least one valid episode list, and play at least one episode " +
-                    "across the three phrases. Missing search=$missingSearch details=$missingDetails playback=$missingPlayback. " +
-                    "Per-keyword diagnostics: ${pairFailures.joinToString(" | ")}; ${playbackFailures.joinToString(" | ")}",
-                missingSearch.isEmpty() && missingDetails.isEmpty() && missingPlayback.isEmpty()
+                    "Every provider/query pair must return matching results, expose a selectable episode, and render and advance it in the built-in player. " +
+                    "Missing providers: search=$missingSearch details=$missingDetails playback=$missingPlayback. " +
+                    "Missing pairs: details=$missingDetailPairs playback=$missingPlaybackPairs. " +
+                    "Search/detail failures: ${pairFailures.joinToString(" | ")}; playback failures: ${playbackFailures.joinToString(" | ")}",
+                missingSearch.isEmpty() && missingDetails.isEmpty() && missingPlayback.isEmpty() &&
+                    missingDetailPairs.isEmpty() && missingPlaybackPairs.isEmpty() &&
+                    pairFailures.isEmpty() && playbackFailures.isEmpty()
             )
         } finally {
             scenario.close()

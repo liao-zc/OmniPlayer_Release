@@ -26,6 +26,15 @@ internal object NetworkMediaCandidates {
         return (listOfNotNull(active) + resources).distinct()
     }
 
+    fun selectCapturedParserMedia(
+        isParserPage: Boolean,
+        playbackActive: Boolean,
+        resourceUrls: Iterable<String>
+    ): String? {
+        if (!isParserPage || !playbackActive) return null
+        return select(activeVideoUrl = null, resourceUrls = resourceUrls).firstOrNull()
+    }
+
     fun isPublicMedia(raw: String): Boolean {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return false
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return false

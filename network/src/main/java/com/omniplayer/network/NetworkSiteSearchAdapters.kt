@@ -473,7 +473,9 @@ internal object NetworkSiteSearchAdapters {
                     val rowMatchesShow = showId.isNotBlank() && rowShowId == showId
                     val videoId = sequenceOf(value.optString("videoId"), value.optString("action_value"), value.optJSONObject("action")?.optString("value").orEmpty())
                         .firstOrNull { it.startsWith("X") }.orEmpty()
-                    val title = clean(value.optString("title").ifBlank { value.optString("displayName") })
+                    val title = clean(value.optString("title")
+                        .ifBlank { value.optString("displayName") }
+                        .ifBlank { value.optString("videoTitle") })
                     val normalized = title.filterNot(Char::isWhitespace)
                     val standaloneEpisodeLabel = Regex("^(?:\\u7b2c)?\\d{1,3}(?:\\u96c6|\\u671f|\\u8bdd|\\u8a71)$", RegexOption.IGNORE_CASE)
                         .matches(normalized) || Regex("^(?:EP|Episode)\\s*\\d{1,3}$", RegexOption.IGNORE_CASE).matches(normalized)
@@ -930,6 +932,9 @@ internal object NetworkSiteSearchAdapters {
 
     /** Reads the public episode list used by the official Mango detail page. */
     internal fun fetchMangoEpisodes(video: NetworkVideo): List<NetworkEpisode> {
+        // Mango search also returns related-clip collections for standalone videos.
+        // Without an explicit episode count, those rows can belong to other shows.
+        if (video.episodeCount <= 0) return emptyList()
         val match = Regex("mgtv\\.com/b/(\\d+)/(\\d+)").find(video.url) ?: return emptyList()
         val collectionId = video.episodeCollectionId.ifBlank { match.groupValues[1] }
         val currentVideoId = match.groupValues[2]
