@@ -4,6 +4,12 @@ import com.omniplayer.network.model.NetworkVideo
 
 /** Owns Mango search API, same-site HTML fallback, and pagination. */
 internal object NetworkMangoSearchStrategy {
+    /** Single source of truth for this site's public search and episode rules. */
+    internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
+        search = ::searchPage,
+        episodes = ::fetchEpisodes
+    )
+
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
         NetworkSiteSearchAdapters.EpisodeLookup(NetworkSiteSearchAdapters.fetchMangoEpisodes(video))
 

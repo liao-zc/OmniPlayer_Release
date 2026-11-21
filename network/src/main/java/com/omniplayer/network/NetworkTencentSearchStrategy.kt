@@ -6,6 +6,13 @@ import org.json.JSONObject
 
 /** Owns Tencent search transport, request body, and pagination metadata. */
 internal object NetworkTencentSearchStrategy {
+    /** Single source of truth for this site's public search, episode and public-media rules. */
+    internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
+        search = ::searchPage,
+        episodes = ::fetchEpisodes,
+        publicMedia = { episode, _ -> resolvePublicMedia(episode) }
+    )
+
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
         NetworkSiteSearchAdapters.EpisodeLookup(NetworkSiteSearchAdapters.fetchTencentEpisodes(video))
 

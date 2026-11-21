@@ -57,6 +57,11 @@ class NetworkCloudSearchTest {
     }
 
     @Test
+    fun detailLookupUsesTheSameWorkingPortalHostAsSearch() {
+        assertEquals("https://wsyzy.cc/api.php/provide/vod/", NetworkCloudLibrary.API)
+    }
+
+    @Test
     fun freshSearchCacheSkipsSlowRequest() {
         val query = "fixture-timeout-query"
         val body = """{"list":[{"id":"cached-1","name":"Cached title"}]}"""

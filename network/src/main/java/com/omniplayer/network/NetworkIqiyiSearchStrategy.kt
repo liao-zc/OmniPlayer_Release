@@ -4,6 +4,12 @@ import com.omniplayer.network.model.NetworkVideo
 
 /** Owns iQIYI search requests, page selection, and pagination metadata. */
 internal object NetworkIqiyiSearchStrategy {
+    /** Single source of truth for this site's public search and episode rules. */
+    internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
+        search = ::searchPage,
+        episodes = ::fetchEpisodes
+    )
+
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
         NetworkSiteSearchAdapters.EpisodeLookup(
             NetworkSiteSearchAdapters.fetchIqiyiEpisodes(video.episodeCollectionId)

@@ -190,15 +190,6 @@ class PlayerActivity : ComponentActivity() {
                 var deleteDialog by remember { mutableStateOf(false) }
                 var deleteFromToggle by remember { mutableStateOf(false) }
                 var networkDialog by remember { mutableStateOf(false) }
-                val videoSurface = remember {
-                    movableContentOf<Modifier> { surfaceModifier ->
-                        VideoSurface(
-                            surfaceModifier,
-                            onQuality = { qualityDialog = true },
-                            onFiles = { fileDialog = true }
-                        )
-                    }
-                }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
                 if (current != null) {
                         LaunchedEffect(current) {
@@ -393,7 +384,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (fullscreen || floating) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        videoSurface(Modifier.fillMaxSize())
+                        VideoSurface(Modifier.fillMaxSize(), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                     }
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,7 +402,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)
-                        videoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight))
+                        VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
                                 when {
@@ -1086,7 +1077,19 @@ class PlayerActivity : ComponentActivity() {
                             )
                         }
                     }
-                    // The shared controller stays visible while a replacement player starts.
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Color(0xB8000000)).padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        if (resourceInfo.isNotBlank()) {
+                            Text(resourceInfo, color = Color.White, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
+                            view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
+                        }, modifier = Modifier.fillMaxWidth().height(12.dp))
+                    }
                 }
             } else {
                 PlayerGestureLayer(
@@ -1109,48 +1112,48 @@ class PlayerActivity : ComponentActivity() {
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
+                    PlayerControlsOverlay(
+                        player = active,
+                        title = overlayTitle,
+                        visible = controlsVisible && !floating,
+                        fullscreen = fullscreen,
+                        onToggleFullscreen = { changeFullscreen(!fullscreen) },
+                        onPrev = { playPreviousStored() },
+                        onNext = { playNextStored() },
+                        onPlayPause = { requestPlayback(active.playWhenReady != true); showEmbeddedControls() },
+                        onSeekBackward = { seekWithPriority(active, FullscreenPlaybackPolicy.rewindTarget(active.currentPosition)) },
+                        onSeekForward = { seekWithPriority(active, FullscreenPlaybackPolicy.forwardTarget(active.currentPosition, active.duration.coerceAtLeast(0L))) },
+                        onSeekTo = { seekWithPriority(active, it) },
+                        onUserInteraction = { showEmbeddedControls() },
+                        speed = speed,
+                        onSpeedSelected = { value -> speed = value; PlaybackCommands.setSpeed(active, value) },
+                        infoText = resourceInfo,
+                        infoTextStyle = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
+                        ),
+                        actionContent = {
+                            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
+                        },
+                        controlsContent = {
+                            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
+                                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
+                        },
+                        timelineOverlay = {
+                            AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
+                                view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
+                            }, modifier = Modifier.fillMaxSize())
+                        },
+                        modifier = if (isFullscreenOverlay) {
+                            Modifier.fillMaxSize().align(Alignment.BottomCenter)
+                        } else {
+                            Modifier.fillMaxWidth().height(embeddedControlsHeight).align(Alignment.BottomCenter)
+                        }
+                    )
                 }
             }
-            PlayerControlsOverlay(
-                player = active,
-                title = overlayTitle,
-                visible = controlsVisible && !floating,
-                fullscreen = fullscreen,
-                onToggleFullscreen = { changeFullscreen(!fullscreen) },
-                onPrev = { playPreviousStored() },
-                onNext = { playNextStored() },
-                onPlayPause = { requestPlayback(active?.playWhenReady != true); showEmbeddedControls() },
-                onSeekBackward = active?.let { media -> { seekWithPriority(media, FullscreenPlaybackPolicy.rewindTarget(media.currentPosition)) } },
-                onSeekForward = active?.let { media -> { seekWithPriority(media, FullscreenPlaybackPolicy.forwardTarget(media.currentPosition, media.duration.coerceAtLeast(0L))) } },
-                onSeekTo = active?.let { media -> { position -> seekWithPriority(media, position) } },
-                onUserInteraction = { showEmbeddedControls() },
-                speed = speed,
-                onSpeedSelected = { value -> speed = value; active?.let { PlaybackCommands.setSpeed(it, value) } },
-                infoText = resourceInfo,
-                infoTextStyle = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
-                ),
-                actionContent = {
-                    PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
-                    PlayerControlButton({ showEmbeddedControls(); if (active != null) showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
-                },
-                controlsContent = {
-                    PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
-                    PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
-                        if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
-                },
-                timelineOverlay = {
-                    AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
-                        view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
-                    }, modifier = Modifier.fillMaxSize())
-                },
-                modifier = if (isFullscreenOverlay) {
-                    Modifier.fillMaxSize().align(Alignment.BottomCenter)
-                } else {
-                    Modifier.fillMaxWidth().height(embeddedControlsHeight).align(Alignment.BottomCenter)
-                }
-            )
         }
     }
     private fun formatTime(value: Long): String {

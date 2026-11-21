@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.56</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.58</title></head>
 <body>
-<h1>OmniPlayer 0.5.56</h1>
+<h1>OmniPlayer 0.5.58</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -18,6 +18,7 @@
 <li>使用应用内播放器播放频道，并管理频道收藏与观看历史。</li>
 </ul>
 <h3>网络播放</h3>
+<p>全网视频搜索与详情共用有效 API 域名；搜索结果可打开剧集并交给内置播放器播放。</p>
 <ul>
 <li>&#x5168;&#x7F51;&#x89C6;&#x9891;&#x5165;&#x53E3;&#x63D0;&#x4F9B; 7 &#x4E2A;&#x7AD9;&#x5185;&#x89E3;&#x6790;&#x63A5;&#x53E3;&#xFF0C;&#x53EF;&#x5728;&#x64AD;&#x653E;&#x7B49;&#x5F85;&#x65F6;&#x9009;&#x62E9;&#xFF0C;&#x63D0;&#x53D6;&#x540E;&#x7531;&#x5185;&#x7F6E;&#x64AD;&#x653E;&#x5668;&#x64AD;&#x653E;&#x3002;</li>
 <li>全网视频入口排在网站列表首位并作为默认站点；搜索优酷、爱奇艺、腾讯视频、芒果 TV 和 bilibili 的公开视频内容，支持站点切换。</li>

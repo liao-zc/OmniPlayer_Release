@@ -12,6 +12,12 @@ $runnerName = "$env:COMPUTERNAME-OmniPlayer-release"
 $runnerRoot = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner'
 $repositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT = Join-Path $repositoryRoot 'dist'
+$localSourceConfig = Join-Path $runnerRoot 'omniplayer-local-source-path.txt'
+$localReleaseOutputConfig = Join-Path $runnerRoot 'omniplayer-local-release-output.txt'
+New-Item -ItemType Directory -Path $runnerRoot -Force | Out-Null
+[IO.File]::WriteAllText($localSourceConfig, $repositoryRoot, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($localReleaseOutputConfig, $env:OMNIPLAYER_LOCAL_RELEASE_OUTPUT, [Text.UTF8Encoding]::new($false))
+if (-not $env:OMNI_LOCAL_SOURCE_PATH) { $env:OMNI_LOCAL_SOURCE_PATH = $repositoryRoot }
 if (-not $StartOnly) {
     $branch = (& git -C $repositoryRoot branch --show-current).Trim()
     if (-not $branch) { throw 'A named local source branch is required.' }

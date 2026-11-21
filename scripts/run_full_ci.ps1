@@ -39,7 +39,7 @@ Write-Host "Dispatching $workflow for $branch"
 $savedPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 $dispatchArgs = @('workflow', 'run', $workflow, '--repo', $repo, '--ref', $branch)
-if ($PublishRelease) { $dispatchArgs += @('-f', 'publish_release=true') }
+$dispatchArgs += @('-f', 'upload_ci_artifacts=true')
 $dispatchOutput = & gh @dispatchArgs 2>&1
 $dispatchCode = $LASTEXITCODE
 $ErrorActionPreference = $savedPreference
@@ -70,3 +70,15 @@ if ($runCode -eq 0) {
 }
 Write-Host "Downloaded APK to $apkPath and CI report to $reportPath"
 if ($runCode -ne 0) { throw "CI run $runId failed. Inspect $out/OmniPlayer-CI-Report.html and the workflow logs." }
+if ($PublishRelease) {
+    $outputDirectory = Join-Path (Get-Location) 'dist'
+    $releaseArgs = @('workflow','run','local-release.yml','--repo',$repo,'--ref',$branch,'-f',"local_output_directory=$outputDirectory")
+    $releaseOutput = & gh @releaseArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Dedicated local release workflow dispatch failed: $releaseOutput" }
+    $releaseMatch = [regex]::Match(($releaseOutput -join "`n"),'/actions/runs/(\d+)')
+    if (-not $releaseMatch.Success) { throw "Could not get local release workflow run ID: $releaseOutput" }
+    $releaseRunId = $releaseMatch.Groups[1].Value
+    Write-Host "Watching dedicated local release run $releaseRunId"
+    gh run watch $releaseRunId --repo $repo --exit-status
+    if ($LASTEXITCODE -ne 0) { throw "Dedicated signed dual-repository release failed. See Actions run $releaseRunId." }
+}

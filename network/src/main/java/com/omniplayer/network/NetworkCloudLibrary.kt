@@ -13,7 +13,7 @@ import java.net.URLEncoder
 object NetworkCloudLibrary {
     const val ENTRY = "https://go.88lin.eu.org/vip/"
     const val SITE = "https://wsyzy.cc"
-    const val API = "https://api.wsyzy.net/api.php/provide/vod/"
+    const val API = "$SITE/api.php/provide/vod/"
     const val PLAYER = "https://wsyzy.vip/m3u8/?url="
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"

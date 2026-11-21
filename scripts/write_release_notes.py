@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.5.58": (
+        "修复全网视频详情请求使用失效 API 域名的问题，恢复从搜索结果打开剧集并交给内置播放器播放。"
+        "磁力播放器的画面容器与控制条布局回退到 v0.5.56，恢复已验证的播放页面显示。"
+    ),
     "0.5.57": (
         "\u6062\u590d\u5168\u7f51\u89c6\u9891\u641c\u7d22\u76f4\u63a5\u8c03\u7528\u53ef\u7528\u63a5\u53e3\uff0c\u907f\u514d\u65e0\u5173\u7684\u9996\u6b21\u8bf7\u6c42\u548c\u4ee3\u7406\u7ade\u901f\u5bfc\u81f4\u65e0\u7ed3\u679c\uff1b"
         "\u4f18\u5316\u641c\u7d22\u7ed3\u679c\u53bb\u91cd\uff0c\u5e76\u7a33\u5b9a\u78c1\u529b\u64ad\u653e\u754c\u9762\u72b6\u6001\u3002"

@@ -262,8 +262,7 @@ fun PlayerControlButton(
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun PlayerControlsOverlay(
-    /** Null while a replacement player is being prepared; keep the same controls mounted. */
-    player: Player?,
+    player: Player,
     title: String,
     visible: Boolean,
     fullscreen: Boolean,
@@ -286,7 +285,7 @@ fun PlayerControlsOverlay(
     timelineOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     if (!visible) return
-    val snapshot = player?.let { rememberPlaybackSnapshot(it) } ?: PlaybackSnapshot()
+    val snapshot = rememberPlaybackSnapshot(player)
     var scrubbing by remember { mutableStateOf(false) }
     var preview by remember { mutableLongStateOf(0L) }
     var speedMenu by remember { mutableStateOf(false) }
@@ -317,7 +316,7 @@ fun PlayerControlsOverlay(
                 Box(Modifier.weight(1f).height(30.dp).padding(horizontal = 4.dp)) {
                     Slider(value = if (duration > 0L) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
                         onValueChange = { if (!scrubbing) onUserInteraction?.invoke(); scrubbing = true; preview = it.toLong() },
-                        onValueChangeFinished = { scrubbing = false; onSeekTo?.invoke(preview) ?: player?.let { PlaybackCommands.seekTo(it, preview) }; onUserInteraction?.invoke() },
+                        onValueChangeFinished = { scrubbing = false; onSeekTo?.invoke(preview) ?: PlaybackCommands.seekTo(player, preview); onUserInteraction?.invoke() },
                         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0L,
                         colors = SliderDefaults.colors(thumbColor = Color(0xFF29CEC0), activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
                         thumb = { Box(Modifier.size(10.dp).background(Color(0xFF29CEC0), CircleShape)) },
@@ -345,9 +344,9 @@ fun PlayerControlsOverlay(
             ) {
                 val actionModifier = Modifier.weight(1f)
                 if (onPrev != null) PlayerControlButton({ onUserInteraction?.invoke(); onPrev() }, Icons.Default.SkipPrevious, "上一集", actionModifier)
-                PlayerControlButton({ onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: player?.let { PlaybackCommands.seekBy(it, -FullscreenPlaybackPolicy.SEEK_STEP_MS) } }, Icons.Default.FastRewind, "快退", actionModifier)
-                PlayerControlButton({ onUserInteraction?.invoke(); onPlayPause?.invoke() ?: player?.let { PlaybackCommands.toggle(it) } }, if (snapshot.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", actionModifier)
-                PlayerControlButton({ onUserInteraction?.invoke(); onSeekForward?.invoke() ?: player?.let { PlaybackCommands.seekBy(it, FullscreenPlaybackPolicy.SEEK_STEP_MS) } }, Icons.Default.FastForward, "快进", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onSeekBackward?.invoke() ?: PlaybackCommands.seekBy(player, -FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastRewind, "快退", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onPlayPause?.invoke() ?: PlaybackCommands.toggle(player) }, if (player.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", actionModifier)
+                PlayerControlButton({ onUserInteraction?.invoke(); onSeekForward?.invoke() ?: PlaybackCommands.seekBy(player, FullscreenPlaybackPolicy.SEEK_STEP_MS) }, Icons.Default.FastForward, "快进", actionModifier)
                 if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
                 Box(

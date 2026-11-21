@@ -12,5 +12,5 @@
 <li>除非用户明确缩小交付范围，验证通过后同步 GitHub，并在 OmniPlayer 与 OmniPlayer_Release 发布对应 Release；两个仓库的 APK 字节和中文更新说明必须一致。</li>
 <li>发布前检查文本编码、README 功能说明、APK 签名和哈希，以及中文更新说明。任何必需验收失败或结果未知时，不得发布。</li>
 </ol>
-<p>CI 入口：<code>scripts/ci_plan.py</code> 按改动范围选取测试并按指纹复用通过记录；<code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 用于本地验证和发布。若本地验证因环境原因无法完成，先将待验证提交同步到 GitHub，再通过 <code>library.yml</code> 运行相同的受影响 CI。</p>
+<p>CI 入口：<code>scripts/ci_plan.py</code> 按改动范围选取测试并按指纹复用通过记录；<code>library.yml</code> 只运行受影响的 CI，禁止用于发布；签名 APK 和双仓 Release 统一使用 <code>local-release.yml</code>。本机运行 <code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 时，脚本会在 CI 通过后调用该专用发布工作流。</p>
 </body></html>

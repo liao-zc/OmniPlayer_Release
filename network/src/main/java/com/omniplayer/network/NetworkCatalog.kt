@@ -28,7 +28,7 @@ object NetworkCatalog {
             val nextUrl = site.searchUrl(query, page + 1).takeIf { cloudPage.hasNext }.orEmpty()
             return NetworkSearchPage(cloudPage.videos, cloudPage.page, cloudPage.page > 1, cloudPage.hasNext, nextUrl)
         }
-        if (site.id in NetworkSiteAdapters.builtInSiteIds() && query.isNotBlank()) {
+        if (site.id in NetworkSiteSearchAdapters.providerSiteIds() && query.isNotBlank()) {
             val providerPage = NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)
             val native = providerPage.videos
                 .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }

@@ -4,6 +4,13 @@ import com.omniplayer.network.model.NetworkVideo
 
 /** Owns Youku search requests, provider filtering, and page metadata. */
 internal object NetworkYoukuSearchStrategy {
+    /** Single source of truth for this site's public search, episode and public-media rules. */
+    internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
+        search = ::searchPage,
+        episodes = ::fetchEpisodes,
+        publicMedia = ::resolvePublicMedia
+    )
+
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
         NetworkSiteSearchAdapters.fetchYoukuEpisodeLookup(video)
 

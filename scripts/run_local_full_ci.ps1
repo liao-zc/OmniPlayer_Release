@@ -1,4 +1,4 @@
-param([switch]$PublishRelease,[switch]$RemoteBuild,[switch]$SkipLiveSiteAcceptance,[switch]$BuildApk)
+param([switch]$PublishRelease,[switch]$SkipLiveSiteAcceptance,[switch]$BuildApk)
 $ErrorActionPreference = 'Stop'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -202,22 +202,15 @@ if (($plan.run_groups -contains 'network') -and -not $SkipLiveSiteAcceptance) {
 } else {
     Write-Host 'No network playback code changed; external website acceptance is reused and not dispatched.'
 }
-if ($RemoteBuild) {
-    $localBuild = 'false'
-    Write-Host 'Using the compatible remote package build mode.'
-} else {
-    Write-Host 'Starting the local stable-signing release runner; it will compile and publish APKs from this PC.'
-    $runnerScript = Join-Path $PSScriptRoot 'ensure_local_release_runner.ps1'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runnerScript -RepositoryRoot $root
-    if ($LASTEXITCODE -ne 0) { throw 'The local release runner could not start. Release was stopped before building; no remote APK was downloaded. The legacy remote package mode remains available with -RemoteBuild.' }
-    $localBuild = 'true'
-}
-$dispatch = & gh workflow run library.yml --repo liao-zc/OmniPlayer --ref main -f publish_release=true -f local_ci_passed=true -f local_build=$localBuild 2>&1
+$runnerScript = Join-Path $PSScriptRoot 'ensure_local_release_runner.ps1'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runnerScript -RepositoryRoot $root
+if ($LASTEXITCODE -ne 0) { throw 'The local release runner could not start. Release stopped before APK build.' }
+$outputDirectory = Join-Path $root "dist\v$version"
+$dispatch = & gh workflow run local-release.yml --repo liao-zc/OmniPlayer --ref main -f "local_output_directory=$outputDirectory" 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Release package workflow dispatch failed: $dispatch" }
 $runMatch = [regex]::Match(($dispatch -join "`n"),'/actions/runs/(\d+)')
 if (-not $runMatch.Success) { throw "Could not get release workflow run id: $dispatch" }
 $runId = $runMatch.Groups[1].Value
 & gh run watch $runId --repo liao-zc/OmniPlayer --exit-status
 if ($LASTEXITCODE -ne 0) { throw "Local stable-signed APK build or release failed. See GitHub Actions run $runId." }
-if ($localBuild -eq 'true') { Write-Host "Built APKs on this PC and published v$version to both OmniPlayer repositories. Local copies are in dist/v$version." }
-else { Write-Host "Published v$version to both OmniPlayer repositories from the compatible remote build; no APK download was retained locally." }
+Write-Host "Built signed APKs on this PC and published v$version to both OmniPlayer repositories. Local copies are in dist/v$version."

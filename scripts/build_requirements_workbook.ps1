@@ -185,7 +185,7 @@ CI-15|更新|scripts/verify_update_flow.py; UpdateInstallReconcileTest|版本协
 CI-16|用户数据保留|scripts/verify_user_data_retention.py; UserDataRetentionTest|缓存下载目录、任务路径、设置/收藏/导入数据迁移|library.yml + connectedDebugAndroidTest|重装需相同签名
 CI-17|当前功能总点检|scripts/verify_current_turn.py; scripts/verify_recent_requirements.py|近期需求静态映射和报告结果|library.yml + run_ui_regressions.sh|不是公网速度/兼容性证明
 CI-18|文档和发布编码|scripts/check_repository.py; scripts/verify_release_notes.py|源码及文档必须为 UTF-8 且无乱码；发布说明必须为中文并与远端正文一致|library.yml 静态检查及发布后核验|本地生成异常测试和发布正文实时比对
-CI-19|发布|scripts/verify_apk_abi.py; gh release create|四ABI APK检查、校验和、版本与中文发布说明|workflow_dispatch publish_release=true|仅CI全绿后运行
+CI-19|发布|scripts/verify_apk_abi.py; .github/workflows/local-release.yml|四ABI签名 APK 检查、SHA-256、版本与中文说明，并将相同附件发布到 OmniPlayer 与 OmniPlayer_Release|专用 local-release.yml；library.yml 为 CI-only，发布请求会在加载 action 前拒绝|仅用已验证提交执行；不要手动派发 library.yml 发布
 CI-20|公共BT网络验收|Controlled torrent fixture; native diagnostics|用自控种子验证元数据、有效数据、播放起始和速度指标|专项工作流，非本轮自动放行条件|排除用户指定的10条磁力链接测试
 CI-21|更新/安装|UpdateTransferPolicyTest; scripts/verify_current_revision.py|断点续传 Range 起点校验；临时网络/HTTP 错误重试；安装包包名、版本和 SHA-256 校验。|connectedDebugAndroidTest + library.yml 静态检查|Android 策略测试；网络由可控响应策略覆盖
 CI-22|通用设置|scripts/verify_current_revision.py; DisplaySettings|字体文件夹显示应用内返回和取消；仅列出 TTF/OTF；导入后字体设置立即同步。|library.yml 静态检查|源码/UI 结构断言

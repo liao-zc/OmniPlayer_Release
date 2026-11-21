@@ -32,8 +32,8 @@ internal object NetworkSiteSearchAdapters {
      * generic HTML adapter. Keeping the three stages together prevents a site
      * from accidentally using another provider's playback rules.
      */
-    private data class ProviderAdapter(
-        val search: (String) -> List<NetworkVideo>,
+    internal data class ProviderAdapter(
+        val search: (String, Int) -> SearchPage,
         val episodes: (NetworkVideo) -> EpisodeLookup = { EpisodeLookup() },
         val publicMedia: (NetworkEpisode, org.jsoup.nodes.Document?) -> String = { _, _ -> "" }
     )
@@ -42,16 +42,15 @@ internal object NetworkSiteSearchAdapters {
     private const val agent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val youkuPageAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
 
+    /** Provider declarations live in each site strategy file; this registry only wires them up. */
     private val providers by lazy {
-        mapOf(
-            "youku" to ProviderAdapter({ query -> NetworkYoukuSearchStrategy.searchPage(query, 1).videos }, NetworkYoukuSearchStrategy::fetchEpisodes, { episode, document ->
-                NetworkYoukuSearchStrategy.resolvePublicMedia(episode, document)
-            }),
-            "iqiyi" to ProviderAdapter({ query -> NetworkIqiyiSearchStrategy.searchPage(query, 1).videos }, NetworkIqiyiSearchStrategy::fetchEpisodes),
-            "tencent" to ProviderAdapter({ query -> NetworkTencentSearchStrategy.searchPage(query, 1).videos }, NetworkTencentSearchStrategy::fetchEpisodes, { episode, _ -> NetworkTencentSearchStrategy.resolvePublicMedia(episode) }),
-            "mango" to ProviderAdapter({ query -> NetworkMangoSearchStrategy.searchPage(query, 1).videos }, NetworkMangoSearchStrategy::fetchEpisodes),
-            "bilibili" to ProviderAdapter({ query -> NetworkBilibiliSearchStrategy.searchPage(query, 1).videos }, NetworkBilibiliSearchStrategy::fetchEpisodes, { episode, _ -> NetworkBilibiliSearchStrategy.resolvePublicMedia(episode) })
-        )
+        listOf(
+            "youku" to NetworkYoukuSearchStrategy.provider,
+            "iqiyi" to NetworkIqiyiSearchStrategy.provider,
+            "tencent" to NetworkTencentSearchStrategy.provider,
+            "mango" to NetworkMangoSearchStrategy.provider,
+            "bilibili" to NetworkBilibiliSearchStrategy.provider
+        ).toMap()
     }
 
     fun fetch(site: NetworkSite, query: String): List<NetworkVideo> = fetch(site, query, 1)
@@ -73,14 +72,8 @@ internal object NetworkSiteSearchAdapters {
     }
 
     private fun fetchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
-        when (site.id.lowercase()) {
-            "youku" -> NetworkYoukuSearchStrategy.searchPage(query, page)
-            "iqiyi" -> NetworkIqiyiSearchStrategy.searchPage(query, page)
-            "tencent" -> NetworkTencentSearchStrategy.searchPage(query, page)
-            "mango" -> NetworkMangoSearchStrategy.searchPage(query, page)
-            "bilibili" -> NetworkBilibiliSearchStrategy.searchPage(query, page)
-            else -> SearchPage(providers[site.id.lowercase()]?.search?.invoke(query).orEmpty())
-        }
+        providers[site.id.lowercase()]?.search?.invoke(query, page)
+            ?: throw IllegalStateException("No native provider registered for site '${site.id}'")
     }.getOrThrow()
 
     internal fun encodeQuery(value: String): String = enc(value)
