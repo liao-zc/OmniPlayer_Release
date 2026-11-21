@@ -18,7 +18,7 @@ object NetworkCloudLibrary {
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val MEDIA_EXTENSIONS = ".mp4,.m3u8,.mpd,.webm,.mkv,.ts,.flv"
-    private const val API_SEARCH_TIMEOUT_MS = 2_500
+    private const val API_SEARCH_TIMEOUT_MS = 5_000
     private const val API_DETAIL_TIMEOUT_MS = 8_000
     private const val SEARCH_CACHE_TTL_MS = 15 * 60_000L
 
@@ -74,9 +74,17 @@ object NetworkCloudLibrary {
         val cacheAge = cachedEntry?.let { nowMillis() - it.fetchedAt } ?: Long.MAX_VALUE
         if (cached != null && cached.videos.isNotEmpty() && cacheAge <= SEARCH_CACHE_TTL_MS) return cached
         val requestUrl = "$API?ac=list&wd=${URLEncoder.encode(keyword, "UTF-8")}&pg=$currentPage"
-        val fresh = runCatching { parseSearchPageResponse(fetchBody(requestUrl), currentPage) }
+        val pagedResults = runCatching { parseSearchPageResponse(fetchBody(requestUrl), currentPage) }
             .onFailure { NetworkDiagnostics.warn("NetworkSearch", "all-network API search failed", it) }
             .getOrDefault(SearchPage(emptyList(), currentPage, false))
+        val fresh = if (pagedResults.videos.isEmpty() && currentPage == 1) {
+            val suggestUrl = "$SITE/index.php/ajax/suggest?mid=1&wd=${URLEncoder.encode(keyword, "UTF-8")}"
+            runCatching { parseSearchPageResponse(fetchBody(suggestUrl), currentPage) }
+                .onFailure { NetworkDiagnostics.warn("NetworkSearch", "all-network suggest fallback failed", it) }
+                .getOrNull()
+                ?.takeIf { it.videos.isNotEmpty() }
+                ?: pagedResults
+        } else pagedResults
         if (fresh.videos.isNotEmpty()) {
             synchronized(searchCache) { searchCache[cacheKey] = CachedSearch(fresh, nowMillis()) }
         }
@@ -94,7 +102,10 @@ object NetworkCloudLibrary {
         val videos = (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
             val id = row.optString("id").ifBlank { row.optString("vod_id") }
-            val title = row.optString("name").ifBlank { row.optString("title") }
+            val title = row.optString("name")
+                .ifBlank { row.optString("title") }
+                .ifBlank { row.optString("vod_name") }
+                .ifBlank { row.optString("vod_title") }
             if (id.isBlank() || title.isBlank()) return@mapNotNull null
             NetworkVideo(
                 id = id,
@@ -304,23 +315,17 @@ object NetworkCloudLibrary {
     internal fun selectExactEpisode(episodes: List<CloudEpisode>, targetEpisode: Int): CloudEpisode? =
         episodes.singleOrNull { firstNumber(it.name) == targetEpisode }
 
-    private fun get(url: String): String = Jsoup.connect(url)
-        .userAgent(AGENT)
-        .header("Referer", ENTRY)
-        .header("Accept", "application/json,text/plain,*/*")
-        .ignoreContentType(true)
-        .maxBodySize(1_500_000)
-        .timeout(API_DETAIL_TIMEOUT_MS)
-        .execute()
-        .body()
+    private fun get(url: String): String = requestJson(url, API_DETAIL_TIMEOUT_MS)
 
-    private fun getSearchResponse(url: String): String = Jsoup.connect(url)
+    private fun getSearchResponse(url: String): String = requestJson(url, API_SEARCH_TIMEOUT_MS)
+
+    private fun requestJson(url: String, timeoutMs: Int): String = Jsoup.connect(url)
         .userAgent(AGENT)
         .header("Referer", ENTRY)
         .header("Accept", "application/json,text/plain,*/*")
         .ignoreContentType(true)
         .maxBodySize(1_500_000)
-        .timeout(API_SEARCH_TIMEOUT_MS)
+        .timeout(timeoutMs)
         .execute()
         .body()
 }
