@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_validation:
+        description: Skip all validation and only build and publish signed APKs
+        required: false
+        type: boolean
+        default: false
       publish_after_site_acceptance_failure:
         description: Publish despite a recorded live-site playback failure; keep the failure visible in the job summary and release notes
         required: false
@@ -164,7 +169,7 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $gradleHome 'wrapper')) -and (Test-Path -LiteralPath $wrapper)) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
           "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Restore successful feature CI fingerprints
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation }}
         uses: actions/cache/restore@v4
         with:
           path: release-work/.ci-state/passes.json
@@ -173,7 +178,7 @@ jobs:
             omniplayer-ci-pass-${{ github.ref_name }}-
       - name: Plan affected feature CI
         id: ci_plan
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation }}
         env:
           OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
@@ -182,7 +187,7 @@ jobs:
           if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
           python3 scripts/ci_plan.py workflow --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
       - name: Check component boundaries and repository text
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation }}
         env:
           OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
@@ -240,7 +245,7 @@ jobs:
           "FMP_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Start local Android 15 emulator on Windows runner
-        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           & .\gradlew.bat --stop | Out-Null
@@ -275,7 +280,7 @@ jobs:
           if ($boot -ne '1') { throw 'Android 15 emulator did not finish booting.' }
       - name: Build APK and Android instrumentation APK on hosted Linux
         id: build_apk
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         env:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
         run: |
@@ -284,7 +289,7 @@ jobs:
           if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
           ./gradlew --no-daemon "${TARGETS[@]}"
       - name: Run only affected JVM module tests
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' && steps.ci_plan.outputs.run_android != 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_groups != '' && steps.ci_plan.outputs.run_android != 'true' }}
         env:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
         run: |
@@ -294,7 +299,7 @@ jobs:
           ./gradlew --no-daemon "${TARGETS[@]}"
       - name: Run affected feature CI on the local Windows runner
         id: build_local
-        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_groups != '' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
@@ -305,38 +310,38 @@ jobs:
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
         run: ./scripts/run_local_full_ci.ps1
       - name: Preserve universal CI APK before ABI packaging
-        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         run: |
           mkdir -p ci-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/OmniPlayer-debug-universal.apk
       - name: Install codec fixture dependencies
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.video_format_check == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.video_format_check == 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y python3-libtorrent python3-pil ffmpeg
       - name: Prepare controlled search pagination fixture
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && contains(steps.ci_plan.outputs.ui_checks, 'scripts/verify_search_pages.py') }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && contains(steps.ci_plan.outputs.ui_checks, 'scripts/verify_search_pages.py') }}
         run: |
           python3 scripts/search_page_fixture.py > search-fixture.log 2>&1 &
           for i in $(seq 1 30); do test -f search-pages-expected.json && break; sleep 1; done
           test -f search-pages-expected.json
       - name: Prepare real video format fixtures
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.video_format_check == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.video_format_check == 'true' }}
         run: |
           /usr/bin/python3 scripts/video_format_fixture.py > video-format-fixture.log 2>&1 &
           for i in $(seq 1 240); do test -f format-fixtures.json && break; sleep 1; done
           test -f format-fixtures.json || (tail -100 video-format-fixture.log; exit 1)
       - name: Enable KVM
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Free runner disk for Android emulator userdata
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: reactivecircus/android-emulator-runner@v2
-        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         id: emulator_regression
         env:
           FMP_FAST_UI: '1'
@@ -356,7 +361,7 @@ jobs:
             bash scripts/run_android_regressions.sh
             if [[ "${{ steps.ci_plan.outputs.video_format_check }}" == "true" ]]; then /usr/bin/python3 scripts/verify_video_formats.py; fi
       - name: Write report to workflow summary
-        if: ${{ always() && !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ always() && !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         env:
           OMNI_BUILD_OUTCOME: ${{ inputs.local_build && steps.build_local.outcome || steps.build_apk.outcome }}
           OMNI_EMULATOR_OUTCOME: ${{ steps.emulator_regression.outcome }}
@@ -367,7 +372,7 @@ jobs:
           echo '## Emulator regression suites' >> "$GITHUB_STEP_SUMMARY"
           cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
       - name: Write scoped Windows CI result to workflow summary
-        if: ${{ always() && inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ always() && inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         env:
           OMNI_BUILD_OUTCOME: ${{ steps.build_local.outcome }}
@@ -379,7 +384,7 @@ jobs:
           "- Reused unchanged groups: $env:OMNI_CI_REUSED_GROUPS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Build and selected Android tests: $env:OMNI_BUILD_OUTCOME" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Summarize checks without starting an emulator
-        if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android != 'true' }}
+        if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android != 'true' }}
         env:
           OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
           OMNI_CI_RUN_CHECKS: ${{ steps.ci_plan.outputs.run_checks }}
@@ -390,7 +395,7 @@ jobs:
           echo "Checks run: ${OMNI_CI_RUN_CHECKS:-none}" >> "$GITHUB_STEP_SUMMARY"
           echo "Checks reused: ${OMNI_CI_REUSED_CHECKS:-none}" >> "$GITHUB_STEP_SUMMARY"
       - name: Stop local Android emulator after Windows regression tests
-        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && steps.ci_plan.outputs.run_android == 'true' }}
         shell: powershell -ExecutionPolicy Bypass -File {0}
         run: |
           $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
@@ -398,7 +403,7 @@ jobs:
           $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
           if ($serial) { & $adb -s $serial emu kill }
       - name: Record passed feature CI fingerprints
-        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         env:
           OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
           OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
@@ -413,11 +418,14 @@ jobs:
           if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
           python3 scripts/ci_plan.py record --base "$BASE" --groups "$PASSED_GROUPS" --state "$OMNI_CI_STATE_DIR/passes.json"
       - name: Save successful feature CI fingerprints
-        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && !inputs.skip_validation && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
         uses: actions/cache/save@v4
         with:
           path: release-work/.ci-state/passes.json
           key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
+      - name: Record validation skipped by request
+        if: ${{ inputs.skip_validation }}
+        run: echo 'Validation was skipped by request. This release only records signed APK build and publication.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record locally passed full CI
         if: ${{ inputs.local_ci_passed }}
         run: echo 'Local full CI passed; this job only builds signed ABI packages and publishes releases.' >> "$GITHUB_STEP_SUMMARY"

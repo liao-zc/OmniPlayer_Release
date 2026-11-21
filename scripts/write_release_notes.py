@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.5.57": (
+        "\u6062\u590d\u5168\u7f51\u89c6\u9891\u641c\u7d22\u76f4\u63a5\u8c03\u7528\u53ef\u7528\u63a5\u53e3\uff0c\u907f\u514d\u65e0\u5173\u7684\u9996\u6b21\u8bf7\u6c42\u548c\u4ee3\u7406\u7ade\u901f\u5bfc\u81f4\u65e0\u7ed3\u679c\uff1b"
+        "\u4f18\u5316\u641c\u7d22\u7ed3\u679c\u53bb\u91cd\uff0c\u5e76\u7a33\u5b9a\u78c1\u529b\u64ad\u653e\u754c\u9762\u72b6\u6001\u3002"
+    ),
     "0.5.56": (
         "修复全网视频分页搜索对 MacCMS vod_name/vod_title 字段不兼容的问题，搜索 API 超时恢复至 5 秒，并在首屏无结果时回退 suggest 接口。"
         "修复磁力播放器在播放错误时闪现 Media3 内置 Source error 和缓冲提示层的问题，统一由应用播放器界面显示状态。"
