@@ -32,11 +32,12 @@ object NetworkCatalog {
             val providerPage = NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)
             val native = providerPage.videos
                 .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
+                .distinctBy { it.id.ifBlank { it.url } }
             val nextUrl = site.searchUrl(query, page + 1).takeIf { providerPage.hasNext }.orEmpty()
             return NetworkSearchPage(native, page, page > 1, providerPage.hasNext, nextUrl)
         }
         val document = fetchDocument(pageUrl)
-        val videos = parse(site, pageUrl, document)
+        val videos = parse(site, pageUrl, document).distinctBy { it.id.ifBlank { it.url } }
         val nextUrl = nextPageUrl(document)
         return NetworkSearchPage(videos, page, page > 1, nextUrl.isNotBlank(), nextUrl)
     }

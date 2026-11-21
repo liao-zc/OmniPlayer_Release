@@ -87,11 +87,15 @@ class NetworkHomeActivity : ComponentActivity() {
                 var showSearchActions by remember { mutableStateOf(false) }
                 var listRefresh by remember { mutableIntStateOf(0) }
                 val searchRequestTracker = remember { NetworkSearchRequestTracker() }
+                var activeSearchKey by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
                 fun loadPage(url: String, target: NetworkSite = site, page: Int = 1) {
+                    val requestKey = "${target.id}|$url"
+                    if (loading && activeSearchKey == requestKey) return
+                    activeSearchKey = requestKey
                     val request = searchRequestTracker.begin()
                     loading = true; error = ""; tab = NetworkTab.Browse
                     currentSearchPage = page.coerceAtLeast(1)
@@ -102,6 +106,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             NetworkSearchAcceptance.fetchPage(this@NetworkHomeActivity, target, url)
                         }
                         if (!searchRequestTracker.isCurrent(request)) return@launch
+                        activeSearchKey = ""
                         result.onSuccess {
                             videos = it.videos
                             hasNextSearchPage = it.hasNext

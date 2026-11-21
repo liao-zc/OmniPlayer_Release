@@ -12,15 +12,15 @@ class NetworkCloudSearchTest {
     fun clearCache() = NetworkCloudLibrary.clearSearchCache()
 
     @Test
-    fun searchApiFixtureReturnsAllFourSeriesWithEncodedRequestAndStableIdentity() {
-        val query = "现在就出发"
+    fun searchesThePortalSuggestionEndpointAndKeepsStableVideoIdentity() {
+        val query = "\u73b0\u5728\u5c31\u51fa\u53d1"
         val body = """{"list":[
-            {"id":"show-1","name":"现在就出发 第一季","pic":"//img.example/1.jpg"},
-            {"id":"show-2","name":"现在就出发 第二季"},
-            {"id":"show-3","name":"现在就出发 第三季"},
-            {"id":"show-4","name":"现在就出发 第四季"},
-            {"id":"show-4","name":"重复结果"},
-            {"id":"","name":"无 ID 结果"}
+            {"id":"show-1","name":"\u73b0\u5728\u5c31\u51fa\u53d1 \u7b2c\u4e00\u5b63","pic":"//img.example/1.jpg"},
+            {"id":"show-2","name":"\u73b0\u5728\u5c31\u51fa\u53d1 \u7b2c\u4e8c\u5b63"},
+            {"id":"show-3","name":"\u73b0\u5728\u5c31\u51fa\u53d1 \u7b2c\u4e09\u5b63"},
+            {"id":"show-4","name":"\u73b0\u5728\u5c31\u51fa\u53d1 \u7b2c\u56db\u5b63"},
+            {"id":"show-4","name":"duplicate"},
+            {"id":"","name":"missing id"}
         ]}"""
         var requestedUrl = ""
 
@@ -29,19 +29,37 @@ class NetworkCloudSearchTest {
             body
         }
 
-        assertTrue(requestedUrl.contains("wd=%E7%8E%B0%E5%9C%A8%E5%B0%B1%E5%87%BA%E5%8F%91"))
-        assertTrue(requestedUrl.contains("ac=list&"))
+        assertTrue(requestedUrl.contains("/index.php/ajax/suggest?mid=1&wd=%E7%8E%B0%E5%9C%A8%E5%B0%B1%E5%87%BA%E5%8F%91"))
+        assertFalse(requestedUrl.contains("ac=list"))
         assertEquals(4, results.size)
-        assertEquals("现在就出发 第四季", results.last().title)
+        assertEquals("show-4", results.last().id)
         assertEquals("wsyzy", results.last().siteId)
         assertTrue(results.last().url.endsWith("vodId=show-4"))
         assertTrue(results.first().poster.startsWith("https://"))
     }
 
     @Test
-    fun freshSearchCacheSkipsSlowApiRequest() {
+    fun journeyToTheWestUsesTheSameWorkingSuggestionRoute() {
+        val query = "\u897f\u6e38\u8bb0"
+        var requestedUrl = ""
+
+        val results = NetworkCloudLibrary.searchVideos(query) { url ->
+            requestedUrl = url
+            """{"list":[{"id":"journey-1","name":"\u897f\u6e38\u8bb0"}]}"""
+        }
+
+        assertEquals(
+            "https://wsyzy.cc/index.php/ajax/suggest?mid=1&wd=%E8%A5%BF%E6%B8%B8%E8%AE%B0",
+            requestedUrl
+        )
+        assertEquals("journey-1", results.single().id)
+        assertEquals("\u897f\u6e38\u8bb0", results.single().title)
+    }
+
+    @Test
+    fun freshSearchCacheSkipsSlowRequest() {
         val query = "fixture-timeout-query"
-        val body = """{"list":[{"id":"cached-1","name":"缓存剧集 第1季"}]}"""
+        val body = """{"list":[{"id":"cached-1","name":"Cached title"}]}"""
         val cached = NetworkCloudLibrary.searchVideos(query) { body }
 
         val returned = NetworkCloudLibrary.searchVideos(query) { throw SocketTimeoutException("fixture timeout") }
@@ -51,13 +69,13 @@ class NetworkCloudSearchTest {
     }
 
     @Test
-    fun expiredSearchCacheStillProvidesResultsWhenApiTimesOut() {
+    fun expiredCacheStillProvidesResultsWhenRequestTimesOut() {
         val query = "fixture-stale-timeout-query"
-        val body = """{"list":[{"id":"stale-1","name":"缓存剧集 第1季"}]}"""
+        val body = """{"list":[{"id":"stale-1","name":"Cached title"}]}"""
         var now = 1_000L
         val cached = NetworkCloudLibrary.searchVideos(query, 1, { body }, { now })
 
-        now += 16 * 60_000L
+        now += 13 * 60 * 60_000L
         val returned = NetworkCloudLibrary.searchVideos(query, 1, { throw SocketTimeoutException("fixture timeout") }, { now })
 
         assertEquals(cached, returned)
@@ -65,49 +83,31 @@ class NetworkCloudSearchTest {
     }
 
     @Test
-    fun searchPagesHaveIndependentCacheKeysAndRequests() {
-        val requestedPages = mutableListOf<Int>()
-        val pageOne = NetworkCloudLibrary.searchVideos("paged-fixture", 1) { url ->
-            requestedPages += Regex("[?&]pg=(\\d+)").find(url)!!.groupValues[1].toInt()
-            """{"list":[{"id":"page-1","name":"第一页结果"}]}"""
-        }
-        val pageTwo = NetworkCloudLibrary.searchVideos("paged-fixture", 2) { url ->
-            requestedPages += Regex("[?&]pg=(\\d+)").find(url)!!.groupValues[1].toInt()
-            """{"list":[{"id":"page-2","name":"第二页结果"}]}"""
-        }
+    fun paginationSlicesOneCachedSuggestionResultSet() {
+        var requestCount = 0
+        val body = """{"list":[${(1..10).joinToString(",") { "{\"id\":\"item-$it\",\"name\":\"Title $it\"}" }}]}"""
+        val pageOne = NetworkCloudLibrary.searchVideos("paged-fixture", 1) { requestCount++; body }
+        val pageTwo = NetworkCloudLibrary.searchVideos("paged-fixture", 2) { requestCount++; body }
 
-        assertEquals(listOf(1, 2), requestedPages)
-        assertEquals("page-1", pageOne.single().id)
-        assertEquals("page-2", pageTwo.single().id)
+        assertEquals(1, requestCount)
+        assertEquals((1..8).map { "item-$it" }, pageOne.map { it.id })
+        assertEquals(listOf("item-9", "item-10"), pageTwo.map { it.id })
     }
 
     @Test
-    fun allNetworkSearchPaginationUsesApiMetadataInsteadOfNonEmptyResults() {
-        val first = NetworkCloudLibrary.searchPage("metadata-page-fixture", 1, { url ->
-            assertTrue(url.endsWith("&pg=1"))
-            """{"page":1,"pagecount":2,"limit":2,"total":3,"list":[
-                {"id":"first-a","name":"第一条"},{"id":"first-b","name":"第二条"}]}"""
-        }, { 1_000L })
-        val last = NetworkCloudLibrary.searchPage("metadata-page-fixture", 2, { url ->
-            assertTrue(url.endsWith("&pg=2"))
-            """{"page":2,"pagecount":2,"limit":2,"total":3,"list":[{"id":"last","name":"末页结果"}]}"""
-        }, { 1_000L })
+    fun paginationReportsNextPageFromCachedResultCount() {
+        val body = """{"list":[${(1..10).joinToString(",") { "{\"id\":\"page-$it\",\"name\":\"Title $it\"}" }}]}"""
+        val first = NetworkCloudLibrary.searchPage("metadata-page-fixture", 1, { body }, { 1_000L })
+        val last = NetworkCloudLibrary.searchPage("metadata-page-fixture", 2, { body }, { 1_000L })
 
         assertTrue(first.hasNext)
         assertFalse(last.hasNext)
         assertEquals(1, first.page)
+        assertEquals(2, last.page)
     }
 
     @Test
-    fun emptySearchPageDoesNotClaimAnotherPage() {
-        val result = NetworkCloudLibrary.parseSearchPageResponse(
-            """{"page":4,"pagecount":8,"list":[]}""", requestedPage = 4
-        )
-        assertFalse(result.hasNext)
-    }
-
-    @Test
-    fun blankSearchDoesNotCallApi() {
+    fun blankSearchDoesNotCallEndpoint() {
         val results = NetworkCloudLibrary.searchVideos("  ") {
             throw AssertionError("blank search must not request API")
         }
