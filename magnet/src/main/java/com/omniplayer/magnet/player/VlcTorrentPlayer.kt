@@ -48,6 +48,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var rendered = false
     private var output: Any? = null
     private var pendingSeek: Long? = null
+    @Volatile private var durationHintMs = MediaFacts.read(libraryContext, StoredVideos.fileSource(task, file)).first
     private var playingEventAt = 0L
     private var bufferingTransitions = 0
     private var audioPreferenceApplied = false
@@ -218,7 +219,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
     override fun getState(): State {
         if (released) return State.Builder().build()
-        val duration = decoder.length
+        val duration = decoder.length.takeIf { it > 0L } ?: durationHintMs
         val canPlay = ready && MediaFormats.hasRenderableTracks(file.path, videoSize.height, decoder.audioTracksCount)
         val data = MediaItemData.Builder(item.mediaId.ifEmpty { mediaUri.toString() }).setMediaItem(item)
             .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).setIsSeekable(true).build()
@@ -248,7 +249,25 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         speed = playbackParameters.speed; decoder.setRate(speed); return Futures.immediateVoidFuture()
     }
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-        if (decoder.length <= 0) pendingSeek = positionMs.coerceAtLeast(0) else decoder.setTime(positionMs.coerceAtLeast(0)); ended = false; return Futures.immediateVoidFuture()
+        val target = positionMs.coerceAtLeast(0)
+        val duration = decoder.length.takeIf { it > 0L } ?: durationHintMs
+        pendingSeek = target.takeIf { decoder.length <= 0L }
+        if (duration > 0L) decoder.setTime(target.coerceAtMost(duration))
+        ended = false
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    fun updateDurationHint(durationMs: Long) {
+        if (durationMs <= durationHintMs) return
+        durationHintMs = durationMs
+        pendingSeek?.let { target ->
+            if (decoder.length > 0L) {
+                decoder.setTime(target.coerceAtMost(decoder.length))
+                pendingSeek = null
+            }
+        }
+        invalidateState()
     }
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {
         if (output === videoOutput) return Futures.immediateVoidFuture()

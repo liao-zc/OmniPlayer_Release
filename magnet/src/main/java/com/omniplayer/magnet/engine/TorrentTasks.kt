@@ -747,14 +747,13 @@ object TorrentTasks {
             val wantedPiece = (bytePosition / info.pieceLength()).toInt().coerceIn(first, last)
             task.lastSeekPositionMs = positionMs
             task.lastSeekPiece = wantedPiece
-            task.streamRangeStart = wantedPiece
-            task.streamRangeEnd = last
             task.sequentialStartupActive = false
-            task.tailRefillPending = true
+            task.tailRefillPending = false
             handle.clearPieceDeadlines()
-            handle.setSequentialRange(wantedPiece, last)
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             if (!handle.havePiece(wantedPiece)) {
+                // This ratio is only an early hint. Container seek maps and
+                // variable bitrates make time-to-byte estimates inaccurate.
                 handle.piecePriority(wantedPiece, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(wantedPiece, 0)
             }
@@ -762,6 +761,31 @@ object TorrentTasks {
         task.status = "正在优先下载当前播放位置至片尾"
         persist()
         return true
+    }
+
+    /** Apply seek scheduling from the exact byte offset requested by the demuxer. */
+    fun prioritizeReadPosition(task: TorrentTask, fileOffset: Long): Boolean = synchronized(task.nativeLock) {
+        val handle = task.handle?.takeIf { it.isValid } ?: return@synchronized false
+        val info = handle.torrentFile() ?: return@synchronized false
+        val file = task.files.firstOrNull { it.index == task.playingIndex } ?: return@synchronized false
+        if (file.size <= 0L || fileOffset !in 0 until file.size) return@synchronized false
+        val pieceLength = info.pieceLength().toLong().takeIf { it > 0L } ?: return@synchronized false
+        val fileStart = info.files().fileOffset(file.index)
+        val firstPiece = (fileStart / pieceLength).toInt()
+        val lastPiece = ((fileStart + file.size - 1L) / pieceLength).toInt()
+        val requestedPiece = ((fileStart + fileOffset) / pieceLength).toInt().coerceIn(firstPiece, lastPiece)
+        task.lastSeekPiece = requestedPiece
+        task.streamRangeStart = requestedPiece
+        task.streamRangeEnd = lastPiece
+        task.sequentialStartupActive = false
+        task.tailRefillPending = requestedPiece > firstPiece
+        handle.setSequentialRange(requestedPiece, lastPiece)
+        handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        if (!handle.havePiece(requestedPiece)) {
+            handle.piecePriority(requestedPiece, Priority.TOP_PRIORITY)
+            handle.setPieceDeadline(requestedPiece, 0)
+        }
+        true
     }
     private fun allWantedFilesPresent(task: TorrentTask): Boolean = StoredDataPolicy.hasCompleteData(
         task.files.map { file ->

@@ -6,6 +6,7 @@ def read(path):
     return (ROOT / path).read_bytes().decode("utf-8", errors="strict")
 settings = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt"))
 adapter = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+search_strategy = read("network/src/main/java/com/omniplayer/network/NetworkBilibiliSearchStrategy.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
@@ -26,7 +27,7 @@ for label, source in (("settings",settings),("adapter",adapter),("player",player
         raise SystemExit("Unreadable replacement text in " + label)
 checks = {
     "magnet engine labels and actions are readable": all(s in settings for s in ("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce", "\u7f16\u8f91\u641c\u7d22\u5f15\u64ce", "\u7f51\u7ad9\u5730\u5740", "\u641c\u7d22\u5730\u5740\u6a21\u677f", "\u4fdd\u5b58", "\u53d6\u6d88")) and all(s in ui_test for s in ("\u540d\u79f0", "\u7f51\u7ad9\u5730\u5740", "\u4fdd\u5b58", "\u53d6\u6d88")),
-    "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in adapter and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
+    "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in search_strategy and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
     "Bilibili AV collection expands all page URLs": 'it.url.contains("/video/av", true)' in live and "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in tests,
     "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in adapter and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
     "Bilibili search never infers a complete episode list from a title claim": "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in tests and "?: previewEpisodes.size" in adapter,

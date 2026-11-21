@@ -1,6 +1,7 @@
 ﻿package com.omniplayer.network
 
 import com.omniplayer.network.model.*
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,16 +9,74 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun newerSearchRequestInvalidatesOlderPageResponse() {
+        val tracker = NetworkSearchRequestTracker()
+        val firstPageRequest = tracker.begin()
+        val nextPageRequest = tracker.begin()
+
+        assertFalse(tracker.isCurrent(firstPageRequest))
+        assertTrue(tracker.isCurrent(nextPageRequest))
+    }
+
     @Test fun allNetworkVideoSiteIsTheFirstDefaultEntry() {
         assertEquals("wsyzy", NetworkSites.defaults.first().id)
         assertEquals("全网视频", NetworkSites.defaults.first().name)
     }
 
-    @Test fun youkuSearchUsesTheV0521PublicApiRequestShape() {
+    @Test fun youkuSearchRequestCarriesTheRequestedPage() {
         assertEquals(
-            "https://search.youku.com/api/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9",
+            "https://search.youku.com/api/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9&pg=1&pageNo=1",
             NetworkSiteSearchAdapters.youkuSearchApiUrl("少年包青天")
         )
+        assertTrue(NetworkSiteSearchAdapters.youkuSearchApiUrl("少年包青天", 2).endsWith("&pg=2&pageNo=2"))
+    }
+
+    @Test fun eachNativeSearchAdapterUsesRequestedProviderPageIndex() {
+        assertTrue(NetworkSiteSearchAdapters.iqiyiSearchApiUrl("我是歌手", 2).endsWith("page=2&pageNo=2"))
+        assertTrue(NetworkSiteSearchAdapters.bilibiliMediaSearchApiUrl("中国好声音", 2).contains("page=2&keyword="))
+        assertTrue(NetworkSiteSearchAdapters.bilibiliVideoSearchApiUrl("中国好声音", 2).endsWith("&page=2"))
+        assertEquals(1, NetworkSiteSearchAdapters.tencentSearchApiBody("我是歌手", 2).optInt("pagenum"))
+        assertTrue(NetworkSiteSearchAdapters.mangoSearchApiUrl("少年包青天", 2).contains("&pn=2&"))
+    }
+
+    @Test fun htmlSearchPaginationUsesTheProvidersActualNextLink() {
+        val document = Jsoup.parse(
+            "<a class='next' href='/search?q=fixture&page=2'>下一页</a>",
+            "https://provider.example/search?q=fixture&page=1"
+        )
+
+        assertEquals(
+            "https://provider.example/search?q=fixture&page=2",
+            NetworkCatalog.nextPageUrl(document)
+        )
+        assertEquals("", NetworkCatalog.nextPageUrl(Jsoup.parse("<span>最后一页</span>")))
+    }
+
+    @Test fun nativeSearchPaginationUsesProviderMetadataAndPageSize() {
+        val paged = JSONObject("""{"data":{"page":{"totalPage":"3"}}}""")
+        val final = JSONObject("""{"data":{"hasMore":false,"pageTotal":4}}""")
+        val explicitNext = JSONObject("""{"data":{"hasNextPage":true}}""")
+        val nestedCardFlag = JSONObject("""{"data":{"items":[{"hasMore":false}]}}""")
+
+        assertTrue(NetworkSiteSearchAdapters.hasNextSearchPage(paged, page = 2, resultCount = 2, pageSize = 20))
+        assertFalse(NetworkSiteSearchAdapters.hasNextSearchPage(paged, page = 3, resultCount = 20, pageSize = 20))
+        assertFalse(NetworkSiteSearchAdapters.hasNextSearchPage(final, page = 1, resultCount = 10, pageSize = 10))
+        assertTrue(NetworkSiteSearchAdapters.hasNextSearchPage(explicitNext, page = 1, resultCount = 1, pageSize = 20))
+        assertTrue(NetworkSiteSearchAdapters.hasNextSearchPage(nestedCardFlag, page = 1, resultCount = 20, pageSize = 20))
+        assertFalse(NetworkSiteSearchAdapters.hasNextSearchPage(JSONObject(), page = 1, resultCount = 9, pageSize = 10))
+        assertTrue(NetworkSiteSearchAdapters.hasNextSearchPage(JSONObject(), page = 1, resultCount = 10, pageSize = 10))
+    }
+
+    @Test fun htmlSearchTitleDropsStandaloneAccessBadgeText() {
+        val site = NetworkSite("fixture", "Fixture", "https://provider.example/", "https://provider.example/search?q={query}")
+        val page = Jsoup.parse(
+            "<article><a href='/watch/1'><h3>我的歌手</h3><span class='badge'>VIP</span></a></article>",
+            "https://provider.example/search?q=歌手"
+        )
+
+        val result = NetworkCatalog.parse(site, page.baseUri(), page).single()
+
+        assertEquals("我的歌手", result.title)
     }
 
     @Test fun searchQueryExtractionRemovesYoukuRoutePrefixBeforeDecoding() {
@@ -27,6 +86,21 @@ class NetworkCatalogTest {
 
     @Test fun queryParametersAreDecodedWithoutChangingTheirText() {
         assertEquals("少年包青天", NetworkCatalog.extractSearchQuery("https://example.test/search?keyword=%E5%B0%91%E5%B9%B4%E5%8C%85%E9%9D%92%E5%A4%A9"))
+    }
+
+    @Test fun searchUrlReplacesConfiguredPageInsteadOfAppendingAConflictingOne() {
+        val configured = NetworkSite("fixture", "Fixture", "https://example.test", "https://example.test/search?q={query}&page=1#results")
+        val pageToken = configured.copy(searchTemplate = "https://example.test/search?q={query}&page={page}")
+
+        assertEquals("https://example.test/search?q=test&page=1#results", configured.searchUrl("test", 1))
+        assertEquals("https://example.test/search?q=test&page=2#results", configured.searchUrl("test", 2))
+        assertEquals("https://example.test/search?q=test&page=2", pageToken.searchUrl("test", 2))
+    }
+
+    @Test fun searchPageNumberRecognizesProviderSpecificQueryNames() {
+        assertEquals(3, NetworkCatalog.extractSearchPage("https://example.test/search?q=x&p=3"))
+        assertEquals(4, NetworkCatalog.extractSearchPage("https://example.test/search?q=x&pageNo=4"))
+        assertEquals(5, NetworkCatalog.extractSearchPage("https://example.test/search?q=x&currentPage=5"))
     }
 
     @Test fun officialSearchFallbackAcceptsOnlyProviderVideoRoutes() {
@@ -51,6 +125,57 @@ class NetworkCatalogTest {
         val promotional = Jsoup.parse("<footer>开通VIP享受更多服务</footer>")
         assertTrue(NetworkAccessMetadata.restriction(membership).contains("会员权限"))
         assertEquals("", NetworkAccessMetadata.restriction(promotional))
+    }
+
+    @Test fun explicitFreeAccessFlagsDoNotBecomeVipAndRemainClassified() {
+        val free = JSONObject().put("isVip", false).put("payMark", 0).put("accessLabel", "免费")
+        val gated = JSONObject().put("isVip", true)
+
+        assertFalse(NetworkAccessMetadata.hasExplicitVipFlag(free))
+        assertTrue(NetworkAccessMetadata.hasAccessClassification(free))
+        assertTrue(NetworkAccessMetadata.hasExplicitVipFlag(gated))
+    }
+
+    @Test fun nestedRecommendationVipFlagDoesNotMarkCurrentResultButExplicitAccessObjectDoes() {
+        val mixedCard = JSONObject().put("title", "我是歌手")
+            .put("recommendations", org.json.JSONArray().put(JSONObject().put("isVip", true)))
+        val explicitAccess = JSONObject().put("accessInfo", JSONObject().put("is_vip", 1))
+
+        assertFalse(NetworkAccessMetadata.hasExplicitVipFlag(mixedCard))
+        assertTrue(NetworkAccessMetadata.hasExplicitVipFlag(explicitAccess))
+    }
+
+    @Test fun tencentRecommendationVipMetadataDoesNotMarkItsPublicEpisode() {
+        val episode = JSONObject().put("id", "ep-1").put("title", "第1期")
+            .put("url", "https://v.qq.com/x/cover/show/ep-1.html")
+        val info = JSONObject().put("id", "show-1").put("title", "我是歌手")
+            .put("subjectDoc", JSONObject().put("title", "我是歌手")
+                .put("recommendations", org.json.JSONArray().put(JSONObject().put("isVip", true))))
+            .put("episodeSites", org.json.JSONArray().put(JSONObject().put("episodeInfoList", org.json.JSONArray().put(episode))))
+        val payload = JSONObject().put("data", JSONObject().put("normalList", JSONObject()
+            .put("itemList", org.json.JSONArray().put(JSONObject().put("videoInfo", info)))))
+
+        val result = NetworkSiteSearchAdapters.parseTencent(payload).single()
+
+        assertFalse(result.episodes.single().vipRequired)
+        assertFalse(result.episodes.single().accessClassified)
+    }
+
+    @Test fun tencentEpisodeFreeFlagOverridesVipSeriesBadge() {
+        val episode = JSONObject().put("id", "ep-free").put("title", "第1期")
+            .put("url", "https://v.qq.com/x/cover/show/ep-free.html")
+            .put("isVip", false).put("payMark", 0)
+        val info = JSONObject().put("id", "show-1").put("title", "我是歌手")
+            .put("isVip", true)
+            .put("episodeSites", org.json.JSONArray().put(JSONObject().put("episodeInfoList", org.json.JSONArray().put(episode))))
+        val payload = JSONObject().put("data", JSONObject().put("normalList", JSONObject()
+            .put("itemList", org.json.JSONArray().put(JSONObject().put("videoInfo", info)))))
+
+        val result = NetworkSiteSearchAdapters.parseTencent(payload).single()
+
+        assertTrue(result.vipRequired)
+        assertFalse(result.episodes.single().vipRequired)
+        assertTrue(result.episodes.single().accessClassified)
     }
 
     @Test fun expiredYoukuCopyrightMetadataIsReportedAsAnAccessRestriction() {
@@ -384,6 +509,36 @@ class NetworkCatalogTest {
         assertEquals("", NetworkSiteSearchAdapters.parseBilibiliPublicMedia(preview))
     }
 
+    @Test fun bilibiliDashVideoAndAudioTracksAreKeptAsOnePlayablePair() {
+        val video = "https://upos-sz-mirrorbilivideo.bilivideo.com/video.m4s?token=v"
+        val audio = "https://upos-sz-mirrorbilivideo.bilivideo.com/audio.m4s?token=a"
+        val response = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("dash", org.json.JSONObject()
+                .put("video", org.json.JSONArray().put(org.json.JSONObject().put("baseUrl", video)))
+                .put("audio", org.json.JSONArray().put(org.json.JSONObject().put("baseUrl", audio)))))
+
+        val tracks = NetworkSiteSearchAdapters.parseBilibiliPublicTracks(response)
+
+        assertEquals(video, tracks.videoUrl)
+        assertEquals(audio, tracks.audioUrl)
+        assertTrue(NetworkSiteSearchAdapters.isBilibiliDashTrack(tracks.videoUrl))
+        assertTrue(NetworkSiteSearchAdapters.isBilibiliDashTrack(tracks.audioUrl))
+    }
+
+    @Test fun bilibiliPrefersCompleteSingleDurlOverRawDashRepresentations() {
+        val direct = "https://upos-sz-mirrorbilivideo.bilivideo.com/video.mp4?token=direct"
+        val response = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("durl", org.json.JSONArray().put(org.json.JSONObject().put("url", direct)))
+            .put("dash", org.json.JSONObject()
+                .put("video", org.json.JSONArray().put(org.json.JSONObject().put("baseUrl", "https://upos-sz-mirrorbilivideo.bilivideo.com/video.m4s?token=v")))
+                .put("audio", org.json.JSONArray().put(org.json.JSONObject().put("baseUrl", "https://upos-sz-mirrorbilivideo.bilivideo.com/audio.m4s?token=a")))))
+
+        val tracks = NetworkSiteSearchAdapters.parseBilibiliPublicTracks(response)
+
+        assertEquals(direct, tracks.videoUrl)
+        assertEquals("", tracks.audioUrl)
+    }
+
     @Test fun tencentDrmMetadataUsesTheSharedNativePlaybackRoute() {
         val payload = """{"code":0,"em":0,"vl":{"vi":[{"drm":1,"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"https://cdn.example/"}]}}]}}"""
 
@@ -404,6 +559,7 @@ class NetworkCatalogTest {
         assertTrue(url.contains("bvid=BV1abc"))
         assertTrue(url.contains("cid=123"))
         assertTrue(url.contains("platform=html5"))
+        assertTrue(url.contains("fnval=16"))
     }
 
     @Test fun bilibiliPgcEpisodeUsesThePublicEpisodePlayEndpoint() {
@@ -504,6 +660,38 @@ class NetworkCatalogTest {
         assertEquals("https://v.youku.com/v_show/id_Xvideo40.html", detail.episodes.last().pageUrl)
     }
 
+    @Test fun youkuArchiveHydrationReadsFullShowListAndRejectsOtherCollections() {
+        val showId = "aeda20ae9e4f46a7a785"
+        val rows = org.json.JSONArray()
+        repeat(50) { index ->
+            val number = index + 1
+            rows.put(org.json.JSONObject()
+                .put("action_type", "JUMP_TO_VIDEO")
+                .put("action_value", "Xepisode$number")
+                .put("stage", number)
+                .put("title", "第${number}集"))
+        }
+        rows.put(org.json.JSONObject()
+            .put("action_type", "JUMP_TO_VIDEO")
+            .put("action_value", "Xother")
+            .put("stage", 1)
+            .put("showId", "different-show")
+            .put("title", "第1集"))
+        rows.put(org.json.JSONObject().put("title", "更多"))
+        val root = org.json.JSONObject()
+            .put("pageMap", org.json.JSONObject().put("extra", org.json.JSONObject().put("showId", showId)))
+            .put("moduleList", org.json.JSONArray().put(org.json.JSONObject().put("components", org.json.JSONArray().put(
+                org.json.JSONObject().put("itemList", rows)
+            ))))
+
+        val episodes = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "少年包青天", showId, expectedCount = 50)
+
+        assertEquals(50, episodes.size)
+        assertEquals("https://v.youku.com/v_show/id_Xepisode50.html", episodes.last().pageUrl)
+        assertEquals("https://list.youku.com/show/id_$showId.html", NetworkSiteSearchAdapters.youkuArchiveUrl(showId))
+        assertEquals("", NetworkSiteSearchAdapters.youkuArchiveUrl("../other"))
+    }
+
     @Test fun youkuExpandedSeriesHydrationFiltersNavigationAndOtherShows() {
         val episodes = org.json.JSONArray()
         repeat(45) { index ->
@@ -530,6 +718,27 @@ class NetworkCatalogTest {
         assertEquals("少年包青天 第三部 45", result.last().title)
         assertEquals("https://v.youku.com/v_show/id_Xepisode45.html", result.last().pageUrl)
         assertTrue(result.none { it.title == "更多" || it.title.endsWith("99") })
+    }
+
+    @Test fun youkuArchiveRowsUseNestedActionShowIdentityWhenPageMetadataOmitsIt() {
+        val rows = org.json.JSONArray()
+            .put(org.json.JSONObject().put("action_type", "JUMP_TO_VIDEO").put("action_value", "Xtarget")
+                .put("title", "演唱会精彩现场").put("stage", 1)
+                .put("action", org.json.JSONObject().put("extra", org.json.JSONObject().put("showId", "target-show"))))
+            .put(org.json.JSONObject().put("action_type", "JUMP_TO_VIDEO").put("action_value", "Xother")
+                .put("title", "相邻节目推荐").put("stage", 1)
+                .put("action", org.json.JSONObject().put("extra", org.json.JSONObject().put("showId", "other-show"))))
+        val root = org.json.JSONObject().put("moduleList", org.json.JSONArray().put(
+            org.json.JSONObject().put("components", org.json.JSONArray().put(
+                org.json.JSONObject().put("itemList", rows)
+            ))
+        ))
+
+        val episodes = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "目标综艺", "target-show")
+
+        assertEquals(1, episodes.size)
+        assertEquals("https://v.youku.com/v_show/id_Xtarget.html", episodes.single().pageUrl)
+        assertEquals("演唱会精彩现场", episodes.single().title)
     }
 
     @Test fun youkuEpisodeTitlesWithChineseEpisodeSuffixesAreKept() {
@@ -699,10 +908,16 @@ class NetworkCatalogTest {
         val video = NetworkSiteSearchAdapters.parseMango(search).single()
         assertEquals("104622", video.episodeCollectionId)
 
-        val response = org.json.JSONObject("""{"code":0,"data":{"page":{"total":2,"pageTotal":1},"list":[{"clipId":"104622","videoId":"1077473","serialno":"2","title":"Episode 2","vipMark":0},{"clipId":"104622","videoId":"1089952","serialno":"4","detailTitle":{"title":"Episode 4"},"vipMark":0},{"clipId":"other-season","videoId":"other-1","title":"Other Season"}]}}""")
+        val response = org.json.JSONObject("""{"code":0,"data":{"tabs":[{"tabId":"104622","name":"Season 3","current":1}],"page":{"total":2,"pageTotal":1},"list":[{"clipId":"104622","videoId":"1077473","serialno":"2","title":"Episode 2","vipMark":0},{"clipId":"104622","videoId":"1089952","serialno":"4","detailTitle":{"title":"Episode 4"},"vipMark":0},{"clipId":"other-season","videoId":"other-1","title":"Other Season"}]}}""")
         val episodes = NetworkSiteSearchAdapters.parseMangoEpisodeList(response, "104622")
         assertEquals(2, episodes.size)
         assertEquals("https://www.mgtv.com/b/104622/1077473.html", episodes[0].pageUrl)
+    }
+
+    @Test fun mangoRelatedClipFeedWithoutMatchingSeasonTabsIsNotEpisodeList() {
+        val feed = JSONObject("""{"data":{"page":{"total":321,"pageTotal":6},"list":[{"clipId":"329630","videoId":"5658381","serialno":"24","title":"容乐吃下销魂散瞬间白头","type":4}]}}""")
+
+        assertTrue(NetworkSiteSearchAdapters.parseMangoEpisodeList(feed, "329630").isEmpty())
     }
 
     @Test fun bilibiliMultipartViewMetadataReturnsEveryPartLink() {
@@ -710,6 +925,39 @@ class NetworkCatalogTest {
         val episodes = NetworkSiteSearchAdapters.parseBilibiliEpisodes(response)
         assertEquals(2, episodes.size)
         assertEquals("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", episodes.last().pageUrl)
+    }
+
+    @Test fun bilibiliDetailMergeDropsLiveRecordingChunksButKeepsRealEpisodes() {
+        val episodes = listOf(
+            NetworkEpisode("chunk", "20261031-201334-少年包青天！！-002-00.04.00.000-00.06.00.000", "https://www.bilibili.com/video/BVchunk"),
+            NetworkEpisode("episode", "少年包青天 第1集", "https://www.bilibili.com/video/BVepisode")
+        )
+
+        assertEquals(listOf("episode"), NetworkCatalog.filterBilibiliTransportEpisodes(episodes).map { it.id })
+    }
+
+    @Test fun bilibiliRecordingChunksAreNotExposedAsSeriesEpisodes() {
+        val chunks = org.json.JSONArray()
+            .put(org.json.JSONObject().put("cid", 101).put("page", 1)
+                .put("part", "20261031-201334-少年包青天！！-002-00.04.00.000-00.06.00.000"))
+            .put(org.json.JSONObject().put("cid", 102).put("page", 2)
+                .put("part", "20261031-201334-少年包青天！！-002-00.06.00.000-00.08.00.000"))
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1xx411c7mD").put("pages", chunks))
+
+        assertTrue(NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload).isEmpty())
+        assertTrue(NetworkSiteSearchAdapters.isBilibiliTransportChunkTitle(chunks.optJSONObject(0)!!.optString("part")))
+        assertFalse(NetworkSiteSearchAdapters.isBilibiliTransportChunkTitle("少年包青天 第1集"))
+
+        val search = org.json.JSONObject().put("data", org.json.JSONObject().put("result", org.json.JSONArray().put(
+            org.json.JSONObject().put("result_type", "video").put("data", org.json.JSONArray().put(
+                org.json.JSONObject().put("bvid", "BV1xx411c7mD").put("title", "少年包青天！！")
+                    .put("videos", 2).put("pages", chunks)
+            ))
+        )))
+        val video = NetworkSiteSearchAdapters.parseBilibili(search).single()
+        assertEquals(0, video.episodeCount)
+        assertTrue(video.episodes.isEmpty())
     }
 
     @Test fun bilibiliGroupedEpisodeRangesExpandIntoOneExactLinkPerEpisode() {
@@ -1030,6 +1278,30 @@ class NetworkCatalogTest {
 
         assertEquals(listOf("第1期", "Episode 2"), episodes.map { it.title })
         assertTrue(episodes.all { it.pageUrl.contains("Xshowa-") })
+    }
+
+    @Test fun youkuHydrationAcceptsUnnumberedVarietyEpisodesInsideMatchingShowNode() {
+        val episodes = org.json.JSONArray()
+            .put(org.json.JSONObject().put("videoId", "Xvariety-1").put("title", "张碧晨《她说》"))
+            .put(org.json.JSONObject().put("videoId", "Xvariety-2").put("title", "周深演唱《大鱼》"))
+            .put(org.json.JSONObject().put("videoId", "Xother-show").put("title", "无关节目"))
+        val matchingShow = org.json.JSONObject().put("data", org.json.JSONObject()
+            .put("showId", "variety-show")
+            .put("videoList", episodes))
+        val otherShow = org.json.JSONObject().put("data", org.json.JSONObject()
+            .put("showId", "another-show")
+            .put("videoList", org.json.JSONArray().put(
+                org.json.JSONObject().put("videoId", "Xunrelated").put("title", "我是歌手特别推荐")
+            )))
+        val root = org.json.JSONObject().put("data", org.json.JSONObject()
+            .put("nodes", org.json.JSONArray().put(matchingShow).put(otherShow)))
+
+        val result = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(
+            root, "中国好声音 2013", "variety-show", expectedCount = 2
+        )
+
+        assertEquals(listOf("Xvariety-1", "Xvariety-2"), result.map { it.pageUrl.substringAfter("id_").substringBefore(".") })
+        assertEquals(listOf("张碧晨《她说》", "周深演唱《大鱼》"), result.map { it.title })
     }
 
     @Test fun youkuPageFallbackCompletesTheDeclaredCollectionWithoutAppendingDuplicateRows() {

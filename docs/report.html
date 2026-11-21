@@ -1,13 +1,24 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.53 功能点检报告</title></head><body>
-<h1>OmniPlayer 0.5.53 功能点检报告</h1>
-<p>本次变更限定于磁力搜索，已针对站点分页、ciliduo 新入口跳转和搜索引擎迁移运行对应本地仪器测试；未运行网播验收或无关 CI。</p>
-<table border="1"><thead><tr><th>检查项</th><th>结果</th><th>验收记录</th></tr></thead><tbody>
-<tr><td>需求与 CI 映射</td><td>通过</td><td>CI 自动生成的工作簿包含 202 个需求标识、673 个原子测试点和 21 个模块表；工作簿与 CI 路由检查通过。</td></tr>
-<tr><td>代码可读性、架构与 UTF-8</td><td>通过</td><td>架构检查、文档链接、UTF-8 编码、发布流程契约和功能静态回归通过；播放器数据源改动经忽略行尾差异核对未产生额外逻辑差异。</td></tr>
-<tr><td>本地 Gradle 构建</td><td>通过</td><td>Gradle 8.13 的 assembleDebug、模块 AAR 和 JVM 单元测试通过；本地调试 APK 已完成 APK v2 签名验证并生成 SHA-256。Android 仪器测试等待远端 CI。</td></tr>
-<tr><td>Android 15 仪器与设备回归</td><td>待远端 CI</td><td>本机 API 37 AVD 因未安装 Android Emulator Hypervisor Driver 无法启动；没有把仪器测试记作通过。</td></tr>
-<tr><td>五站真实搜索与逐集播放</td><td>待远端验收</td><td>尚未通过远端 Android 15 验收；需核对站点、剧目与剧集身份，解析公开媒体地址，并在应用内播放器确认首帧及播放进度。</td></tr>
-<tr><td>GitHub 同步和双仓 Release</td><td>待远端验收</td><td>远端回归全部通过后再同步已验证源码，并发布签名、哈希及中文说明完全一致的双仓 Release。</td></tr>
-</tbody></table>
-<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">交付规则</a></p>
-</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OmniPlayer 0.5.55 网络视频优化记录</title>
+</head>
+<body>
+  <h1>OmniPlayer 0.5.55 网络视频优化记录</h1>
+  <p>本轮范围：视频网站搜索分页、5 站 × 3 关键词搜索与内置播放器验收。</p>
+
+  <table border="1">
+    <thead><tr><th>检查项</th><th>当前结果</th><th>记录</th></tr></thead>
+    <tbody>
+      <tr><td>网络模块 JVM 测试</td><td>通过</td><td>搜索、媒体解析和线路错误处理的定向测试通过；B 站录制切片过滤用例通过。</td></tr>
+      <tr><td>网络静态检查</td><td>通过</td><td>站点适配、搜索分页、用户脚本和公开媒体流程检查通过。</td></tr>
+      <tr><td>5 站 × 3 关键词实播</td><td>待复验</td><td>最近一次仪器回归为 9/15 通过；其余 6 组未取得有效播放。修复已进入代码，需完成下一轮内置播放器验收。</td></tr>
+      <tr><td>GitHub 同步与双仓 Release</td><td>未发布</td><td>须待实播验收和其余交付检查通过后再发布。</td></tr>
+    </tbody>
+  </table>
+
+  <p><a href="usage-zh.html">使用说明</a> | <a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="delivery-rules.html">交付规则</a></p>
+</body>
+</html>

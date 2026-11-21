@@ -52,6 +52,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.delay
@@ -94,11 +96,33 @@ private fun buildNetworkMediaItem(
         }
     }.build()
 
+private fun buildNetworkMediaSource(
+    factory: DefaultMediaSourceFactory,
+    uri: Uri,
+    sourceUrl: String,
+    requestHeaders: Map<String, String>,
+    mimeTypeOverride: String = "",
+    drmConfiguration: NetworkDrmConfiguration? = null,
+    secondaryAudioUrl: String = ""
+): androidx.media3.exoplayer.source.MediaSource {
+    val video = factory.createMediaSource(
+        buildNetworkMediaItem(uri, sourceUrl, requestHeaders, mimeTypeOverride, drmConfiguration)
+    )
+    if (!secondaryAudioUrl.startsWith("https://", true)) return video
+    val audioItem = MediaItem.Builder()
+        .setUri(Uri.parse(secondaryAudioUrl))
+        .setMimeType(androidx.media3.common.MimeTypes.AUDIO_MP4)
+        .build()
+    val audio = factory.createMediaSource(audioItem)
+    return MergingMediaSource(true, video, audio)
+}
+
 internal fun networkVideoFrameTimeoutMs(siteId: String): Long =
     if (siteId == "wsyzy") WSYZY_VIDEO_FRAME_TIMEOUT_MS else VIDEO_FRAME_TIMEOUT_MS
 
-private const val VIDEO_FRAME_TIMEOUT_MS = 12_000L
+private const val VIDEO_FRAME_TIMEOUT_MS = 8_000L
 private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 30_000L
+private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
@@ -106,6 +130,8 @@ class NetworkPlayerActivity : ComponentActivity() {
     private var trackedMediaUrl: String = ""
     private var parserRecoveryLaunched = false
     private var parserProviderRefererRetryAttempted = false
+    private val parserRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingParserRetry: Runnable? = null
     private var playbackGateMessage by mutableStateOf("")
     private var fullScreen = false
     private var floating by mutableStateOf(false)
@@ -162,9 +188,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         } else {
             DefaultDataSource.Factory(this, httpDataSourceFactory)
         }
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(
-            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
-        ).build()
+        val mediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory)
+        val player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory).build()
         exoPlayer = player
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -175,6 +200,23 @@ class NetworkPlayerActivity : ComponentActivity() {
 
             override fun onRenderedFirstFrame() {
                 renderedVideoFrame = true
+                if (!local) {
+                    val framedUrl = trackedMediaUrl
+                    val generation = mediaItemGeneration
+                    parserRetryHandler.postDelayed({
+                        if (!isFinishing && trackedMediaUrl == framedUrl && mediaItemGeneration == generation &&
+                            player.isPlaying && player.currentPosition >= 500L && player.playerError == null
+                        ) {
+                            NetworkParseSources.rememberSuccessfulSource(
+                                this@NetworkPlayerActivity,
+                                intent.getStringExtra(EXTRA_SITE_ID).orEmpty(),
+                                intent.getStringExtra(EXTRA_PARSE_SOURCE_ID).orEmpty()
+                            )
+                        }
+                    }, 1_500L)
+                }
+                pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
+                pendingParserRetry = null
                 if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)}")
             }
 
@@ -215,6 +257,16 @@ class NetworkPlayerActivity : ComponentActivity() {
                     player.stop()
                     player.prepare()
                     player.playWhenReady = true
+                    pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
+                    val retriedMediaUrl = trackedMediaUrl
+                    pendingParserRetry = Runnable {
+                        if (!isFinishing && trackedMediaUrl == retriedMediaUrl && !renderedVideoFrame &&
+                            !parserRecoveryLaunched && player.videoSize.width == 0
+                        ) {
+                            playbackGateMessage = "解析地址更换来源后仍未显示画面，正在尝试下一解析线路"
+                            launchNextParser()
+                        }
+                    }.also { parserRetryHandler.postDelayed(it, PARSER_REFERER_RETRY_GRACE_MS) }
                     return
                 }
                 if (!local && NetworkNormalVideoProcessor.shouldRetryParserAfterAccessFailure(
@@ -231,7 +283,15 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
         })
         if (!parserPending) {
-            player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))
+            val secondaryAudioUrl = intent.getStringExtra(EXTRA_SECONDARY_AUDIO_URL).orEmpty()
+            if (secondaryAudioUrl.isNotBlank()) {
+                player.setMediaSource(buildNetworkMediaSource(
+                    mediaSourceFactory, uri, rawUrl, requestHeaders,
+                    secondaryAudioUrl = secondaryAudioUrl
+                ))
+            } else {
+                player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))
+            }
             player.prepare()
             com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
             NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
@@ -295,8 +355,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                     httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
                     val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it, preferSelectedSeries = siteId == "wsyzy") } ?: currentTitle
                     val episodeId = episode?.id ?: currentEpisodeId
-                    player.setMediaItem(buildNetworkMediaItem(
-                        Uri.parse(media.url), media.url, requestHeaders, media.mimeType, media.drmConfiguration
+                    player.setMediaSource(buildNetworkMediaSource(
+                        mediaSourceFactory, Uri.parse(media.url), media.url, requestHeaders,
+                        media.mimeType, media.drmConfiguration, media.secondaryAudioUrl
                     ))
                     player.prepare()
                     player.playWhenReady = !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
@@ -324,6 +385,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         .putExtra(EXTRA_PARSE_SOURCE_ID, scriptResult?.sourceId ?: media.sourceId)
                         .putExtra(EXTRA_PARSE_SOURCE_NAME, scriptResult?.sourceName ?: media.sourceName)
                         .putExtra(EXTRA_PARSE_ATTEMPT, scriptResult?.attemptNumber ?: media.attemptNumber)
+                        .putExtra(EXTRA_SECONDARY_AUDIO_URL, media.secondaryAudioUrl)
                     playbackSourceLabel = scriptResult?.sourceName?.takeIf(String::isNotBlank)?.let {
                         NetworkParseSources.lineLabel((scriptResult.attemptNumber - 1).coerceAtLeast(0), it)
                     } ?: media.sourceName.takeIf(String::isNotBlank)?.let {
@@ -331,7 +393,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     } ?: intent.getStringExtra(EXTRA_PARSE_SOURCE_LABEL).orEmpty()
                     episode?.let { intent.putExtra(EXTRA_PROVIDER_EPISODE_URL, it.pageUrl) }
                     val remainingPages = scriptResult?.remainingPages
-                        ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl) }
+                        ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl, siteId) }
                     remainingPages?.let { intent.putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(it)) }
                     val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
                         siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
@@ -444,7 +506,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                                         .putStringArrayListExtra(
                                             NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
-                                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))
+                                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl, siteId))
                                         )
                                         .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, intent.getBooleanExtra(EXTRA_TEST_HOLD, false))
                                 )
@@ -729,7 +791,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                                                 .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkPlayerActivity).orEmpty())
-                                                .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl))))
+                                                .putStringArrayListExtra(NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS, ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, episode.pageUrl, siteId))))
                                             finish()
                                         }
                                     }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -771,7 +833,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         if (!episodeUrl.startsWith("https://", true)) return
         val remainingPages = if (intent.hasExtra(EXTRA_FALLBACK_URLS)) {
             intent.getStringArrayListExtra(EXTRA_FALLBACK_URLS).orEmpty()
-        } else NetworkParseSources.fallbackWebPages(this, episodeUrl)
+        } else NetworkParseSources.fallbackWebPages(this, episodeUrl, intent.getStringExtra(EXTRA_SITE_ID).orEmpty())
         val nextPage = remainingPages.firstOrNull() ?: return
         parserRecoveryLaunched = true
         startActivity(Intent(this, NetworkWebPlayerActivity::class.java)
@@ -838,6 +900,8 @@ class NetworkPlayerActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
     override fun onPause() { if (!floating && !pipRequested) exoPlayer?.pause(); super.onPause() }
     override fun onDestroy() {
+        pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
+        pendingParserRetry = null
         exoPlayer?.let { player ->
             if (trackedMediaUrl.isNotBlank()) {
                 NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
@@ -869,6 +933,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_PARSE_SOURCE_NAME = "network-parse-source-name"
         const val EXTRA_PARSE_SOURCE_LABEL = "network-parse-source-label"
         const val EXTRA_PARSE_ATTEMPT = "network-parse-attempt"
+        const val EXTRA_SECONDARY_AUDIO_URL = "network-secondary-audio-url"
         const val EXTRA_USER_AGENT = "network-media-user-agent"
         const val EXTRA_REFERER = "network-media-referer"
         const val EXTRA_POSTER = "network-media-poster"

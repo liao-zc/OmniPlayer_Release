@@ -7,7 +7,10 @@ read = lambda path: (ROOT / path).read_text(encoding="utf-8-sig")
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
-search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
+    read(f"network/src/main/java/com/omniplayer/network/Network{name}SearchStrategy.kt")
+    for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
+)
 renderer = read("network/src/main/java/com/omniplayer/network/NetworkMangoSearchRenderer.kt")
 home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
 test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
@@ -30,8 +33,11 @@ for endpoint in (
 assert "titleDTO" in search and "displayName" in search and "episodeTotal" in search
 assert "videoinfos" in search and "episodeInfoList" in search and "componentMap" in search
 assert "fun fetch(site: NetworkSite, pageUrl: String)" in catalog
-assert "NetworkSiteSearchAdapters.fetch(site, query)" in catalog
-assert "NetworkSearchAcceptance.fetch(this@NetworkHomeActivity, target, url)" in home
+assert "NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)" in catalog
+assert "providerPage.hasNext" in catalog and "hasNextSearchPage" in search
+assert "NetworkSearchAcceptance.fetchPage(this@NetworkHomeActivity, target, url)" in home
+assert "nextSearchPageUrl.ifBlank { site.searchUrl(query, currentSearchPage + 1) }" in home
+assert "searchRequestTracker.isCurrent(request)" in home
 assert "class NetworkOfficialSearchRenderer" in renderer and "document.querySelectorAll('a[href]')" in renderer and "return {title:" in renderer
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
 assert "shouldOverrideUrlLoading" in renderer and "request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false" in renderer

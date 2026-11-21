@@ -78,25 +78,50 @@ object NetworkParseSources {
         enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
 
     /** Try a manually chosen web parser first, then continue through the enabled fallbacks. */
-    fun fallbackWebPages(context: Context, episodeUrl: String): List<String> = fallbackWebPages(
-        enabled(context), selected(context), hasExplicitSelection(context), episodeUrl
-    )
+    fun fallbackWebPages(context: Context, episodeUrl: String, siteId: String = ""): List<String> {
+        val preferredId = siteId.takeIf(String::isNotBlank)?.let { id ->
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(preferredKey(id), "")
+                ?.takeIf(String::isNotBlank)
+                ?: defaultPreferredSourceId(id)
+        }.orEmpty()
+        return fallbackWebPages(enabled(context), selected(context), hasExplicitSelection(context), episodeUrl, preferredId)
+    }
+
+    internal fun defaultPreferredSourceId(siteId: String): String? = when (siteId) {
+        // Recent in-app acceptance found this route first playable for both sites.
+        // Keep every other enabled route behind it as automatic fallback.
+        "tencent", "mango" -> "jx-789"
+        else -> null
+    }
 
     internal fun fallbackWebPages(
         sources: List<NetworkParseSource>,
         selectedId: String,
         explicitSelection: Boolean,
-        episodeUrl: String
+        episodeUrl: String,
+        preferredSourceId: String = ""
     ): List<String> {
         val available = sources.filter { it.enabled && it.kind == ParseKind.WEB_PAGE }
         val selected = available.firstOrNull { explicitSelection && it.id == selectedId }
-        val ordered = if (selected == null) available else listOf(selected) + available.filterNot { it.id == selected.id }
+        val preferred = available.firstOrNull { selected == null && it.id == preferredSourceId }
+        val first = selected ?: preferred
+        val ordered = if (first == null) available else listOf(first) + available.filterNot { it.id == first.id }
         return ordered.map { it.pageUrl(episodeUrl) }
             .filter { address -> runCatching {
                 URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
             }.getOrDefault(false) }
             .distinct()
     }
+
+    fun rememberSuccessfulSource(context: Context, siteId: String, sourceId: String) {
+        if (siteId.isBlank() || sourceId.isBlank()) return
+        val source = enabled(context).firstOrNull { it.id == sourceId && it.kind == ParseKind.WEB_PAGE } ?: return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(preferredKey(siteId), source.id)
+            .apply()
+    }
+
+    private fun preferredKey(siteId: String): String = "preferred-web-parser-v2:$siteId"
 
     internal fun lineLabel(index: Int, sourceName: String): String = "线路${index + 1} · $sourceName"
 

@@ -16,6 +16,18 @@ internal fun networkMediaMimeType(url: String): String? {
     }
 }
 
+internal fun networkResolutionDeadlineMs(
+    needsScriptFirst: Boolean,
+    fallbackStarted: Boolean,
+    fallbackRouteCount: Int
+): Long {
+    if (!needsScriptFirst && !fallbackStarted) return 150_000L
+    val routeCount = fallbackRouteCount.coerceAtLeast(1)
+    // Site script gets 4s plus 1s load grace; each parser gets 2.2s to load
+    // and 1.3s to expose media before the next enabled route starts.
+    return (5_000L + routeCount * 3_500L + 5_000L).coerceAtMost(150_000L)
+}
+
 sealed interface ResolvedMedia {
     /** Final extraction: exactly one playable video or an empty result with a reason. */
     sealed interface Extracted : ResolvedMedia
@@ -27,7 +39,8 @@ sealed interface ResolvedMedia {
         val sourceName: String = "",
         val attemptNumber: Int = 0,
         val mimeType: String = "",
-        val drmConfiguration: NetworkDrmConfiguration? = null
+        val drmConfiguration: NetworkDrmConfiguration? = null,
+        val secondaryAudioUrl: String = ""
     ) : Extracted
     /** No playable address yet. The selected episode still needs the shared script and page parser. */
     data class NeedsScript(val pageUrl: String, val reason: String) : ResolvedMedia

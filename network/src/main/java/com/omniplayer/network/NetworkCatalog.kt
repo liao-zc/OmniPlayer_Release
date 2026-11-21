@@ -8,7 +8,8 @@ import java.net.URI
 
 internal data class EpisodeMediaResolution(
     val mediaUrl: String = "",
-    val accessRestriction: String = ""
+    val accessRestriction: String = "",
+    val audioUrl: String = ""
 )
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
@@ -16,15 +17,42 @@ object NetworkCatalog {
     private val browserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
     fun fetch(site: NetworkSite, pageUrl: String): List<NetworkVideo> {
+        return fetchPage(site, pageUrl).videos
+    }
+
+    fun fetchPage(site: NetworkSite, pageUrl: String): NetworkSearchPage {
         val query = extractSearchQuery(pageUrl)
-        if (site.id == "wsyzy") return NetworkCloudLibrary.searchVideos(query)
+        val page = extractSearchPage(pageUrl)
+        if (site.id == "wsyzy") {
+            val cloudPage = NetworkCloudLibrary.searchPage(query, page)
+            val nextUrl = site.searchUrl(query, page + 1).takeIf { cloudPage.hasNext }.orEmpty()
+            return NetworkSearchPage(cloudPage.videos, cloudPage.page, cloudPage.page > 1, cloudPage.hasNext, nextUrl)
+        }
         if (site.id in NetworkSiteAdapters.builtInSiteIds() && query.isNotBlank()) {
-            val native = NetworkSiteSearchAdapters.fetch(site, query)
-            return native.map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
+            val providerPage = NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)
+            val native = providerPage.videos
+                .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
+            val nextUrl = site.searchUrl(query, page + 1).takeIf { providerPage.hasNext }.orEmpty()
+            return NetworkSearchPage(native, page, page > 1, providerPage.hasNext, nextUrl)
         }
         val document = fetchDocument(pageUrl)
-        return parse(site, pageUrl, document)
+        val videos = parse(site, pageUrl, document)
+        val nextUrl = nextPageUrl(document)
+        return NetworkSearchPage(videos, page, page > 1, nextUrl.isNotBlank(), nextUrl)
     }
+
+    internal fun nextPageUrl(document: org.jsoup.nodes.Document): String {
+        val nextLink = document.selectFirst("a[rel=next], link[rel=next], a.next, .pagination a.next")
+            ?: document.select("a[href]").firstOrNull { it.text().contains("下一页") }
+        return nextLink?.absUrl("href").orEmpty()
+    }
+
+    internal fun extractSearchPage(pageUrl: String): Int = runCatching {
+        val uri = URI(pageUrl)
+        uri.rawQuery.orEmpty().split('&')
+            .firstOrNull { it.substringBefore('=').lowercase() in setOf("page", "p", "pagenum", "pageno", "pg", "pn", "currentpage") }
+            ?.substringAfter('=', "")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    }.getOrDefault(1)
 
     internal fun extractSearchQuery(pageUrl: String): String = runCatching {
         val uri = URI(pageUrl)
@@ -92,7 +120,7 @@ object NetworkCatalog {
             anchor.attr("title"), anchor.attr("aria-label"), anchor.attr("data-title"), anchor.attr("data-name"),
             card.attr("data-title"), card.attr("data-name"), image?.attr("alt").orEmpty(),
             card.selectFirst(rules.titleSelectors)?.text().orEmpty(), card.selectFirst("h1,h2,h3,h4,[class*=title],[class*=name]")?.text().orEmpty(), anchor.text()
-        ).map(String::trim).firstOrNull { it.length >= 2 && !isNavigationText(it) && !isRestricted(it, href) } ?: return
+        ).map(::cleanSearchResultTitle).firstOrNull { it.length >= 2 && !isNavigationText(it) && !isRestricted(it, href) } ?: return
         val poster = sequenceOf(image?.absUrl("src").orEmpty(), image?.absUrl("data-src").orEmpty(), image?.absUrl("data-original").orEmpty(), image?.absUrl("data-lazy-src").orEmpty())
             .firstOrNull(String::isNotBlank).orEmpty()
         val description = card.selectFirst("p,[class*=desc],[class*=intro]")?.text()?.trim().orEmpty()
@@ -100,6 +128,14 @@ object NetworkCatalog {
         val key = href.substringBefore('?')
         if (found.size < 120) found.putIfAbsent(key, NetworkVideo(key, title.take(160), href, poster, description))
     }
+
+    internal fun cleanSearchResultTitle(value: String): String = value.lineSequence()
+        .map(String::trim)
+        .filterNot { it.matches(Regex("^(?:VIP|会员|独播|付费)$", RegexOption.IGNORE_CASE)) }
+        .joinToString(" ")
+        .replace(Regex("\\s+(?:VIP|会员|独播|付费)$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
     fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
         if (site.id == "wsyzy") return NetworkCloudLibrary.fetchDetail(video)
@@ -135,10 +171,11 @@ object NetworkCatalog {
             }
         } else allEpisodes
         val providerSafeEpisodes = if (provider.id == "bilibili") {
-            scopedEpisodes.filterNot { isGroupedEpisodeLabel(it.title) }
+            filterBilibiliTransportEpisodes(scopedEpisodes)
         } else scopedEpisodes
+        val inheritSeriesAccess = video.vipRequired && providerSafeEpisodes.none(NetworkEpisode::accessClassified)
         val episodes = mergeEpisodes(providerSafeEpisodes.map { episode ->
-            if (video.vipRequired) episode.copy(vipRequired = true) else episode
+            if (inheritSeriesAccess) episode.copy(vipRequired = true, accessClassified = true) else episode
         })
         val enrichedVideo = (pageDetail?.video ?: video).copy(
             episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0, episodes.size),
@@ -160,6 +197,12 @@ object NetworkCatalog {
     fun isGroupedEpisodeLabel(title: String): Boolean = Regex(
         "(?<!\\d)\\d{1,3}\\s*[-\\uFF0D\\u2013\\u2014~\\uFF5E\\u81F3\\u5230]\\s*\\d{1,3}\\s*(?:\\u96C6|\\u671F|\\u8BDD|\\u8A71)"
     ).containsMatchIn(title)
+
+    internal fun filterBilibiliTransportEpisodes(episodes: List<NetworkEpisode>): List<NetworkEpisode> =
+        episodes.filterNot { episode ->
+            isGroupedEpisodeLabel(episode.title) ||
+                NetworkSiteSearchAdapters.isBilibiliTransportChunkTitle(episode.title)
+        }
 
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
         if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
@@ -379,13 +422,15 @@ object NetworkCatalog {
     private fun resolvePublicEpisodeMedia(site: NetworkSite, episode: NetworkEpisode): EpisodeMediaResolution {
         if (isDirectMedia(episode.pageUrl)) return EpisodeMediaResolution(mediaUrl = episode.pageUrl)
         if (!episode.pageUrl.startsWith("https://", true)) return EpisodeMediaResolution()
-        if (site.id == "bilibili" &&
-            episode.pageUrl.matches(Regex("https://(?:www\\.)?bilibili\\.com/video/BV[0-9A-Za-z]+/?(?:\\?.*)?"))
-        ) {
-            // The public playurl endpoint identifies the selected BV/episode
-            // without depending on a separate HTML page fetch succeeding first.
-            val publicMedia = NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, null)
-            if (isPublicDirectMedia(publicMedia)) return EpisodeMediaResolution(mediaUrl = publicMedia)
+        if (site.id == "bilibili") {
+            val tracks = NetworkSiteSearchAdapters.resolveBilibiliPublicTracks(episode)
+            if (isPublicDirectMedia(tracks.videoUrl)) {
+                return EpisodeMediaResolution(mediaUrl = tracks.videoUrl, audioUrl = tracks.audioUrl)
+            }
+            if (NetworkSiteSearchAdapters.isBilibiliDashTrack(tracks.videoUrl) &&
+                NetworkSiteSearchAdapters.isBilibiliDashTrack(tracks.audioUrl)) {
+                return EpisodeMediaResolution(mediaUrl = tracks.videoUrl, audioUrl = tracks.audioUrl)
+            }
         }
         val document = if (site.id == "youku") {
             NetworkSiteSearchAdapters.fetchYoukuPublicEpisodeDocument(episode.pageUrl)
@@ -592,7 +637,7 @@ object NetworkCatalog {
         return NetworkAccessMetadata.requiresVip(value)
     }
     private fun isVipJson(value: JSONObject): Boolean {
-        return NetworkAccessMetadata.requiresVip(value)
+        return NetworkAccessMetadata.hasExplicitVipFlag(value)
     }
     private fun isNavigationText(value: String): Boolean {
         val text = value.trim().lowercase()

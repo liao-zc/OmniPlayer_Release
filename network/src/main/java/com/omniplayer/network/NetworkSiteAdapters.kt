@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** One episode entry from a site's public detail page. [pageUrl] can be an episode page or a public media URL. */
 internal object NetworkEpisodeJson {
     fun encode(episodes: List<NetworkEpisode>): String = JSONArray().apply {
-        episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl).put("vipRequired", it.vipRequired)) }
+        episodes.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.pageUrl).put("vipRequired", it.vipRequired).put("accessClassified", it.accessClassified)) }
     }.toString()
 
     fun decode(value: String?): List<NetworkEpisode> = runCatching {
@@ -18,7 +18,9 @@ internal object NetworkEpisodeJson {
             val id = item.optString("id")
             val title = item.optString("title")
             val url = item.optString("url")
-            if (id.isBlank() || title.isBlank() || !url.startsWith("https://")) null else NetworkEpisode(id, title, url, item.optBoolean("vipRequired", false))
+            if (id.isBlank() || title.isBlank() || !url.startsWith("https://")) null else NetworkEpisode(
+                id, title, url, item.optBoolean("vipRequired", false), item.optBoolean("accessClassified", false)
+            )
         }
     }.getOrDefault(emptyList())
 }
