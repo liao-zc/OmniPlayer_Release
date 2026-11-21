@@ -15,11 +15,30 @@ jobs:
   publish:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     steps:
-      - uses: actions/checkout@v4
+      - name: Verify configured local source matches this workflow commit
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sourceConfig = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner\omniplayer-local-source-path.txt'
+          $source = $env:OMNI_LOCAL_SOURCE_PATH
+          if ([string]::IsNullOrWhiteSpace($source) -and (Test-Path -LiteralPath $sourceConfig)) { $source = (Get-Content -LiteralPath $sourceConfig -Raw).Trim() }
+          if ([string]::IsNullOrWhiteSpace($source)) { throw 'Local release source path is not configured. Run scripts/ensure_local_release_runner.ps1 from the source checkout.' }
+          $source = (Resolve-Path -LiteralPath $source).Path
+          if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) { throw "Configured source is not a Git checkout: $source" }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the configured source tree.' }
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          if ($sourceTree -ne $expectedTree) { throw "Configured local source tree $sourceTree does not match dispatched commit tree $expectedTree." }
+          $dirty = git -C $source status --porcelain --untracked-files=no
+          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Configured source has uncommitted tracked changes; refusing to publish.' }
+          "OMNI_RELEASE_SOURCE=$source" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verify release tools
         shell: powershell
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           if (-not $env:ANDROID_HOME -or -not (Test-Path (Join-Path $env:ANDROID_HOME 'platforms\android-35'))) { throw 'Android SDK platform 35 is unavailable on this runner.' }
           if (-not (Test-Path '.\gradlew.bat')) { throw 'Gradle wrapper is missing.' }
           & py -3.12 --version
@@ -29,6 +48,7 @@ jobs:
       - name: Reject garbled source and documentation
         shell: powershell
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           py -3.12 scripts/check_repository.py
           if ($LASTEXITCODE -ne 0) { throw 'Source or documentation encoding check failed.' }
       - name: Load stable signing key
@@ -37,6 +57,7 @@ jobs:
           FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
           FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           if ([string]::IsNullOrWhiteSpace($env:FMP_KEYSTORE_B64) -or [string]::IsNullOrWhiteSpace($env:FMP_STORE_PASSWORD)) { throw 'Stable app signing secrets are not configured.' }
           $keyPath = Join-Path $env:RUNNER_TEMP 'fmp.p12'
           [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
@@ -46,6 +67,7 @@ jobs:
         env:
           LOCAL_OUTPUT_DIRECTORY: ${{ inputs.local_output_directory }}
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           $versionLine = Select-String -Path app/build.gradle.kts -Pattern 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"' | Select-Object -First 1
           if (-not $versionLine) { throw 'App version was not found.' }
           $version = [regex]::Match($versionLine.Line, 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
@@ -91,6 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           $version = [regex]::Match((Get-Content app/build.gradle.kts -Raw), 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
           $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
           $files += (Join-Path $PWD 'release-assets\SHA256SUMS')
@@ -104,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.OMNIPLAYER_RELEASE_TOKEN }}
         run: |
+          Set-Location -LiteralPath $env:OMNI_RELEASE_SOURCE
           if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { throw 'OMNIPLAYER_RELEASE_TOKEN is not configured.' }
           $version = [regex]::Match((Get-Content app/build.gradle.kts -Raw), 'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
           $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
