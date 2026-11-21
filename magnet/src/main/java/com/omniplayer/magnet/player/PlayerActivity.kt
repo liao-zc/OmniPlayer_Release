@@ -1049,16 +1049,13 @@ class PlayerActivity : ComponentActivity() {
                 (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setErrorMessageProvider(null)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     useController = false
                     this.player = active
-                    findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
-                    findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
                 }
             }, update = { view ->
                 if (view.player !== active) view.player = active
-                view.findViewById<View>(androidx.media3.ui.R.id.exo_error_message)?.visibility = View.GONE
-                view.findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility = View.GONE
                 view.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility =
                     if (active is VlcTorrentPlayer) View.GONE else View.VISIBLE
             }, onRelease = { view -> view.player = null },
