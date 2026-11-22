@@ -8,7 +8,7 @@ sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
 search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
-    read(f"network/src/main/java/com/omniplayer/network/Network{name}SearchStrategy.kt")
+    read(f"network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_{name}.kt")
     for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
 )
 renderer = read("network/src/main/java/com/omniplayer/network/NetworkMangoSearchRenderer.kt")

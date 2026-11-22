@@ -3,7 +3,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda path: (ROOT / path).read_text(encoding="utf-8")
-adapter = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+adapter = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + read(
+    "network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_Bilibili.kt"
+)
 network_tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 settings_tests = read("app/src/androidTest/java/com/omniplayer/MagnetSettingsEncodingTest.kt")
 workflow = read(".github/workflows/network-site-acceptance.yml")

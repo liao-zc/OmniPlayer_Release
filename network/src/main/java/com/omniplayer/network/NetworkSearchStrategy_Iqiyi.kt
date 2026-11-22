@@ -1,0 +1,150 @@
+package com.omniplayer.network
+
+import com.omniplayer.network.NetworkSiteSearchAdapters.clean
+import com.omniplayer.network.NetworkSiteSearchAdapters.enc
+import com.omniplayer.network.NetworkSiteSearchAdapters.https
+import com.omniplayer.network.NetworkSiteSearchAdapters.isVipEpisode
+import com.omniplayer.network.model.NetworkEpisode
+import com.omniplayer.network.model.NetworkSite
+import com.omniplayer.network.model.NetworkVideo
+import org.json.JSONObject
+
+/** Owns iQIYI search requests, page selection, pagination metadata, and episode parsing. */
+internal object NetworkSearchStrategy_Iqiyi {
+    /** Single source of truth for this site's public search and episode rules. */
+    internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
+        search = ::searchPage,
+        episodes = ::fetchEpisodes
+    )
+
+    /** This site's DOM rules; shared by HTML search and detail parsing. */
+    internal val siteRules = NetworkSiteRules(
+        searchCards = ".qy-mod-li, .qy-mod-cover, .qy-mod-list li, .result-item, article",
+        titleSelectors = ".qy-mod-cover-title, .qy-mod-link, [class*=title], h2, img[alt], a[title]",
+        posterSelectors = ".qy-mod-cover img, img[data-src], img[data-original], img[src]",
+        detailTitleSelectors = ".qy-anc-title, .album-title, h1, [class*=title]",
+        episodeSelectors = ".qy-episode a[href], .episode-item a[href], .qy-mod-episode a[href], $NETWORK_COMMON_EPISODE_SELECTORS",
+        mediaSelectors = "video[src], video source[src], .iqp-playbox video[src], $NETWORK_COMMON_MEDIA_SELECTORS"
+    )
+
+    /** The album API can return one navigation row while search supplies exact video pages. */
+    internal val detailPolicy = object : NetworkSiteDetailPolicy {
+        override fun assembleEpisodes(
+            site: NetworkSite,
+            video: NetworkVideo,
+            providerEpisodes: List<NetworkEpisode>,
+            pageEpisodes: List<NetworkEpisode>,
+            nativeProvider: Boolean
+        ): List<NetworkEpisode> = selectEpisodeCandidates(site, video, providerEpisodes)
+
+        override fun isSearchVideoPath(path: String): Boolean =
+            Regex("/(?:a|v|w)_[A-Za-z0-9]+\\.html$").containsMatchIn(path)
+    }
+
+    internal fun selectEpisodeCandidates(
+        site: NetworkSite,
+        video: NetworkVideo,
+        providerEpisodes: List<NetworkEpisode>
+    ): List<NetworkEpisode> {
+        val preview = video.episodes
+        val exactAlbumVideos = preview.isNotEmpty() && preview.all { episode ->
+            episode.id.startsWith("${video.id}:") &&
+                NetworkCatalog.isOfficialSitePage(site, episode.pageUrl) &&
+                episode.pageUrl.contains("/v_")
+        }
+        return if (exactAlbumVideos && preview.size > providerEpisodes.size) {
+            preview.sortedWith(compareBy { episode ->
+                Regex("第\\s*(\\d{1,3})\\s*[集期]").find(episode.title)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+            })
+        } else providerEpisodes
+    }
+
+    fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
+        NetworkSiteSearchAdapters.EpisodeLookup(fetchIqiyiEpisodes(video.episodeCollectionId))
+
+    internal fun searchApiUrl(query: String, page: Int = 1): String =
+        "https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${NetworkSiteSearchAdapters.encodeQuery(query)}&page=${page.coerceAtLeast(1)}&pageNo=${page.coerceAtLeast(1)}"
+
+    fun searchPage(query: String, page: Int): NetworkSiteSearchAdapters.SearchPage {
+        val payload = NetworkSiteSearchAdapters.getJson(searchApiUrl(query, page))
+        val rows = payload.optJSONObject("data")?.optJSONArray("docinfos")?.length() ?: 0
+        val results = parseIqiyi(payload)
+        return NetworkSiteSearchAdapters.SearchPage(
+            results,
+            NetworkSiteSearchAdapters.hasNextSearchPage(payload, page, rows, 20)
+        )
+    }
+
+    internal fun parseIqiyi(json: JSONObject): List<NetworkVideo> {
+        val docs = json.optJSONObject("data")?.optJSONArray("docinfos") ?: return emptyList()
+        return buildList {
+            for (index in 0 until docs.length()) {
+                val album = docs.optJSONObject(index)?.optJSONObject("albumDocInfo") ?: continue
+                val id = album.optString("albumId")
+                val title = album.optString("albumTitle")
+                val target = https(album.optString("albumLink"))
+                if (id.isBlank() || title.isBlank() || !target.startsWith("https://")) continue
+                val albumVip = NetworkAccessMetadata.hasExplicitVipFlag(album)
+                val episodeItems = album.optJSONArray("videoinfos")
+                val episodes = buildList {
+                    if (episodeItems != null) for (episodeIndex in 0 until episodeItems.length()) {
+                        val item = episodeItems.optJSONObject(episodeIndex) ?: continue
+                        val episodeUrl = https(item.optString("itemLink"))
+                        if (episodeUrl.startsWith("https://")) {
+                            val label = item.optString("itemTitle").ifBlank { item.optString("itemNumber") }
+                            add(NetworkEpisode(
+                                "iqiyi:$id:${item.optString("itemNumber").ifBlank { episodeIndex.toString() }}",
+                                label, episodeUrl, albumVip || isVipEpisode(item), NetworkAccessMetadata.hasAccessClassification(item)
+                            ))
+                        }
+                    }
+                }
+                add(NetworkVideo(
+                    "iqiyi:$id", clean(title), target, https(album.optString("albumImg")),
+                    album.optString("description"), episodeCount = album.optInt("itemTotalNumber"),
+                    siteId = "iqiyi", episodes = episodes,
+                    episodeCollectionId = album.optString("qipu_id").ifBlank { id },
+                    vipRequired = albumVip
+                ))
+            }
+        }.distinctBy { it.url }
+    }
+
+    internal fun fetchIqiyiEpisodes(collectionId: String): List<NetworkEpisode> {
+        if (collectionId.isBlank()) return emptyList()
+        val episodes = linkedMapOf<String, NetworkEpisode>()
+        var page = 1
+        var total = Int.MAX_VALUE
+        while (page <= 10 && episodes.size < total) {
+            val payload = NetworkSiteSearchAdapters.getJson(
+                "https://pcw-api.iqiyi.com/albums/album/avlistinfo?aid=${enc(collectionId)}&page=$page&size=100",
+                "https://www.iqiyi.com/"
+            )
+            if (payload.optString("code") != "A00000") break
+            val data = payload.optJSONObject("data") ?: break
+            total = data.optInt("total", data.optInt("videoCount", total))
+            val rows = data.optJSONArray("epsodelist") ?: data.optJSONArray("episodeList") ?: break
+            if (rows.length() == 0) break
+            parseIqiyiEpisodes(payload, collectionId).forEach { episodes.putIfAbsent(it.pageUrl, it) }
+            if (!data.optBoolean("hasMore", page * rows.length() < total) || rows.length() < 100) break
+            page++
+        }
+        return episodes.values.toList()
+    }
+
+    internal fun parseIqiyiEpisodes(payload: JSONObject, collectionId: String): List<NetworkEpisode> {
+        val data = payload.optJSONObject("data") ?: return emptyList()
+        val rows = data.optJSONArray("epsodelist") ?: data.optJSONArray("episodeList") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val title = clean(row.optString("name").ifBlank { row.optString("shortTitle") })
+                val url = https(row.optString("playUrl")).substringBefore('#')
+                if (title.isBlank() || title.contains("更多") || !url.startsWith("https://")) continue
+                val id = row.optString("tvId").ifBlank { url.substringBefore('?') }
+                add(NetworkEpisode("iqiyi:$collectionId:$id", title, url, isVipEpisode(row), NetworkAccessMetadata.hasAccessClassification(row)))
+            }
+        }.distinctBy { it.pageUrl }
+    }
+}

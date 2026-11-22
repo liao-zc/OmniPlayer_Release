@@ -13,10 +13,14 @@ tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt
 gradle = read("network/build.gradle.kts")
 
 site_ids = {"iqiyi", "tencent", "youku", "mango", "bilibili"}
-profiles = re.findall(r'^\s*"([a-z0-9]+)" to generic\.copy\(', adapters, re.M)
+strategy_sources = {
+    site_id: read(f"network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_{site_id.title()}.kt")
+    for site_id in site_ids
+}
+site_sources = adapters + "\n" + "\n".join(strategy_sources.values())
+profiles = re.findall(r'^\s*"([a-z0-9]+)" to NetworkSearchStrategy_[A-Za-z]+\.siteRules', adapters, re.M)
 assert set(profiles) == site_ids, f"Site adapter map mismatch: {profiles}"
-for profile in re.findall(r'"([a-z0-9]+)" to generic\.copy\((.*?\n        )\)', adapters, re.S):
-    site_id, body = profile
+for site_id, body in strategy_sources.items():
     for rule in ("searchCards", "titleSelectors", "posterSelectors", "detailTitleSelectors", "episodeSelectors", "mediaSelectors"):
         assert rule in body, f"{site_id} is missing its {rule} rule"
 assert "fun fetchDetail" in catalog and "internal fun parseDetail" in catalog
@@ -24,8 +28,8 @@ assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
 assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail
 assert "fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode)" in catalog
-assert "filterBilibiliTransportEpisodes(scopedEpisodes)" in catalog
-assert "isBilibiliTransportChunkTitle(episode.title)" in catalog
+assert "policy.filterEpisodes(video, allEpisodes)" in catalog
+assert "isBilibiliTransportChunkTitle(episode.title)" in site_sources
 assert "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
 assert "NetworkDetailActivity" in manifest
@@ -38,7 +42,7 @@ assert "extractPublicMedia(site, fixture)" in tests
 assert "customSiteUsesGenericEpisodeRules" in tests
 assert "WebView" not in home and "fun isLoginOrDownload" in catalog and "setDrmConfiguration(drm)" in player
 search_adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
-    read(f"network/src/main/java/com/omniplayer/network/Network{name}SearchStrategy.kt")
+    read(f"network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_{name}.kt")
     for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
 )
 assert all(token in search_adapters for token in ("search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage", "pbaccess.video.qq.com/trpc.videosearch", "mobileso.bz.mgtv.com/pc/search/v1", "api.bilibili.com/x/web-interface/search/all/v2", "search_type=media_bangumi", "parseBilibiliMediaSearch"))
@@ -49,10 +53,10 @@ assert "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in read(
 assert "fetchIqiyiEpisodes" in search_adapters and "episodeCollectionId" in catalog
 for site_id in ("youku", "iqiyi", "tencent", "mango", "bilibili"):
     strategy = site_id.title()
-    assert f'"{site_id}" -> Network{strategy}SearchStrategy.searchPage(query, page)' in search_adapters
-assert '"tencent" to ProviderAdapter({ query -> NetworkTencentSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchTencentEpisodes(video)" in search_adapters
-assert '"mango" to ProviderAdapter({ query -> NetworkMangoSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchMangoEpisodes(video)" in search_adapters
-assert '"bilibili" to ProviderAdapter({ query -> NetworkBilibiliSearchStrategy.searchPage(query, 1).videos }' in search_adapters and "fetchBilibiliEpisodes(video)" in search_adapters
+    assert f'"{site_id}" -> NetworkSearchStrategy_{strategy}.searchPage(query, page)' in search_adapters
+assert '"tencent" to ProviderAdapter({ query -> NetworkSearchStrategy_Tencent.searchPage(query, 1).videos }' in search_adapters and "fetchTencentEpisodes(video)" in search_adapters
+assert '"mango" to ProviderAdapter({ query -> NetworkSearchStrategy_Mango.searchPage(query, 1).videos }' in search_adapters and "fetchMangoEpisodes(video)" in search_adapters
+assert '"bilibili" to ProviderAdapter({ query -> NetworkSearchStrategy_Bilibili.searchPage(query, 1).videos }' in search_adapters and "fetchBilibiliEpisodes(video)" in search_adapters
 assert "fetchYoukuEpisodes" in search_adapters and "https://v.youku.com/v_show/" in search_adapters and "search_video/q_$query" not in search_adapters
 assert "parseYoukuEpisodeScript" in search_adapters and "parseYoukuEpisodeHydration" in search_adapters
 assert "resolveYoukuPublicMedia" in search_adapters and "parseYoukuUpsMedia" in search_adapters
@@ -69,7 +73,7 @@ assert "mergeEpisodes" in catalog and "isNavigationText(title)" in catalog
 assert "iqiyiEpisodeEndpointExpandsAllEpisodesAndDropsMoreControlRows" in tests
 assert "bilibiliMultipartViewMetadataReturnsEveryPartLink" in tests
 assert "parseMangoEpisodeList" in search_adapters and "parseMangoEpisodeList" in search_adapters and "parseBilibiliEpisodes" in search_adapters
-assert "__INITIAL_STATE__" in catalog and "partId" in catalog
+assert "__INITIAL_STATE__" in catalog and "partId" in site_sources
 assert "youkuEpisodeTitlesWithChineseEpisodeSuffixesAreKept" in tests
 assert "youkuSeasonAliasDoesNotHideEpisodesFromTheCanonicalSeriesTitle" in tests
 assert "NetworkEpisodeJson.encode(allEpisodes)" in detail

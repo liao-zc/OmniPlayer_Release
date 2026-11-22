@@ -6,7 +6,7 @@ def read(path):
     return (ROOT / path).read_bytes().decode("utf-8", errors="strict")
 settings = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt"))
 adapter = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
-search_strategy = read("network/src/main/java/com/omniplayer/network/NetworkBilibiliSearchStrategy.kt")
+search_strategy = read("network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_Bilibili.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
@@ -25,16 +25,21 @@ network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackU
 for label, source in (("settings",settings),("adapter",adapter),("player",player),("instrumentation",ui_test)):
     if "\ufffd" in source or re.search(r'"[^"\n]*\?{2,}[^"\n]*"', source):
         raise SystemExit("Unreadable replacement text in " + label)
+search_sources = adapter + "\n" + "\n".join(
+    read(f"network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_{name}.kt")
+    for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
+)
 checks = {
     "magnet engine labels and actions are readable": all(s in settings for s in ("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce", "\u7f16\u8f91\u641c\u7d22\u5f15\u64ce", "\u7f51\u7ad9\u5730\u5740", "\u641c\u7d22\u5730\u5740\u6a21\u677f", "\u4fdd\u5b58", "\u53d6\u6d88")) and all(s in ui_test for s in ("\u540d\u79f0", "\u7f51\u7ad9\u5730\u5740", "\u4fdd\u5b58", "\u53d6\u6d88")),
     "Bilibili media search endpoint fallback parses season results": "search_type=media_bangumi" in search_strategy and "parseBilibiliMediaSearch" in adapter and "bilibiliMediaSearchEndpointReturnsSeasonAndPreviewEpisodeMetadata" in tests,
     "Bilibili AV collection expands all page URLs": 'it.url.contains("/video/av", true)' in live and "bilibiliAvCollectionExpandsAllPagesUsingTheResolvedBvid" in tests,
-    "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in adapter and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
-    "Bilibili search never infers a complete episode list from a title claim": "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in tests and "?: previewEpisodes.size" in adapter,
-    "Bilibili navigation labels are filtered": all(s in adapter for s in (r"\u66f4\u591a", r"\u5168\u90e8", r"\u5c55\u5f00", r"\u67e5\u770b\u5168\u90e8", r"\u4e0b\u4e00\u9875", r"\u4e0a\u4e00\u9875")) and "bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes" in tests,
-    "season parser includes nested episode sections": "bilibiliSeasonEpisodeRows" in adapter and "bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows" in tests,
+    "Bilibili UGC season sections expand into unique episode links": "visitSections(data.opt(\"ugc_season\"))" in search_sources and "bilibiliUgcSeasonExpandsEveryNestedEpisodeAndBuildsPublicLinks" in tests,
+    "Bilibili search never infers a complete episode list from a title claim": "bilibiliSearchDoesNotInferEpisodeCountFromAvTitle" in tests and "?: previewEpisodes.size" in search_sources,
+    "Bilibili navigation labels are filtered": all(s in search_sources for s in (r"\u66f4\u591a", r"\u5168\u90e8", r"\u5c55\u5f00", r"\u67e5\u770b\u5168\u90e8", r"\u4e0b\u4e00\u9875", r"\u4e0a\u4e00\u9875")) and "bilibiliEpisodeCollectionFiltersNavigationLabelsWithoutDroppingEpisodes" in tests,
+    "season parser includes nested episode sections": "bilibiliSeasonEpisodeRows" in search_sources and "bilibiliSeasonEpisodesIncludeNestedSpecialSectionsWithoutNavigationRows" in tests,
     "episode URL resolver feeds Media3 inside the app": (
-        "NetworkSiteSearchAdapters.resolvePublicMedia(site, episode, document)" in catalog
+        "policy.resolveProviderMedia(episode, episode.pageUrl, document)" in catalog
+        and "resolvePublicMedia" in search_sources
         and "NetworkMediaResolver.resolve(" in read("network/src/main/java/com/omniplayer/network/NetworkDetailActivity.kt")
         and "player.setMediaItem(buildNetworkMediaItem(uri, rawUrl, requestHeaders))" in player
         and "networkMediaMimeType(sourceUrl).orEmpty()" in player
@@ -47,7 +52,7 @@ checks = {
     "episode fallback stays on the selected provider page": "if (isSelectedProviderPage(site, episode.pageUrl))" in web_player and "ResolvedMedia.NeedsScript(" in web_player and "NetworkParseSources.enabled(context)" not in resolver,
     "provider page uses the in-app player handoff": "NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl" in detail and "NetworkPlayerActivity.EXTRA_URL" in detail and "Intent.ACTION_VIEW" not in detail,
     "visible ad and login popups are dismissed without submitting credentials": all(token in web_player for token in ('[role="dialog"]', "aria-modal", "closeGlyph", "no thanks", "\u7a0d\u540e", "control.click()")) and "submit()" not in web_player and "signIn" not in web_player,
-    "Bilibili season links are built from each episode id": 'epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"' in adapter and "bilibiliSeasonRowsAlwaysUseTheirOwnEpisodeUrl" in tests,
+    "Bilibili season links are built from each episode id": 'epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"' in search_sources and "bilibiliSeasonRowsAlwaysUseTheirOwnEpisodeUrl" in tests,
     "Bilibili detail uses identity-scoped episodes without adjacent seasons": "selectSeriesEpisodeCandidates" in catalog and "val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()" in catalog and "adjacent seasons" in catalog,
     "cloud episode lookup rejects absent and ambiguous episode numbers": "selectExactEpisode" in read("network/src/main/java/com/omniplayer/network/NetworkCloudLibrary.kt") and "cloudEpisodeSelectionNeverFallsBackToFirst" in tests,
     "network player explicitly applies system-bar insets outside fullscreen": "WindowInsets.systemBars" in player and "if (fullScreen) Modifier else Modifier.windowInsetsPadding" in player,

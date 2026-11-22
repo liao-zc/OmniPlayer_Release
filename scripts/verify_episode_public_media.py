@@ -6,7 +6,10 @@ def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
-adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt")
+adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
+    read(f"network/src/main/java/com/omniplayer/network/NetworkSearchStrategy_{name}.kt")
+    for name in ("Youku", "Iqiyi", "Tencent", "Mango", "Bilibili")
+)
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
@@ -28,7 +31,7 @@ checks = {
     "unit fixtures cover escaped public HLS, bad HTTP media, and Tencent denial":
         "publicMediaEmbeddedInEscapedScriptUrlIsResolvedFromOfficialPage" in fixtures and "inlineMediaResolverDoesNotSelectPageImagesOrInsecureSources" in fixtures and "tencentPublicPlayerMetadataBuildsOnlyAnOfficialHttpsMediaUrl" in fixtures,
     "real-site acceptance requires complete declared episode lists and actual playback":
-        "incompleteSeries" in acceptance and "no matching complete episode list" in acceptance and "assertBuiltInPlayback" in acceptance,
+        "incompleteSeries" in acceptance and "no selectable episode page" in acceptance and "assertBuiltInPlayback" in acceptance,
     "new resolver requirement and CI case are recorded":
         "'N45'" in requirements and "'CI-141'" in requirements,
     "strict site-series-episode matching has a dedicated atomic requirement and test":

@@ -25,74 +25,45 @@ internal object NetworkEpisodeJson {
     }.getOrDefault(emptyList())
 }
 
-/** Site-specific DOM rules. Each built-in website can evolve independently; custom sites use the generic rules. */
+/** 各站点共用的剧集与媒体选择器；站点专用选择器位于对应的 NetworkSearchStrategy_<站点名>。 */
+internal const val NETWORK_COMMON_EPISODE_SELECTORS =
+    "[class*=episode] a[href], [class*=play-list] a[href], [class*=playlist] a[href], [class*=playlist] li a[href], [class*=series] a[href]"
+internal const val NETWORK_COMMON_MEDIA_SELECTORS =
+    "video[src], video source[src], source[src], meta[property=og:video][content], meta[property=og:video:url][content], meta[name=twitter:player:stream][content]"
+
+private const val GENERIC_SEARCH_CARDS =
+    "article, [class*=video-card], [class*=video-item], [class*=search-item], [class*=result-item], [data-video-id]"
+private const val GENERIC_TITLE_SELECTORS = "[class*=title], h1, h2, h3, img[alt], a[title], a[aria-label]"
+private const val GENERIC_POSTER_SELECTORS = "img[src], img[data-src], img[data-original]"
+private const val GENERIC_DETAIL_TITLE_SELECTORS = "h1, [class*=detail-title], [class*=video-title], [class*=title]"
+private const val GENERIC_DESCRIPTION_SELECTORS =
+    "meta[name=description], meta[property=og:description], [class*=description], [class*=intro]"
+private const val GENERIC_EPISODE_TITLE_SELECTORS = "[title], [class*=title], a"
+
+/** Site-specific DOM rules. Each built-in website owns its rules in NetworkSearchStrategy_<站点名>. */
 internal data class NetworkSiteRules(
-    val searchCards: String,
-    val titleSelectors: String,
-    val posterSelectors: String,
-    val detailTitleSelectors: String,
-    val descriptionSelectors: String,
-    val episodeSelectors: String,
-    val episodeTitleSelectors: String,
-    val mediaSelectors: String
+    val searchCards: String = GENERIC_SEARCH_CARDS,
+    val titleSelectors: String = GENERIC_TITLE_SELECTORS,
+    val posterSelectors: String = GENERIC_POSTER_SELECTORS,
+    val detailTitleSelectors: String = GENERIC_DETAIL_TITLE_SELECTORS,
+    val descriptionSelectors: String = GENERIC_DESCRIPTION_SELECTORS,
+    val episodeSelectors: String = NETWORK_COMMON_EPISODE_SELECTORS,
+    val episodeTitleSelectors: String = GENERIC_EPISODE_TITLE_SELECTORS,
+    val mediaSelectors: String = NETWORK_COMMON_MEDIA_SELECTORS
 )
 
 internal object NetworkSiteAdapters {
-    private val commonEpisodes = "[class*=episode] a[href], [class*=play-list] a[href], [class*=playlist] a[href], [class*=playlist] li a[href], [class*=series] a[href]"
-    private val commonMedia = "video[src], video source[src], source[src], meta[property=og:video][content], meta[property=og:video:url][content], meta[name=twitter:player:stream][content]"
-    private val generic = NetworkSiteRules(
-        searchCards = "article, [class*=video-card], [class*=video-item], [class*=search-item], [class*=result-item], [data-video-id]",
-        titleSelectors = "[class*=title], h1, h2, h3, img[alt], a[title], a[aria-label]",
-        posterSelectors = "img[src], img[data-src], img[data-original]",
-        detailTitleSelectors = "h1, [class*=detail-title], [class*=video-title], [class*=title]",
-        descriptionSelectors = "meta[name=description], meta[property=og:description], [class*=description], [class*=intro]",
-        episodeSelectors = commonEpisodes,
-        episodeTitleSelectors = "[title], [class*=title], a",
-        mediaSelectors = commonMedia
-    )
+    private val generic = NetworkSiteRules()
 
-    private val rules = mapOf(
-        "iqiyi" to generic.copy(
-            searchCards = ".qy-mod-li, .qy-mod-cover, .qy-mod-list li, .result-item, article",
-            titleSelectors = ".qy-mod-cover-title, .qy-mod-link, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".qy-mod-cover img, img[data-src], img[data-original], img[src]",
-            detailTitleSelectors = ".qy-anc-title, .album-title, h1, [class*=title]",
-            episodeSelectors = ".qy-episode a[href], .episode-item a[href], .qy-mod-episode a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .iqp-playbox video[src], $commonMedia"
-        ),
-        "tencent" to generic.copy(
-            searchCards = ".result_item, .list_item, .mod_result, .video_item, [class*=result-item], article",
-            titleSelectors = ".result_title, .figure_title, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".figure img, .result_pic img, img[data-src], img[src]",
-            detailTitleSelectors = ".video_title, .player-title, h1, [class*=title]",
-            episodeSelectors = ".episode_list a[href], .mod_episode a[href], .playlist a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .txp_video_container video[src], $commonMedia"
-        ),
-        "youku" to generic.copy(
-            searchCards = ".yk-col4, .v_link, .video-item, .search-list li, [class*=video-card], article",
-            titleSelectors = ".title, .video-title, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".p-thumb img, .video-cover img, img[data-src], img[src]",
-            detailTitleSelectors = ".title, .video-title, h1, [class*=title]",
-            episodeSelectors = ".anthology-content a[href], .episode-list a[href], .episode-item a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .yk-player video[src], $commonMedia"
-        ),
-        "mango" to generic.copy(
-            searchCards = ".m-search-card, .m-search-list li, .search-list li, [class*=video-card], article",
-            titleSelectors = ".card-title, .title, [class*=title], h2, img[alt], a[title]",
-            posterSelectors = ".card-pic img, .m-search-card img, img[data-src], img[src]",
-            detailTitleSelectors = ".m-video-info h1, .video-title, h1, [class*=title]",
-            episodeSelectors = ".episode-list a[href], .episode-box a[href], .m-video-series a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .mgtv-player video[src], $commonMedia"
-        ),
-        "bilibili" to generic.copy(
-            searchCards = ".bili-video-card, .video-item, .video-list .video, .video-list .item, [class*=video-card]",
-            titleSelectors = ".bili-video-card__info--tit, .title, [class*=title], h3, img[alt], a[title]",
-            posterSelectors = ".bili-video-card__image img, .cover img, img[data-src], img[src]",
-            detailTitleSelectors = ".video-info-title, .media-title, h1, [class*=title]",
-            episodeSelectors = "#multi_page a[href], .video-pod__list a[href], .list-box a[href], $commonEpisodes",
-            mediaSelectors = "video[src], video source[src], .bpx-player-video-wrap video[src], $commonMedia"
+    private val rules by lazy {
+        mapOf(
+            "iqiyi" to NetworkSearchStrategy_Iqiyi.siteRules,
+            "tencent" to NetworkSearchStrategy_Tencent.siteRules,
+            "youku" to NetworkSearchStrategy_Youku.siteRules,
+            "mango" to NetworkSearchStrategy_Mango.siteRules,
+            "bilibili" to NetworkSearchStrategy_Bilibili.siteRules
         )
-    )
+    }
 
     fun forSite(siteId: String): NetworkSiteRules = rules[siteId.lowercase()] ?: generic
     fun builtInSiteIds(): Set<String> = rules.keys
