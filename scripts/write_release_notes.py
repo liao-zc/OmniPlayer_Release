@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.5.60": (
+        "\u78c1\u529b\u5206\u7247\u7b49\u5f85\u8d85\u65f6\u540e\u4fdd\u6301\u5f53\u524d\u8bfb\u53d6\u8fde\u63a5\uff0c\u5e76\u6bcf 15 \u79d2\u91cd\u65b0\u8bf7\u6c42\u5206\u7247\uff0c\u907f\u514d\u53ef\u6062\u590d\u7684\u7b49\u5f85\u89e6\u53d1\u64ad\u653e\u5668\u91cd\u5efa\u3002"
+        "\u91cd\u8bd5\u65f6\u4fdd\u7559\u539f\u64ad\u653e\u5668\u3001\u64ad\u653e\u4f4d\u7f6e\u4e0e\u64ad\u653e\u72b6\u6001\uff0c\u7b49\u5f85\u671f\u95f4\u4fdd\u6301\u63a7\u5236\u6761\u663e\u793a\u3002"
+    ),
     "0.5.59": (
         "将五个原生站点（B 站、爱奇艺、腾讯、优酷、芒果）的搜索、详情、剧集组装、公开媒体解析与页面选择器等专属规则全部内聚到各自的 NetworkSearchStrategy_<站点名>.kt 策略文件，"
         "共享代码不再包含站点硬编码分支；统一策略文件命名并保持所有公开 API 与调用签名不变，原有搜索、详情和播放行为保持一致。"

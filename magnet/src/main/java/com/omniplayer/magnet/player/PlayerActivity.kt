@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -106,6 +107,7 @@ class PlayerActivity : ComponentActivity() {
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var controlsHide: Runnable? = null
     private var attached = false
+    private var pendingTorrentReadRetry: Runnable? = null
     private var superseded = false
     private var lastHistoryAt=0L
     private var qualityHeight = 0
@@ -190,6 +192,17 @@ class PlayerActivity : ComponentActivity() {
                 var deleteDialog by remember { mutableStateOf(false) }
                 var deleteFromToggle by remember { mutableStateOf(false) }
                 var networkDialog by remember { mutableStateOf(false) }
+                // Move the same PlayerView between inline and fullscreen layouts.
+                // Recreating its SurfaceView makes LibVLC keep audio while video output reattaches.
+                val movableVideoSurface = remember(current) {
+                    movableContentOf<Modifier> { surfaceModifier ->
+                        VideoSurface(
+                            surfaceModifier,
+                            onQuality = { qualityDialog = true },
+                            onFiles = { fileDialog = true }
+                        )
+                    }
+                }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
                 if (current != null) {
                         LaunchedEffect(current) {
@@ -384,7 +397,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (fullscreen || floating) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        VideoSurface(Modifier.fillMaxSize(), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                        movableVideoSurface(Modifier.fillMaxSize())
                     }
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -402,7 +415,7 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)
-                        VideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight), onQuality = { qualityDialog = true }, onFiles = { fileDialog = true })
+                        movableVideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
                                 when {
@@ -756,10 +769,14 @@ class PlayerActivity : ComponentActivity() {
                                 TorrentBlockWaitTimeoutException(task.readWaitTimeoutPiece, task.readWaitTimeoutBlock)
                             } else null
                         if (stalledRead != null) {
-                            task.playbackFailed = false
-                            playerMessage = "\u5206\u7247 ${stalledRead.piece} / \u5757 ${stalledRead.block} \u7b49\u5f85\u8d85\u65f6\uff0c\u5df2\u91cd\u65b0\u8bf7\u6c42\uff0c\u6b63\u5728\u81ea\u52a8\u91cd\u8bd5"
-                            retryAfter = System.currentTimeMillis() + 1_000L
-                            releasePlayer()
+                            if (media is ExoPlayer) {
+                                retryStalledTorrentRead(media, task, stalledRead)
+                            } else {
+                                task.playbackFailed = false
+                                playerMessage = "\u5206\u7247 ${stalledRead.piece} / \u5757 ${stalledRead.block} \u7b49\u5f85\u8d85\u65f6\uff0c\u5df2\u91cd\u65b0\u8bf7\u6c42\uff0c\u6b63\u5728\u81ea\u52a8\u91cd\u8bd5"
+                                retryAfter = System.currentTimeMillis() + 1_000L
+                                releasePlayer()
+                            }
                             return@post
                         }
                         val localRetryKey = "${task.id}:${file.index}"
@@ -964,6 +981,8 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun releasePlayer() {
         invalidatePendingAudioProbe()
+        pendingTorrentReadRetry?.let(feedbackHandler::removeCallbacks)
+        pendingTorrentReadRetry = null
         val old = player ?: return
         (old as? VlcTorrentPlayer)?.let { lastVlcDebug = it.debugInfo() }
         player = null
@@ -973,6 +992,33 @@ class PlayerActivity : ComponentActivity() {
         } }
         runCatching { old.stop() }
         runCatching { old.release() }
+    }
+    /** Retry a timed-out torrent block on the same ExoPlayer to keep controls and playback state stable. */
+    private fun retryStalledTorrentRead(
+        media: Player,
+        task: TorrentTask,
+        stalledRead: TorrentBlockWaitTimeoutException
+    ) {
+        if (player !== media) return
+        task.playbackFailed = false
+        savedPosition = media.currentPosition.coerceAtLeast(0L)
+        playerMessage = "\u5206\u7247 ${stalledRead.piece} / \u5757 ${stalledRead.block} \u7b49\u5f85\u6821\u9a8c\uff0c\u4fdd\u6301\u64ad\u653e\u5668\u5e76\u81ea\u52a8\u91cd\u8bd5"
+        pendingTorrentReadRetry?.let(feedbackHandler::removeCallbacks)
+        val retry = Runnable {
+            pendingTorrentReadRetry = null
+            if (player !== media || isFinishing || isDestroyed || !requested) return@Runnable
+            runCatching {
+                media.seekTo(savedPosition)
+                media.prepare()
+                media.playWhenReady = autoPlay
+            }.onFailure { error ->
+                if (player === media) {
+                    playerMessage = "\u6b64\u5206\u7247\u8bfb\u53d6\u6682\u65f6\u65e0\u6cd5\u6062\u590d\uff1a${error.localizedMessage.orEmpty()}"
+                }
+            }
+        }
+        pendingTorrentReadRetry = retry
+        feedbackHandler.postDelayed(retry, 1_000L)
     }
     private fun showEmbeddedControls() {
         if (floating) return
@@ -1043,8 +1089,8 @@ class PlayerActivity : ComponentActivity() {
                 (maxHeight - embeddedControlsHeight).coerceAtLeast(120.dp)
             val isFullscreenOverlay = fullscreen || floating
             // Keep one surface attached while the player is created, retried, or
-            // swapped between Media3 and VLC. Branch-local AndroidViews destroyed
-            // and recreated the SurfaceView during buffering, causing visible jumps.
+            // swapped between Media3 and VLC. movableVideoSurface also preserves
+            // this AndroidView when its parent moves between inline and fullscreen.
             AndroidView(factory = { context ->
                 (android.view.LayoutInflater.from(context).inflate(R.layout.player_surface, null, false) as PlayerView).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES

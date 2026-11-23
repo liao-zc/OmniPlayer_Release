@@ -3,8 +3,15 @@ package com.omniplayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
 import com.omniplayer.magnet.PlayerActivity
+import com.omniplayer.magnet.TorrentBlockWaitTimeoutException
+import com.omniplayer.magnet.TorrentTasks
+import com.omniplayer.magnet.model.TaskFile
+import com.omniplayer.magnet.model.TorrentTask
 import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import org.junit.Assert.assertEquals
@@ -13,6 +20,8 @@ import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class FullscreenPlaybackControlsTest {
@@ -52,5 +61,138 @@ class FullscreenPlaybackControlsTest {
         android.util.Log.i("FullscreenLifecycleTest", "close-home")
         home.close()
         android.util.Log.i("FullscreenLifecycleTest", "finished")
+    }
+
+    @Test fun magnetFullscreenToggleKeepsTheSameSurfaceAndPlayerState() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val id = UUID.randomUUID().toString().replace("-", "").padEnd(40, 'a').take(40)
+        val source = "magnet:?xt=urn:btih:$id&so=0"
+        val folder = File(context.cacheDir, "fullscreen-surface-$id").apply { mkdirs() }
+        val media = File(folder, "fixture_mjpeg.avi")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("fixture_mjpeg.avi").use { input ->
+            media.outputStream().use { input.copyTo(it) }
+        }
+        TorrentTasks.initialize(context)
+        val row = TaskFile(0, media.name, media.length(), media.length())
+        TorrentTasks.tasks[id] = TorrentTask(id, source, "Fullscreen surface fixture", folder, false).apply {
+            files = listOf(row)
+            selected = setOf(0)
+            playingIndex = 0
+            complete = true
+            queued = false
+        }
+        val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
+            .putExtra("source", source).putExtra("title", "Fullscreen surface fixture").putExtra("mode", "play"))
+        try {
+            var originalView: PlayerView? = null
+            var originalPlayer: Player? = null
+            var rendered = false
+            val firstFrameDeadline = System.currentTimeMillis() + 20_000L
+            while (System.currentTimeMillis() < firstFrameDeadline && !rendered) {
+                scenario.onActivity { activity ->
+                    originalView = activity.findViewById(com.omniplayer.magnet.R.id.video_surface)
+                    originalPlayer = originalView?.player?.takeIf { it.videoSize.height > 0 }
+                    rendered = originalPlayer != null
+                }
+                if (!rendered) Thread.sleep(100L)
+            }
+            assertTrue("The local AVI must render before fullscreen transition", rendered)
+            var playerPosition = 0L
+            scenario.onActivity { playerPosition = originalPlayer!!.currentPosition }
+            scenario.onActivity { activity ->
+                PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(activity, true)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val fullscreenView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                assertTrue("Fullscreen must reuse the same PlayerView and video Surface", fullscreenView === originalView)
+                assertTrue("Fullscreen must keep the same active player", fullscreenView.player === originalPlayer)
+                assertTrue("Fullscreen must preserve playback intent", fullscreenView.player?.playWhenReady == true)
+                assertTrue("Fullscreen must not rewind playback", (fullscreenView.player?.currentPosition ?: 0L) >= playerPosition)
+            }
+            scenario.onActivity { activity ->
+                PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(activity, false)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val embeddedView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                assertTrue("Embedded layout must restore the same PlayerView", embeddedView === originalView)
+                assertTrue("Exit fullscreen must keep the same active player", embeddedView.player === originalPlayer)
+                assertTrue("Exit fullscreen must preserve playback intent", embeddedView.player?.playWhenReady == true)
+            }
+        } finally {
+            scenario.close()
+            TorrentTasks.tasks.remove(id)
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun torrentBlockTimeoutRetriesOnTheSamePlayerInstance() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val id = UUID.randomUUID().toString().replace("-", "").padEnd(40, 'b').take(40)
+        val source = "magnet:?xt=urn:btih:$id&so=0"
+        val folder = File(context.cacheDir, "read-retry-player-$id").apply { mkdirs() }
+        val mediaFile = File(folder, "fixture_h264.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("fixture_h264.mp4").use { input ->
+            mediaFile.outputStream().use { input.copyTo(it) }
+        }
+        TorrentTasks.initialize(context)
+        val file = TaskFile(0, mediaFile.name, mediaFile.length(), mediaFile.length())
+        val task = TorrentTask(id, source, "Read retry fixture", folder, false).apply {
+            files = listOf(file)
+            selected = setOf(0)
+            playingIndex = 0
+            complete = true
+            queued = false
+        }
+        TorrentTasks.tasks[id] = task
+        var scenario: ActivityScenario<PlayerActivity>? = null
+        try {
+            val activeScenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
+                .putExtra("source", source).putExtra("title", "Read retry fixture").putExtra("mode", "play"))
+            scenario = activeScenario
+            var originalView: PlayerView? = null
+            var originalPlayer: Player? = null
+            val firstFrameDeadline = System.currentTimeMillis() + 20_000L
+            while (System.currentTimeMillis() < firstFrameDeadline && originalPlayer == null) {
+                activeScenario.onActivity { activity ->
+                    originalView = activity.findViewById(com.omniplayer.magnet.R.id.video_surface)
+                    originalPlayer = originalView?.player?.takeIf { it.videoSize.height > 0 }
+                }
+                if (originalPlayer == null) Thread.sleep(100L)
+            }
+            assertTrue("The local MP4 must render before simulating a read timeout", originalPlayer != null)
+            activeScenario.onActivity { activity ->
+                PlayerActivity::class.java.getDeclaredMethod(
+                    "retryStalledTorrentRead",
+                    Player::class.java,
+                    TorrentTask::class.java,
+                    TorrentBlockWaitTimeoutException::class.java
+                ).apply { isAccessible = true }
+                    .invoke(activity, originalPlayer, task, TorrentBlockWaitTimeoutException(12, 3))
+            }
+            activeScenario.onActivity { activity ->
+                val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                assertTrue("A recoverable read timeout must not replace PlayerView", view === originalView)
+                assertTrue("A recoverable read timeout must keep the same player", view.player === originalPlayer)
+            }
+            val retryDeadline = System.currentTimeMillis() + 20_000L
+            var recovered = false
+            while (System.currentTimeMillis() < retryDeadline && !recovered) {
+                activeScenario.onActivity { activity ->
+                    val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                    recovered = view === originalView && view.player === originalPlayer &&
+                        view.player?.playWhenReady == true && view.player?.playbackState != Player.STATE_IDLE
+                }
+                if (!recovered) Thread.sleep(100L)
+            }
+            assertTrue("Retry must prepare the existing player without losing play state", recovered)
+        } finally {
+            scenario?.close()
+            TorrentTasks.tasks.remove(id)
+            folder.deleteRecursively()
+        }
     }
 }

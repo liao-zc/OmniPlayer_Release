@@ -53,7 +53,7 @@ class TorrentFileDataSource(
         // index piece behind the sequential range for several seconds.
         const val PIECE_PRIORITY_REFRESH_MS = 1_000L
         const val PIECE_AVAILABILITY_REFRESH_MS = 1_000L
-        // Recover a stalled read before Media3 stays in BUFFERING for minutes.
+        // Reissue a stalled block request without closing the active decoder source.
         // PeerPool applies its own 15-second reconnect cooldown across readers.
         const val PIECE_WAIT_TIMEOUT_MS = 15_000L
     }
@@ -130,9 +130,13 @@ class TorrentFileDataSource(
         }
         while (true) {
             if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
-            if (System.currentTimeMillis() - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
+            val now = System.currentTimeMillis()
+            if (now - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
                 runCatching { onReadTimeout(piece, block) }
-                throw TorrentBlockWaitTimeoutException(piece, block)
+                // Keep this read open. Throwing here turns a missing piece into a
+                // player error, which releases the player and drops its controls.
+                pieceWaitStartedAt = System.currentTimeMillis()
+                lastAvailabilityRefreshAt = 0L
             }
             synchronized(nativeLock) {
                 val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
