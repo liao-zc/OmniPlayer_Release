@@ -4,7 +4,6 @@ import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.media.FullscreenPlaybackPolicy
 import com.omniplayer.core.media.PlaybackCommands
-import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
@@ -103,9 +102,9 @@ class PlayerActivity : ComponentActivity() {
     private var playbackStartGeneration = 0L
     private var task: TorrentTask? = null
     private var controlsVisible by mutableStateOf(true)
+    private var videoOutputRefreshGeneration = 0
     private var lastEmbeddedControl = "none"
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var controlsHide: Runnable? = null
     private var attached = false
     private var pendingTorrentReadRetry: Runnable? = null
     private var superseded = false
@@ -193,7 +192,7 @@ class PlayerActivity : ComponentActivity() {
                 var deleteFromToggle by remember { mutableStateOf(false) }
                 var networkDialog by remember { mutableStateOf(false) }
                 // Move the same PlayerView between inline and fullscreen layouts.
-                // Recreating its SurfaceView makes LibVLC keep audio while video output reattaches.
+                // Keep one PlayerView while switching layouts. LibVLC owns its TextureView lifecycle.
                 val movableVideoSurface = remember(current) {
                     movableContentOf<Modifier> { surfaceModifier ->
                         VideoSurface(
@@ -575,7 +574,26 @@ class PlayerActivity : ComponentActivity() {
         updateSystemBars()
         window.decorView.postDelayed({
             showEmbeddedControls()
+            refreshFullscreenVideoOutput()
         }, 120)
+    }
+
+    private fun refreshFullscreenVideoOutput() {
+        val generation = ++videoOutputRefreshGeneration
+        var attempts = 0
+        val refresh = object : Runnable {
+            override fun run() {
+                if (generation != videoOutputRefreshGeneration || isFinishing || isDestroyed) return
+                val view = findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                val texture = view?.videoSurfaceView as? android.view.TextureView
+                if (texture?.isAttachedToWindow == true && texture.isAvailable && texture.width > 0 && texture.height > 0) {
+                    (player as? VlcTorrentPlayer)?.refreshTextureOutput()
+                } else if (attempts++ < 10) {
+                    window.decorView.postDelayed(this, 80L)
+                }
+            }
+        }
+        window.decorView.post(refresh)
     }
     private fun requestPlayback(play: Boolean) {
         autoPlay = play; requested = true
@@ -949,6 +967,7 @@ class PlayerActivity : ComponentActivity() {
         updateSystemBars()
         window.decorView.postDelayed({
             showEmbeddedControls()
+            refreshFullscreenVideoOutput()
         }, 120)
     }
     private fun updateSystemBars() {
@@ -1023,12 +1042,6 @@ class PlayerActivity : ComponentActivity() {
     private fun showEmbeddedControls() {
         if (floating) return
         controlsVisible = true
-        controlsHide?.let(feedbackHandler::removeCallbacks)
-        val hide = Runnable {
-            if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) controlsVisible = false
-        }
-        controlsHide = hide
-        if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) feedbackHandler.postDelayed(hide, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
     }
     private fun seekWithPriority(active: Player, targetMs: Long) {
         val before = active.currentPosition
@@ -1389,8 +1402,6 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onDestroy() {
-        controlsHide?.let { feedbackHandler.removeCallbacks(it) }
-        controlsHide = null
         releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }
         TorrentTasks.persist()
         if (activePlayer.get() === this) activePlayer.clear()

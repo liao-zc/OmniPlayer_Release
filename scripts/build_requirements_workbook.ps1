@@ -97,7 +97,7 @@ A03|文档与CI|需求和报告|代码、文档和发布说明为 UTF-8；语言
 A04|发布|本地与远端一致|代码推送 GitHub；全量 CI 通过后上传 APK 并创建新 Release。|CI-19|当前本地提交；GitHub 网络/认证待恢复
 V01|电视直播|启动时保留频道列表|打开电视直播界面时不自动重新请求直播源；先显示该直播源最后一次成功解析的频道列表；仅在用户点刷新或主动切换直播源时重新加载；刷新失败时继续显示最近一次成功配置。|CI-26|源码及模拟器断网回归
 V02|通用设置|设备文件选择返回|从手机导入直播源文件时，目录浏览界面始终显示返回上级和取消；返回上级只退一层；取消回到设置且不修改当前配置；所有应用内设备文件浏览器共用此交互。|CI-27|共用文件浏览器与M3U导入回归
-V03|磁力播放|全屏控制条自动隐藏|全屏播放控制条在用户停止操作一段时间后自动隐藏；再次触摸播放器时显示并重新计时。|CI-28|受控播放器UI回归
+V03|磁力播放|全屏控制条持续显示|磁力播放控制条在内嵌和全屏状态都持续显示，不随等待时间自动隐藏，避免播放画面在有/无控制条状态间跳变。|CI-28|受控播放器UI回归
 V04|任务管理|下载图标辨识|任务列表中的下载/打开操作图标与暂停/继续图标形状明显不同；暂停状态只显示继续图标，运行状态只显示暂停图标。|CI-29|图标资源静态检查与截图回归
 V05|任务管理|任务列表排序|任务列表提供文件名称排序；提供文件大小排序；提供下载时间排序；提供下载速度排序；每项排序规则都可通过同一按钮切换从高到低和从低到高。|CI-29|排序策略单测及列表交互回归
 V06|磁力播放|首帧前播放进度|视频首帧尚未显示时，画面不能误显示为已正常播放；首帧前播放位置保持00:00；首帧显示后时间、画面和进度同步更新。|CI-28|受控媒体首帧回归
@@ -194,7 +194,7 @@ CI-24|通用设置|DisplaySettingsColorTest; scripts/verify_current_revision.py|
 CI-25|直播播放器|scripts/verify_current_revision.py; LiveVideoLayoutPolicyTest; IptvPlayerActivity|全屏按视频宽高比限制实际画面框；控制栏随画面边界收缩；控制栏最大高度为 58dp。|library.yml + :live:testDebugUnitTest|几何策略单元场景与源码布局约束；不等于真实频道网络质量验收
 CI-26|直播源记忆与手动刷新|scripts/verify_current_iptv_settings.py; IptvPlaylistParserTest|首次进入不发网络刷新；显示源 URL 对应最后一次成功解析的列表；手动刷新/切换才发请求；失败返回后频道列表逐项与原成功列表相同|library.yml 静态检查 + emulator 回归|模拟器拦截网络验证请求次数、断网刷新保留；不以真实直播源可用性为准
 CI-27|设备文件浏览器返回|scripts/verify_current_revision.py; DeviceFileBrowserDialog|文件浏览显示“返回上级”和“取消”；返回上级只改变当前目录；取消不改变已保存M3U地址；字体、下载目录和M3U使用同一应用内返回交互|library.yml 静态检查 + emulator 回归|使用受控目录树、父目录按钮和取消按钮验证；不依赖系统返回键
-CI-28|播放器全屏与首帧状态|scripts/verify_player_ui.py; FullscreenPlaybackControlsTest|全屏无操作5秒后控制条隐藏；点击后控制条出现；视频首帧出现前播放时间保持00:00且画面不报告已起播；首帧后时间和进度正常|connectedDebugAndroidTest + emulator 回归|受控本地视频检查控制条时序和首帧前后状态
+CI-28|播放器全屏与首帧状态|scripts/verify_player_ui.py; FullscreenPlaybackControlsTest|磁力播放器内嵌/全屏切换期间控制条持续显示；进出全屏及再次进入后必须继续渲染非黑色视频帧；视频首帧前播放位置保持00:00，首帧后时间、画面和进度同步|connectedDebugAndroidTest + emulator 回归|受控本地视频逐次切换布局并检查纹理帧像素及控制条状态
 CI-29|下载列表操作/排序/删除|scripts/verify_task_replay_controls.py; TaskListSortPolicyTest|四种任务排序均可升降序切换且顺序正确；暂停和继续图标可区分；删除确认默认勾选清除文件且可取消；取消后数据文件仍存在；确认后任务文件和空子目录删除|:magnet:testDebugUnitTest + emulator regression|受控文件、大小、时间、速度和单项删除场景；所有测试逐项断言结果
 CI-30|下载目录与旧数据迁移|scripts/verify_user_data_retention.py; UserDataRetentionTest|下载目录名称包含OmniPlayer；旧目录中的完整和部分数据均迁入或可被下载列表重新关联；迁移后文件字节一致；列表中不出现独立缓存入口|connectedDebugAndroidTest + library.yml 静态检查|受控文件树逐字节校验；用户自定义目录不被擅自移动
 CI-31|白屏与返回稳定性|scripts/verify_current_revision.py; scripts/run_ui_regressions.sh; app/src/androidTest/java/com/omniplayer/FullscreenPlaybackControlsTest.kt|检查播放取消和Activity销毁时播放器停止/释放均被安全处理；模拟器启动主页、启动无效播放请求后退出、再次打开主页仍可交互；Logcat无应用致命崩溃|library.yml + emulator UI regression|静态生命周期断言、受控无效播放入口与冷启动回归；设备厂商系统差异需另行验收

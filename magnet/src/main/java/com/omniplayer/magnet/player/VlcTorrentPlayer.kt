@@ -300,6 +300,19 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         }
         return Futures.immediateVoidFuture()
     }
+
+    /** Rebind LibVLC after PlayerView moves or changes bounds during fullscreen transitions. */
+    fun refreshTextureOutput() {
+        val view = output as? TextureView ?: return
+        if (!view.isAttachedToWindow || !view.isAvailable || view.width <= 0 || view.height <= 0) return
+        decoder.vlcVout.detachViews()
+        decoder.vlcVout.setVideoView(view)
+        decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen ->
+            onVlcVideoLayout(width, height, sarNum, sarDen)
+        }
+        decoder.vlcVout.setWindowSize(view.width, view.height)
+    }
+
     private fun onVlcVideoLayout(width: Int, height: Int, sarNum: Int, sarDen: Int) {
         main.post {
             if (!released) {

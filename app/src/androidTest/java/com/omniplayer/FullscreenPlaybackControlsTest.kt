@@ -5,6 +5,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
+import android.graphics.Bitmap
+import android.view.TextureView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import com.omniplayer.magnet.PlayerActivity
@@ -86,15 +88,9 @@ class FullscreenPlaybackControlsTest {
         try {
             var originalView: PlayerView? = null
             var originalPlayer: Player? = null
-            var rendered = false
-            val firstFrameDeadline = System.currentTimeMillis() + 20_000L
-            while (System.currentTimeMillis() < firstFrameDeadline && !rendered) {
-                scenario.onActivity { activity ->
-                    originalView = activity.findViewById(com.omniplayer.magnet.R.id.video_surface)
-                    originalPlayer = originalView?.player?.takeIf { it.videoSize.height > 0 }
-                    rendered = originalPlayer != null
-                }
-                if (!rendered) Thread.sleep(100L)
+            val rendered = waitForVideoFrame(scenario) { view, active ->
+                originalView = view
+                originalPlayer = active
             }
             assertTrue("The local AVI must render before fullscreen transition", rendered)
             var playerPosition = 0L
@@ -104,9 +100,10 @@ class FullscreenPlaybackControlsTest {
                     .apply { isAccessible = true }.invoke(activity, true)
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertTrue("Entering fullscreen must keep rendering video frames", waitForVideoFrame(scenario))
             scenario.onActivity { activity ->
                 val fullscreenView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
-                assertTrue("Fullscreen must reuse the same PlayerView and video Surface", fullscreenView === originalView)
+                assertTrue("Fullscreen must reuse the same PlayerView and video output", fullscreenView === originalView)
                 assertTrue("Fullscreen must keep the same active player", fullscreenView.player === originalPlayer)
                 assertTrue("Fullscreen must preserve playback intent", fullscreenView.player?.playWhenReady == true)
                 assertTrue("Fullscreen must not rewind playback", (fullscreenView.player?.currentPosition ?: 0L) >= playerPosition)
@@ -116,17 +113,72 @@ class FullscreenPlaybackControlsTest {
                     .apply { isAccessible = true }.invoke(activity, false)
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertTrue("Leaving fullscreen must keep rendering video frames", waitForVideoFrame(scenario))
             scenario.onActivity { activity ->
                 val embeddedView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 assertTrue("Embedded layout must restore the same PlayerView", embeddedView === originalView)
                 assertTrue("Exit fullscreen must keep the same active player", embeddedView.player === originalPlayer)
                 assertTrue("Exit fullscreen must preserve playback intent", embeddedView.player?.playWhenReady == true)
             }
+            scenario.onActivity { activity ->
+                PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(activity, true)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertTrue("Re-entering fullscreen must restore video frames", waitForVideoFrame(scenario))
+            scenario.onActivity { activity ->
+                val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                assertTrue("Repeated fullscreen changes must keep the same PlayerView", view === originalView)
+                assertTrue("Repeated fullscreen changes must keep the same player", view.player === originalPlayer)
+            }
+            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS + 250L)
+            scenario.onActivity { activity ->
+                val controlsState = PlayerActivity::class.java.declaredFields
+                    .first { it.name.startsWith("controlsVisible") }
+                    .apply { isAccessible = true }.get(activity) as androidx.compose.runtime.MutableState<*>
+                assertTrue("Magnet playback controls must remain visible after the old auto-hide timeout", controlsState.value == true)
+            }
         } finally {
             scenario.close()
             TorrentTasks.tasks.remove(id)
             folder.deleteRecursively()
         }
+    }
+
+    private fun waitForVideoFrame(
+        scenario: ActivityScenario<PlayerActivity>,
+        onReady: (PlayerView, Player) -> Unit = { _, _ -> }
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + 15_000L
+        var rendered = false
+        while (System.currentTimeMillis() < deadline && !rendered) {
+            scenario.onActivity { activity ->
+                val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                val player = view?.player
+                val texture = view?.videoSurfaceView as? TextureView
+                val bitmap = texture?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
+                    ?.getBitmap(48, 27)
+                if (view != null && player != null && bitmap.hasVisibleVideoPixels()) {
+                    onReady(view, player)
+                    rendered = true
+                }
+                bitmap?.recycle()
+            }
+            if (!rendered) Thread.sleep(100L)
+        }
+        return rendered
+    }
+
+    private fun Bitmap?.hasVisibleVideoPixels(): Boolean {
+        if (this == null) return false
+        val colors = HashSet<Int>()
+        var litPixels = 0
+        for (y in 0 until height step 3) for (x in 0 until width step 3) {
+            val color = getPixel(x, y) and 0x00FFFFFF
+            if (color != 0) litPixels++
+            colors += color
+        }
+        return litPixels >= 8 && colors.size >= 4
     }
 
     @Test fun torrentBlockTimeoutRetriesOnTheSamePlayerInstance() {
