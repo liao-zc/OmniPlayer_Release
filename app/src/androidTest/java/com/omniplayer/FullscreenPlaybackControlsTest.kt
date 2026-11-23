@@ -40,10 +40,45 @@ class FullscreenPlaybackControlsTest {
     }
 
     @Test fun fullscreenControlsHideOnlyAfterTheConfiguredIdleDelay() {
-        assertEquals(5_000L, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
+        assertEquals(2_000L, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
         assertTrue(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = true, floating = false))
         assertFalse(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = false, floating = false))
         assertFalse(PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen = true, floating = true))
+    }
+
+    @Test fun fullscreenControlTimerResetsOnInputAndEmbeddedControlsStayVisible() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java).putExtra("source", "invalid"))
+        try {
+            scenario.onActivity { activity ->
+                PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(activity, true)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS / 2 + 100L)
+            scenario.onActivity { activity ->
+                assertTrue("Fullscreen controls start visible", controlsVisible(activity))
+                PlayerActivity::class.java.getDeclaredMethod("showEmbeddedControls")
+                    .apply { isAccessible = true }.invoke(activity)
+            }
+            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS / 2 + 100L)
+            scenario.onActivity { activity ->
+                assertTrue("Input must reset the hide deadline", controlsVisible(activity))
+            }
+            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS / 2 + 150L)
+            scenario.onActivity { activity ->
+                assertFalse("Controls hide after two seconds without more input", controlsVisible(activity))
+                PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(activity, false)
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS + 250L)
+            scenario.onActivity { activity ->
+                assertTrue("Embedded controls do not auto-hide", controlsVisible(activity))
+            }
+        } finally {
+            scenario.close()
+        }
     }
 
     @Test fun invalidPlaybackCanExitAndHomeCanOpenAgain() {
@@ -131,13 +166,6 @@ class FullscreenPlaybackControlsTest {
                 assertTrue("Repeated fullscreen changes must keep the same PlayerView", view === originalView)
                 assertTrue("Repeated fullscreen changes must keep the same player", view.player === originalPlayer)
             }
-            Thread.sleep(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS + 250L)
-            scenario.onActivity { activity ->
-                val controlsState = PlayerActivity::class.java.declaredFields
-                    .first { it.name.startsWith("controlsVisible") }
-                    .apply { isAccessible = true }.get(activity) as androidx.compose.runtime.MutableState<*>
-                assertTrue("Magnet playback controls must remain visible after the old auto-hide timeout", controlsState.value == true)
-            }
         } finally {
             scenario.close()
             TorrentTasks.tasks.remove(id)
@@ -168,6 +196,11 @@ class FullscreenPlaybackControlsTest {
         }
         return rendered
     }
+
+    private fun controlsVisible(activity: PlayerActivity): Boolean =
+        (PlayerActivity::class.java.declaredFields
+            .first { it.name.startsWith("controlsVisible") }
+            .apply { isAccessible = true }.get(activity) as androidx.compose.runtime.MutableState<*>).value == true
 
     private fun Bitmap?.hasVisibleVideoPixels(): Boolean {
         if (this == null) return false

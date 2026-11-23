@@ -4,6 +4,7 @@ import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.media.FullscreenPlaybackPolicy
 import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
@@ -103,6 +104,7 @@ class PlayerActivity : ComponentActivity() {
     private var task: TorrentTask? = null
     private var controlsVisible by mutableStateOf(true)
     private var videoOutputRefreshGeneration = 0
+    private var controlsHide: Runnable? = null
     private var lastEmbeddedControl = "none"
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var attached = false
@@ -1042,6 +1044,18 @@ class PlayerActivity : ComponentActivity() {
     private fun showEmbeddedControls() {
         if (floating) return
         controlsVisible = true
+        controlsHide?.let(feedbackHandler::removeCallbacks)
+        controlsHide = null
+        if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) {
+            val hide = Runnable {
+                controlsHide = null
+                if (PlaybackControlsPolicy.shouldAutoHideFullscreen(fullscreen, floating)) {
+                    controlsVisible = false
+                }
+            }
+            controlsHide = hide
+            feedbackHandler.postDelayed(hide, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
+        }
     }
     private fun seekWithPriority(active: Player, targetMs: Long) {
         val before = active.currentPosition
@@ -1402,6 +1416,8 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onDestroy() {
+        controlsHide?.let(feedbackHandler::removeCallbacks)
+        controlsHide = null
         releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }
         TorrentTasks.persist()
         if (activePlayer.get() === this) activePlayer.clear()
