@@ -38,18 +38,24 @@ internal object NetworkEpisodeDisplay {
         val displayRaw = if (vipRequired) raw.replace(Regex("(?i)\\s*(?:VIP|大会员|会员)$"), "").trim() else raw
         val selectedSeries = seriesTitle.trim()
         if (preferSelectedSeries && selectedSeries.isNotBlank()) {
-            val cloudLabel = displayRaw.replaceFirst(Regex("^\\d{8}(?=\\D)"), "").trim()
+            val datePrefix = Regex("^(\\d{8})(?=\\D)").find(displayRaw)?.groupValues?.get(1).orEmpty()
+            val cloudLabel = displayRaw.removePrefix(datePrefix).trim()
             val numberedCloudLabel = Regex("第\\s*([0-9零〇一二三四五六七八九十百千两]{1,6})\\s*(?:集|期|话)(.*)$")
                 .find(cloudLabel)
             val cloudNumber = numberedCloudLabel?.groupValues?.get(1)?.let(::parseNumber)
             if (cloudNumber != null) {
                 val descriptor = numberedCloudLabel.groupValues[2].trim().trimStart(' ', '·', '-', '–', '—', ':', '：')
-                val episodeLabel = "第${cloudNumber}集" + descriptor.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()
+                val episodeLabel = buildString {
+                    if (datePrefix.isNotBlank()) append("$datePrefix ")
+                    append("第${cloudNumber}集")
+                    descriptor.takeIf(String::isNotBlank)?.let { append(" · $it") }
+                }
                 val base = "$selectedSeries - $episodeLabel"
                 return if (vipRequired && !base.endsWith("VIP", ignoreCase = true)) "$base VIP" else base
             }
             if (cloudLabel != displayRaw && cloudLabel.isNotBlank()) {
-                val base = "$selectedSeries - $cloudLabel"
+                val retainedLabel = if (datePrefix.isNotBlank()) displayRaw else cloudLabel
+                val base = "$selectedSeries - $retainedLabel"
                 return if (vipRequired && !base.endsWith("VIP", ignoreCase = true)) "$base VIP" else base
             }
         }

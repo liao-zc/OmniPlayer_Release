@@ -44,10 +44,17 @@ class NetworkEpisodeDisplayTest {
 
         assertEquals(selectedTitle, series)
         assertEquals(
-            "现在就出发 第四季 - 第1集 · 上·捣蛋鱼医生纯享",
+            "现在就出发 第四季 - 20261010 第1集 · 上·捣蛋鱼医生纯享",
             NetworkEpisodeDisplay.title(series, episodes[0], preferSelectedSeries = true)
         )
-        assertEquals("现在就出发 第四季 - 第1集 · 下", NetworkEpisodeDisplay.title(series, episodes[1], preferSelectedSeries = true))
+        assertEquals("现在就出发 第四季 - 20261010 第1集 · 下", NetworkEpisodeDisplay.title(series, episodes[1], preferSelectedSeries = true))
+    }
+
+    @Test fun selectedCloudEpisodeKeepsDateOnlyLabelNeededToDistinguishEpisodes() {
+        assertEquals(
+            "喜人奇妙夜 - 20240802下",
+            NetworkEpisodeDisplay.title("喜人奇妙夜", episode("20240802下"), preferSelectedSeries = true)
+        )
     }
 
     @Test fun seriesPrefixIsNotDuplicated() {
