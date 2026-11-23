@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -91,7 +94,10 @@ fun formatPlaybackTime(value: Long): String {
 
 /** Reserves enough vertical space for playback details, the timeline, and one control row. */
 object PlayerControlsLayoutPolicy {
-    fun embeddedHeight(width: Dp): Dp = if (width < 600.dp) 128.dp else 92.dp
+    const val CONTROL_ACTION_HEIGHT_DP = 48
+    const val CONTROL_ICON_SIZE_DP = 24
+
+    fun embeddedHeight(): Dp = 128.dp
 
     fun showConnectedPeers(download: Boolean, paused: Boolean, queued: Boolean, complete: Boolean, cancelled: Boolean): Boolean =
         download && !paused && !queued && !complete && !cancelled
@@ -251,12 +257,13 @@ fun PlayerControlButton(
 ) {
     Box(
         modifier = modifier
-            .height(40.dp)
+            .height(PlayerControlsLayoutPolicy.CONTROL_ACTION_HEIGHT_DP.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = Color.White,
+            modifier = Modifier.size(PlayerControlsLayoutPolicy.CONTROL_ICON_SIZE_DP.dp))
     }
 }
 
@@ -284,6 +291,7 @@ fun PlayerControlsOverlay(
     onSpeedSelected: ((Float) -> Unit)? = null,
     infoText: String = "",
     infoTextStyle: TextStyle = MaterialTheme.typography.labelSmall,
+    stableControlCellWidth: Dp? = null,
     actionContent: (@Composable RowScope.() -> Unit)? = null,
     controlsContent: (@Composable RowScope.() -> Unit)? = null,
     timelineOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -347,10 +355,12 @@ fun PlayerControlsOverlay(
                 Text(formatPlaybackTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
             androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().then(
+                    if (stableControlCellWidth != null) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val actionModifier = Modifier.weight(1f)
+                val actionModifier = stableControlCellWidth?.let { Modifier.width(it) } ?: Modifier.weight(1f)
                 if (onPrev != null) PlayerControlButton({ onUserInteraction?.invoke(); onPrev() }, Icons.Default.SkipPrevious, "上一集", actionModifier)
                 PlayerControlButton({ onUserInteraction?.invoke(); if (onSeekBackward != null) onSeekBackward() else player?.let { PlaybackCommands.seekBy(it, -FullscreenPlaybackPolicy.SEEK_STEP_MS) } }, Icons.Default.FastRewind, "快退", actionModifier)
                 PlayerControlButton({ onUserInteraction?.invoke(); if (onPlayPause != null) onPlayPause() else player?.let(PlaybackCommands::toggle) }, if (player?.playWhenReady == true) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", actionModifier)
@@ -358,8 +368,8 @@ fun PlayerControlsOverlay(
                 if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
                 Box(
-                    Modifier.weight(1f)
-                        .height(40.dp)
+                    (stableControlCellWidth?.let { Modifier.width(it + 8.dp) } ?: Modifier.weight(1f))
+                        .height(PlayerControlsLayoutPolicy.CONTROL_ACTION_HEIGHT_DP.dp)
                         .clickable(role = Role.Button) {
                             onUserInteraction?.invoke()
                             speedMenu = true

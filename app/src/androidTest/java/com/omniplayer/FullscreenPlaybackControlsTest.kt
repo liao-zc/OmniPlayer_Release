@@ -7,10 +7,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.TextureView
-import android.view.SurfaceView
-import android.view.PixelCopy
-import android.os.Handler
-import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import com.omniplayer.magnet.PlayerActivity
@@ -22,6 +18,7 @@ import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import org.junit.Test
@@ -32,8 +29,9 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class FullscreenPlaybackControlsTest {
     @Test fun embeddedControlBarKeepsItsActionsOnOneRowAtEveryWidth() {
-        assertEquals(128.dp, PlayerControlsLayoutPolicy.embeddedHeight(360.dp))
-        assertEquals(92.dp, PlayerControlsLayoutPolicy.embeddedHeight(720.dp))
+        assertEquals(128.dp, PlayerControlsLayoutPolicy.embeddedHeight())
+        assertEquals(48, PlayerControlsLayoutPolicy.CONTROL_ACTION_HEIGHT_DP)
+        assertEquals(24, PlayerControlsLayoutPolicy.CONTROL_ICON_SIZE_DP)
     }
 
     @Test fun connectedPeerCountIsVisibleOnlyWhileADownloadIsRunning() {
@@ -127,11 +125,18 @@ class FullscreenPlaybackControlsTest {
         try {
             var originalView: PlayerView? = null
             var originalPlayer: Player? = null
+            var originalTexture: TextureView? = null
+            var originalSurfaceTexture: android.graphics.SurfaceTexture? = null
+            var originalTextureParent: android.view.ViewParent? = null
             val rendered = waitForVideoFrame(scenario) { view, active ->
                 originalView = view
                 originalPlayer = active
+                originalTexture = view.videoSurfaceView as? TextureView
+                originalSurfaceTexture = originalTexture?.surfaceTexture
+                originalTextureParent = originalTexture?.parent
             }
             assertTrue("The local AVI must render before fullscreen transition", rendered)
+            assertTrue("Magnet playback must use a stable TextureView", originalTexture != null)
             // Keep this two-second fixture alive across the emulator's slow
             // configuration change so EndReached cannot masquerade as output loss.
             scenario.onActivity { originalPlayer!!.setPlaybackSpeed(0.05f) }
@@ -141,42 +146,44 @@ class FullscreenPlaybackControlsTest {
                 PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(activity, true)
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            val fullscreenFrameRendered = waitForVideoFrame(scenario)
-            var fullscreenSurfaceDiagnostics = ""
-            if (!fullscreenFrameRendered) scenario.onActivity { activity ->
-                val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
-                val surface = view?.videoSurfaceView as? SurfaceView
-                fullscreenSurfaceDiagnostics = "view=${surface?.width}x${surface?.height}, " +
-                    "frame=${surface?.holder?.surfaceFrame}, valid=${surface?.holder?.surface?.isValid}, " +
-                    "player=${(view?.player as? com.omniplayer.magnet.VlcTorrentPlayer)?.debugInfo()}"
-            }
-            assertTrue("Entering fullscreen must keep rendering video frames: $fullscreenSurfaceDiagnostics", fullscreenFrameRendered)
+            assertTrue("Entering fullscreen must keep rendering frames without a multi-second blackout",
+                waitForVideoFrame(scenario, timeoutMs = 4_000L))
             scenario.onActivity { activity ->
                 val fullscreenView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 assertTrue("Fullscreen must reuse the same PlayerView and video output", fullscreenView === originalView)
                 assertTrue("Fullscreen must keep the same active player", fullscreenView.player === originalPlayer)
                 assertTrue("Fullscreen must preserve playback intent", fullscreenView.player?.playWhenReady == true)
                 assertTrue("Fullscreen must not rewind playback", (fullscreenView.player?.currentPosition ?: 0L) >= playerPosition)
+                assertSame("Fullscreen must keep the same TextureView", originalTexture, fullscreenView.videoSurfaceView)
+                assertSame("Fullscreen must keep the TextureView in the same Android parent", originalTextureParent,
+                    (fullscreenView.videoSurfaceView as TextureView).parent)
+                assertSame("Fullscreen must keep LibVLC's existing SurfaceTexture", originalSurfaceTexture,
+                    (fullscreenView.videoSurfaceView as TextureView).surfaceTexture)
+                assertVideoAspectMatchesOutput(fullscreenView, originalPlayer!!)
             }
             scenario.onActivity { activity ->
                 PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(activity, false)
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            assertTrue("Leaving fullscreen must keep rendering video frames", waitForVideoFrame(scenario))
+            assertTrue("Leaving fullscreen must restore frames without a multi-second blackout",
+                waitForVideoFrame(scenario, timeoutMs = 4_000L))
             scenario.onActivity { activity ->
                 val embeddedView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 assertTrue("Embedded layout must restore the same PlayerView", embeddedView === originalView)
                 assertTrue("Exit fullscreen must keep the same active player", embeddedView.player === originalPlayer)
                 assertTrue("Exit fullscreen must preserve playback intent", embeddedView.player?.playWhenReady == true)
+                assertSame("Embedded playback must keep the same SurfaceTexture", originalSurfaceTexture,
+                    (embeddedView.videoSurfaceView as TextureView).surfaceTexture)
+                assertSame("Returning inline must keep the TextureView in the same Android parent", originalTextureParent,
+                    (embeddedView.videoSurfaceView as TextureView).parent)
+                assertVideoAspectMatchesOutput(embeddedView, originalPlayer!!)
             }
             scenario.onActivity { activity ->
                 PlayerActivity::class.java.getDeclaredMethod("changeFullscreen", Boolean::class.javaPrimitiveType)
                     .apply { isAccessible = true }.invoke(activity, true)
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            assertTrue("Re-entering fullscreen must restore video frames", waitForVideoFrame(scenario))
+            assertTrue("Repeated fullscreen changes must keep rendering video frames",
+                waitForVideoFrame(scenario, timeoutMs = 4_000L))
             scenario.onActivity { activity ->
                 val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 assertTrue("Repeated fullscreen changes must keep the same PlayerView", view === originalView)
@@ -191,15 +198,15 @@ class FullscreenPlaybackControlsTest {
 
     private fun waitForVideoFrame(
         scenario: ActivityScenario<PlayerActivity>,
+        timeoutMs: Long = 15_000L,
         onReady: (PlayerView, Player) -> Unit = { _, _ -> }
     ): Boolean {
-        val deadline = System.currentTimeMillis() + 15_000L
+        val deadline = System.currentTimeMillis() + timeoutMs
         var rendered = false
         while (System.currentTimeMillis() < deadline && !rendered) {
             var readyView: PlayerView? = null
             var readyPlayer: Player? = null
             var textureView: TextureView? = null
-            var surfaceView: SurfaceView? = null
             scenario.onActivity { activity ->
                 val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 val player = view?.player
@@ -207,12 +214,9 @@ class FullscreenPlaybackControlsTest {
                     readyView = view
                     readyPlayer = player
                     textureView = view.videoSurfaceView as? TextureView
-                    surfaceView = view.videoSurfaceView as? SurfaceView
                 }
             }
             val bitmap = textureView?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }?.getBitmap(48, 27)
-                ?: surfaceView?.takeIf { it.isAttachedToWindow && it.holder.surface.isValid && it.width > 0 && it.height > 0 }
-                    ?.let(::copySurfaceFrame)
             if (readyView != null && readyPlayer != null && bitmap.hasVisibleVideoPixels()) {
                 onReady(readyView!!, readyPlayer!!)
                 rendered = true
@@ -223,16 +227,13 @@ class FullscreenPlaybackControlsTest {
         return rendered
     }
 
-    private fun copySurfaceFrame(surface: SurfaceView): Bitmap? {
-        val bitmap = Bitmap.createBitmap(48, 27, Bitmap.Config.ARGB_8888)
-        val copied = java.util.concurrent.CountDownLatch(1)
-        var result = PixelCopy.ERROR_UNKNOWN
-        PixelCopy.request(surface, bitmap, { status -> result = status; copied.countDown() }, Handler(Looper.getMainLooper()))
-        if (!copied.await(1, java.util.concurrent.TimeUnit.SECONDS) || result != PixelCopy.SUCCESS) {
-            bitmap.recycle()
-            return null
-        }
-        return bitmap
+    private fun assertVideoAspectMatchesOutput(view: PlayerView, player: Player) {
+        val output = view.videoSurfaceView as TextureView
+        val video = player.videoSize
+        val expectedRatio = video.width * video.pixelWidthHeightRatio / video.height.toFloat()
+        val outputRatio = output.width.toFloat() / output.height.coerceAtLeast(1)
+        assertTrue("Visible frame ratio $expectedRatio must fit TextureView ratio $outputRatio",
+            expectedRatio > 0f && kotlin.math.abs(expectedRatio - outputRatio) <= expectedRatio * 0.08f)
     }
 
     private fun controlsVisible(activity: PlayerActivity): Boolean =

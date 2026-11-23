@@ -2,6 +2,7 @@ package com.omniplayer.magnet
 
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
+import com.omniplayer.magnet.player.VlcVideoGeometry
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -10,6 +11,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
 import androidx.media3.common.*
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -47,6 +49,9 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var videoSize = VideoSize.UNKNOWN
     private var rendered = false
     private var output: Any? = null
+    private var outputLayoutListener: View.OnLayoutChangeListener? = null
+    private var outputWindowWidth = 0
+    private var outputWindowHeight = 0
     private var pendingSeek: Long? = null
     @Volatile private var durationHintMs = MediaFacts.read(libraryContext, StoredVideos.fileSource(task, file)).first
     private var playingEventAt = 0L
@@ -138,6 +143,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         .put("vlcBufferingTransitions", bufferingTransitions)
         .put("vlcPlaybackError", error?.message.orEmpty()).put("vlcRecentEvents", org.json.JSONArray(recentEvents))
         .put("videoSize", "${videoSize.width}x${videoSize.height}")
+        .put("voutWindowSize", "${outputWindowWidth}x${outputWindowHeight}")
         .put("videoOutputClass", output?.javaClass?.name.orEmpty()).put("vlcViewsAttached", decoder.vlcVout.areViewsAttached())
 
     /** Expose LibVLC's actual elementary stream tracks to the shared player UI. */
@@ -271,66 +277,79 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {
         if (output === videoOutput) return Futures.immediateVoidFuture()
+        (output as? View)?.let { previous -> outputLayoutListener?.let(previous::removeOnLayoutChangeListener) }
+        outputLayoutListener = null
+        outputWindowWidth = 0
+        outputWindowHeight = 0
         decoder.vlcVout.detachViews(); output = videoOutput
         when (videoOutput) {
             is SurfaceView -> {
-                // LibVLC owns the SurfaceHolder callbacks and computes the
-                // video-sized buffer itself. Setting the outer View bounds
-                // here overrides that size and makes SurfaceFlinger reject
-                // buffers when the video is letterboxed.
                 decoder.vlcVout.setVideoView(videoOutput)
-                decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
+                observeVideoOutputSize(videoOutput)
+                decoder.vlcVout.attachViews { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+                    onVlcVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen)
+                }
+                updateVideoOutputSize(videoOutput)
             }
             is SurfaceHolder -> {
                 decoder.vlcVout.setVideoSurface(videoOutput.surface, videoOutput)
-                decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
+                decoder.vlcVout.attachViews { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+                    onVlcVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen)
+                }
             }
             is Surface -> {
                 decoder.vlcVout.setVideoSurface(videoOutput, null)
-                decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
+                decoder.vlcVout.attachViews { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+                    onVlcVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen)
+                }
             }
             is TextureView -> {
-                // LibVLC must own the TextureView lifecycle; wrapping its
-                // SurfaceTexture in a separate Surface misses size/reattach
-                // callbacks on PlayerView recreation and can leave audio
-                // playing with a black video output.
+                // Keep one TextureView attached across orientation changes.
+                // Notify VLC about size changes without detaching its output.
                 decoder.vlcVout.setVideoView(videoOutput)
-                decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
+                observeVideoOutputSize(videoOutput)
+                decoder.vlcVout.attachViews { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+                    onVlcVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen)
+                }
+                updateVideoOutputSize(videoOutput)
             }
         }
         return Futures.immediateVoidFuture()
     }
 
-    /** Rebind LibVLC after PlayerView moves or changes bounds during fullscreen transitions. */
-    fun refreshTextureOutput() {
-        val view = output as? TextureView ?: return
-        if (!view.isAttachedToWindow || !view.isAvailable || view.width <= 0 || view.height <= 0) return
-        decoder.vlcVout.detachViews()
-        decoder.vlcVout.setVideoView(view)
-        decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen ->
-            onVlcVideoLayout(width, height, sarNum, sarDen)
+    private fun observeVideoOutputSize(view: View) {
+        val listener = View.OnLayoutChangeListener { changed, _, _, _, _, _, _, _, _ ->
+            if (changed === output) updateVideoOutputSize(changed)
         }
-        decoder.vlcVout.setWindowSize(view.width, view.height)
+        outputLayoutListener = listener
+        view.addOnLayoutChangeListener(listener)
     }
 
-    /** Reattach LibVLC if PlayerView's SurfaceHolder lifecycle detached it during rotation. */
-    fun refreshSurfaceOutput(): Boolean {
-        val view = output as? SurfaceView ?: return false
-        if (!view.isAttachedToWindow || !view.holder.surface.isValid) return false
-        if (!decoder.vlcVout.areViewsAttached()) {
-            decoder.vlcVout.setVideoView(view)
-            decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen ->
-                onVlcVideoLayout(width, height, sarNum, sarDen)
-            }
-        }
-        return decoder.vlcVout.areViewsAttached()
+    private fun updateVideoOutputSize(view: View) {
+        if (released || output !== view || !view.isAttachedToWindow || !decoder.vlcVout.areViewsAttached()) return
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0 || (width == outputWindowWidth && height == outputWindowHeight)) return
+        decoder.vlcVout.setWindowSize(width, height)
+        outputWindowWidth = width
+        outputWindowHeight = height
+        lastAction = "vout-window-size:${width}x$height"
     }
 
-    private fun onVlcVideoLayout(width: Int, height: Int, sarNum: Int, sarDen: Int) {
+    private fun onVlcVideoLayout(
+        width: Int,
+        height: Int,
+        visibleWidth: Int,
+        visibleHeight: Int,
+        sarNum: Int,
+        sarDen: Int,
+    ) {
         main.post {
             if (!released) {
                 if (width > 0 && height > 0) {
-                    videoSize = VideoSize(width, height, 0, if (sarDen > 0) sarNum.toFloat()/sarDen else 1f)
+                    videoSize = VlcVideoGeometry.toMedia3VideoSize(
+                        width, height, visibleWidth, visibleHeight, sarNum, sarDen
+                    )
                     rendered = true
                     if (torrentTask.renderedFrameAt == 0L) torrentTask.renderedFrameAt = System.currentTimeMillis()
                 } else {
@@ -352,11 +371,20 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         }
     }
     override fun handleClearVideoOutput(videoOutput: Any?): ListenableFuture<*> {
-        if (videoOutput == null || output === videoOutput) { decoder.vlcVout.detachViews(); output = null }
+        if (videoOutput == null || output === videoOutput) {
+            (output as? View)?.let { current -> outputLayoutListener?.let(current::removeOnLayoutChangeListener) }
+            outputLayoutListener = null
+            outputWindowWidth = 0
+            outputWindowHeight = 0
+            decoder.vlcVout.detachViews()
+            output = null
+        }
         return Futures.immediateVoidFuture()
     }
     override fun handleRelease(): ListenableFuture<*> {
         released = true; wanted = false; main.removeCallbacks(refresh)
+        (output as? View)?.let { current -> outputLayoutListener?.let(current::removeOnLayoutChangeListener) }
+        outputLayoutListener = null
         decoder.setEventListener(null); decoder.vlcVout.detachViews(); decoder.stop(); decoder.release()
         stream?.close(); subtitleStreams.forEach { it.close() }; subtitleStreams.clear(); library.release()
         return Futures.immediateVoidFuture()

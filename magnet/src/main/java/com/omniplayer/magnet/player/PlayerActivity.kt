@@ -53,15 +53,19 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.datasource.*
@@ -103,7 +107,6 @@ class PlayerActivity : ComponentActivity() {
     private var playbackStartGeneration = 0L
     private var task: TorrentTask? = null
     private var controlsVisible by mutableStateOf(true)
-    private var videoOutputRefreshGeneration = 0
     private var controlsHide: Runnable? = null
     private var lastEmbeddedControl = "none"
     private val feedbackHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -193,17 +196,8 @@ class PlayerActivity : ComponentActivity() {
                 var deleteDialog by remember { mutableStateOf(false) }
                 var deleteFromToggle by remember { mutableStateOf(false) }
                 var networkDialog by remember { mutableStateOf(false) }
-                // Move the same PlayerView between inline and fullscreen layouts.
-                // Keep one PlayerView while switching layouts. LibVLC owns its TextureView lifecycle.
-                val movableVideoSurface = remember(current) {
-                    movableContentOf<Modifier> { surfaceModifier ->
-                        VideoSurface(
-                            surfaceModifier,
-                            onQuality = { qualityDialog = true },
-                            onFiles = { fileDialog = true }
-                        )
-                    }
-                }
+                var inlineVideoPosition by remember(current) { mutableStateOf(IntOffset.Zero) }
+                var inlineVideoSize by remember(current) { mutableStateOf(IntSize.Zero) }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
                 if (current != null) {
                         LaunchedEffect(current) {
@@ -396,10 +390,9 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                 }
+                Box(Modifier.fillMaxSize()) {
                 if (fullscreen || floating) {
-                    Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        movableVideoSurface(Modifier.fillMaxSize())
-                    }
+                    Box(Modifier.fillMaxSize().background(Color.Black))
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -415,8 +408,12 @@ class PlayerActivity : ComponentActivity() {
                     if (current == null) {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
-                        val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight(LocalConfiguration.current.screenWidthDp.dp)
-                        movableVideoSurface(Modifier.fillMaxWidth().height(playbackSurfaceHeight))
+                        val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight()
+                        Box(Modifier.fillMaxWidth().height(playbackSurfaceHeight).onGloballyPositioned { coordinates ->
+                            val position = coordinates.positionInRoot()
+                            inlineVideoPosition = IntOffset(position.x.toInt(), position.y.toInt())
+                            inlineVideoSize = coordinates.size
+                        })
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = {
                                 when {
@@ -489,6 +486,17 @@ class PlayerActivity : ComponentActivity() {
                     }
                     }
                 }
+                }
+                val density = LocalDensity.current
+                val inlineWidth = with(density) { inlineVideoSize.width.toDp() }
+                val inlineHeight = with(density) { inlineVideoSize.height.toDp() }
+                VideoSurface(
+                    modifier = if (fullscreen || floating) Modifier.fillMaxSize() else Modifier
+                        .offset { inlineVideoPosition }
+                        .size(inlineWidth, inlineHeight),
+                    onQuality = { qualityDialog = true },
+                    onFiles = { fileDialog = true }
+                )
                 }
                 if (current != null) {
                         if (showTorrentFavoriteDialog) AlertDialog(
@@ -574,32 +582,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSystemBars()
-        window.decorView.postDelayed({
-            showEmbeddedControls()
-            refreshFullscreenVideoOutput()
-        }, 120)
-    }
-
-    private fun refreshFullscreenVideoOutput() {
-        val generation = ++videoOutputRefreshGeneration
-        var attempts = 0
-        val refresh = object : Runnable {
-            override fun run() {
-                if (generation != videoOutputRefreshGeneration || isFinishing || isDestroyed) return
-                val view = findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
-                val surface = view?.videoSurfaceView as? android.view.SurfaceView
-                val texture = view?.videoSurfaceView as? android.view.TextureView
-                if (surface?.isAttachedToWindow == true && surface.holder.surface.isValid) {
-                    (player as? VlcTorrentPlayer)?.refreshSurfaceOutput()
-                    if (attempts++ < 20) window.decorView.postDelayed(this, 100L)
-                } else if (texture?.isAttachedToWindow == true && texture.isAvailable && texture.width > 0 && texture.height > 0) {
-                    (player as? VlcTorrentPlayer)?.refreshTextureOutput()
-                } else if (attempts++ < 10) {
-                    window.decorView.postDelayed(this, 80L)
-                }
-            }
-        }
-        window.decorView.post(refresh)
+        showEmbeddedControls()
     }
     private fun requestPlayback(play: Boolean) {
         autoPlay = play; requested = true
@@ -977,10 +960,7 @@ class PlayerActivity : ComponentActivity() {
             else if (normalOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         updateSystemBars()
-        window.decorView.postDelayed({
-            showEmbeddedControls()
-            refreshFullscreenVideoOutput()
-        }, 120)
+        showEmbeddedControls()
     }
     private fun updateSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -1125,9 +1105,19 @@ class PlayerActivity : ComponentActivity() {
         val coverageDescription = CacheCoverage.describe(coverage, activeFile?.size ?: 0L, mediaDuration)
         val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
         val active = player
+        val playerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.width(48.dp))
+            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.width(48.dp))
+        }
+        val taskControls: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.width(48.dp))
+            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
+                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.width(48.dp))
+        }
 
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Color.Black)) {
-            val embeddedControlsHeight = PlayerControlsLayoutPolicy.embeddedHeight(maxWidth)
+            val embeddedControlsHeight = PlayerControlsLayoutPolicy.embeddedHeight()
             val videoSurfaceHeight = if (fullscreen || floating) maxHeight else
                 (maxHeight - embeddedControlsHeight).coerceAtLeast(120.dp)
             val isFullscreenOverlay = fullscreen || floating
@@ -1186,12 +1176,9 @@ class PlayerActivity : ComponentActivity() {
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
-                        controlsContent = {
-                            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
-                            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
-                                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
-                        },
+                        stableControlCellWidth = 48.dp,
+                        actionContent = playerActions,
+                        controlsContent = taskControls,
                         timelineOverlay = {
                             AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
                                 view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
@@ -1241,16 +1228,9 @@ class PlayerActivity : ComponentActivity() {
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
-                        actionContent = {
-                            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
-                            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
-                        },
-                        controlsContent = {
-                            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
-                            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
-                                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
-                        },
+                        stableControlCellWidth = 48.dp,
+                        actionContent = playerActions,
+                        controlsContent = taskControls,
                         timelineOverlay = {
                             AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
                                 view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
