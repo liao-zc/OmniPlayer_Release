@@ -2,8 +2,10 @@
 import json
 import re
 import shlex
+import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_usage_screenshots import adb, find_and_tap, require_visible, screenshot, PACKAGE, OUT
 
 def state():

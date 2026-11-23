@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CachePlaybackPolicyTest {
+    @Test fun periodicStartupRefreshKeepsTheDemuxerReadCursor() {
+        assertEquals(88, CachePlaybackPolicy.startupRangeStart(10, 100, 88, preserveCurrent = true))
+        assertEquals(10, CachePlaybackPolicy.startupRangeStart(10, 100, 88, preserveCurrent = false))
+        assertEquals(10, CachePlaybackPolicy.startupRangeStart(10, 100, 8, preserveCurrent = true))
+    }
+
     @Test fun diskPlaybackRequiresCompleteVerifiedBytesAndExistingFile() {
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 100, true, 100))
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 140, true, 100))

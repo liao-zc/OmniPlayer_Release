@@ -23,14 +23,14 @@ gesture_tests = read("app/src/androidTest/java/com/omniplayer/FullscreenPlayback
 image_buttons = [button for layout in layouts for button in re.findall(r"<ImageButton\b[^>]*/>", layout) if "player_favorite" not in button]
 
 checks = {
-    "one draggable player timeline shared by both features": player_ui.count("Slider(") == 1 and "onSeekTo?.invoke(preview)" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "CacheCoverageView(context)" in magnet,
+    "one draggable player timeline shared by both features": player_ui.count("Slider(") == 1 and "if (onSeekTo != null) onSeekTo(preview)" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "CacheCoverageView(context)" in magnet,
     "no PiP buttons in either playback feature": all("player_pip" not in layout for layout in layouts) and "player_pip" not in magnet and "PictureInPictureAlt" not in live,
     "player icons have uniform size and rendering": bool(image_buttons) and all('android:layout_height="44dp"' in button and 'android:padding="10dp"' in button and 'android:scaleType="fitCenter"' in button for button in image_buttons),
     "shared playback toolbar follows the requested action order": all(
         player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(token) < player_ui.split("fun PlayerControlsOverlay(", 1)[1].index(next_token)
         for token, next_token in zip(
-            ("if (onPrev != null)", "Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)"),
-            ("Icons.Default.FastRewind", "onPlayPause?.invoke()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)", "object FloatingPlayback"),
+            ("if (onPrev != null)", "Icons.Default.FastRewind", "if (onPlayPause != null) onPlayPause()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)"),
+            ("Icons.Default.FastRewind", "if (onPlayPause != null) onPlayPause()", "Icons.Default.FastForward", "if (onNext != null)", "actionContent?.invoke(this)", "speedMenu = true", "controlsContent?.invoke(this)", "if (onToggleFullscreen != null)", "object FloatingPlayback"),
         )
     ) and "Icons.Default.HighQuality" in magnet and "showTrackMenu()" in magnet and "Icons.Default.PlaylistPlay" in magnet,
     "all in-app video players put their common controls below the video image":
@@ -42,7 +42,7 @@ checks = {
     "playback timeline separates loaded content from the playhead": "activeTrackColor = Color.Transparent" in player_ui and "drawRoundRect(Color(0xFF55595E)" in player_ui and "drawRoundRect(Color(0xFFF1F3F5)" in player_ui and "snapshot.bufferedMs" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "thumbColor = Color(0xFF29CEC0)" in player_ui and "resources.displayMetrics.density * 4f" in read("magnet/src/main/java/com/omniplayer/magnet/player/CacheCoverageView.kt"),
     "download status keeps its compact card and shows connected peers only while active": "Surface(" in player_ui and "showConnectedPeers(" in magnet and "transferInProgress) add(" in magnet and "currentTask.peers" in magnet and "!complete && !cancelled" in player_ui,
     "fullscreen and configuration changes refresh playback timeline": "postDelayed" in magnet and "onConfigurationChanged" in magnet and "showEmbeddedControls()" in magnet.split("override fun onConfigurationChanged", 1)[1].split("private fun requestPlayback", 1)[0] and "formatPlaybackTime(duration)" in player_ui,
-    "magnet controls hide after two seconds only in fullscreen and LibVLC output rebinds after layout changes": "PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS" in magnet and "shouldAutoHideFullscreen(fullscreen, floating)" in magnet and "refreshFullscreenVideoOutput()" in magnet and "refreshTextureOutput()" in magnet,
+    "magnet controls hide after two seconds only in fullscreen and use lifecycle-managed LibVLC surfaces": "PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS" in magnet and "shouldAutoHideFullscreen(fullscreen, floating)" in magnet and "refreshFullscreenVideoOutput()" in magnet and 'app:surface_type="surface_view"' in read("magnet/src/main/res/layout/player_surface.xml") and "is SurfaceView -> {" in read("magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt"),
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,
     "home navigation provides home and global settings": "else OmniBottomNavigation" in main and "OmniNavigationIcons.Home" in main and "OmniNavigationIcons.Settings" in main and "SettingsActivity::class.java" in main,
@@ -61,7 +61,7 @@ checks = {
     "fullscreen touch handling is limited to fullscreen playback": "PlayerGestureLayer(" in magnet and "enabled = fullscreen" in magnet,
     "TC-043.1 fullscreen surface fills display and hides system bars": "Modifier.fillMaxSize().background(Color.Black)" in magnet and "WindowInsetsCompat.Type.systemBars()" in magnet and "requestedOrientation = if (enabled)" in magnet,
     "TC-043.2 leaving fullscreen preserves the active playback object": "fullscreen = enabled" in magnet and "releasePlayer()" not in magnet.split("private fun changeFullscreen(enabled: Boolean)", 1)[1].split("private fun updateSystemBars", 1)[0],
-    "TC-043.3 time, duration, and dragging seek stay connected": "formatPlaybackTime(position)" in player_ui and "formatPlaybackTime(duration)" in player_ui and "onSeekTo?.invoke(preview)" in player_ui and "Slider(" in player_ui,
+    "TC-043.3 time, duration, and dragging seek stay connected": "formatPlaybackTime(position)" in player_ui and "formatPlaybackTime(duration)" in player_ui and "if (onSeekTo != null) onSeekTo(preview)" in player_ui and "Slider(" in player_ui,
     "magnet inline preview shrinks in landscape": "inlineVideoHeight" in magnet and "Configuration.ORIENTATION_LANDSCAPE" in magnet,
 }
 

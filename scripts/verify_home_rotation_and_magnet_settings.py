@@ -1,9 +1,12 @@
 """Runtime UI checks for home rotation and magnet-only settings navigation."""
 import json
 import re
+import sys
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_usage_screenshots import adb, find_and_tap, require_visible, screenshot, visible_text, PACKAGE, OUT
 
 checks = []

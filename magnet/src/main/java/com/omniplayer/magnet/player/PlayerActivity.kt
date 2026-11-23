@@ -587,8 +587,12 @@ class PlayerActivity : ComponentActivity() {
             override fun run() {
                 if (generation != videoOutputRefreshGeneration || isFinishing || isDestroyed) return
                 val view = findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                val surface = view?.videoSurfaceView as? android.view.SurfaceView
                 val texture = view?.videoSurfaceView as? android.view.TextureView
-                if (texture?.isAttachedToWindow == true && texture.isAvailable && texture.width > 0 && texture.height > 0) {
+                if (surface?.isAttachedToWindow == true && surface.holder.surface.isValid) {
+                    (player as? VlcTorrentPlayer)?.refreshSurfaceOutput()
+                    if (attempts++ < 20) window.decorView.postDelayed(this, 100L)
+                } else if (texture?.isAttachedToWindow == true && texture.isAvailable && texture.width > 0 && texture.height > 0) {
                     (player as? VlcTorrentPlayer)?.refreshTextureOutput()
                 } else if (attempts++ < 10) {
                     window.decorView.postDelayed(this, 80L)
@@ -699,6 +703,9 @@ class PlayerActivity : ComponentActivity() {
                     startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
                     onOpenPosition = { offset, _ ->
                         if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+                    },
+                    onReadPosition = { offset, piece ->
+                        if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
                     onReadState = { offset, piece, block, safe, peers ->
                         task.waitingFileOffset = offset
@@ -863,6 +870,9 @@ class PlayerActivity : ComponentActivity() {
             startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
             onOpenPosition = { offset, _ ->
                 if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+            },
+            onReadPosition = { offset, piece ->
+                if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
             },
             onReadState = { offset, piece, block, safe, peers ->
                 task.waitingFileOffset = offset
@@ -1064,6 +1074,12 @@ class PlayerActivity : ComponentActivity() {
         task?.let { TorrentTasks.prioritizeSeek(it, targetMs, active.duration.coerceAtLeast(0L)) }
         showEmbeddedControls()
     }
+    private fun seekWithoutPlayer(targetMs: Long, durationMs: Long) {
+        val target = targetMs.coerceAtLeast(0L)
+        savedPosition = if (durationMs > 0L) target.coerceAtMost(durationMs) else target
+        task?.let { TorrentTasks.prioritizeSeek(it, savedPosition, durationMs) }
+        showEmbeddedControls()
+    }
     @Composable
     private fun VideoSurface(modifier: Modifier, onQuality: () -> Unit = {}, onFiles: () -> Unit) {
         val currentTask = task
@@ -1138,7 +1154,6 @@ class PlayerActivity : ComponentActivity() {
                     Box(Modifier.align(Alignment.Center).padding(20.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (requested && currentTask?.cancelled != true) CircularProgressIndicator(color = Color.White)
-                            else TextButton(onClick = { requestPlayback(true) }) { Text("播放", color = Color.White) }
                             Text(
                                 playerMessage.ifBlank {
                                     waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)
@@ -1150,19 +1165,41 @@ class PlayerActivity : ComponentActivity() {
                             )
                         }
                     }
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Color(0xB8000000)).padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        if (resourceInfo.isNotBlank()) {
-                            Text(resourceInfo, color = Color.White, maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                        AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
-                            view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
-                        }, modifier = Modifier.fillMaxWidth().height(12.dp))
-                    }
+                    PlayerControlsOverlay(
+                        player = null,
+                        title = overlayTitle,
+                        visible = !fullscreen || controlsVisible,
+                        fullscreen = fullscreen,
+                        positionHintMs = savedPosition,
+                        durationHintMs = mediaDuration,
+                        onToggleFullscreen = { changeFullscreen(!fullscreen) },
+                        onPrev = { playPreviousStored() },
+                        onNext = { playNextStored() },
+                        onPlayPause = { requestPlayback(true); showEmbeddedControls() },
+                        onSeekBackward = { seekWithoutPlayer(FullscreenPlaybackPolicy.rewindTarget(savedPosition), mediaDuration) },
+                        onSeekForward = { seekWithoutPlayer(FullscreenPlaybackPolicy.forwardTarget(savedPosition, mediaDuration), mediaDuration) },
+                        onSeekTo = { seekWithoutPlayer(it, mediaDuration) },
+                        onUserInteraction = { showEmbeddedControls() },
+                        speed = speed,
+                        onSpeedSelected = { speed = it },
+                        infoText = resourceInfo,
+                        infoTextStyle = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
+                        ),
+                        controlsContent = {
+                            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
+                            PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
+                                if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
+                        },
+                        timelineOverlay = {
+                            AndroidView(factory = { context -> CacheCoverageView(context) }, update = { view ->
+                                view.submit(coverage, activeFile?.size ?: 0L, coverageDescription)
+                            }, modifier = Modifier.fillMaxSize())
+                        },
+                        modifier = if (isFullscreenOverlay) Modifier.fillMaxSize().align(Alignment.BottomCenter)
+                            else Modifier.fillMaxWidth().height(embeddedControlsHeight).align(Alignment.BottomCenter)
+                    )
                 }
             } else {
                 PlayerGestureLayer(
@@ -1188,7 +1225,7 @@ class PlayerActivity : ComponentActivity() {
                     PlayerControlsOverlay(
                         player = active,
                         title = overlayTitle,
-                        visible = controlsVisible && !floating,
+                        visible = !floating && (!fullscreen || controlsVisible),
                         fullscreen = fullscreen,
                         onToggleFullscreen = { changeFullscreen(!fullscreen) },
                         onPrev = { playPreviousStored() },

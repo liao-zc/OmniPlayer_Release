@@ -2,8 +2,10 @@
 import json
 import shlex
 import subprocess
+import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_usage_screenshots import adb, screenshot, find_and_tap, PACKAGE, OUT
 from magnet_hash import canonical_hash
 

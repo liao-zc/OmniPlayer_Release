@@ -274,12 +274,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         decoder.vlcVout.detachViews(); output = videoOutput
         when (videoOutput) {
             is SurfaceView -> {
+                // LibVLC owns the SurfaceHolder callbacks and computes the
+                // video-sized buffer itself. Setting the outer View bounds
+                // here overrides that size and makes SurfaceFlinger reject
+                // buffers when the video is letterboxed.
                 decoder.vlcVout.setVideoView(videoOutput)
-                videoOutput.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-                    if (!released && output === videoOutput) decoder.vlcVout.setWindowSize((right-left).coerceAtLeast(1), (bottom-top).coerceAtLeast(1))
-                }
                 decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen -> onVlcVideoLayout(width, height, sarNum, sarDen) }
-                decoder.vlcVout.setWindowSize(videoOutput.width.coerceAtLeast(1), videoOutput.height.coerceAtLeast(1))
             }
             is SurfaceHolder -> {
                 decoder.vlcVout.setVideoSurface(videoOutput.surface, videoOutput)
@@ -311,6 +311,19 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             onVlcVideoLayout(width, height, sarNum, sarDen)
         }
         decoder.vlcVout.setWindowSize(view.width, view.height)
+    }
+
+    /** Reattach LibVLC if PlayerView's SurfaceHolder lifecycle detached it during rotation. */
+    fun refreshSurfaceOutput(): Boolean {
+        val view = output as? SurfaceView ?: return false
+        if (!view.isAttachedToWindow || !view.holder.surface.isValid) return false
+        if (!decoder.vlcVout.areViewsAttached()) {
+            decoder.vlcVout.setVideoView(view)
+            decoder.vlcVout.attachViews { _, width, height, _, _, sarNum, sarDen ->
+                onVlcVideoLayout(width, height, sarNum, sarDen)
+            }
+        }
+        return decoder.vlcVout.areViewsAttached()
     }
 
     private fun onVlcVideoLayout(width: Int, height: Int, sarNum: Int, sarDen: Int) {

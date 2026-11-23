@@ -7,6 +7,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.TextureView
+import android.view.SurfaceView
+import android.view.PixelCopy
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import com.omniplayer.magnet.PlayerActivity
@@ -128,6 +132,9 @@ class FullscreenPlaybackControlsTest {
                 originalPlayer = active
             }
             assertTrue("The local AVI must render before fullscreen transition", rendered)
+            // Keep this two-second fixture alive across the emulator's slow
+            // configuration change so EndReached cannot masquerade as output loss.
+            scenario.onActivity { originalPlayer!!.setPlaybackSpeed(0.05f) }
             var playerPosition = 0L
             scenario.onActivity { playerPosition = originalPlayer!!.currentPosition }
             scenario.onActivity { activity ->
@@ -135,7 +142,16 @@ class FullscreenPlaybackControlsTest {
                     .apply { isAccessible = true }.invoke(activity, true)
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            assertTrue("Entering fullscreen must keep rendering video frames", waitForVideoFrame(scenario))
+            val fullscreenFrameRendered = waitForVideoFrame(scenario)
+            var fullscreenSurfaceDiagnostics = ""
+            if (!fullscreenFrameRendered) scenario.onActivity { activity ->
+                val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
+                val surface = view?.videoSurfaceView as? SurfaceView
+                fullscreenSurfaceDiagnostics = "view=${surface?.width}x${surface?.height}, " +
+                    "frame=${surface?.holder?.surfaceFrame}, valid=${surface?.holder?.surface?.isValid}, " +
+                    "player=${(view?.player as? com.omniplayer.magnet.VlcTorrentPlayer)?.debugInfo()}"
+            }
+            assertTrue("Entering fullscreen must keep rendering video frames: $fullscreenSurfaceDiagnostics", fullscreenFrameRendered)
             scenario.onActivity { activity ->
                 val fullscreenView = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 assertTrue("Fullscreen must reuse the same PlayerView and video output", fullscreenView === originalView)
@@ -180,21 +196,43 @@ class FullscreenPlaybackControlsTest {
         val deadline = System.currentTimeMillis() + 15_000L
         var rendered = false
         while (System.currentTimeMillis() < deadline && !rendered) {
+            var readyView: PlayerView? = null
+            var readyPlayer: Player? = null
+            var textureView: TextureView? = null
+            var surfaceView: SurfaceView? = null
             scenario.onActivity { activity ->
                 val view = activity.findViewById<PlayerView>(com.omniplayer.magnet.R.id.video_surface)
                 val player = view?.player
-                val texture = view?.videoSurfaceView as? TextureView
-                val bitmap = texture?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
-                    ?.getBitmap(48, 27)
-                if (view != null && player != null && bitmap.hasVisibleVideoPixels()) {
-                    onReady(view, player)
-                    rendered = true
+                if (view != null && player != null) {
+                    readyView = view
+                    readyPlayer = player
+                    textureView = view.videoSurfaceView as? TextureView
+                    surfaceView = view.videoSurfaceView as? SurfaceView
                 }
-                bitmap?.recycle()
             }
+            val bitmap = textureView?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }?.getBitmap(48, 27)
+                ?: surfaceView?.takeIf { it.isAttachedToWindow && it.holder.surface.isValid && it.width > 0 && it.height > 0 }
+                    ?.let(::copySurfaceFrame)
+            if (readyView != null && readyPlayer != null && bitmap.hasVisibleVideoPixels()) {
+                onReady(readyView!!, readyPlayer!!)
+                rendered = true
+            }
+            bitmap?.recycle()
             if (!rendered) Thread.sleep(100L)
         }
         return rendered
+    }
+
+    private fun copySurfaceFrame(surface: SurfaceView): Bitmap? {
+        val bitmap = Bitmap.createBitmap(48, 27, Bitmap.Config.ARGB_8888)
+        val copied = java.util.concurrent.CountDownLatch(1)
+        var result = PixelCopy.ERROR_UNKNOWN
+        PixelCopy.request(surface, bitmap, { status -> result = status; copied.countDown() }, Handler(Looper.getMainLooper()))
+        if (!copied.await(1, java.util.concurrent.TimeUnit.SECONDS) || result != PixelCopy.SUCCESS) {
+            bitmap.recycle()
+            return null
+        }
+        return bitmap
     }
 
     private fun controlsVisible(activity: PlayerActivity): Boolean =

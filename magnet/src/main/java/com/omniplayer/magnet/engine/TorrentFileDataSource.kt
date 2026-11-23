@@ -23,6 +23,7 @@ class TorrentFileDataSource(
     private val startupRangeEnd: () -> Int? = { null },
     private val startupRangeStart: () -> Int? = { null },
     private val onOpenPosition: (Long, Int) -> Unit = { _, _ -> },
+    private val onReadPosition: (Long, Int) -> Unit = { _, _ -> },
     private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> },
     private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> }
 ) : BaseDataSource(false) {
@@ -123,6 +124,7 @@ class TorrentFileDataSource(
             (SAFE_BLOCK_SIZE - blockOffset).toLong()
         ).toInt()
         val blockKey = (piece.toLong() shl 32) or block.toLong()
+        onReadPosition(position, piece)
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
             pieceWaitStartedAt = System.currentTimeMillis()
@@ -184,9 +186,28 @@ class TorrentFileDataSource(
             }
         }
         val disk = file ?: throw IOException("视频文件已关闭")
-        disk.seek(position)
-        val read = disk.read(buffer, offset, count)
-        if (read < 0) throw IOException("已校验分片尚未写入文件")
+        var read: Int
+        while (true) {
+            if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
+            disk.seek(position)
+            read = disk.read(buffer, offset, count)
+            if (read >= 0) break
+            // Libtorrent can report a completed block just before the storage
+            // layer exposes the write through this file handle. Keep the same
+            // request alive; turning this short visibility window into an I/O
+            // error releases the player and drops its controls.
+            debugPieceAvailable = false
+            onReadState(position, piece, block, false, cachedPieceAvailability)
+            try {
+                synchronized(pieceSignal) {
+                    if (closed) throw IOException("read cancelled")
+                    pieceSignal.wait(50)
+                }
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("读取已取消", interrupted)
+            }
+        }
         position += read
         remaining -= read
         bytesTransferred(read)

@@ -841,16 +841,19 @@ object TorrentTasks {
             val offset = info.files().fileOffset(file.index)
             val first = (offset / info.pieceLength()).toInt()
             val last = ((offset + file.size - 1) / info.pieceLength()).toInt()
-            task.streamRangeStart = first
+            val preserveReadCursor = !task.sequentialStartupActive
+            val rangeStart = CachePlaybackPolicy.startupRangeStart(first, last, task.streamRangeStart, preserveReadCursor)
+            task.streamRangeStart = rangeStart
             task.streamRangeEnd = last
-            task.sequentialStartupActive = true
-            // Keep the file prefix contiguous while startup is buffering.
-            // Exact parser index reads receive urgent deadlines in the data source.
-            handle.setSequentialRange(first, last)
+            if (!preserveReadCursor) task.sequentialStartupActive = true
+            // Refresh the current read window without rewinding the demuxer's
+            // active index/data request to the file head every five seconds.
+            handle.setSequentialRange(rangeStart, last)
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            if (!handle.havePiece(first)) {
-                handle.piecePriority(first, Priority.TOP_PRIORITY)
-                handle.setPieceDeadline(first, 0)
+            val urgentPiece = if (preserveReadCursor) task.lastSeekPiece.takeIf { it in rangeStart..last } ?: rangeStart else first
+            if (!handle.havePiece(urgentPiece)) {
+                handle.piecePriority(urgentPiece, Priority.TOP_PRIORITY)
+                handle.setPieceDeadline(urgentPiece, 0)
             }
             // Index reads at the tail are prioritized by TorrentFileDataSource
             // when the demuxer requests them. Keep startup bandwidth on the head.

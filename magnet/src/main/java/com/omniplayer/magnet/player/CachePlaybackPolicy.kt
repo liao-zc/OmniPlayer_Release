@@ -32,6 +32,10 @@ object CachePlaybackPolicy {
     fun isStartupTailRead(fileName: String, startupRangeStart: Int?, startupRangeEnd: Int?, piece: Int): Boolean =
         isAvi(fileName) && isStartupTailRead(startupRangeStart, startupRangeEnd, piece)
 
+    /** Periodic startup refresh must keep the demuxer's active read cursor. */
+    fun startupRangeStart(firstPiece: Int, lastPiece: Int, currentStart: Int, preserveCurrent: Boolean): Int =
+        if (preserveCurrent && currentStart in firstPiece..lastPiece) currentStart else firstPiece
+
     /** Pipeline only the immediately following AVI piece; broad read-ahead scatters slow swarms. */
     fun aviStartupReadAheadPiece(fileName: String, startupStart: Int?, startupEnd: Int?, piece: Int): Int? =
         if (fileName.substringAfterLast('.', "").lowercase() in setOf("avi", "divx") &&
