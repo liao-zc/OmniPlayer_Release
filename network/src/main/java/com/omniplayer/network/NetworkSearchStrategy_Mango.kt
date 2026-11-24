@@ -102,29 +102,46 @@ internal object NetworkSearchStrategy_Mango {
     }
 
     internal fun parseMango(json: JSONObject): List<NetworkVideo> {
-        val contents = json.optJSONObject("data")?.optJSONArray("contents") ?: return emptyList()
+        val data = json.optJSONObject("data") ?: return emptyList()
+        val contents = data.optJSONArray("contents")
+        val listItems = data.optJSONArray("listItems")
+        if ((contents == null || contents.length() == 0) && (listItems == null || listItems.length() == 0)) {
+            return emptyList()
+        }
         val output = linkedMapOf<String, NetworkVideo>()
-        for (index in 0 until contents.length()) {
-            val block = contents.optJSONObject(index) ?: continue
-            val items = block.optJSONArray("data") ?: block.optJSONArray("list") ?: JSONArray().put(block)
-            for (itemIndex in 0 until items.length()) {
-                val item = items.optJSONObject(itemIndex) ?: continue
-                val title = cleanSearchTitle(firstText(item, "title", "name", "videoName", "t1"))
-                val target = https(firstText(item, "url", "href", "link", "pc", "playUrl"))
-                if (title.isBlank() || !target.startsWith("https://")) continue
-                val id = firstText(item, "vid", "id", "videoId", "cid").ifBlank { target.substringAfterLast('/') }
-                val collectionId = Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
-                output.putIfAbsent(target, NetworkVideo(
-                    "${siteIdFor(target)}:$id", title, target,
-                    https(firstText(item, "img", "image", "cover", "pic")),
-                    firstText(item, "desc", "description"),
-                    episodeCount = item.optInt("videoCount", item.optInt("episodeCount")),
-                    siteId = siteIdFor(target), episodeCollectionId = collectionId,
-                    vipRequired = NetworkAccessMetadata.hasExplicitVipFlag(item)
-                ))
-            }
+        val items = flattenSearchItems(buildList {
+            listItems?.let(::add)
+            contents?.let(::add)
+        })
+        for (item in items) {
+            val title = cleanSearchTitle(firstText(item, "title", "name", "videoName", "t1"))
+            val target = https(firstText(item, "url", "href", "link", "pc", "playUrl"))
+            if (title.isBlank() || !target.startsWith("https://")) continue
+            val id = firstText(item, "vid", "id", "videoId", "cid").ifBlank { target.substringAfterLast('/') }
+            val collectionId = Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
+            output.putIfAbsent(target, NetworkVideo(
+                "${siteIdFor(target)}:$id", title, target,
+                https(firstText(item, "img", "image", "cover", "pic")),
+                firstText(item, "desc", "description"),
+                episodeCount = item.optInt("videoCount", item.optInt("episodeCount")),
+                siteId = siteIdFor(target), episodeCollectionId = collectionId,
+                vipRequired = NetworkAccessMetadata.hasExplicitVipFlag(item)
+            ))
         }
         return output.values.toList()
+    }
+
+    private fun flattenSearchItems(blocks: List<JSONArray>): List<JSONObject> = buildList {
+        blocks.forEach { block ->
+            for (index in 0 until block.length()) {
+                val item = block.optJSONObject(index) ?: continue
+                val nested = item.optJSONArray("data") ?: item.optJSONArray("list")
+                if (nested == null) add(item)
+                else for (nestedIndex in 0 until nested.length()) {
+                    nested.optJSONObject(nestedIndex)?.let(::add)
+                }
+            }
+        }
     }
 
     /** Reads the public episode list used by the official Mango detail page. */

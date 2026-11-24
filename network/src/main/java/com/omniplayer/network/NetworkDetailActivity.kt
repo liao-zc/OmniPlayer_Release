@@ -234,19 +234,6 @@ class NetworkDetailActivity : ComponentActivity() {
         NetworkParseSources.setAutomatic(this@NetworkDetailActivity)
         try {
             val site = siteForIntent()
-            if (!download) {
-                startActivity(
-                    networkEpisodePlayerIntent(
-                        context = this@NetworkDetailActivity,
-                        site = site,
-                        episode = episode,
-                        seriesTitle = seriesTitle,
-                        episodes = allEpisodes,
-                        poster = intent.getStringExtra(EXTRA_POSTER).orEmpty()
-                    )
-                )
-                return
-            }
             val resolved = withContext(Dispatchers.IO) {
                 NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)
             }
@@ -293,18 +280,17 @@ class NetworkDetailActivity : ComponentActivity() {
                 val record = NetworkRecord(episode.id, title, mediaUrl, siteForIntent().name, playable.poster)
                 NetworkLibrary.addToPlaylist(this, record)
                 NetworkLibrary.recordHistory(this, record)
-                startActivity(Intent(this, NetworkPlayerActivity::class.java)
-                    .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
-                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, title)
-                    .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
-                    .putExtra(NetworkPlayerActivity.EXTRA_SITE, siteForIntent().name)
-                    .putExtra(NetworkPlayerActivity.EXTRA_REFERER, direct.headers["Referer"] ?: episode.pageUrl)
-                    .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, direct.headers["User-Agent"].orEmpty())
-                    .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, direct.headers["Cookie"].orEmpty())
-                    .putExtra(NetworkPlayerActivity.EXTRA_POSTER, playable.poster)
-                    .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, siteForIntent().id)
-                    .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
-                    .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id))
+                startActivity(
+                    networkResolvedMediaPlayerIntent(
+                        context = this,
+                        site = siteForIntent(),
+                        episode = episode,
+                        seriesTitle = seriesTitle,
+                        episodes = allEpisodes,
+                        poster = playable.poster,
+                        media = direct
+                    )
+                )
             }
         } catch (error: Exception) {
             val message = error.localizedMessage ?: "解析播放地址失败，请重试或返回剧集列表"

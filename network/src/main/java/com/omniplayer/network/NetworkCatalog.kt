@@ -153,7 +153,9 @@ object NetworkCatalog {
         // A generic page crawl can follow neighboring-season tabs or recommendation
         // links. Native providers use their own collection IDs and URLs; only custom
         // sites (and providers that declare it) use the expansion crawler.
-        val pages = if (!nativeProvider || policy.crawlDetailPages) fetchEpisodePages(provider, video) else emptyList()
+        val pages = if (!nativeProvider || (policy.crawlDetailPages && providerEpisodes.isEmpty())) {
+            fetchEpisodePages(provider, video)
+        } else emptyList()
         val pageDetail = pages.firstOrNull()
         val pageEpisodes = pages.flatMap { it.episodes }
         policy.logEpisodeHydration(video, providerEpisodes, pageEpisodes)

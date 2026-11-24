@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import android.content.Context
+import android.content.Intent
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkSite
 import java.net.URI
@@ -72,4 +73,41 @@ object NetworkMediaResolver {
 
     internal fun isSelectedProviderPage(site: NetworkSite, pageUrl: String): Boolean =
         NetworkNormalVideoProcessor.isSelectedProviderPage(site, pageUrl)
+}
+
+fun networkResolvedMediaPlayerIntent(
+    context: Context,
+    site: NetworkSite,
+    episode: NetworkEpisode,
+    seriesTitle: String,
+    episodes: List<NetworkEpisode>,
+    poster: String,
+    media: ResolvedMedia.Direct
+): Intent {
+    val sourceLabel = media.sourceName.takeIf(String::isNotBlank)?.let { name ->
+        NetworkParseSources.lineLabel((media.attemptNumber - 1).coerceAtLeast(0), name)
+    }.orEmpty()
+    return Intent(context, NetworkPlayerActivity::class.java)
+        .putExtra(NetworkPlayerActivity.EXTRA_URL, media.url)
+        .putExtra(NetworkPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = site.id == "wsyzy"))
+        .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
+        .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
+        .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
+        .putExtra(NetworkPlayerActivity.EXTRA_REFERER, media.headers["Referer"] ?: episode.pageUrl)
+        .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, media.headers["User-Agent"].orEmpty())
+        .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, media.headers["Cookie"].orEmpty())
+        .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, media.headers["Origin"].orEmpty())
+        .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
+        .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
+        .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
+        .putExtra(NetworkPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+        .putExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_ID, media.sourceId)
+        .putExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_NAME, media.sourceName)
+        .putExtra(NetworkPlayerActivity.EXTRA_PARSE_ATTEMPT, media.attemptNumber)
+        .putExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_LABEL, sourceLabel)
+        .putExtra(NetworkPlayerActivity.EXTRA_SECONDARY_AUDIO_URL, media.secondaryAudioUrl)
+        .putStringArrayListExtra(
+            NetworkPlayerActivity.EXTRA_FALLBACK_URLS,
+            ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl, site.id))
+        )
 }

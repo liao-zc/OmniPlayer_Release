@@ -7,14 +7,18 @@ import java.net.URL
 
 /** Refresh public discovery endpoints without delaying any magnet start. */
 object TrackerDirectory {
-    private val ENDPOINTS = listOf(
+    internal val ENDPOINTS = listOf(
         "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt",
         "https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt",
+        // Keep IP-based mirrors as fallback when tracker-host DNS fails.
+        "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best_ip.txt",
+        "https://ngosang.github.io/trackerslist/trackers_best_ip.txt",
+        "https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best_ip.txt",
         "https://trackerslist.com/best.txt",
         "https://trackerslist.com/all.txt"
     )
     private const val LIMIT = 48
-    private fun parse(text: String) = text.lineSequence().map { it.trim() }.filter {
+    internal fun parse(text: String) = text.lineSequence().map { it.trim() }.filter {
         runCatching { val u = URI(it); u.scheme in setOf("udp", "https", "http") && !u.host.isNullOrBlank() && it.length <= 1024 }.getOrDefault(false)
     }.distinct().take(LIMIT).toList()
     fun cached(context: Context): List<String> =

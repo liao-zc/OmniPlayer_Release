@@ -29,13 +29,15 @@ internal object NetworkSearchStrategy_Iqiyi {
 
     /** The album API can return one navigation row while search supplies exact video pages. */
     internal val detailPolicy = object : NetworkSiteDetailPolicy {
+        override val crawlDetailPages: Boolean = true
+
         override fun assembleEpisodes(
             site: NetworkSite,
             video: NetworkVideo,
             providerEpisodes: List<NetworkEpisode>,
             pageEpisodes: List<NetworkEpisode>,
             nativeProvider: Boolean
-        ): List<NetworkEpisode> = selectEpisodeCandidates(site, video, providerEpisodes)
+        ): List<NetworkEpisode> = selectEpisodeCandidates(site, video, providerEpisodes).ifEmpty { pageEpisodes }
 
         override fun isSearchVideoPath(path: String): Boolean =
             Regex("/(?:a|v|w)_[A-Za-z0-9]+\\.html$").containsMatchIn(path)
@@ -61,7 +63,12 @@ internal object NetworkSearchStrategy_Iqiyi {
     }
 
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup =
-        NetworkSiteSearchAdapters.EpisodeLookup(fetchIqiyiEpisodes(video.episodeCollectionId))
+        NetworkSiteSearchAdapters.EpisodeLookup(
+            fetchIqiyiEpisodes(video.episodeCollectionId.ifBlank { iqiyiAlbumId(video.url) })
+        )
+
+    internal fun iqiyiAlbumId(pageUrl: String): String = Regex("""/(?:a|v|w)_([^/?#.]+)\.html""")
+        .find(pageUrl)?.groupValues?.getOrNull(1).orEmpty()
 
     internal fun searchApiUrl(query: String, page: Int = 1): String =
         "https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${NetworkSiteSearchAdapters.encodeQuery(query)}&page=${page.coerceAtLeast(1)}&pageNo=${page.coerceAtLeast(1)}"

@@ -9,9 +9,12 @@ import com.omniplayer.network.NetworkCloudLibrary
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkParseSources
+import com.omniplayer.network.NetworkMediaResolver
+import com.omniplayer.network.ResolvedMedia
 import com.omniplayer.network.NetworkWebPlayerActivity
 import com.omniplayer.network.NetworkSearchAcceptance
 import com.omniplayer.network.NetworkSites
+import com.omniplayer.network.networkResolvedMediaPlayerIntent
 import com.omniplayer.network.model.NetworkDetail
 import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkEpisodeGroup
@@ -105,7 +108,7 @@ class NetworkSearchParityAcceptanceTest {
      * these runner arguments let the device test skip all provider search and detail crawling.
      */
     @Test
-    fun selectedOfficialEpisodeRendersAndAdvances() {
+    fun selectedOfficialEpisodeRendersAndAdvances() = runBlocking {
         val arguments = InstrumentationRegistry.getArguments()
         val siteId = arguments.getString("networkSite").orEmpty()
         val episodeUrl = arguments.getString("episodeUrl").orEmpty()
@@ -296,7 +299,16 @@ class NetworkSearchParityAcceptanceTest {
                             val (candidate, partial) = selectable
                             detailedSites += site.id
                             detailedPairs += (site.id to query)
-                            completeEpisodeLists += PlaybackCase(site, query, candidate, partial)
+                            val partialPlaybackCandidates = partial.episodes.map { episode ->
+                                candidate to partial.copy(groups = listOf(NetworkEpisodeGroup("验收候选", listOf(episode))))
+                            }
+                            completeEpisodeLists += PlaybackCase(
+                                site,
+                                query,
+                                candidate,
+                                partial,
+                                partialPlaybackCandidates
+                            )
                             val resultType = if (candidate.episodeCount == 0) "standalone" else "partial-series"
                             android.util.Log.i(
                                 "NetworkParityPartialDetail",
@@ -416,7 +428,7 @@ class NetworkSearchParityAcceptanceTest {
     private fun safeDiagnostic(message: String): String = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)
         .replace(message) { runCatching { java.net.URI(it.value.substringBefore('?')).let { uri -> "${uri.host.orEmpty()}/?" } }.getOrDefault("media stream") }
 
-    private fun assertBuiltInPlayback(
+    private suspend fun assertBuiltInPlayback(
         instrumentation: android.app.Instrumentation,
         context: android.content.Context,
         site: com.omniplayer.network.model.NetworkSite,
@@ -505,16 +517,17 @@ class NetworkSearchParityAcceptanceTest {
                     .put("url", episode.pageUrl)
                     .put("vipRequired", episode.vipRequired)
             )
-            scenario = ActivityScenario.launch<NetworkWebPlayerActivity>(
-                Intent(context, NetworkWebPlayerActivity::class.java)
-                    .putExtra(
-                        NetworkWebPlayerActivity.EXTRA_URL,
-                        if (site.id == "wsyzy" && parserSourceId.isBlank() &&
-                            !com.omniplayer.network.NetworkCloudLibrary.isDirectMedia(episode.pageUrl)
-                        )
-                            com.omniplayer.network.NetworkCloudLibrary.playerPage(episode.pageUrl)
-                        else episode.pageUrl
-                    )
+            val resolved = NetworkMediaResolver.resolve(context, site, episode, show.title)
+            android.util.Log.i(
+                "NetworkPlaybackResolution",
+                "${site.id}|${show.title}|${episode.title}|${resolved.javaClass.simpleName}"
+            )
+            val launchIntent = when (resolved) {
+                is ResolvedMedia.Direct -> networkResolvedMediaPlayerIntent(
+                    context, site, episode, show.title, listOf(episode), show.poster, resolved
+                ).putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+                is ResolvedMedia.NeedsScript -> Intent(context, NetworkWebPlayerActivity::class.java)
+                    .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
                     .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, playTitle)
                     .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, show.title)
                     .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
@@ -529,7 +542,15 @@ class NetworkSearchParityAcceptanceTest {
                         ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl, site.id))
                     )
                     .putExtra(NetworkWebPlayerActivity.EXTRA_TEST_HOLD, true)
-            )
+                is ResolvedMedia.Empty -> throw AssertionError(
+                    "${site.name} / ${episode.title}: official extraction ended without a media page: ${resolved.reason}"
+                )
+            }
+            scenario = if (resolved is ResolvedMedia.Direct) {
+                ActivityScenario.launch<NetworkPlayerActivity>(launchIntent)
+            } else {
+                ActivityScenario.launch<NetworkWebPlayerActivity>(launchIntent)
+            }
             // Allow the full enabled parser rotation (up to seven pages) before
             // treating an unresolved public episode as a playback failure.
             val playbackWaitMs = if (site.id == "wsyzy" && parserSourceId.isNotBlank()) 60_000L else MAX_PUBLIC_RESOLUTION_WAIT_MS
@@ -608,6 +629,8 @@ class NetworkSearchParityAcceptanceTest {
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(lifecycle)
             scenario?.close()
+            instrumentation.runOnMainSync { System.gc() }
+            Thread.sleep(750L)
         }
     }
 }

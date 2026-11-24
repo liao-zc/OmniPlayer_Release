@@ -36,10 +36,14 @@ object CachePlaybackPolicy {
     fun startupRangeStart(firstPiece: Int, lastPiece: Int, currentStart: Int, preserveCurrent: Boolean): Int =
         if (preserveCurrent && currentStart in firstPiece..lastPiece) currentStart else firstPiece
 
+    /** Keep one adjacent piece in flight as a small critical playback buffer. */
+    fun startupReadAheadPiece(startupRangeStart: Int?, startupRangeEnd: Int?, piece: Int): Int? =
+        if (startupRangeStart == piece && startupRangeEnd != null && piece < startupRangeEnd) piece + 1 else null
+
     /** Pipeline only the immediately following AVI piece; broad read-ahead scatters slow swarms. */
     fun aviStartupReadAheadPiece(fileName: String, startupStart: Int?, startupEnd: Int?, piece: Int): Int? =
         if (fileName.substringAfterLast('.', "").lowercase() in setOf("avi", "divx") &&
-            startupStart != null && startupEnd != null && piece == startupStart && piece + 1 <= startupEnd) piece + 1 else null
+            startupReadAheadPiece(startupStart, startupEnd, piece) != null) piece + 1 else null
 
     /** Start AVI from verified startup data; never wait for full completion based on swarm speed. */
     fun canStartAviStream(metadataAvailable: Boolean, firstPieceVerified: Boolean, completeLocalCopyExists: Boolean): Boolean =

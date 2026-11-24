@@ -62,6 +62,7 @@ internal class NetworkOfficialSearchRenderer(
             var deadline = 0L
             lateinit var poll: Runnable
             lateinit var timeout: Runnable
+            val siteRules = NetworkSiteAdapters.forSite(site.id)
             fun cleanup(result: RenderedPage) {
                 if (finished) return
                 finished = true
@@ -76,14 +77,31 @@ internal class NetworkOfficialSearchRenderer(
                 if (finished) return@Runnable
                 val js = """
                     (function() {
-                      var label = function(anchor) {
-                        var image = anchor.querySelector('img');
-                        return (anchor.getAttribute('title') || anchor.innerText || (image && image.alt) || '').trim();
-                      };
                       var providerId = ${org.json.JSONObject.quote(site.id)};
+                      var cardSelector = ${org.json.JSONObject.quote(siteRules.searchCards)};
+                      var titleSelector = ${org.json.JSONObject.quote(siteRules.titleSelectors)};
+                      var searchTerm = ${org.json.JSONObject.quote(NetworkCatalog.extractSearchQuery(pageUrl))};
+                      var normalized = function(value) {
+                        return (value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, '').trim().toLowerCase();
+                      };
+                      var titleFor = function(anchor, card) {
+                        var image = card.querySelector('img') || anchor.querySelector('img');
+                        var titleNode = card.querySelector(titleSelector);
+                        var candidates = [
+                          anchor.getAttribute('data-title'), anchor.getAttribute('data-name'),
+                          anchor.getAttribute('aria-label'), anchor.getAttribute('title'),
+                          titleNode && titleNode.getAttribute('data-title'),
+                          titleNode && titleNode.getAttribute('title'),
+                          titleNode && titleNode.innerText,
+                          image && image.getAttribute('alt'), anchor.innerText
+                        ];
+                        return candidates.map(function(value) { return (value || '').trim(); })
+                          .find(function(value) {
+                            return value.length >= 2 && !/^\d{1,2}:\d{2}$/.test(value) &&
+                              (!searchTerm || normalized(value).includes(normalized(searchTerm)));
+                          }) || '';
+                      };
                       var isVideoLink = function(anchor) {
-                        var title = label(anchor);
-                        if (title.length < 2 || /^\d{1,2}:\d{2}$/.test(title)) return false;
                         try {
                           var url = new URL(anchor.href);
                           if (url.protocol !== 'https:') return false;
@@ -100,19 +118,58 @@ internal class NetworkOfficialSearchRenderer(
                           }
                         } catch (ignored) { return false; }
                       };
-                      var rows = Array.from(document.querySelectorAll('a[href]'))
-                        .filter(isVideoLink).map(function(anchor) {
-                          var image = anchor.querySelector('img') || anchor.parentElement?.querySelector('img');
-                          var description = anchor.parentElement;
-                          return {title: label(anchor), url: anchor.href,
-                            poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
-                            description: description ? (description.innerText || '') : ''};
+                      var cards = Array.from(document.querySelectorAll(cardSelector));
+                      var entries = cards.map(function(card) {
+                        return {card: card, anchor: card.matches('a[href]') ? card : card.querySelector('a[href]')};
+                      }).filter(function(entry) { return !!entry.anchor; });
+                      // Search pages may mix card layouts or lazy-render a second
+                      // result group outside the site's primary card selector.
+                      // Include those official links too, then deduplicate below.
+                      var entryAnchors = new Set(entries.map(function(entry) { return entry.anchor; }));
+                      Array.from(document.querySelectorAll('a[href]')).forEach(function(anchor) {
+                        if (entryAnchors.has(anchor)) return;
+                        entryAnchors.add(anchor);
+                        entries.push({
+                          card: anchor.closest('article, li, [class*=video-card], [class*=video-item], [class*=result-item]') || anchor,
+                          anchor: anchor
                         });
-                      var next = document.querySelector('a[rel="next"], link[rel="next"], a.next, .pagination a.next');
+                      });
+                      var seen = new Set();
+                      var rows = entries.filter(function(entry) {
+                        var href = entry.anchor.href;
+                        if (!href || seen.has(href)) return false;
+                        seen.add(href);
+                        return isVideoLink(entry.anchor);
+                      }).map(function(entry) {
+                        var anchor = entry.anchor;
+                        var card = entry.card;
+                        var image = card.querySelector('img') || anchor.querySelector('img');
+                        return {title: titleFor(anchor, card), url: anchor.href,
+                          poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
+                          description: card.innerText || ''};
+                      }).filter(function(row) { return !!row.title; });
+                      var next = document.querySelector('a[rel="next"], link[rel="next"], a.next, .pagination a.next, .pages a.next, a[aria-label*="下一页"], a[title*="下一页"]');
                       if (!next) next = Array.from(document.querySelectorAll('a[href]')).find(function(anchor) {
                         return (anchor.innerText || '').replace(/\s/g, '').includes(String.fromCharCode(19979,19968,39029));
                       });
-                      return JSON.stringify({rows: rows, next: next ? next.href : ''});
+                      var anchors = Array.from(document.querySelectorAll('a[href]'));
+                      var officialVideoLinks = anchors.filter(function(anchor) {
+                        return isVideoLink(anchor);
+                      });
+                      var queryTextMatches = officialVideoLinks.filter(function(anchor) {
+                        return normalized(titleFor(anchor, anchor.closest(cardSelector) || anchor))
+                          .includes(normalized(searchTerm));
+                      }).length;
+                      return JSON.stringify({rows: rows, next: next ? next.href : '', diagnostic: {
+                        readyState: document.readyState,
+                        anchorCount: anchors.length,
+                        officialVideoLinkCount: officialVideoLinks.length,
+                        queryTitleMatchCount: queryTextMatches,
+                        bodyContainsQuery: !!searchTerm && normalized(document.body && document.body.innerText).includes(normalized(searchTerm)),
+                        mgtvResourceCount: performance.getEntriesByType('resource').filter(function(entry) {
+                          try { return new URL(entry.name).hostname.endsWith('mgtv.com'); } catch (ignored) { return false; }
+                        }).length
+                      }});
                     })()
                 """.trimIndent()
                 webView.evaluateJavascript(js) { raw ->
@@ -121,18 +178,24 @@ internal class NetworkOfficialSearchRenderer(
                         JSONObject(encoded)
                     }.getOrDefault(JSONObject())
                     val parsed = decoded.optJSONArray("rows") ?: JSONArray()
-                    val query = NetworkCatalog.extractSearchQuery(pageUrl).filterNot(Char::isWhitespace)
-                    val videos = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
-                        .filter { video ->
-                            video.siteId == site.id && NetworkCatalog.isOfficialSearchVideoPage(site, video.url) &&
-                                (query.isBlank() || video.title.filterNot(Char::isWhitespace).contains(query, ignoreCase = true))
-                        }.distinctBy { it.url }
+                    val rows = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
+                    val videos = filterRelevantOfficialSearchResults(
+                        site,
+                        NetworkCatalog.extractSearchQuery(pageUrl),
+                        rows
+                    )
                     if (videos.isNotEmpty()) {
                         cleanup(RenderedPage(videos, decoded.optString("next")))
                     } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                        val diagnostic = decoded.optJSONObject("diagnostic") ?: JSONObject()
                         android.util.Log.w(
                             "NetworkSearchWebView",
-                            "provider=${site.id} timed out; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} title=${webView.title.orEmpty().take(100)}"
+                            "provider=${site.id} timed out; host=${runCatching { URI(webView.url.orEmpty()).host }.getOrNull().orEmpty()} " +
+                                "title=${webView.title.orEmpty().take(100)} ready=${diagnostic.optString("readyState")} " +
+                                "anchors=${diagnostic.optInt("anchorCount")} officialLinks=${diagnostic.optInt("officialVideoLinkCount")} " +
+                                "queryTitleMatches=${diagnostic.optInt("queryTitleMatchCount")} " +
+                                "bodyContainsQuery=${diagnostic.optBoolean("bodyContainsQuery")} " +
+                                "mgtvResources=${diagnostic.optInt("mgtvResourceCount")}"
                         )
                         cleanup(RenderedPage(emptyList(), ""))
                     } else handler.postDelayed(poll, 400)
@@ -234,7 +297,7 @@ internal class NetworkOfficialSearchRenderer(
         val rawUrl = optString("url")
         val url = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl
         if (!url.startsWith("https://")) return null
-        val title = optString("title").trim().ifBlank { return null }
+        val title = cleanOfficialSearchTitle(optString("title")).ifBlank { return null }
         val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         val siteId = when {
             host.endsWith("iqiyi.com") -> "iqiyi"
@@ -247,20 +310,43 @@ internal class NetworkOfficialSearchRenderer(
     }
 }
 
+internal fun cleanOfficialSearchTitle(value: String): String =
+    org.jsoup.Jsoup.parse(value).text().replace(Regex("\\s+"), " ").trim()
+
+internal fun filterRelevantOfficialSearchResults(
+    site: NetworkSite,
+    query: String,
+    videos: List<NetworkVideo>
+): List<NetworkVideo> {
+    val normalizedQuery = query.filterNot(Char::isWhitespace).lowercase()
+    if (normalizedQuery.isBlank()) return emptyList()
+    return videos.map { video -> video.copy(title = cleanOfficialSearchTitle(video.title)) }
+        .filter { video ->
+            video.siteId == site.id &&
+                NetworkCatalog.isOfficialSearchVideoPage(site, video.url) &&
+                video.title.filterNot(Char::isWhitespace).lowercase().contains(normalizedQuery)
+        }.distinctBy { it.url }
+}
+
 /** Search entry point shared by the feature UI and live acceptance tests. */
 object NetworkSearchAcceptance {
     suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> =
         fetchPage(activity, site, pageUrl).videos
 
     suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage {
-        val extracted = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
-        if (extracted.videos.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) return extracted
+        val nativePage = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
+        if (nativePage.videos.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
+            return nativePage
+        }
         val rendered = NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl)
-        return extracted.copy(
-            videos = rendered.videos,
-            hasNext = rendered.nextPageUrl.isNotBlank(),
-            nextPageUrl = rendered.nextPageUrl
-        )
+        if (rendered.videos.isNotEmpty()) {
+            return nativePage.copy(
+                videos = rendered.videos,
+                hasNext = rendered.nextPageUrl.isNotBlank(),
+                nextPageUrl = rendered.nextPageUrl
+            )
+        }
+        return nativePage
     }
 
     /** Exercises the same official-page WebView renderer even when a native adapter has results. */

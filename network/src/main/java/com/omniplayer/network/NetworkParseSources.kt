@@ -88,9 +88,11 @@ object NetworkParseSources {
     }
 
     internal fun defaultPreferredSourceId(siteId: String): String? = when (siteId) {
-        // Recent in-app acceptance found this route first playable for both sites.
-        // Keep every other enabled route behind it as automatic fallback.
-        "tencent", "mango" -> "jx-789"
+        // VipVideo puts TXNP first. Prefer the same available route for these
+        // providers, while retaining the complete automatic fallback list.
+        "youku", "tencent" -> "jx-txnq"
+        // Recent in-app acceptance found this route first playable for Mango.
+        "mango" -> "jx-789"
         else -> null
     }
 

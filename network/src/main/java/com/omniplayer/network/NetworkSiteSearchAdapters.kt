@@ -130,13 +130,38 @@ internal object NetworkSiteSearchAdapters {
         var lastError: Throwable? = null
         repeat(2) { attempt ->
             val result = runCatching { fetchPage(site, query, page) }
-            if (result.isSuccess) return result.getOrThrow()
+            if (result.isSuccess) {
+                val apiPage = result.getOrThrow()
+                if (apiPage.videos.isNotEmpty()) return apiPage
+                // Youku and Mango already retry their official HTML pages internally.
+                if (site.id.lowercase() in setOf("youku", "mango")) return apiPage
+                val htmlPage = fetchOfficialHtmlSearchPage(site, query, page)
+                return useOfficialHtmlFallback(apiPage, htmlPage)
+            }
             lastError = result.exceptionOrNull()
             if (attempt == 0) Thread.sleep(250L)
         }
         NetworkDiagnostics.warn("NetworkSearch", "${site.id} search failed after retry", lastError)
-        return SearchPage()
+        return fetchOfficialHtmlSearchPage(site, query, page)
     }
+
+    private fun fetchOfficialHtmlSearchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
+        val searchUrl = site.searchUrl(query, page)
+        val document = NetworkHttp.connect(searchUrl)
+            .userAgent(agent)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .header("Referer", site.homepage)
+            .timeout(10_000)
+            .followRedirects(true)
+            .get()
+        val results = NetworkCatalog.parse(site, searchUrl, document)
+            .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
+            .filter { it.siteId.equals(site.id, ignoreCase = true) }
+            .distinctBy { it.id.ifBlank { it.url } }
+        SearchPage(results, NetworkCatalog.nextPageUrl(document).isNotBlank())
+    }.onFailure {
+        NetworkDiagnostics.warn("NetworkSearch", "${site.id} official HTML fallback failed", it)
+    }.getOrDefault(SearchPage())
 
     private fun fetchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         providers[site.id.lowercase()]?.search?.invoke(query, page)
@@ -184,6 +209,10 @@ internal object NetworkSiteSearchAdapters {
         if (declaredLastPage != null) return page < declaredLastPage
         return resultCount >= pageSize
     }
+
+    internal fun useOfficialHtmlFallback(apiPage: SearchPage, htmlPage: SearchPage): SearchPage =
+        if (apiPage.videos.isNotEmpty()) apiPage
+        else SearchPage(htmlPage.videos, apiPage.hasNext || htmlPage.hasNext)
 
     fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> =
         fetchEpisodeLookup(site, video).episodes

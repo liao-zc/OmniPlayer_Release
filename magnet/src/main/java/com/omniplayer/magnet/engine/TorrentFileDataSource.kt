@@ -88,14 +88,14 @@ class TorrentFileDataSource(
             onOpenPosition(position, firstPiece)
             handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(firstPiece, 0)
-            val aheadPiece = CachePlaybackPolicy.aviStartupReadAheadPiece(
-                local.name, startupRangeStart(), startupRangeEnd(), firstPiece
+            val aheadPiece = CachePlaybackPolicy.startupReadAheadPiece(
+                startupRangeStart(), startupRangeEnd(), firstPiece
             )
             if (aheadPiece != null && !handle.havePiece(aheadPiece)) {
-                // An AVI can start near the end of its first torrent piece. Fetch
-                // exactly the next piece in parallel so demuxing does not stall
-                // immediately after consuming a tiny tail of the first piece.
-                handle.setPieceDeadline(aheadPiece, 10_000)
+                // Match streaming clients' small critical buffer without
+                // scheduling a distant tail before the demuxer asks for it.
+                handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
+                handle.setPieceDeadline(aheadPiece, 1_000)
                 debugDeadlinePiece = aheadPiece
             }
         }

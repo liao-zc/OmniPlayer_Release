@@ -165,23 +165,62 @@ internal object NetworkSearchStrategy_Youku {
     internal fun fetchYoukuEpisodeLookup(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup {
         if (!video.url.startsWith("https://v.youku.com/v_show/") &&
             !video.url.startsWith("https://www.youku.com/show_page/")) return NetworkSiteSearchAdapters.EpisodeLookup()
+        val searchPreview = fetchYoukuSearchEpisodePreview(video)
+        if (searchPreview.size >= video.episodeCount && searchPreview.isNotEmpty()) {
+            return NetworkSiteSearchAdapters.EpisodeLookup(searchPreview)
+        }
         val archiveUrl = youkuArchiveUrl(video.episodeCollectionId)
         val archive = archiveUrl?.let {
-            runCatching { fetchYoukuEpisodePage(video, youkuPageAgent, it) }.getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
+            runCatching { fetchYoukuEpisodePage(video, youkuPageAgent, it) }
+                .onFailure { logEpisodePageFailure("archive", it) }
+                .getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
         } ?: NetworkSiteSearchAdapters.EpisodeLookup()
         if (archive.accessRestriction.isNotBlank()) return archive
         if (video.episodeCount > 0 && archive.episodes.size >= video.episodeCount) return archive
         // The public detail endpoint intermittently returns an empty shell. A
         // successful partial response is kept while the next attempt uses the
         // other browser agent; never replace it with a smaller episode list.
-        var best = archive
-        for (userAgent in listOf(youkuPageAgent, agent, youkuPageAgent, agent)) {
-            val result = runCatching { fetchYoukuEpisodePage(video, userAgent) }.getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
+        var best = mergeYoukuEpisodeLists(searchPreview, archive.episodes, video.episodeCount)
+            .let { NetworkSiteSearchAdapters.EpisodeLookup(it, archive.accessRestriction) }
+        // The official archive and episode pages can redirect to a short anti-bot
+        // shell with HTTP 200. The title-scoped official search preview is useful
+        // in that case and repeating the same shell request cannot add episodes.
+        if (searchPreview.isNotEmpty() && archive.episodes.isEmpty()) return best
+        for ((attempt, userAgent) in listOf(youkuPageAgent, agent, youkuPageAgent, agent).withIndex()) {
+            val result = runCatching { fetchYoukuEpisodePage(video, userAgent) }
+                .onFailure { logEpisodePageFailure("detail-${attempt + 1}", it) }
+                .getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
             if (result.accessRestriction.isNotBlank()) return result
             if (result.episodes.size > best.episodes.size) best = result
             if (video.episodeCount > 0 && best.episodes.size >= video.episodeCount) break
         }
         return best
+    }
+
+    /**
+     * Variety search cards carry their playable clips under the official
+     * EpisodesVariety (1052) component only when the query is title-scoped.
+     * Fetch that public card and retain it only when its show identity matches.
+     */
+    internal fun fetchYoukuSearchEpisodePreview(video: NetworkVideo): List<NetworkEpisode> {
+        if (video.title.isBlank() || video.episodeCollectionId.isBlank()) return emptyList()
+        return runCatching {
+            val payload = NetworkSiteSearchAdapters.getJson(
+                searchApiUrl(video.title),
+                "https://www.youku.com/"
+            )
+            parseYouku(payload).firstOrNull { result ->
+                result.episodeCollectionId == video.episodeCollectionId
+            }?.episodes.orEmpty()
+        }.onFailure {
+            NetworkDiagnostics.warn("NetworkEpisodeYoukuSearch", "title-scoped official episode lookup failed", it)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun logEpisodePageFailure(phase: String, error: Throwable) {
+        val status = (error as? org.jsoup.HttpStatusException)?.statusCode
+        val message = "$phase request failed status=${status ?: "unknown"} error=${error.javaClass.simpleName}"
+        NetworkDiagnostics.warn("NetworkEpisodeYoukuPage", message)
     }
 
     private fun fetchYoukuEpisodePage(video: NetworkVideo, userAgent: String, pageUrl: String = video.url): NetworkSiteSearchAdapters.EpisodeLookup {
@@ -369,7 +408,17 @@ internal object NetworkSearchStrategy_Youku {
                 }
             }
         }
-        if (matchingShowNodes.isNotEmpty()) matchingShowNodes.forEach(::visit) else visit(root)
+        if (matchingShowNodes.isNotEmpty()) {
+            matchingShowNodes.forEach(::visit)
+            // Some current Youku pages expose matching show metadata nodes,
+            // but those nodes contain no episode rows. Keep the selected clip
+            // from pageMap.extra as a usable episode instead of returning 0.
+            if (results.isEmpty()) {
+                root.optJSONObject("pageMap")?.optJSONObject("extra")?.let(::visit)
+            }
+        } else {
+            visit(root)
+        }
         val episodes = results.values.toList()
         return if (expectedCount > 0) episodes.take(expectedCount) else episodes
     }
@@ -410,7 +459,9 @@ internal object NetworkSearchStrategy_Youku {
                 val title = row.optString("title").ifBlank { row.optString("displayName") }
                 if (videoId.isBlank() || title.isBlank()) continue
                 val url = "https://v.youku.com/v_show/id_${videoId}.html"
-                found.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url, isVipEpisode(row), NetworkAccessMetadata.hasAccessClassification(row)))
+                val vipRequired = isVipEpisode(row) || NetworkAccessMetadata.requiresVip(row)
+                val accessClassified = NetworkAccessMetadata.hasAccessClassification(row) || vipRequired
+                found.putIfAbsent(videoId, NetworkEpisode("youku:$videoId", title, url, vipRequired, accessClassified))
             }
         }
         return found.values.toList()

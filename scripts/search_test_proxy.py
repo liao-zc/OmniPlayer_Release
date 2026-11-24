@@ -13,20 +13,30 @@ import urllib.parse
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
-        request = self.request.recv(65536)
-        if not request:
-            return
         try:
-            first = request.split(b"\r\n", 1)[0].decode("latin-1")
+            request = bytearray()
+            while b"\r\n\r\n" not in request:
+                chunk = self.request.recv(4096)
+                if not chunk:
+                    return
+                request.extend(chunk)
+                if len(request) > 65536:
+                    raise ValueError("proxy request headers exceed 64 KiB")
+            header_end = request.index(b"\r\n\r\n") + 4
+            headers = bytes(request[:header_end])
+            buffered_body = bytes(request[header_end:])
+            first = headers.split(b"\r\n", 1)[0].decode("latin-1")
             method, target, _ = first.split(" ", 2)
             if method.upper() == "CONNECT":
                 host, port = target.rsplit(":", 1)
                 upstream = socket.create_connection((host, int(port)), timeout=20)
                 self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                if buffered_body:
+                    upstream.sendall(buffered_body)
             else:
                 parsed = urllib.parse.urlsplit(target)
                 upstream = socket.create_connection((parsed.hostname, parsed.port or 80), timeout=20)
-                upstream.sendall(request)
+                upstream.sendall(headers + buffered_body)
             self.request.setblocking(False)
             upstream.setblocking(False)
             while True:

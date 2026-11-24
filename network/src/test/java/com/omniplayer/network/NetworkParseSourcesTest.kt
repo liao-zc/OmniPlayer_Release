@@ -68,9 +68,9 @@ class NetworkParseSourcesTest {
     }
 
     @Test fun measuredProviderRoutesCanBePrioritizedWithoutDroppingFallbacks() {
-        assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("tencent"))
+        assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("youku"))
+        assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("tencent"))
         assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("mango"))
-        assertEquals(null, NetworkParseSources.defaultPreferredSourceId("youku"))
 
         val routes = NetworkParseSources.fallbackWebPages(
             NetworkParseSources.defaults.filter { it.id != "cloud-wsyzy" },
@@ -80,7 +80,7 @@ class NetworkParseSourcesTest {
             preferredSourceId = NetworkParseSources.defaultPreferredSourceId("tencent").orEmpty()
         )
 
-        assertTrue(routes.first().startsWith("https://jiexi.789jiexi.com/"))
+        assertTrue(routes.first().startsWith("https://bfq.txnp.cn/player"))
         assertEquals(7, routes.size)
     }
 
