@@ -25,7 +25,8 @@ class TorrentFileDataSource(
     private val onOpenPosition: (Long, Int) -> Unit = { _, _ -> },
     private val onReadPosition: (Long, Int) -> Unit = { _, _ -> },
     private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> },
-    private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> }
+    private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> },
+    private val isReadRequestCurrent: () -> Boolean = { true }
 ) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
@@ -100,7 +101,7 @@ class TorrentFileDataSource(
         }
         }
         while (!local.exists()) {
-            if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
+            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
             if (handleProvider() == null || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
             try { Thread.sleep(20) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("读取已取消", e) }
         }
@@ -131,7 +132,7 @@ class TorrentFileDataSource(
             lastAvailabilityRefreshAt = 0L
         }
         while (true) {
-            if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
+            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
             val now = System.currentTimeMillis()
             if (now - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
                 runCatching { onReadTimeout(piece, block) }
@@ -174,7 +175,7 @@ class TorrentFileDataSource(
             if (debugPieceAvailable) break
             try {
                 synchronized(pieceSignal) {
-                    if (closed) throw IOException("read cancelled")
+                    if (closed || !isReadRequestCurrent()) throw IOException("read cancelled or superseded")
                     val available = synchronized(nativeLock) {
                         handleProvider()?.takeIf { it.isValid }?.isBlockReadSafe(piece, block) == true
                     }
@@ -188,7 +189,7 @@ class TorrentFileDataSource(
         val disk = file ?: throw IOException("视频文件已关闭")
         var read: Int
         while (true) {
-            if (closed || Thread.currentThread().isInterrupted) throw IOException("read cancelled")
+            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
             disk.seek(position)
             read = disk.read(buffer, offset, count)
             if (read >= 0) break
@@ -200,7 +201,7 @@ class TorrentFileDataSource(
             onReadState(position, piece, block, false, cachedPieceAvailability)
             try {
                 synchronized(pieceSignal) {
-                    if (closed) throw IOException("read cancelled")
+                    if (closed || !isReadRequestCurrent()) throw IOException("read cancelled or superseded")
                     pieceSignal.wait(50)
                 }
             } catch (interrupted: InterruptedException) {

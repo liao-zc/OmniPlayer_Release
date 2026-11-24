@@ -258,7 +258,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         val target = positionMs.coerceAtLeast(0)
         val duration = decoder.length.takeIf { it > 0L } ?: durationHintMs
         pendingSeek = target.takeIf { decoder.length <= 0L }
-        if (duration > 0L) decoder.setTime(target.coerceAtMost(duration))
+        stream?.cancelPendingReadsForSeek()
+        if (duration > 0L) {
+            // VLC may leave old HTTP range reads blocked on missing torrent
+            // blocks. Retire those requests before starting the new seek.
+            decoder.setTime(target.coerceAtMost(duration))
+        }
         ended = false
         invalidateState()
         return Futures.immediateVoidFuture()

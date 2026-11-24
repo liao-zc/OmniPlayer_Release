@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,9 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -291,7 +289,6 @@ fun PlayerControlsOverlay(
     onSpeedSelected: ((Float) -> Unit)? = null,
     infoText: String = "",
     infoTextStyle: TextStyle = MaterialTheme.typography.labelSmall,
-    stableControlCellWidth: Dp? = null,
     actionContent: (@Composable RowScope.() -> Unit)? = null,
     controlsContent: (@Composable RowScope.() -> Unit)? = null,
     timelineOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -355,20 +352,18 @@ fun PlayerControlsOverlay(
                 Text(formatPlaybackTime(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
             androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth().then(
-                    if (stableControlCellWidth != null) Modifier.horizontalScroll(rememberScrollState()) else Modifier
-                ),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val actionModifier = stableControlCellWidth?.let { Modifier.width(it) } ?: Modifier.weight(1f)
+                val actionModifier = Modifier.weight(1f)
                 if (onPrev != null) PlayerControlButton({ onUserInteraction?.invoke(); onPrev() }, Icons.Default.SkipPrevious, "上一集", actionModifier)
                 PlayerControlButton({ onUserInteraction?.invoke(); if (onSeekBackward != null) onSeekBackward() else player?.let { PlaybackCommands.seekBy(it, -FullscreenPlaybackPolicy.SEEK_STEP_MS) } }, Icons.Default.FastRewind, "快退", actionModifier)
                 PlayerControlButton({ onUserInteraction?.invoke(); if (onPlayPause != null) onPlayPause() else player?.let(PlaybackCommands::toggle) }, if (player?.playWhenReady == true) Icons.Default.Pause else Icons.Default.PlayArrow, "暂停/继续", actionModifier)
                 PlayerControlButton({ onUserInteraction?.invoke(); if (onSeekForward != null) onSeekForward() else player?.let { PlaybackCommands.seekBy(it, FullscreenPlaybackPolicy.SEEK_STEP_MS) } }, Icons.Default.FastForward, "快进", actionModifier)
                 if (onNext != null) PlayerControlButton({ onUserInteraction?.invoke(); onNext() }, Icons.Default.SkipNext, "下一集", actionModifier)
                 actionContent?.invoke(this)
-                Box(
-                    (stableControlCellWidth?.let { Modifier.width(it + 8.dp) } ?: Modifier.weight(1f))
+                BoxWithConstraints(
+                    Modifier.weight(1f)
                         .height(PlayerControlsLayoutPolicy.CONTROL_ACTION_HEIGHT_DP.dp)
                         .clickable(role = Role.Button) {
                             onUserInteraction?.invoke()
@@ -377,7 +372,11 @@ fun PlayerControlsOverlay(
                         .semantics { contentDescription = "倍速 ${"%.2f".format(speed)}×" },
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    val compact = maxWidth < 40.dp
+                    if (compact) {
+                        Text("${speed}×", color = Color.White, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, softWrap = false)
+                    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Text("${speed}×", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         Icon(
                             Icons.Default.KeyboardArrowDown,

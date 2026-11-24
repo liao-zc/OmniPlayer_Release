@@ -21,31 +21,55 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
     // Demuxers may request index ranges before playback bytes. Keep
     // independent readers for both requests while verified pieces arrive.
     private val workers = Executors.newFixedThreadPool(16)
-    private val clients = ConcurrentHashMap<Socket, TorrentFileDataSource>()
+    private class ActiveRequest(val generation: Long) {
+        @Volatile var source: TorrentFileDataSource? = null
+    }
+    private val clients = ConcurrentHashMap<Socket, ActiveRequest>()
     @Volatile private var closed = false
     @Volatile private var requests = 0
     @Volatile private var lastRequest = ""
     @Volatile private var lastRange = ""
     @Volatile private var response = ""
     @Volatile private var bytesSent = 0L
+    private val readGeneration = TorrentReadGeneration()
+    @Volatile private var cancelledBySeek = 0L
     @Volatile private var lastError = ""
     @Volatile private var lastDataSource: TorrentFileDataSource? = null
     private val resourcePath = "/$token/video.${MediaFormats.extension(target.path).ifBlank { "bin" }}"
     val uri: Uri = Uri.parse("http://127.0.0.1:${server.localPort}$resourcePath")
     fun debugInfo() = JSONObject().put("httpRequests", requests).put("httpLastRequest", lastRequest)
         .put("httpLastRange", lastRange).put("httpResponse", response).put("httpBytesSent", bytesSent)
-        .put("httpLastError", lastError).put("dataSource", lastDataSource?.debugInfo() ?: JSONObject())
+        .put("httpLastError", lastError).put("httpSeekGeneration", readGeneration.capture())
+        .put("httpReadsCancelledBySeek", cancelledBySeek)
+        .put("dataSource", lastDataSource?.debugInfo() ?: JSONObject())
+
+    /** Release stale demuxer ranges before asking VLC to read at the new seek position. */
+    fun cancelPendingReadsForSeek() {
+        val currentGeneration = readGeneration.advance()
+        clients.entries.toList().filter { it.value.generation != currentGeneration }.forEach { (socket, request) ->
+            cancelledBySeek++
+            runCatching { request.source?.close() }
+            runCatching { socket.close() }
+        }
+    }
     init {
         Thread({
             while (!closed) runCatching {
                 val socket = server.accept()
-                workers.execute { serve(socket) }
+                val request = ActiveRequest(readGeneration.capture())
+                clients[socket] = request
+                if (readGeneration.isCurrent(request.generation)) workers.execute { serve(socket, request) }
+                else {
+                    clients.remove(socket)
+                    socket.close()
+                }
             }
         }, "torrent-loopback").apply { isDaemon = true; start() }
     }
-    private fun serve(socket: Socket) {
+    private fun serve(socket: Socket, requestState: ActiveRequest) {
         var source: TorrentFileDataSource? = null
         try {
+            if (!readGeneration.isCurrent(requestState.generation)) return
             socket.soTimeout = 15000
             val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
             val request = reader.readLine()?.split(' ') ?: return
@@ -97,10 +121,16 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                     task.waitingBlockSafe = safe
                     task.waitingPiecePeers = peers
                 },
-                onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
+                onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
+                isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) }
             )
             lastDataSource = source
-            clients[socket] = source
+            requestState.source = source
+            if (!readGeneration.isCurrent(requestState.generation)) {
+                source.close()
+                socket.close()
+                return
+            }
             source.open(DataSpec.Builder().setUri(Uri.fromFile(java.io.File(task.folder, target.path))).setPosition(start).setLength(length).build())
             val buffer = ByteArray(256 * 1024)
             while (!closed) {
@@ -118,7 +148,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
     }
     override fun close() {
         closed = true; runCatching { server.close() }
-        clients.forEach { (socket, source) -> runCatching { socket.close() }; runCatching { source.close() } }
+        clients.forEach { (socket, request) -> runCatching { socket.close() }; runCatching { request.source?.close() } }
         workers.shutdownNow()
     }
 }

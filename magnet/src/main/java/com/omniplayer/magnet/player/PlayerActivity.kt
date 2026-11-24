@@ -1106,14 +1106,14 @@ class PlayerActivity : ComponentActivity() {
         val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
         val active = player
         val playerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.width(48.dp))
-            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.width(48.dp))
+            PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
+            PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
         }
         val taskControls: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.width(48.dp))
+            PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
             PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
                 if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.width(48.dp))
+                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
         }
 
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Color.Black)) {
@@ -1176,7 +1176,6 @@ class PlayerActivity : ComponentActivity() {
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
-                        stableControlCellWidth = 48.dp,
                         actionContent = playerActions,
                         controlsContent = taskControls,
                         timelineOverlay = {
@@ -1228,7 +1227,6 @@ class PlayerActivity : ComponentActivity() {
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
-                        stableControlCellWidth = 48.dp,
                         actionContent = playerActions,
                         controlsContent = taskControls,
                         timelineOverlay = {
