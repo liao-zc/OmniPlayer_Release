@@ -335,14 +335,17 @@ object NetworkSearchAcceptance {
 
     suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage {
         val nativePage = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
-        if (nativePage.videos.isNotEmpty() || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
+        val hasNativeProviderResults = nativePage.videos.any { it.siteId.equals(site.id, ignoreCase = true) }
+        if (hasNativeProviderResults || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
             return nativePage
         }
         val rendered = NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl)
         if (rendered.videos.isNotEmpty()) {
+            val mergedVideos = (nativePage.videos + rendered.videos)
+                .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
             return nativePage.copy(
-                videos = rendered.videos,
-                hasNext = rendered.nextPageUrl.isNotBlank(),
+                videos = mergedVideos,
+                hasNext = rendered.nextPageUrl.isNotBlank() || nativePage.hasNext,
                 nextPageUrl = rendered.nextPageUrl
             )
         }

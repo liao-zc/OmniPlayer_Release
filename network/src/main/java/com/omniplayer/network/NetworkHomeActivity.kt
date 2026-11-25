@@ -175,10 +175,13 @@ class NetworkHomeActivity : ComponentActivity() {
                             loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                items(videos, key = { it.id }) { video ->
+                                items(videos, key = { "${it.siteId}|${it.id}|${it.url}" }) { video ->
                                     val resultSite = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
                                     VideoCard(
-                                        video, landscape, video.url in favorites,
+                                        video,
+                                        landscape,
+                                        video.url in favorites,
+                                        sourceName = resultSite.name.takeIf { !video.siteId.equals(site.id, ignoreCase = true) }.orEmpty(),
                                         onPlay = { openDetail(video, resultSite, false) },
                                         onDownload = { openDetail(video, resultSite, true) },
                                         onFavorite = {
@@ -301,6 +304,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_DESCRIPTION, video.description)
             .putExtra(NetworkDetailActivity.EXTRA_POSTER, video.poster)
             .putExtra(NetworkDetailActivity.EXTRA_VIP_REQUIRED, video.vipRequired)
+            .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COUNT, video.episodeCount)
             .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
             .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COLLECTION_ID, video.episodeCollectionId)
             .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
@@ -331,7 +335,7 @@ class NetworkHomeActivity : ComponentActivity() {
 }
 
 @Composable
-private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boolean, onPlay: () -> Unit, onDownload: () -> Unit, onFavorite: () -> Unit) {
+private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boolean, sourceName: String = "", onPlay: () -> Unit, onDownload: () -> Unit, onFavorite: () -> Unit) {
     com.omniplayer.core.ui.OmniCard(Modifier.fillMaxWidth().clickable(onClick = onPlay), containerColor = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp)) {
@@ -341,6 +345,9 @@ private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boole
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (sourceName.isNotBlank()) {
+                    Text("\u6765\u6e90\uff1a$sourceName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                }
                 Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (video.episodeCount > 0) Text("${video.episodeCount} 集", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 if (video.description.isNotBlank()) Text(video.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -449,7 +456,7 @@ private fun NetworkManagementTab(
         }
         when (tab) {
             NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(rows, key = { it.id }) { row ->
+                items(rows, key = { "${it.id}|${it.url}" }) { row ->
                     ListItem(
                         headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text("${row.siteName} · ${formatDuration(row.positionMs)} / ${formatDuration(row.durationMs)}", maxLines = 1) },

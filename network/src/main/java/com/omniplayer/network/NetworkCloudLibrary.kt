@@ -18,7 +18,7 @@ object NetworkCloudLibrary {
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
     private const val MEDIA_EXTENSIONS = ".mp4,.m3u8,.mpd,.webm,.mkv,.ts,.flv"
-    private const val API_SEARCH_TIMEOUT_MS = 8_000
+    private const val API_SEARCH_TIMEOUT_MS = 15_000
     private const val API_DETAIL_TIMEOUT_MS = 8_000
     private const val SEARCH_CACHE_TTL_MS = 15 * 60_000L
     private const val SEARCH_PAGE_SIZE = 8

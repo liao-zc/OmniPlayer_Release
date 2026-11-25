@@ -51,6 +51,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.OkHttpClient
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -178,11 +181,21 @@ class NetworkPlayerActivity : ComponentActivity() {
                     .getOrNull()?.let { origin -> put("Origin", origin) }
             }
             intent.getStringExtra(EXTRA_ORIGIN)?.takeIf(String::isNotBlank)?.let { put("Origin", it) }
+            intent.getStringExtra(EXTRA_HTTP_HOST)?.takeIf(String::isNotBlank)?.let { put("Host", it) }
         }
         val requestHeaders = headers.toMutableMap()
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        val defaultHttpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
+        val okHttpDataSourceFactory = if (requestHeaders.containsKey("Host")) {
+            // Keep TLS verification on the DNS alias while routing HTTP through
+            // Tencent's signed CDN hostname.
+            OkHttpDataSource.Factory(OkHttpClient.Builder().build())
+                .setDefaultRequestProperties(requestHeaders)
+        } else {
+            null
+        }
+        val httpDataSourceFactory: DataSource.Factory = okHttpDataSourceFactory ?: defaultHttpDataSourceFactory
         val mediaDataSourceFactory = if (offlineCacheTaskId.isNotBlank()) {
             NetworkAdaptiveDownload.openPlaybackFactory(this, offlineCacheTaskId, offlineCacheRoot)
         } else {
@@ -235,7 +248,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                     requestHeaders["Referer"] = providerEpisodeUrl
                     runCatching { URL(providerEpisodeUrl).let { "${it.protocol}://${it.host}" } }
                         .getOrNull()?.let { requestHeaders["Origin"] = it }
-                    httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    defaultHttpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    okHttpDataSourceFactory?.setDefaultRequestProperties(requestHeaders)
                     intent.putExtra(EXTRA_REFERER, providerEpisodeUrl)
                     playbackGateMessage = "解析地址拒绝当前来源，正在使用官方剧集页重新请求"
                     Log.i(TAG, "retrying rejected public media with official episode referer")
@@ -337,7 +351,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                     runCatching { URL(referer).let { "${it.protocol}://${it.host}" } }
                         .getOrNull()?.let { requestHeaders["Origin"] = it }
                     // Keep provider request context tied to the selected episode.
-                    httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    defaultHttpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
+                    okHttpDataSourceFactory?.setDefaultRequestProperties(requestHeaders)
                     val episodeTitle = episode?.let { NetworkEpisodeDisplay.title(seriesTitle, it, preferSelectedSeries = siteId == "wsyzy") } ?: currentTitle
                     val episodeId = episode?.id ?: currentEpisodeId
                     player.setMediaSource(buildNetworkMediaSource(
@@ -912,6 +927,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_SITE = "network-media-site"
         const val EXTRA_COOKIE = "network-media-cookie"
         const val EXTRA_ORIGIN = "network-media-origin"
+        const val EXTRA_HTTP_HOST = "network-media-http-host"
         const val EXTRA_ACCEPT = "network-media-accept"
         const val EXTRA_ACCEPT_LANGUAGE = "network-media-accept-language"
         const val EXTRA_PARSE_SOURCE_ID = "network-parse-source-id"

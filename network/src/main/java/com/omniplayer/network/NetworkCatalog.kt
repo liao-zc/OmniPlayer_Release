@@ -9,7 +9,8 @@ import java.net.URI
 internal data class EpisodeMediaResolution(
     val mediaUrl: String = "",
     val accessRestriction: String = "",
-    val audioUrl: String = ""
+    val audioUrl: String = "",
+    val headers: Map<String, String> = emptyMap()
 )
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
@@ -169,7 +170,9 @@ object NetworkCatalog {
             if (inheritSeriesAccess) episode.copy(vipRequired = true, accessClassified = true) else episode
         })
         val enrichedVideo = (pageDetail?.video ?: video).copy(
-            episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0, episodes.size),
+            // Keep provider-declared totals. The number of rows fetched is not proof
+            // that a season is complete, especially when the API returned a preview.
+            episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0),
             episodes = episodes,
             vipRequired = video.vipRequired || pageDetail?.video?.vipRequired == true
         )
@@ -404,7 +407,8 @@ object NetworkCatalog {
         if (providerMedia != null) {
             return EpisodeMediaResolution(
                 mediaUrl = providerMedia.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
-                accessRestriction = providerMedia.accessRestriction
+                accessRestriction = providerMedia.accessRestriction,
+                headers = providerMedia.headers
             )
         }
         return EpisodeMediaResolution()

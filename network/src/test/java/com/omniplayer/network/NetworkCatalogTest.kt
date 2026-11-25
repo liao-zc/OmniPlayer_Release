@@ -9,6 +9,116 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun searchCardsForOneOfficialCollectionMergeWithoutCombiningOtherSeasons() {
+        fun card(id: String, title: String, episode: Int) = NetworkVideo(
+            id = "tencent:$id-$episode", title = title,
+            url = "https://v.qq.com/x/cover/$id/ep$episode.html", siteId = "tencent",
+            episodeCount = 40, episodeCollectionId = id,
+            episodes = listOf(NetworkEpisode("ep$episode", "第${episode}期", "https://v.qq.com/x/cover/$id/ep$episode.html"))
+        )
+        val firstSeason = card("good-voice-s1", "中国好声音 第1期", 1)
+        val anotherSeason = card("good-voice-s2", "中国好声音 第二季", 2)
+
+        val merged = NetworkSiteSearchAdapters.mergeSearchSeriesResults(
+            listOf(firstSeason, card("good-voice-s1", "中国好声音 第40期", 40), anotherSeason)
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(listOf(1, 40), merged.first().episodes.mapNotNull { NetworkSiteSearchAdapters.episodeNumber(it.title) })
+        assertEquals("good-voice-s2", merged.last().episodeCollectionId)
+    }
+
+    @Test fun searchPreviewRowsDoNotBecomeAnInventedSeasonTotal() {
+        val merged = NetworkSiteSearchAdapters.mergeSearchSeriesResults(listOf(
+            NetworkVideo(
+                id = "first", title = "Series clip 1", url = "https://v.qq.com/x/cover/season/1.html",
+                siteId = "tencent", episodeCollectionId = "season",
+                episodes = listOf(NetworkEpisode("ep1", "第1期", "https://v.qq.com/x/cover/season/1.html"))
+            ),
+            NetworkVideo(
+                id = "second", title = "Series clip 2", url = "https://v.qq.com/x/cover/season/2.html",
+                siteId = "tencent", episodeCollectionId = "season",
+                episodes = listOf(NetworkEpisode("ep2", "第2期", "https://v.qq.com/x/cover/season/2.html"))
+            )
+        ))
+
+        assertEquals(1, merged.size)
+        assertEquals(0, merged.single().episodeCount)
+        assertEquals(2, merged.single().episodes.size)
+    }
+
+    @Test fun bilibiliPreviewLengthDoesNotBecomeSeasonTotalWhenProviderOmitsCount() {
+        val payload = JSONObject().put("code", 0).put("data", JSONObject().put("result", org.json.JSONArray().put(
+            JSONObject().put("title", "Series").put("season_id", 42).put("link", "https://www.bilibili.com/bangumi/play/ss42")
+                .put("eps", org.json.JSONArray().put(JSONObject().put("ep_id", 1).put("index_title", "第1集")))
+        )))
+
+        val video = NetworkSiteSearchAdapters.parseBilibiliMediaSearch(payload).single()
+
+        assertEquals(1, video.episodes.size)
+        assertEquals(0, video.episodeCount)
+    }
+
+    @Test fun tencentScatteredClipCardsUseSubjectIdentityAndMergeIntoSeasonResult() {
+        fun item(videoId: String, episodeNo: Int) = JSONObject().put("videoInfo", JSONObject()
+            .put("id", videoId).put("title", "中国好声音 第${episodeNo}期精彩片段")
+            .put("subjectDoc", JSONObject().put("id", "voice-season-1").put("title", "中国好声音 第一季").put("videoNum", 13))
+            .put("episodeSites", org.json.JSONArray().put(JSONObject().put("episodeInfoList", org.json.JSONArray().put(
+                JSONObject().put("id", "ep-$episodeNo").put("title", "第${episodeNo}期")
+                    .put("url", "https://v.qq.com/x/cover/voice-season-1/ep$episodeNo.html")
+            )))))
+        val payload = JSONObject().put("data", JSONObject().put("normalList", JSONObject().put(
+            "itemList", org.json.JSONArray().put(item("clip-1", 1)).put(item("clip-2", 2))
+        )))
+
+        val parsed = NetworkSiteSearchAdapters.parseTencent(payload)
+        val grouped = NetworkSiteSearchAdapters.mergeSearchSeriesResults(parsed)
+
+        assertEquals(2, parsed.size)
+        assertEquals(1, grouped.size)
+        assertEquals("中国好声音 第一季", grouped.single().title)
+        assertEquals("voice-season-1", grouped.single().episodeCollectionId)
+        assertEquals(listOf("第1期", "第2期"), grouped.single().episodes.map { it.title })
+    }
+
+    @Test fun tencentObjectEpisodeSitesRetainAllFortyFiveSeasonEpisodes() {
+        val episodes = org.json.JSONArray().apply {
+            for (number in 1..45) put(JSONObject()
+                .put("id", "ep-$number")
+                .put("title", number.toString())
+                .put("url", "https://v.qq.com/x/cover/season-3/ep-$number.html"))
+        }
+        val info = JSONObject()
+            .put("id", "season-3")
+            .put("title", "少年包青天3")
+            .put("subjectDoc", JSONObject().put("videoNum", 45))
+            .put("episodeSites", JSONObject().put("uiType", 1).put("totalEpisode", 45)
+                .put("episodeInfoList", episodes))
+        val payload = JSONObject().put("data", JSONObject().put("normalList", JSONObject().put(
+            "itemList", org.json.JSONArray().put(JSONObject().put("videoInfo", info))
+        )))
+
+        val video = NetworkSiteSearchAdapters.parseTencent(payload).single()
+
+        assertEquals("season-3", video.episodeCollectionId)
+        assertEquals(45, video.episodeCount)
+        assertEquals(45, video.episodes.size)
+        assertEquals("45", video.episodes.last().title)
+    }
+
+    @Test fun youkuSparsePreviewDoesNotPassCompletenessCheck() {
+        val sparse = listOf(1, 2, 38, 39, 40).map { number ->
+            NetworkEpisode("youku:$number", "少年包青天 第${number}集", "https://v.youku.com/v_show/id_X$number.html")
+        }
+
+        assertFalse(NetworkSearchStrategy_Youku.isCompleteYoukuEpisodeList(sparse, 5))
+        assertFalse(NetworkSearchStrategy_Youku.isCompleteYoukuEpisodeList(sparse, 0))
+        assertTrue(NetworkSearchStrategy_Youku.isCompleteYoukuEpisodeList(
+            (1..5).map { number -> NetworkEpisode("youku:$number", "第${number}集", "https://v.youku.com/v_show/id_X$number.html") },
+            5
+        ))
+    }
+
     @Test fun newerSearchRequestInvalidatesOlderPageResponse() {
         val tracker = NetworkSearchRequestTracker()
         val firstPageRequest = tracker.begin()
@@ -589,6 +699,16 @@ class NetworkCatalogTest {
         )
     }
 
+    @Test fun tencentPublicMediaUsesVerifiedTlsAliasAndOfficialCdnHostHeader() {
+        val response = """QZOutputJson={"code":0,"em":0,"vl":{"vi":[{"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"http://183.192.184.12/video/"},{"url":"http://video.dispatch.tc.qq.com/video/"}]}}]}};"""
+
+        assertEquals(
+            "https://video.music.tc.qq.com/video/episode.mp4?vkey=public-key",
+            NetworkSiteSearchAdapters.parseTencentPublicMediaResolution(response).mediaUrl
+        )
+        assertEquals("video.dispatch.tc.qq.com", NetworkSiteSearchAdapters.parseTencentPublicMediaResolution(response).headers["Host"])
+    }
+
     @Test fun tencentEpisodeIdIsReadFromTheSelectedOfficialPagePathOrQuery() {
         assertEquals("Abcdef123456", NetworkSiteSearchAdapters.tencentVideoId("https://v.qq.com/x/cover/cover-id/Abcdef123456.html"))
         assertEquals("XyZ123456789", NetworkSiteSearchAdapters.tencentVideoId("https://v.qq.com/x/cover/cover-id.html?vid=XyZ123456789"))
@@ -833,7 +953,7 @@ class NetworkCatalogTest {
             org.json.JSONObject().put("data", org.json.JSONObject().put("realShowId", "show-third"))
         ).put(org.json.JSONObject().put("nodes", episodes)))
         val root = org.json.JSONObject().put("data", org.json.JSONObject().put("nodes", org.json.JSONArray().put(selectedShow).put(sameNamedOtherShow)))
-        val result = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "少年包青天 第三部", "show-third")
+        val result = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(root, "少年包青天 第三部", "show-third", expectedCount = 5)
         assertEquals(45, result.size)
         assertEquals("少年包青天 第三部 01", result.first().title)
         assertEquals("少年包青天 第三部 45", result.last().title)
@@ -1010,6 +1130,26 @@ class NetworkCatalogTest {
             "https://v.qq.com/x/cover/series-1/video001.html",
             "https://v.qq.com/x/cover/series-1/video002.html"
         ), episodes.map { it.pageUrl })
+    }
+
+    @Test fun tencentEpisodeTabsExposeOnlyAdditionalPagesForTheSelectedCollection() {
+        val tabs = org.json.JSONArray()
+            .put(org.json.JSONObject().put("page_context", "cid=series-1&episode_begin=1&episode_end=30"))
+            .put(org.json.JSONObject().put("page_context", "cid=series-1&episode_begin=31&episode_end=45&req_from=web_vsite&siteName=%E5%AE%98%E7%BD%91"))
+            .put(org.json.JSONObject().put("page_context", "cid=neighbor-series&episode_begin=31&episode_end=45"))
+        val payload = org.json.JSONObject().put("ret", 0).put("data", org.json.JSONObject().put(
+            "CardList", org.json.JSONArray().put(org.json.JSONObject()
+                .put("type", "pc_web_episode_list")
+                .put("params", org.json.JSONObject().put("tabs", tabs.toString())))
+        ))
+
+        val pages = NetworkSearchStrategy_Tencent.tencentEpisodeTabPageParams(payload, "series-1")
+
+        assertEquals(1, pages.size)
+        assertEquals(31, pages.single().optInt("episode_begin"))
+        assertEquals(45, pages.single().optInt("episode_end"))
+        assertEquals("web_vsite", pages.single().optString("req_from"))
+        assertEquals("官网", pages.single().optString("siteName"))
     }
 
     @Test fun mangoInitialStateReturnsEveryEpisodePage() {

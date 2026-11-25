@@ -11,9 +11,13 @@ import com.omniplayer.network.model.NetworkEpisode
 import com.omniplayer.network.model.NetworkVideo
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLDecoder
 
 /** Owns Tencent search transport, request body, pagination, episode and public-media rules. */
 internal object NetworkSearchStrategy_Tencent {
+    private const val MAX_TENCENT_TAB_PAGES = 8
+    private const val MAX_TENCENT_TAB_EPISODES = 100
+
     /** Single source of truth for this site's public search, episode and public-media rules. */
     internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
         search = ::searchPage,
@@ -88,20 +92,22 @@ internal object NetworkSearchStrategy_Tencent {
                 val item = itemList.optJSONObject(index) ?: continue
                 val info = item.optJSONObject("videoInfo") ?: continue
                 val subject = info.optJSONObject("subjectDoc")
-                val title = clean(firstText(info, "title", "name").ifBlank { firstText(subject, "title", "name") })
-                val count = subject?.optInt("videoNum") ?: info.optInt("videoNum")
+                // Search rows may be individual clips. Prefer official subject metadata
+                // so cards from one season keep the series title when grouped.
+                val title = clean(firstText(subject, "title", "name").ifBlank { firstText(info, "title", "name") })
+                val count = subject?.optInt("videoNum", 0)?.takeIf { it > 0 }
+                    ?: info.optInt("videoNum", 0).takeIf { it > 0 }
                 val poster = https(firstText(info, "cover", "image", "pic").ifBlank { firstText(info.optJSONObject("coverDoc"), "imgUrl", "cover") })
                 val cardVip = NetworkAccessMetadata.hasExplicitVipFlag(info) ||
                     (subject != null && NetworkAccessMetadata.hasExplicitVipFlag(subject))
                 val episodeGroups = listOfNotNull(
-                    info.optJSONArray("episodeSites"),
-                    subject?.optJSONArray("episodeSites"),
-                    info.optJSONObject("coverDoc")?.optJSONArray("episodeSites"),
-                    info.optJSONObject("episodeInfo")?.optJSONArray("episodeSites")
-                )
+                    info.opt("episodeSites"),
+                    subject?.opt("episodeSites"),
+                    info.optJSONObject("coverDoc")?.opt("episodeSites"),
+                    info.optJSONObject("episodeInfo")?.opt("episodeSites")
+                ).flatMap(::tencentEpisodeGroups)
                 val episodes = buildList {
-                    for (groups in episodeGroups) for (groupIndex in 0 until groups.length()) {
-                        val group = groups.optJSONObject(groupIndex) ?: continue
+                    for (group in episodeGroups) {
                         val list = group.optJSONArray("episodeInfoList") ?: group.optJSONArray("episodes") ?: continue
                         for (episodeIndex in 0 until list.length()) {
                             val episode = list.optJSONObject(episodeIndex) ?: continue
@@ -132,12 +138,32 @@ internal object NetworkSearchStrategy_Tencent {
                     .ifBlank { "https://v.qq.com/x/cover/$id.html" }
                 add(NetworkVideo(
                     "tencent:$id", title, target, poster, firstText(subject, "description", "desc"),
-                    episodeCount = count.coerceAtLeast(episodes.size), siteId = "tencent",
+                    episodeCount = count ?: 0, siteId = "tencent",
                     episodes = episodes, episodeCollectionId = firstText(subject, "id", "coverId").ifBlank { id },
                     vipRequired = cardVip
                 ))
             }
         }.distinctBy { it.url }
+    }
+
+    /** Tencent returns episodeSites as either a list or one object holding all episodes. */
+    internal fun tencentEpisodeGroups(value: Any?): List<JSONObject> = when (value) {
+        is JSONArray -> buildList {
+            for (index in 0 until value.length()) {
+                val group = value.optJSONObject(index) ?: continue
+                if (group.has("episodeInfoList") || group.has("episodes")) add(group)
+                else addAll(tencentEpisodeGroups(group))
+            }
+        }
+        is JSONObject -> if (value.has("episodeInfoList") || value.has("episodes")) {
+            listOf(value)
+        } else {
+            buildList {
+                val keys = value.keys()
+                while (keys.hasNext()) addAll(tencentEpisodeGroups(value.opt(keys.next())))
+            }
+        }
+        else -> emptyList()
     }
 
     /** Load the selected Tencent series' public detail cards, which expose more than search previews. */
@@ -162,20 +188,17 @@ internal object NetworkSearchStrategy_Tencent {
             .put("page_context", JSONObject())
 
         val detailEpisodes = runCatching {
-            val response = NetworkHttp.connect(endpoint)
-                .method(org.jsoup.Connection.Method.POST)
-                .userAgent(agent)
-                .header("Referer", video.url)
-                .header("Accept-Language", "zh-CN,zh;q=0.9")
-                .header("Content-Type", "application/json")
-                .requestBody(request.toString())
-                .ignoreContentType(true)
-                .timeout(20_000)
-                .execute()
-                .body()
-            val payload = JSONObject(response)
-            NetworkDiagnostics.info("NetworkSearchTencent", "detail cid=$collectionId bytes=${response.length} shape=${tencentEpisodeShape(payload)}")
-            parseTencentDetailEpisodes(payload, collectionId)
+            val firstPage = fetchTencentDetailPage(endpoint, request, video.url)
+                ?: return@runCatching emptyList()
+            val pages = buildList {
+                add(firstPage)
+                tencentEpisodeTabPageParams(firstPage, collectionId).forEach { pageParams ->
+                    fetchTencentDetailPage(endpoint, request.put("page_params", pageParams), video.url)
+                        ?.let(::add)
+                }
+            }
+            pages.flatMap { parseTencentDetailEpisodes(it, collectionId) }
+                .distinctBy { it.pageUrl.substringBefore('?') }
         }.onFailure { NetworkDiagnostics.warn("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
             .getOrDefault(emptyList())
 
@@ -189,6 +212,78 @@ internal object NetworkSearchStrategy_Tencent {
             "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} merged=${merged.size} declared=${video.episodeCount}"
         )
         return merged
+    }
+
+    private fun fetchTencentDetailPage(
+        endpoint: String,
+        request: JSONObject,
+        referer: String
+    ): JSONObject? = runCatching {
+        val response = NetworkHttp.connect(endpoint)
+            .method(org.jsoup.Connection.Method.POST)
+            .userAgent(agent)
+            .header("Referer", referer)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .header("Content-Type", "application/json")
+            .requestBody(request.toString())
+            .ignoreContentType(true)
+            .timeout(20_000)
+            .execute()
+            .body()
+        val payload = JSONObject(response)
+        NetworkDiagnostics.info("NetworkSearchTencent", "detail bytes=${response.length} shape=${tencentEpisodeShape(payload)}")
+        payload.takeIf { it.optInt("ret", 0) == 0 }
+    }.onFailure { NetworkDiagnostics.warn("NetworkEpisodeTencent", "official detail page request failed", it) }
+        .getOrNull()
+
+    internal fun tencentEpisodeTabPageParams(payload: JSONObject, expectedCollectionId: String): List<JSONObject> {
+        val pages = linkedMapOf<Pair<Int, Int>, JSONObject>()
+
+        fun parsePageContext(raw: String): JSONObject? {
+            val params = JSONObject()
+            raw.split('&').forEach { pair ->
+                val separator = pair.indexOf('=')
+                val key = if (separator < 0) pair else pair.substring(0, separator)
+                val value = if (separator < 0) "" else pair.substring(separator + 1)
+                val decodedKey = runCatching { URLDecoder.decode(key, Charsets.UTF_8.name()) }.getOrNull()
+                    ?.takeIf(String::isNotBlank) ?: return@forEach
+                val decodedValue = runCatching { URLDecoder.decode(value, Charsets.UTF_8.name()) }.getOrDefault("")
+                params.put(decodedKey, decodedValue)
+            }
+            val begin = params.optInt("episode_begin", 0)
+            val end = params.optInt("episode_end", 0)
+            return params.takeIf {
+                params.optString("cid") == expectedCollectionId && begin > 1 &&
+                    end >= begin && end - begin < MAX_TENCENT_TAB_EPISODES
+            }
+        }
+
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+                is JSONObject -> {
+                    val params = value.optJSONObject("params")
+                    if (value.optString("type") == "pc_web_episode_list" && params != null) {
+                        val tabs = runCatching { JSONArray(params.optString("tabs")) }.getOrNull()
+                        if (tabs != null) {
+                            for (index in 0 until tabs.length()) {
+                                val tab = tabs.optJSONObject(index) ?: continue
+                                val pageParams = parsePageContext(tab.optString("page_context")) ?: continue
+                                pages.putIfAbsent(
+                                    pageParams.optInt("episode_begin") to pageParams.optInt("episode_end"),
+                                    pageParams
+                                )
+                            }
+                        }
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) visit(value.opt(keys.next()))
+                }
+            }
+        }
+
+        visit(payload.optJSONObject("data")?.opt("CardList"))
+        return pages.values.sortedBy { it.optInt("episode_begin") }.take(MAX_TENCENT_TAB_PAGES)
     }
 
     private fun tencentEpisodeShape(payload: JSONObject): String {
@@ -256,7 +351,7 @@ internal object NetworkSearchStrategy_Tencent {
                 .userAgent(agent).header("Referer", episode.pageUrl).timeout(12_000)
                 .ignoreContentType(true).execute().body()
         }.getOrNull() ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
-        return NetworkSiteSearchAdapters.PublicMediaResolution(mediaUrl = parseTencentPublicMedia(response))
+        return parseTencentPublicMediaResolution(response)
     }
 
     internal fun tencentVideoId(pageUrl: String): String? {
@@ -267,20 +362,51 @@ internal object NetworkSearchStrategy_Tencent {
                 .find(pageUrl)?.groupValues?.getOrNull(1)
     }
 
-    internal fun parseTencentPublicMedia(response: String): String {
-        val payload = tencentPayload(response) ?: return ""
-        if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return ""
-        val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
-        val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") } ?: return ""
-        val key = video.optString("fvkey").takeIf { it.isNotBlank() } ?: return ""
+    internal fun parseTencentPublicMedia(response: String): String =
+        parseTencentPublicMediaResolution(response).mediaUrl
+
+    internal fun parseTencentPublicMediaResolution(response: String): NetworkSiteSearchAdapters.PublicMediaResolution {
+        val payload = tencentPayload(response) ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
+        if (payload.optInt("code", 0) != 0 || payload.optInt("em", 0) != 0) return NetworkSiteSearchAdapters.PublicMediaResolution()
+        val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0)
+            ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
+        val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") }
+            ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
+        val key = video.optString("fvkey").takeIf { it.isNotBlank() }
+            ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
         // Tencent's public getinfo API still returns its CDN base as HTTP.
         // The same signed media URL is available over HTTPS; normalize before
         // composing it, otherwise the shared public-URL check discards it and
         // needlessly sends a playable result through the slower parser list.
-        val base = https(video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url").orEmpty())
-            .takeIf { it.isNotBlank() } ?: return ""
-        val resolved = base.trimEnd('/') + "/" + filename + (if ('?' in base) "&" else "?") + "vkey=" + enc(key)
-        return resolved.takeIf(::isPublicPlaybackUrl).orEmpty()
+        val bases = video.optJSONObject("ul")?.optJSONArray("ui")?.let { urls ->
+            (0 until urls.length()).mapNotNull { index ->
+                val value = https(urls.optJSONObject(index)?.optString("url").orEmpty())
+                value.takeIf { candidate ->
+                    runCatching {
+                        val host = java.net.URI(candidate).host.orEmpty()
+                        host.contains('.') && host.any(Char::isLetter)
+                    }.getOrDefault(false)
+                }
+            }
+        }.orEmpty()
+        // Tencent may list raw IPv4 CDN addresses before its DNS alias. HTTPS
+        // certificates match the alias, so prefer a hostname instead of turning
+        // a certificate identity failure into a playback failure.
+        val base = bases.firstOrNull() ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
+        val originalHost = runCatching { java.net.URI(base).host }.getOrNull()
+            ?: return NetworkSiteSearchAdapters.PublicMediaResolution()
+        val tlsHost = if (originalHost.endsWith(".dispatch.tc.qq.com")) {
+            originalHost.removeSuffix("dispatch.tc.qq.com") + "music.tc.qq.com"
+        } else originalHost
+        val requestHost = if (tlsHost == originalHost) emptyMap() else mapOf("Host" to originalHost)
+        val authorityStart = base.indexOf("://") + 3
+        val authorityEnd = base.indexOfAny(charArrayOf('/', '?', '#'), authorityStart)
+            .takeIf { it >= 0 } ?: base.length
+        val tlsBase = base.substring(0, authorityStart) + tlsHost + base.substring(authorityEnd)
+        val resolved = tlsBase.trimEnd('/') + "/" + filename + (if ('?' in tlsBase) "&" else "?") + "vkey=" + enc(key)
+        return if (isPublicPlaybackUrl(resolved)) {
+            NetworkSiteSearchAdapters.PublicMediaResolution(mediaUrl = resolved, headers = requestHost)
+        } else NetworkSiteSearchAdapters.PublicMediaResolution()
     }
 
     private fun tencentPayload(response: String): JSONObject? {

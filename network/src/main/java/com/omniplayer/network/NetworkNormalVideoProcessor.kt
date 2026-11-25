@@ -1529,6 +1529,7 @@ internal object NetworkNormalVideoProcessor {
                 put("Referer", episode.pageUrl)
                 NetworkHttp.cookieHeader(resolution.mediaUrl).takeIf(String::isNotBlank)
                     ?.let { put("Cookie", it) }
+                putAll(resolution.headers)
             }
             return ResolvedMedia.Direct(
                 url = resolution.mediaUrl,

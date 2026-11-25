@@ -166,7 +166,7 @@ internal object NetworkSearchStrategy_Youku {
         if (!video.url.startsWith("https://v.youku.com/v_show/") &&
             !video.url.startsWith("https://www.youku.com/show_page/")) return NetworkSiteSearchAdapters.EpisodeLookup()
         val searchPreview = fetchYoukuSearchEpisodePreview(video)
-        if (searchPreview.size >= video.episodeCount && searchPreview.isNotEmpty()) {
+        if (isCompleteYoukuEpisodeList(searchPreview, video.episodeCount)) {
             return NetworkSiteSearchAdapters.EpisodeLookup(searchPreview)
         }
         val archiveUrl = youkuArchiveUrl(video.episodeCollectionId)
@@ -176,7 +176,7 @@ internal object NetworkSearchStrategy_Youku {
                 .getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
         } ?: NetworkSiteSearchAdapters.EpisodeLookup()
         if (archive.accessRestriction.isNotBlank()) return archive
-        if (video.episodeCount > 0 && archive.episodes.size >= video.episodeCount) return archive
+        if (isCompleteYoukuEpisodeList(archive.episodes, video.episodeCount)) return archive
         // The public detail endpoint intermittently returns an empty shell. A
         // successful partial response is kept while the next attempt uses the
         // other browser agent; never replace it with a smaller episode list.
@@ -192,10 +192,21 @@ internal object NetworkSearchStrategy_Youku {
                 .getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
             if (result.accessRestriction.isNotBlank()) return result
             if (result.episodes.size > best.episodes.size) best = result
-            if (video.episodeCount > 0 && best.episodes.size >= video.episodeCount) break
+            if (isCompleteYoukuEpisodeList(best.episodes, video.episodeCount)) break
         }
         return best
     }
+
+    /** Sparse numbered previews are not complete just because their row count matches bad metadata. */
+    internal fun isCompleteYoukuEpisodeList(episodes: List<NetworkEpisode>, expectedCount: Int): Boolean {
+        if (episodes.isEmpty() || expectedCount <= 0 || episodes.size < expectedCount) return false
+        val numbers = episodes.mapNotNull { youkuEpisodeNumber(it.title) }.distinct().sorted()
+        return numbers.isEmpty() || numbers.containsAll((1..expectedCount).toList())
+    }
+
+    private fun youkuEpisodeNumber(title: String): Int? =
+        NetworkSiteSearchAdapters.episodeNumber(title)
+            ?: Regex("(?:^|\\s)(\\d{1,3})$").find(title.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
 
     /**
      * Variety search cards carry their playable clips under the official
@@ -420,7 +431,12 @@ internal object NetworkSearchStrategy_Youku {
             visit(root)
         }
         val episodes = results.values.toList()
-        return if (expectedCount > 0) episodes.take(expectedCount) else episodes
+        // Keep a provider's exact cap for unnumbered card lists. Ignore stale preview
+        // counts when numbered rows prove the hydration contains later episodes.
+        val numbers = episodes.mapNotNull { youkuEpisodeNumber(it.title) }
+        return if (expectedCount > 0 && episodes.size > expectedCount && numbers.none { it > expectedCount }) {
+            episodes.take(expectedCount)
+        } else episodes
     }
 
     private fun isYoukuPage(raw: String): Boolean = runCatching {

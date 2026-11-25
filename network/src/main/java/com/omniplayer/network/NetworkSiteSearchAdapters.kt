@@ -57,7 +57,8 @@ internal object DefaultNetworkSiteDetailPolicy : NetworkSiteDetailPolicy
 internal object NetworkSiteSearchAdapters {
     internal data class PublicMediaResolution(
         val mediaUrl: String = "",
-        val accessRestriction: String = ""
+        val accessRestriction: String = "",
+        val headers: Map<String, String> = emptyMap()
     )
 
     internal data class PublicMediaTracks(
@@ -132,18 +133,88 @@ internal object NetworkSiteSearchAdapters {
             val result = runCatching { fetchPage(site, query, page) }
             if (result.isSuccess) {
                 val apiPage = result.getOrThrow()
-                if (apiPage.videos.isNotEmpty()) return apiPage
+                if (apiPage.videos.isNotEmpty()) {
+                    return supplementWithCloudSeries(site.id, query, page, apiPage)
+                }
                 // Youku and Mango already retry their official HTML pages internally.
-                if (site.id.lowercase() in setOf("youku", "mango")) return apiPage
+                if (site.id.lowercase() in setOf("youku", "mango")) {
+                    return supplementWithCloudSeries(site.id, query, page, apiPage)
+                }
                 val htmlPage = fetchOfficialHtmlSearchPage(site, query, page)
-                return useOfficialHtmlFallback(apiPage, htmlPage)
+                return supplementWithCloudSeries(
+                    site.id,
+                    query,
+                    page,
+                    useOfficialHtmlFallback(apiPage, htmlPage)
+                )
             }
             lastError = result.exceptionOrNull()
             if (attempt == 0) Thread.sleep(250L)
         }
         NetworkDiagnostics.warn("NetworkSearch", "${site.id} search failed after retry", lastError)
-        return fetchOfficialHtmlSearchPage(site, query, page)
+        return supplementWithCloudSeries(
+            site.id,
+            query,
+            page,
+            fetchOfficialHtmlSearchPage(site, query, page)
+        )
     }
+
+    /**
+     * If official search has no season collection, rank matching catalog rows
+     * before standalone cards and keep their real `wsyzy` source identity.
+     */
+    internal fun supplementWithCloudSeries(
+        providerId: String,
+        query: String,
+        officialPage: SearchPage,
+        cloudPage: NetworkCloudLibrary.SearchPage
+    ): SearchPage {
+        if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
+            hasCompleteOfficialCollection(officialPage)
+        ) return officialPage
+
+        val queryKey = normalizedSearchKey(query)
+        if (queryKey.length < 2) return officialPage
+        val matchingCloudRows = cloudPage.videos
+            .filter { video -> normalizedSearchKey(video.title).startsWith(queryKey) }
+            .sortedBy { video -> normalizedSearchKey(video.title) != queryKey }
+        if (matchingCloudRows.isEmpty()) {
+            return officialPage.copy(hasNext = officialPage.hasNext || cloudPage.hasNext)
+        }
+
+        val merged = (matchingCloudRows + officialPage.videos)
+            .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
+        return SearchPage(merged, officialPage.hasNext || cloudPage.hasNext)
+    }
+
+    private fun supplementWithCloudSeries(
+        providerId: String,
+        query: String,
+        page: Int,
+        officialPage: SearchPage
+    ): SearchPage {
+        if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
+            hasCompleteOfficialCollection(officialPage)
+        ) return officialPage
+        val cloudPage = runCatching { NetworkCloudLibrary.searchPage(query, page) }
+            .onFailure { NetworkDiagnostics.warn("NetworkSearchCloudFallback", "$providerId catalog lookup failed", it) }
+            .getOrNull() ?: return officialPage
+        return supplementWithCloudSeries(providerId, query, officialPage, cloudPage)
+    }
+
+    private fun normalizedSearchKey(value: String): String =
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+            .lowercase()
+            .filter(Char::isLetterOrDigit)
+
+    private fun hasCompleteOfficialCollection(page: SearchPage): Boolean =
+        page.videos.any { video ->
+            video.episodeCollectionId.isNotBlank() && video.episodeCount > 1 &&
+                video.episodes.size == video.episodeCount
+        }
+
+    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("tencent", "mango", "bilibili")
 
     private fun fetchOfficialHtmlSearchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         val searchUrl = site.searchUrl(query, page)
@@ -158,7 +229,7 @@ internal object NetworkSiteSearchAdapters {
             .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
             .filter { it.siteId.equals(site.id, ignoreCase = true) }
             .distinctBy { it.id.ifBlank { it.url } }
-        SearchPage(results, NetworkCatalog.nextPageUrl(document).isNotBlank())
+        SearchPage(mergeSearchSeriesResults(results), NetworkCatalog.nextPageUrl(document).isNotBlank())
     }.onFailure {
         NetworkDiagnostics.warn("NetworkSearch", "${site.id} official HTML fallback failed", it)
     }.getOrDefault(SearchPage())
@@ -166,7 +237,7 @@ internal object NetworkSiteSearchAdapters {
     private fun fetchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         providers[site.id.lowercase()]?.search?.invoke(query, page)
             ?: throw IllegalStateException("No native provider registered for site '${site.id}'")
-    }.getOrThrow()
+    }.getOrThrow().let { result -> result.copy(videos = mergeSearchSeriesResults(result.videos)) }
 
     internal fun encodeQuery(value: String): String = enc(value)
 
@@ -211,8 +282,45 @@ internal object NetworkSiteSearchAdapters {
     }
 
     internal fun useOfficialHtmlFallback(apiPage: SearchPage, htmlPage: SearchPage): SearchPage =
-        if (apiPage.videos.isNotEmpty()) apiPage
-        else SearchPage(htmlPage.videos, apiPage.hasNext || htmlPage.hasNext)
+        if (apiPage.videos.isNotEmpty()) apiPage.copy(videos = mergeSearchSeriesResults(apiPage.videos))
+        else SearchPage(mergeSearchSeriesResults(htmlPage.videos), apiPage.hasNext || htmlPage.hasNext)
+
+    /** Collapse multiple official cards for the same provider collection into one selectable series. */
+    internal fun mergeSearchSeriesResults(videos: List<NetworkVideo>): List<NetworkVideo> {
+        val output = mutableListOf<NetworkVideo>()
+        val indexByCollection = mutableMapOf<Pair<String, String>, Int>()
+        for (video in videos) {
+            val collectionId = video.episodeCollectionId.trim()
+            if (video.siteId.isBlank() || collectionId.isBlank()) {
+                if (output.none { it.siteId == video.siteId && it.url == video.url }) output += video
+                continue
+            }
+            val key = video.siteId.lowercase() to collectionId
+            val existingIndex = indexByCollection[key]
+            if (existingIndex == null) {
+                indexByCollection[key] = output.size
+                output += video
+                continue
+            }
+            val existing = output[existingIndex]
+            val combinedEpisodes = (existing.episodes + video.episodes)
+                .distinctBy { it.pageUrl.substringBefore('#') }
+            val episodeNumbers = combinedEpisodes.map { episodeNumber(it.title) }
+            val episodes = if (episodeNumbers.all { it != null }) {
+                combinedEpisodes.zip(episodeNumbers).sortedBy { it.second ?: Int.MAX_VALUE }.map { it.first }
+            } else combinedEpisodes
+            output[existingIndex] = existing.copy(
+                // Search rows often contain only a preview. Do not turn preview
+                // length into an official season total; detail hydration owns that.
+                episodeCount = maxOf(existing.episodeCount, video.episodeCount),
+                episodes = episodes,
+                poster = existing.poster.ifBlank { video.poster },
+                description = existing.description.ifBlank { video.description },
+                vipRequired = existing.vipRequired || video.vipRequired
+            )
+        }
+        return output
+    }
 
     fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> =
         fetchEpisodeLookup(site, video).episodes
@@ -317,6 +425,9 @@ internal object NetworkSiteSearchAdapters {
 
     internal fun parseTencentPublicMedia(response: String): String =
         NetworkSearchStrategy_Tencent.parseTencentPublicMedia(response)
+
+    internal fun parseTencentPublicMediaResolution(response: String): PublicMediaResolution =
+        NetworkSearchStrategy_Tencent.parseTencentPublicMediaResolution(response)
 
     internal fun mangoSearchApiUrl(query: String, page: Int = 1): String =
         NetworkSearchStrategy_Mango.searchApiUrl(query, page)

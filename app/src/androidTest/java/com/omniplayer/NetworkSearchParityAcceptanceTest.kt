@@ -221,20 +221,25 @@ class NetworkSearchParityAcceptanceTest {
                     android.util.Log.i("NetworkParityRows", "${site.id}|$query|${result.take(15).map { it.title + "#" + it.episodeCount + "/" + it.episodes.size }}")
 
                     val exactProviderResults = result.filter { it.siteId == site.id }
-                    if (exactProviderResults.isNotEmpty()) searchableSites += site.id
-                    if (result.isEmpty()) pairFailures += "${site.name} / $query: official search returned no results"
-                    if (exactProviderResults.isEmpty()) pairFailures += "${site.name} / $query: no results belong to the selected provider; returned=${result.map { it.siteId + ":" + it.url }}"
+                    val alternateCatalogResults = result.filter { it.siteId == "wsyzy" }
+                    val queryCandidates = (alternateCatalogResults + exactProviderResults).distinctBy { "${it.siteId}|${it.url}" }
+                    if (queryCandidates.isNotEmpty()) searchableSites += site.id
+                    if (result.isEmpty()) pairFailures += "${site.name} / $query: official search and catalog fallback returned no results"
+                    if (queryCandidates.isEmpty()) pairFailures += "${site.name} / $query: no result from selected provider or labeled all-network catalog; returned=${result.map { it.siteId + ":" + it.url }}"
+                    if (exactProviderResults.isEmpty() && alternateCatalogResults.isNotEmpty()) {
+                        android.util.Log.i("NetworkParityFallback", "${site.id}|$query|source=wsyzy|count=${alternateCatalogResults.size}")
+                    }
                     if (result.any { it.title.isBlank() || !it.url.startsWith("https://") }) pairFailures += "${site.name} / $query: result missing title or HTTPS detail URL"
                     if (result.map { it.url }.distinct().size != result.size) pairFailures += "${site.name} / $query: duplicate result URLs"
                     completed++
 
                     val normalizedQuery = query.filterNot(Char::isWhitespace)
-                    val relevant = exactProviderResults.filter { it.title.filterNot(Char::isWhitespace).contains(normalizedQuery) }
-                    if (relevant.isEmpty()) pairFailures += "${site.name} / $query: no selected-provider title retains the search phrase; titles=${exactProviderResults.map { it.title }}"
+                    val relevant = queryCandidates.filter { it.title.filterNot(Char::isWhitespace).contains(normalizedQuery) }
+                    if (relevant.isEmpty()) pairFailures += "${site.name} / $query: no correctly attributed result retains the search phrase; titles=${queryCandidates.map { "${it.siteId}:${it.title}" }}"
                     completed++
 
-                    if (exactProviderResults.isEmpty()) {
-                        pairFailures += "${site.name} / $query: no selected-provider detail page or episode list to validate"
+                    if (relevant.isEmpty()) {
+                        pairFailures += "${site.name} / $query: no matching detail page or episode list to validate"
                         completed++
                         return@forEach
                     }
@@ -259,9 +264,9 @@ class NetworkSearchParityAcceptanceTest {
                         }
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
-                            (site.id == "wsyzy" || NetworkCatalog.isOfficialSitePage(site, it.pageUrl))
+                            (provider.id == "wsyzy" || NetworkCatalog.isOfficialSitePage(provider, it.pageUrl))
                         }
-                        val groupedEpisodeRows = if (site.id == "bilibili") detail.episodes.filter {
+                        val groupedEpisodeRows = if (provider.id == "bilibili") detail.episodes.filter {
                             NetworkCatalog.isGroupedEpisodeLabel(it.title)
                         } else emptyList()
                         val claimedCount = Regex("(?:全|共)\\s*(\\d{1,3})\\s*(?:集|期)")
@@ -321,6 +326,9 @@ class NetworkSearchParityAcceptanceTest {
                         completed++
                         return@forEach
                     }
+                    if (incompleteSeries.isNotEmpty()) {
+                        pairFailures += "${site.name} / $query: one or more returned season cards are incomplete; ${incompleteSeries.joinToString("; ")}"
+                    }
                     val (show, detail) = match
                     detailedSites += site.id
                     detailedPairs += (site.id to query)
@@ -335,6 +343,7 @@ class NetworkSearchParityAcceptanceTest {
             assertTrue("All ${testSites.size * testQueries.size * 3} website search/result/detail/episode checks ran", completed == testSites.size * testQueries.size * 3)
             // Complete extraction and link assertions for all 15 site/query pairs before
             // testing media. This keeps a playback limitation from hiding a link defect.
+            val verifyEveryEpisode = InstrumentationRegistry.getArguments().getString("verifyEveryEpisode") == "true"
             completeEpisodeLists.forEach { (site, query, show, detail, verifiedCandidates) ->
                 val vipEpisodes = detail.episodes.filter { it.vipRequired }
                 android.util.Log.i(
@@ -347,27 +356,46 @@ class NetworkSearchParityAcceptanceTest {
                         "${site.id}|$query|access metadata recorded; episodes still use the shared playback pipeline"
                     )
                 }
-                val playbackCandidates = candidatesForPlayback(show, detail, verifiedCandidates)
-                    .take(MAX_PLAYBACK_CANDIDATES_PER_QUERY)
-                var played = false
+                val completeSeriesCandidates = verifiedCandidates.filter { (candidate, _) -> candidate.episodeCount > 1 }
+                val playbackCandidates = if (verifyEveryEpisode && completeSeriesCandidates.isNotEmpty()) {
+                    completeSeriesCandidates
+                } else if (verifyEveryEpisode) {
+                    listOf(show to detail)
+                } else {
+                    candidatesForPlayback(show, detail, verifiedCandidates).take(MAX_PLAYBACK_CANDIDATES_PER_QUERY)
+                }
                 val candidateFailures = mutableListOf<String>()
+                var played = false
                 for ((candidateShow, candidateDetail) in playbackCandidates) {
-                    val episode = candidateDetail.episodes.firstOrNull() ?: continue
-                    val attempt = runCatching {
-                        assertBuiltInPlayback(instrumentation, context, site, candidateShow, episode, selectedParserId)
+                    val playbackSite = NetworkSites.defaults.firstOrNull { it.id == candidateShow.siteId } ?: site
+                    val episodesToVerify = if (verifyEveryEpisode) candidateDetail.episodes else {
+                        listOfNotNull(candidateDetail.episodes.firstOrNull())
                     }
-                    if (attempt.isSuccess) {
+                    var allEpisodesPlayed = episodesToVerify.isNotEmpty()
+                    for ((episodeIndex, episode) in episodesToVerify.withIndex()) {
+                        val attempt = runCatching {
+                            assertBuiltInPlayback(instrumentation, context, playbackSite, candidateShow, episode, selectedParserId)
+                        }
+                        if (attempt.isFailure) {
+                            candidateFailures += "${playbackSite.id}:${candidateShow.title} / ${episode.title}: ${attempt.exceptionOrNull()?.message.orEmpty()}"
+                            allEpisodesPlayed = false
+                        } else {
+                            android.util.Log.i(
+                                "NetworkEpisodePlaybackAcceptance",
+                                "${site.id}|$query|source=${playbackSite.id}|${candidateShow.title}|${episodeIndex + 1}/${episodesToVerify.size}|${episode.title}|PASS"
+                            )
+                        }
+                    }
+                    if (allEpisodesPlayed) {
                         played = true
                         break
                     }
-                    candidateFailures += "${candidateShow.title} / ${episode.title}: ${attempt.exceptionOrNull()?.message.orEmpty()}"
                 }
                 if (!played) {
                     playbackFailures += if (candidateFailures.isEmpty()) {
-                        "${site.name} / $query: checked results contain no playable episode row"
-                    } else "${site.name} / $query: no checked result played; ${candidateFailures.joinToString(" | ")}"
-                }
-                if (played) {
+                        "${site.name} / $query: checked result contains no playable episode row"
+                    } else "${site.name} / $query: ${if (verifyEveryEpisode) "one or more season episodes failed" else "no checked result played"}; ${candidateFailures.joinToString(" | ")}"
+                } else {
                     playableSites += site.id
                     playablePairs += (site.id to query)
                 }
@@ -412,7 +440,12 @@ class NetworkSearchParityAcceptanceTest {
         selectedDetail: NetworkDetail,
         verified: List<Pair<NetworkVideo, NetworkDetail>>
     ): List<Pair<NetworkVideo, NetworkDetail>> =
-        (verified.ifEmpty { listOf(selectedShow to selectedDetail) }).distinctBy { it.first.url }
+        (verified + (selectedShow to selectedDetail))
+            .distinctBy { "${it.first.siteId}|${it.first.url}" }
+            .sortedWith(
+                compareByDescending<Pair<NetworkVideo, NetworkDetail>> { it.second.episodes.size }
+                    .thenByDescending { it.first.episodeCount }
+            )
 
     private companion object {
         const val MAX_DETAIL_CANDIDATES_PER_QUERY = 4

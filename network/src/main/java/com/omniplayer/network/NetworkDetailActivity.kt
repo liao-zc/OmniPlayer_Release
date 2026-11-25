@@ -71,6 +71,7 @@ class NetworkDetailActivity : ComponentActivity() {
             url = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty(),
             poster = intent.getStringExtra(EXTRA_POSTER).orEmpty(),
             description = intent.getStringExtra(EXTRA_DESCRIPTION).orEmpty(),
+            episodeCount = intent.getIntExtra(EXTRA_EPISODE_COUNT, 0),
             episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES)),
             episodeCollectionId = intent.getStringExtra(EXTRA_EPISODE_COLLECTION_ID).orEmpty(),
             vipRequired = intent.getBooleanExtra(EXTRA_VIP_REQUIRED, false)
@@ -134,12 +135,27 @@ class NetworkDetailActivity : ComponentActivity() {
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("\u9009\u62e9\u5267\u96c6", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        detail?.let { Text("${it.episodes.size}/${it.video.episodeCount.coerceAtLeast(it.episodes.size)}", style = MaterialTheme.typography.labelMedium, color = Color(0xFF607078)) }
+                        detail?.let {
+                            val countLabel = if (it.video.episodeCount > 0) {
+                                "${it.episodes.size}/${it.video.episodeCount}"
+                            } else if (it.video.episodeCollectionId.isNotBlank()) {
+                                "${it.episodes.size}集 · 总集数未知"
+                            } else {
+                                "${it.episodes.size}集"
+                            }
+                            Text(countLabel, style = MaterialTheme.typography.labelMedium, color = Color(0xFF607078))
+                        }
                         if (resolving) CircularProgressIndicator(modifier = Modifier.height(22.dp), strokeWidth = 2.dp)
                     }
-                    if (!loading && detail != null && detail!!.episodes.size < detail!!.video.episodeCount) {
+                    if (!loading && detail != null && detail!!.video.episodeCollectionId.isNotBlank() &&
+                        (detail!!.video.episodeCount <= 0 || detail!!.episodes.size != detail!!.video.episodeCount)) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("\u5267\u96c6\u5217\u8868\u672a\u5b8c\u6574\u52a0\u8f7d", Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            val completenessMessage = if (detail!!.video.episodeCount > 0) {
+                                "剧集数与站点标注不一致，完整性未确认"
+                            } else {
+                                "站点未提供总集数，完整性未确认"
+                            }
+                            Text(completenessMessage, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { detailReload++ }) { Text("\u91cd\u8bd5") }
                         }
                     }
@@ -351,6 +367,7 @@ class NetworkDetailActivity : ComponentActivity() {
         const val EXTRA_DESCRIPTION = "network-detail-description"
         const val EXTRA_POSTER = "network-detail-poster"
         const val EXTRA_VIP_REQUIRED = "network-detail-vip-required"
+        const val EXTRA_EPISODE_COUNT = "network-detail-episode-count"
         const val EXTRA_EPISODES = "network-detail-episodes"
         const val EXTRA_EPISODE_COLLECTION_ID = "network-detail-episode-collection-id"
         const val EXTRA_SITE_ID = "network-detail-site-id"

@@ -96,6 +96,7 @@ fun networkResolvedMediaPlayerIntent(
         .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, media.headers["User-Agent"].orEmpty())
         .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, media.headers["Cookie"].orEmpty())
         .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, media.headers["Origin"].orEmpty())
+        .putExtra(NetworkPlayerActivity.EXTRA_HTTP_HOST, media.headers["Host"].orEmpty())
         .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
         .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
         .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)

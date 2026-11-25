@@ -150,7 +150,9 @@ internal object NetworkSearchStrategy_Bilibili {
                         (media != null && NetworkAccessMetadata.hasExplicitVipFlag(media))
                     add(NetworkVideo(
                         "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
-                        episodeCount = if (onlyTransportChunks) 0 else maxOf(declaredCount, episodes.size),
+                        // Search-card episode arrays can be short previews. Keep only
+                        // the total advertised by the season metadata.
+                        episodeCount = if (onlyTransportChunks) 0 else declaredCount,
                         siteId = "bilibili", episodes = episodes,
                         episodeCollectionId = seasonId.takeIf { resultType != "video" }.orEmpty(),
                         vipRequired = cardVip
@@ -225,14 +227,14 @@ internal object NetworkSearchStrategy_Bilibili {
                     ?: sequenceOf(row, media).filterNotNull()
                         .mapNotNull { source -> source.optString("index_show").takeIf(String::isNotBlank)?.let(::officialEpisodeCount) }
                         .firstOrNull { it > 0 }
-                    ?: previewEpisodes.size
+                    ?: 0
                 val id = firstText(row, "season_id", "media_id", "id").ifBlank { seasonId }
                 val posterRaw = firstText(row, "cover", "pic").ifBlank { firstText(media, "cover", "pic") }
                 val poster = posterRaw.let { if (it.startsWith("//")) "https:$it" else https(it) }
                 add(NetworkVideo(
                     id = "bilibili:$id", title = title, url = target, poster = poster,
                     description = clean(firstText(row, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
-                    episodeCount = maxOf(episodeCount, previewEpisodes.size), siteId = "bilibili",
+                    episodeCount = episodeCount, siteId = "bilibili",
                     episodes = previewEpisodes, episodeCollectionId = seasonId
                 ))
             }

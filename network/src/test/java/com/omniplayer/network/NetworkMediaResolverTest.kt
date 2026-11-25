@@ -33,6 +33,19 @@ class NetworkMediaResolverTest {
         assertEquals("https://cdn.example/ep-1.m3u8?token=public", (result as ResolvedMedia.Direct).url)
     }
 
+    @Test fun providerSpecificMediaHeadersReachTheNativePlayer() {
+        val result = NetworkMediaResolver.classifyResolution(
+            site,
+            episode,
+            EpisodeMediaResolution(
+                mediaUrl = "https://cdn.example/ep-1.mp4",
+                headers = mapOf("Host" to "video.dispatch.tc.qq.com")
+            )
+        ) as ResolvedMedia.Direct
+
+        assertEquals("video.dispatch.tc.qq.com", result.headers["Host"])
+    }
+
     @Test fun bilibiliDashKeepsVideoAndAudioResourcesTogetherForTheNativePlayer() {
         val bilibili = NetworkSites.defaults.first { it.id == "bilibili" }
         val episode = NetworkEpisode("BV1fixture", "Episode 1", "https://www.bilibili.com/video/BV1fixture")
