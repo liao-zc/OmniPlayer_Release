@@ -18,6 +18,10 @@ object TrackerDirectory {
         "https://trackerslist.com/all.txt"
     )
     private const val LIMIT = 48
+    private const val SOURCE_KEY = "public-trackers-source"
+    internal fun orderedEndpoints(lastSuccessful: String?): List<String> =
+        lastSuccessful?.takeIf(ENDPOINTS::contains)?.let { last -> listOf(last) + ENDPOINTS.filterNot { it == last } }
+            ?: ENDPOINTS
     internal fun parse(text: String) = text.lineSequence().map { it.trim() }.filter {
         runCatching { val u = URI(it); u.scheme in setOf("udp", "https", "http") && !u.host.isNullOrBlank() && it.length <= 1024 }.getOrDefault(false)
     }.distinct().take(LIMIT).toList()
@@ -27,7 +31,7 @@ object TrackerDirectory {
         val preferences = SettingsStore.prefs(context)
         val cached = cached(context)
         if (cached.isNotEmpty() && System.currentTimeMillis() - preferences.getLong("public-trackers-at", 0) < 86_400_000) return cached
-        for (endpoint in ENDPOINTS) {
+        for (endpoint in orderedEndpoints(preferences.getString(SOURCE_KEY, null))) {
             val values = runCatching {
                 val connection = URL(endpoint).openConnection() as HttpURLConnection
                 try {
@@ -49,7 +53,8 @@ object TrackerDirectory {
             }.getOrNull()
             if (values != null) {
                 preferences.edit().putString("public-trackers", values.joinToString("\n"))
-                    .putLong("public-trackers-at", System.currentTimeMillis()).apply()
+                    .putLong("public-trackers-at", System.currentTimeMillis())
+                    .putString(SOURCE_KEY, endpoint).apply()
                 return values
             }
         }

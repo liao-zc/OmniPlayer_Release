@@ -408,10 +408,11 @@ object TorrentTasks {
                             val stalled = now - task.lastPayloadAt > 5_000
                             val lowSupply = task.peers + task.connectionCount > 0 && task.payloadRate in 1 until 1024 &&
                                 task.lowSupplySince > 0L && now - task.lowSupplySince >= 15_000
-                            if (noPeer || stalled || lowSupply) {
+                            val missingReadPiece = TorrentReadAvailabilityPolicy.shouldRediscover(task.readState, now)
+                            if (noPeer || stalled || lowSupply || missingReadPiece) {
                                 task.handle?.takeIf { it.isValid }?.let { handle -> runCatching { currentEngine?.discoverPeers(handle) } }
                             }
-                            delay(when { noPeer || stalled || lowSupply -> 6_000; else -> 12_000 })
+                            delay(when { noPeer || stalled || lowSupply || missingReadPiece -> 6_000; else -> 12_000 })
                         } else delay(10_000)
                     }
                 }
@@ -694,6 +695,7 @@ object TorrentTasks {
     }
     fun playFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles) return
+        task.clearReadState()
         // All play entry points converge here. If the requested file is already
         // fully present and verified on disk, never turn replay into a fresh BT
         // stream or announce peers again.

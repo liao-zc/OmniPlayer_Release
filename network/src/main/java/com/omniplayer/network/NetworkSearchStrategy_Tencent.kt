@@ -273,8 +273,12 @@ internal object NetworkSearchStrategy_Tencent {
         val video = payload.optJSONObject("vl")?.optJSONArray("vi")?.optJSONObject(0) ?: return ""
         val filename = video.optString("fn").takeIf { it.isNotBlank() && !it.contains("..") } ?: return ""
         val key = video.optString("fvkey").takeIf { it.isNotBlank() } ?: return ""
-        val base = video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url")
-            ?.takeIf { it.startsWith("https://", true) } ?: return ""
+        // Tencent's public getinfo API still returns its CDN base as HTTP.
+        // The same signed media URL is available over HTTPS; normalize before
+        // composing it, otherwise the shared public-URL check discards it and
+        // needlessly sends a playable result through the slower parser list.
+        val base = https(video.optJSONObject("ul")?.optJSONArray("ui")?.optJSONObject(0)?.optString("url").orEmpty())
+            .takeIf { it.isNotBlank() } ?: return ""
         val resolved = base.trimEnd('/') + "/" + filename + (if ('?' in base) "&" else "?") + "vkey=" + enc(key)
         return resolved.takeIf(::isPublicPlaybackUrl).orEmpty()
     }

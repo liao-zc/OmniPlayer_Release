@@ -46,7 +46,7 @@ class NetworkParseSourcesTest {
         assertTrue(result[2].startsWith("https://three.example/"))
     }
 
-    @Test fun lastSuccessfulSourceMovesFirstOnlyForAutomaticRetries() {
+    @Test fun preferredAutomaticRouteMovesFirstWhileManualSelectionWins() {
         val sources = listOf(
             NetworkParseSource("first", "First", ParseKind.WEB_PAGE, "https://first.example/?url={url}"),
             NetworkParseSource("fast", "Fast", ParseKind.WEB_PAGE, "https://fast.example/?url={url}"),
@@ -70,7 +70,7 @@ class NetworkParseSourcesTest {
     @Test fun measuredProviderRoutesCanBePrioritizedWithoutDroppingFallbacks() {
         assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("youku"))
         assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("tencent"))
-        assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("mango"))
+        assertEquals("jx-qilin", NetworkParseSources.defaultPreferredSourceId("mango"))
 
         val routes = NetworkParseSources.fallbackWebPages(
             NetworkParseSources.defaults.filter { it.id != "cloud-wsyzy" },
@@ -82,6 +82,16 @@ class NetworkParseSourcesTest {
 
         assertTrue(routes.first().startsWith("https://bfq.txnp.cn/player"))
         assertEquals(7, routes.size)
+
+        val mangoRoutes = NetworkParseSources.fallbackWebPages(
+            NetworkParseSources.defaults,
+            selectedId = "",
+            explicitSelection = false,
+            episodeUrl = "https://www.mgtv.com/b/123/456.html",
+            preferredSourceId = NetworkParseSources.defaultPreferredSourceId("mango").orEmpty()
+        )
+        assertTrue(mangoRoutes.first().startsWith("https://free.maccms.xyz/"))
+        assertEquals(7, mangoRoutes.size)
     }
 
     @Test fun importedTextAcceptsWebAndApiTemplatesButRejectsIncompleteOrUnsafeEntries() {

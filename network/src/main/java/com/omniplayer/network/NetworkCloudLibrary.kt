@@ -216,6 +216,46 @@ object NetworkCloudLibrary {
         if (record.episodes.isEmpty()) return@withContext null
         selectExactEpisode(record.episodes, targetEpisode)
     }
+
+    /** Find a standalone clip only when its work title or sole episode title matches exactly. */
+    suspend fun findExactTitleEpisode(title: String, seriesTitle: String = ""): CloudEpisode? = withContext(Dispatchers.IO) {
+        val requestedKey = episodeTitleKey(title)
+        if (requestedKey.length < 5) return@withContext null
+        val candidates = exactTitleSearchQueries(title, seriesTitle)
+            .flatMap { query -> runCatching { search(query) }.getOrDefault(emptyList()) }
+            .distinctBy(CloudWork::id)
+        if (candidates.isEmpty()) return@withContext null
+        val ranked = candidates.take(SEARCH_PAGE_SIZE * 2)
+        val records = runCatching { fetchDetails(ranked.map { it.id }) }.getOrDefault(emptyMap())
+        val matches = ranked.flatMap { work ->
+            val record = records[work.id] ?: return@flatMap emptyList()
+            val workTitleMatches = hasExactEpisodeTitleIdentity(work.name, title)
+            val matchingEpisodes = record.episodes.filter { hasExactEpisodeTitleIdentity(it.name, title) }
+            when {
+                matchingEpisodes.isNotEmpty() -> matchingEpisodes
+                workTitleMatches && record.episodes.size == 1 -> listOf(record.episodes.single().copy(name = work.name))
+                else -> emptyList()
+            }
+        }.distinctBy(CloudEpisode::url)
+        matches.singleOrNull()
+    }
+
+    internal fun exactTitleSearchQueries(title: String, seriesTitle: String): List<String> =
+        listOf(title.trim(), seriesTitle.trim())
+            .filter { it.length >= 2 }
+            .distinctBy(String::lowercase)
+
+    internal fun hasExactEpisodeTitleIdentity(candidate: String, requested: String): Boolean {
+        val candidateKey = episodeTitleKey(candidate)
+        val requestedKey = episodeTitleKey(requested)
+        return requestedKey.length >= 5 && candidateKey == requestedKey
+    }
+
+    private fun episodeTitleKey(value: String): String = value
+        .lowercase()
+        .replace(Regex("[《》【】「」『』\\s\\p{Punct}，。！？、：；（）【】]"), "")
+        .replace(Regex("在线观看|高清正版|免费观看|完整版|正片|预告|全集"), "")
+        .filter(Char::isLetterOrDigit)
     /** Playback headers expected by the official wsyzy player/CDN. */
     fun mediaHeaders(): Map<String, String> = mapOf(
         "User-Agent" to AGENT,

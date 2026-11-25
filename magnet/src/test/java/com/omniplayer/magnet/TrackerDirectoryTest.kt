@@ -23,4 +23,12 @@ class TrackerDirectoryTest {
         )
         assertTrue(TrackerDirectory.ENDPOINTS.any { it.endsWith("trackers_best_ip.txt") })
     }
+
+    @Test fun reusesLastSuccessfulMirrorBeforeTryingOtherTrackerSources() {
+        val successful = TrackerDirectory.ENDPOINTS[2]
+
+        assertEquals(successful, TrackerDirectory.orderedEndpoints(successful).first())
+        assertEquals(TrackerDirectory.ENDPOINTS.toSet(), TrackerDirectory.orderedEndpoints(successful).toSet())
+        assertEquals(TrackerDirectory.ENDPOINTS, TrackerDirectory.orderedEndpoints("https://unknown.example/list.txt"))
+    }
 }

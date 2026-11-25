@@ -200,21 +200,6 @@ class NetworkPlayerActivity : ComponentActivity() {
 
             override fun onRenderedFirstFrame() {
                 renderedVideoFrame = true
-                if (!local) {
-                    val framedUrl = trackedMediaUrl
-                    val generation = mediaItemGeneration
-                    parserRetryHandler.postDelayed({
-                        if (!isFinishing && trackedMediaUrl == framedUrl && mediaItemGeneration == generation &&
-                            player.isPlaying && player.currentPosition >= 500L && player.playerError == null
-                        ) {
-                            NetworkParseSources.rememberSuccessfulSource(
-                                this@NetworkPlayerActivity,
-                                intent.getStringExtra(EXTRA_SITE_ID).orEmpty(),
-                                intent.getStringExtra(EXTRA_PARSE_SOURCE_ID).orEmpty()
-                            )
-                        }
-                    }, 1_500L)
-                }
                 pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
                 pendingParserRetry = null
                 if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)}")

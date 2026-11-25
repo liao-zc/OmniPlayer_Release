@@ -157,6 +157,9 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             // The WebView only extracts media. Keep page media silent behind the native player.
             webView.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
             webView.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+            if (activePageUrl in fallbackPageUrls) {
+                webView.evaluateJavascript(PARSER_CHALLENGE_SCAN_SCRIPT, null)
+            }
             webView.evaluateJavascript(SILENCE_MEDIA_SCRIPT, null)
             scanHandler.postDelayed(this, 700L)
         }
@@ -240,6 +243,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     return !(target.startsWith("http://", true) || target.startsWith("https://", true))
                 }
 
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    val currentFallback = activePageUrl.takeIf { it in fallbackPageUrls } ?: return
+                    val currentNavigation = NetworkNormalVideoProcessor.isCurrentParserPageReady(
+                        activeParserUrl = currentFallback,
+                        callbackUrl = url,
+                        currentWebViewUrl = view?.url,
+                        failedParserUrl = failedParserPageUrl
+                    )
+                    if (currentNavigation) {
+                        // Parser redirects can take longer than one HTTP request. Restart
+                        // the load deadline for each current main-frame navigation.
+                        scheduleNextFallbackPage(currentFallback, PARSER_PAGE_LOAD_TIMEOUT_MS)
+                    }
+                }
+
                 override fun onReceivedHttpError(
                     view: WebView?,
                     request: WebResourceRequest?,
@@ -287,8 +306,20 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                         url?.takeIf { isOfficialProviderPage(it) || it in fallbackPageUrls }?.let { activePageUrl = it }
                     }
                     val currentFallback = activePageUrl.takeIf { it in fallbackPageUrls }
-                    val currentPageReady = currentFallback != null && url != null &&
-                        sameProviderHost(url, currentFallback) && failedParserPageUrl != currentFallback
+                    val currentPageReady = currentFallback != null &&
+                        NetworkNormalVideoProcessor.isCurrentParserPageReady(
+                            activeParserUrl = currentFallback,
+                            callbackUrl = url,
+                            currentWebViewUrl = view?.url,
+                            failedParserUrl = failedParserPageUrl
+                        )
+                    if (currentFallback != null) {
+                        Log.i(
+                            TAG,
+                            "parser-page-finished route=${hostOf(currentFallback)} callback=${hostOf(url.orEmpty())} " +
+                                "webview=${hostOf(view?.url.orEmpty())} ready=$currentPageReady"
+                        )
+                    }
                     if (currentFallback != null && currentPageReady && fallbackPageReadyFor != currentFallback) {
                         fallbackPageReadyFor = currentFallback
                         // Loading has its own deadline. Give the loaded page a full
@@ -308,6 +339,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
                     }
                     view?.evaluateJavascript(MEDIA_SCAN_SCRIPT, null)
                     view?.evaluateJavascript(FRAME_MEDIA_SCAN_SCRIPT, null)
+                    if (currentPageReady) view?.evaluateJavascript(PARSER_CHALLENGE_SCAN_SCRIPT, null)
                     if (currentPageReady) {
                         view?.evaluateJavascript(START_SELECTED_EPISODE_SCRIPT, null)
                     }
@@ -811,6 +843,22 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             runOnUiThread { openNativePlayer(urls.first()) }
         }
 
+        @JavascriptInterface
+        fun onParserChallenge(evidence: String) {
+            runOnUiThread {
+                val parserUrl = activePageUrl
+                if (isFinishing || resolvedMediaUrl != null || parserUrl !in fallbackPageUrls ||
+                    failedParserPageUrl == parserUrl ||
+                    !NetworkNormalVideoProcessor.isParserChallengeEvidence(evidence)
+                ) return@runOnUiThread
+                failedParserPageUrl = parserUrl
+                fallbackPageReadyFor = null
+                Log.i(TAG, "parser-challenge-detected host=${hostOf(parserUrl)}; advancing")
+                showDiagnostic("当前解析线路停在站点验证页，正在尝试下一条线路")
+                scheduleNextFallbackPage(parserUrl, 0L)
+            }
+        }
+
     }
 
     private fun openNativePlayer(mediaUrl: String) = openNativePlayer(mediaUrl, emptyMap())
@@ -908,7 +956,8 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             NetworkNormalVideoProcessor.mediaReferer(
                 officialEpisodePageUrl,
                 activePageUrl.ifBlank { webView.url.orEmpty() },
-                attemptedPage >= 0
+                attemptedPage >= 0,
+                providerSite?.id.orEmpty()
             )
         val remainingPages = if (attemptedPage < 0) fallbackPageUrls else fallbackPageUrls.drop(attemptedPage + 1)
         NetworkParserUiState.complete(ScriptExtractionResult.Video(
@@ -969,7 +1018,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
         // Seven parser pages may each need loading and post-load probe time.
         private const val MAX_RESOLUTION_TIME_MS = 150_000L
         private const val NO_FALLBACK_SETTLE_MS = 8_000L
-        private const val PARSER_PAGE_LOAD_TIMEOUT_MS = 2_200L
+        private const val PARSER_PAGE_LOAD_TIMEOUT_MS = 3_500L
         private const val PARSER_PAGE_PROBE_WINDOW_MS = 3_500L
         private const val PLAYBACK_RECHECK_MS = 8_000L
         private const val SCRIPT_RESOLUTION_TIMEOUT_MS = 4_000L
@@ -1139,6 +1188,20 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             })();
         """
 
+        /** Report recognizable verification interstitials without trying to solve them. */
+        private const val PARSER_CHALLENGE_SCAN_SCRIPT = """
+            (function(){
+              try {
+                if(window.__omniParserChallengeReported) return;
+                var text=((document.title||'')+' '+(document.body&&document.body.innerText||'')).slice(0,12000);
+                if(/just a moment|checking your browser|verify you are human|complete the security check|enable javascript and cookies to continue|cloudflare.{0,30}(challenge|verification)/i.test(text)){
+                  window.__omniParserChallengeReported=true;
+                  if(window.OmniMediaResolver) window.OmniMediaResolver.onParserChallenge(text.slice(0,1200));
+                }
+              } catch(e) {}
+            })();
+        """
+
         /**
          * Reports rendered video from every frame. Cross-origin player iframes
          * are invisible to the main-document scanner. Audio alone must not pin
@@ -1228,8 +1291,17 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 internal object NetworkNormalVideoProcessor {
     private val SCRIPT_FIRST_SITE_IDS = setOf("youku", "iqiyi", "tencent", "mango")
 
-    internal fun mediaReferer(providerEpisodeUrl: String, activePageUrl: String, fromFallbackPage: Boolean): String =
-        if (fromFallbackPage && (activePageUrl.startsWith("http://", true) || activePageUrl.startsWith("https://", true))) {
+    internal fun mediaReferer(
+        providerEpisodeUrl: String,
+        activePageUrl: String,
+        fromFallbackPage: Boolean,
+        providerSiteId: String = ""
+    ): String =
+        if (providerSiteId == "mango" && providerEpisodeUrl.startsWith("https://www.mgtv.com/", true)) {
+            // Mango CDN rejects parser-page Referer with HTTP 400. Avoid a failed
+            // first request and its retry by sending the selected episode URL.
+            providerEpisodeUrl
+        } else if (fromFallbackPage && (activePageUrl.startsWith("http://", true) || activePageUrl.startsWith("https://", true))) {
             activePageUrl
         } else providerEpisodeUrl.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
             ?: activePageUrl
@@ -1293,6 +1365,34 @@ internal object NetworkNormalVideoProcessor {
 
     internal fun shouldAdvancePastParserHttpFailure(responseCode: Int): Boolean = responseCode in 400..599
 
+    /** Parser pages may redirect to a separate player host. Accept only the active WebView page. */
+    internal fun isCurrentParserPageReady(
+        activeParserUrl: String,
+        callbackUrl: String?,
+        currentWebViewUrl: String?,
+        failedParserUrl: String?
+    ): Boolean {
+        if (activeParserUrl.isBlank() || failedParserUrl == activeParserUrl) return false
+        val callback = canonicalPageUrl(callbackUrl) ?: return false
+        val current = canonicalPageUrl(currentWebViewUrl) ?: return false
+        return callback == current
+    }
+
+    internal fun isParserChallengeEvidence(evidence: String): Boolean {
+        return Regex(
+            "just a moment|checking your browser|verify you are human|complete the security check|" +
+                "enable javascript and cookies to continue|cloudflare.{0,30}(challenge|verification)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(evidence)
+    }
+
+    private fun canonicalPageUrl(raw: String?): String? = runCatching {
+        val uri = java.net.URI(raw?.trim().orEmpty())
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return null
+        java.net.URI(uri.scheme.lowercase(), uri.userInfo, uri.host.lowercase(), uri.port, uri.path, uri.query, null)
+            .toASCIIString()
+    }.getOrNull()
+
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
@@ -1334,12 +1434,17 @@ internal object NetworkNormalVideoProcessor {
             val enabledSources = NetworkParseSources.enabled(context)
             val cloudEnabled = enabledSources.any { it.kind == ParseKind.CLOUD }
             val targetEpisode = NetworkCloudLibrary.currentEpisodeNumber(episode.pageUrl, episode.title)
-            if (targetEpisode > 0 && cloudEnabled) {
+            if (cloudEnabled) {
                 val cloudEpisode = runCatching {
-                    NetworkCloudLibrary.findEpisode(seriesTitle, targetEpisode)
+                    if (targetEpisode > 0) NetworkCloudLibrary.findEpisode(seriesTitle, targetEpisode)
+                    else NetworkCloudLibrary.findExactTitleEpisode(episode.title, seriesTitle)
                 }.getOrNull()
-                if (cloudEpisode != null &&
-                    NetworkCloudLibrary.currentEpisodeNumber(cloudEpisode.url, cloudEpisode.name) == targetEpisode &&
+                val episodeIdentityMatches = cloudEpisode != null && if (targetEpisode > 0) {
+                    NetworkCloudLibrary.currentEpisodeNumber(cloudEpisode.url, cloudEpisode.name) == targetEpisode
+                } else {
+                    NetworkCloudLibrary.hasExactEpisodeTitleIdentity(cloudEpisode.name, episode.title)
+                }
+                if (cloudEpisode != null && episodeIdentityMatches &&
                     (cloudEpisode.url.startsWith("http://", true) || cloudEpisode.url.startsWith("https://", true))
                 ) {
                     val cloudSource = selectedSource?.takeIf { it.kind == ParseKind.CLOUD }

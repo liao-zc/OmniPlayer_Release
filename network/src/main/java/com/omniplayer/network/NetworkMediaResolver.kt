@@ -24,9 +24,8 @@ internal fun networkResolutionDeadlineMs(
 ): Long {
     if (!needsScriptFirst && !fallbackStarted) return 150_000L
     val routeCount = fallbackRouteCount.coerceAtLeast(1)
-    // Site script gets 4s plus 1s load grace; each parser gets 2.2s to load
-    // and 1.3s to expose media before the next enabled route starts.
-    return (5_000L + routeCount * 3_500L + 5_000L).coerceAtMost(150_000L)
+    // Site script gets 5s. Each parser gets 3.5s to load and 3.5s to expose media.
+    return (10_000L + routeCount * 7_000L).coerceAtMost(150_000L)
 }
 
 sealed interface ResolvedMedia {

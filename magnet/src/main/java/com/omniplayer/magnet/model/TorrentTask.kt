@@ -16,6 +16,27 @@ data class TaskFile(val index: Int, val path: String, val size: Long, val done: 
     val video get() = MediaFormats.isVideo(path)
 }
 
+data class TorrentReadState(
+    val fileOffset: Long,
+    val piece: Int,
+    val block: Int,
+    val safeReadable: Boolean,
+    /** Number of currently connected peers whose bitfields advertise this piece; -1 means unknown. */
+    val peersWithPiece: Int,
+    val updatedAtMs: Long,
+    val noSourceSinceMs: Long
+)
+
+object TorrentReadAvailabilityPolicy {
+    const val REDISCOVERY_DELAY_MS = 5_000L
+    const val MAX_STATE_AGE_MS = 2_500L
+
+    fun shouldRediscover(state: TorrentReadState?, nowMs: Long): Boolean =
+        state != null && !state.safeReadable && state.peersWithPiece == 0 &&
+            state.noSourceSinceMs > 0L && nowMs >= state.updatedAtMs &&
+            nowMs - state.updatedAtMs <= MAX_STATE_AGE_MS && nowMs - state.noSourceSinceMs >= REDISCOVERY_DELAY_MS
+}
+
 /** Reject stale/corrupt task rows that can otherwise reappear as phantom downloads after restart. */
 object PersistedTaskPolicy {
     fun validIdentity(id: String, source: String): Boolean {
@@ -108,11 +129,26 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     @Volatile var lastSeekPiece = -1
     var viewers = 0
     var playbackFailed = false
-    @Volatile var waitingFileOffset = -1L
-    @Volatile var waitingPiece = -1
-    @Volatile var waitingBlock = -1
-    @Volatile var waitingBlockSafe = false
-    @Volatile var waitingPiecePeers = -1
+    var readState by mutableStateOf<TorrentReadState?>(null)
+        private set
+    val waitingFileOffset get() = readState?.fileOffset ?: -1L
+    val waitingPiece get() = readState?.piece ?: -1
+    val waitingBlock get() = readState?.block ?: -1
+    val waitingBlockSafe get() = readState?.safeReadable == true
+    val waitingPiecePeers get() = readState?.peersWithPiece ?: -1
+    fun updateReadState(fileOffset: Long, piece: Int, block: Int, safe: Boolean, peersWithPiece: Int) {
+        val now = System.currentTimeMillis()
+        val previous = readState
+        val noSourceSince = if (!safe && peersWithPiece == 0) {
+            previous?.takeIf {
+                it.piece == piece && it.block == block && it.noSourceSinceMs > 0L &&
+                    now >= it.updatedAtMs && now - it.updatedAtMs <= TorrentReadAvailabilityPolicy.MAX_STATE_AGE_MS
+            }
+                ?.noSourceSinceMs ?: now
+        } else 0L
+        readState = TorrentReadState(fileOffset, piece, block, safe, peersWithPiece, now, noSourceSince)
+    }
+    fun clearReadState() { readState = null }
     @Volatile var readWaitTimeoutAt = 0L
     @Volatile var readWaitTimeoutPiece = -1
     @Volatile var readWaitTimeoutBlock = -1

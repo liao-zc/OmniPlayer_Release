@@ -101,9 +101,8 @@ class NetworkOnlineAcceptanceTest {
                     }
                 }
                 if (!extractedPublicNormal) failures += "${site.id}/${query}: no verified publicly accessible normal video payload ($lastReason)"
-                android.util.Log.i(
-                    "NetworkGateEvidence",
-                    "${site.id}|${query}|vipLabel=$identifiedVipLabel|gates=${gateEvidence.joinToString(";").ifBlank { "none observed" }}"
+                System.out.println(
+                    "NetworkGateEvidence ${site.id}|$query|vipLabel=$identifiedVipLabel|gates=${gateEvidence.joinToString(";").ifBlank { "none observed" }}"
                 )
             }
         }

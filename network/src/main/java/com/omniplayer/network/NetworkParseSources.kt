@@ -79,11 +79,9 @@ object NetworkParseSources {
 
     /** Try a manually chosen web parser first, then continue through the enabled fallbacks. */
     fun fallbackWebPages(context: Context, episodeUrl: String, siteId: String = ""): List<String> {
-        val preferredId = siteId.takeIf(String::isNotBlank)?.let { id ->
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(preferredKey(id), "")
-                ?.takeIf(String::isNotBlank)
-                ?: defaultPreferredSourceId(id)
-        }.orEmpty()
+        val preferredId = siteId.takeIf(String::isNotBlank)
+            ?.let(::defaultPreferredSourceId)
+            .orEmpty()
         return fallbackWebPages(enabled(context), selected(context), hasExplicitSelection(context), episodeUrl, preferredId)
     }
 
@@ -91,8 +89,9 @@ object NetworkParseSources {
         // VipVideo puts TXNP first. Prefer the same available route for these
         // providers, while retaining the complete automatic fallback list.
         "youku", "tencent" -> "jx-txnq"
-        // Recent in-app acceptance found this route first playable for Mango.
-        "mango" -> "jx-789"
+        // Recent 5×3 playback checks only found Mango media on this route, after
+        // slower serial fallbacks. Try it first and retain every configured fallback.
+        "mango" -> "jx-qilin"
         else -> null
     }
 
@@ -114,16 +113,6 @@ object NetworkParseSources {
             }.getOrDefault(false) }
             .distinct()
     }
-
-    fun rememberSuccessfulSource(context: Context, siteId: String, sourceId: String) {
-        if (siteId.isBlank() || sourceId.isBlank()) return
-        val source = enabled(context).firstOrNull { it.id == sourceId && it.kind == ParseKind.WEB_PAGE } ?: return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(preferredKey(siteId), source.id)
-            .apply()
-    }
-
-    private fun preferredKey(siteId: String): String = "preferred-web-parser-v2:$siteId"
 
     internal fun lineLabel(index: Int, sourceName: String): String = "线路${index + 1} · $sourceName"
 

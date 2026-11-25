@@ -115,11 +115,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                     if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
                 },
                 onReadState = { offset, piece, block, safe, peers ->
-                    task.waitingFileOffset = offset
-                    task.waitingPiece = piece
-                    task.waitingBlock = block
-                    task.waitingBlockSafe = safe
-                    task.waitingPiecePeers = peers
+                    task.updateReadState(offset, piece, block, safe, peers)
                 },
                 onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
                 isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) }

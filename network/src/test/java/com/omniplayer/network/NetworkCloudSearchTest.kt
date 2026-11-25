@@ -62,6 +62,38 @@ class NetworkCloudSearchTest {
     }
 
     @Test
+    fun standaloneClipLookupRequiresAnExactTitleIdentity() {
+        assertTrue(
+            NetworkCloudLibrary.hasExactEpisodeTitleIdentity(
+                "中国好声音：见证人刘德华携众学员演唱《中国人》",
+                "中国好声音 见证人刘德华携众学员演唱《中国人》"
+            )
+        )
+        assertFalse(
+            NetworkCloudLibrary.hasExactEpisodeTitleIdentity(
+                "中国音乐学院上演少年包青天音乐剧",
+                "少年包青天"
+            )
+        )
+        assertFalse(NetworkCloudLibrary.hasExactEpisodeTitleIdentity("歌手", "歌手"))
+    }
+
+    @Test
+    fun standaloneClipSearchChecksEpisodeAndSeriesTitlesWithoutDuplicates() {
+        assertEquals(
+            listOf("中国好声音 见证人刘德华携众学员演唱《中国人》", "中国好声音"),
+            NetworkCloudLibrary.exactTitleSearchQueries(
+                " 中国好声音 见证人刘德华携众学员演唱《中国人》 ",
+                "中国好声音"
+            )
+        )
+        assertEquals(
+            listOf("少年包青天"),
+            NetworkCloudLibrary.exactTitleSearchQueries("少年包青天", "少年包青天")
+        )
+    }
+
+    @Test
     fun freshSearchCacheSkipsSlowRequest() {
         val query = "fixture-timeout-query"
         val body = """{"list":[{"id":"cached-1","name":"Cached title"}]}"""

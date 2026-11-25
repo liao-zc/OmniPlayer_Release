@@ -576,6 +576,11 @@ class NetworkCatalogTest {
             "https://cdn.example/video/episode.mp4?vkey=public-key",
             NetworkSiteSearchAdapters.parseTencentPublicMedia(response)
         )
+        val httpCdnResponse = """QZOutputJson={"code":0,"em":0,"vl":{"vi":[{"fn":"episode.mp4","fvkey":"public-key","ul":{"ui":[{"url":"http://cdn.example/video/"}]}}]}};"""
+        assertEquals(
+            "https://cdn.example/video/episode.mp4?vkey=public-key",
+            NetworkSiteSearchAdapters.parseTencentPublicMedia(httpCdnResponse)
+        )
         assertEquals(
             "",
             NetworkSiteSearchAdapters.parseTencentPublicMedia(

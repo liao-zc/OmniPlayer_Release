@@ -9,8 +9,8 @@ import org.junit.Test
 class NetworkMediaResolverTest {
 
     @Test fun pendingPlaybackDeadlineCoversEverySequentialParserRoute() {
-        assertEquals(31_000L, networkResolutionDeadlineMs(true, false, 6))
-        assertEquals(38_000L, networkResolutionDeadlineMs(true, true, 8))
+        assertEquals(52_000L, networkResolutionDeadlineMs(true, false, 6))
+        assertEquals(66_000L, networkResolutionDeadlineMs(true, true, 8))
         assertEquals(150_000L, networkResolutionDeadlineMs(false, false, 8))
     }
 
@@ -127,6 +127,12 @@ class NetworkMediaResolverTest {
         assertEquals("https://parser.example/play/123",
             NetworkNormalVideoProcessor.mediaReferer(
                 episode.pageUrl, "https://parser.example/play/123", fromFallbackPage = true))
+    }
+
+    @Test fun mangoParserMediaUsesOfficialEpisodeRefererOnFirstRequest() {
+        val episodeUrl = "https://www.mgtv.com/b/329630/5630668.html"
+        assertEquals(episodeUrl, NetworkNormalVideoProcessor.mediaReferer(
+            episodeUrl, "https://parser.example/play/123", fromFallbackPage = true, providerSiteId = "mango"))
     }
 
     @Test fun officialScriptMediaKeepsSelectedEpisodeAsReferer() {

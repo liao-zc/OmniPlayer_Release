@@ -691,11 +691,7 @@ class PlayerActivity : ComponentActivity() {
                         if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
                     onReadState = { offset, piece, block, safe, peers ->
-                        task.waitingFileOffset = offset
-                        task.waitingPiece = piece
-                        task.waitingBlock = block
-                        task.waitingBlockSafe = safe
-                        task.waitingPiecePeers = peers
+                        task.updateReadState(offset, piece, block, safe, peers)
                     },
                     onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
                 ) }
@@ -858,11 +854,7 @@ class PlayerActivity : ComponentActivity() {
                 if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
             },
             onReadState = { offset, piece, block, safe, peers ->
-                task.waitingFileOffset = offset
-                task.waitingPiece = piece
-                task.waitingBlock = block
-                task.waitingBlockSafe = safe
-                task.waitingPiecePeers = peers
+                task.updateReadState(offset, piece, block, safe, peers)
             },
             onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
         )
@@ -1075,6 +1067,7 @@ class PlayerActivity : ComponentActivity() {
             else -> TorrentTasks.verifiedRanges(currentTask, activeFile)
         }
         val resourceInfo = if (activeFile != null && currentTask != null) {
+            val readState = currentTask.readState
             val downloadedPercent = (activeFile.done.toDouble() * 100 / activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
             val prefixPercent = (CacheCoverage.contiguousPrefixBytes(coverage).toDouble() * 100 /
                 activeFile.size.coerceAtLeast(1)).coerceIn(0.0, 100.0)
@@ -1083,21 +1076,21 @@ class PlayerActivity : ComponentActivity() {
                 currentTask.complete, currentTask.cancelled
             )
             buildList {
+                add("\u4efb\u52a1\u7d2f\u8ba1\u63a5\u6536\u6709\u6548\u8f7d\u8377 ${bytes(currentTask.payloadBytes)}")
+                add("\u76ee\u6807\u6587\u4ef6\u8fdb\u5ea6 ${"%.1f".format(downloadedPercent)}%")
+                add("\u5b8c\u6574 piece \u8fde\u7eed\u533a\u95f4 ${"%.1f".format(prefixPercent)}%")
+                if (readState != null && player?.playbackState == Player.STATE_BUFFERING) {
+                    val readAvailability = when {
+                        readState.safeReadable -> "\u5f53\u524d block \u5df2\u5b89\u5168\u53ef\u8bfb"
+                        readState.peersWithPiece > 0 -> "${readState.peersWithPiece} \u4e2a\u5df2\u8fde\u63a5\u8282\u70b9\u6301\u6709\u6b64 piece\uff0c\u7b49\u5f85 block \u6821\u9a8c"
+                        readState.peersWithPiece == 0 -> "\u5f53\u524d\u8282\u70b9\u65e0\u6b64 piece\uff0c\u6b63\u5728\u91cd\u65b0\u53d1\u73b0\u8282\u70b9"
+                        else -> "\u6b64 piece \u7684\u8282\u70b9\u53ef\u7528\u6027\u672a\u77e5"
+                    }
+                    add("\u5f53\u524d\u8bfb\u53d6 piece ${readState.piece} / block ${readState.block} @ ${bytes(readState.fileOffset)}\uff1a$readAvailability")
+                }
                 add(if (mediaDuration > 0) historyTime(mediaDuration) else "\u65f6\u957f\u8bfb\u53d6\u4e2d")
                 add(if (mediaHeight > 0) "${mediaHeight}P" else "\u5206\u8fa8\u7387\u8bfb\u53d6\u4e2d")
                 add(bytes(activeFile.size))
-                add("\u7d2f\u8ba1\u4e0b\u8f7d ${"%.1f".format(downloadedPercent)}%")
-                add("\u5b8c\u6574 piece \u8fde\u7eed\u7f13\u5b58 ${"%.1f".format(prefixPercent)}%")
-                if (currentTask.waitingPiece >= 0 && !currentTask.waitingBlockSafe &&
-                    player?.playbackState == Player.STATE_BUFFERING) {
-                    val peerAvailability = when {
-                        currentTask.waitingBlockSafe -> "\u53ef\u8bfb"
-                        currentTask.waitingPiecePeers > 0 -> "${currentTask.waitingPiecePeers} \u4e2a\u8282\u70b9\u6709\u6b64 piece"
-                        currentTask.waitingPiecePeers == 0 -> "\u5f53\u524d\u8282\u70b9\u65e0\u6b64 piece"
-                        else -> "\u8282\u70b9\u53ef\u7528\u6027\u672a\u77e5"
-                    }
-                    add("\u5f85\u8bfb block ${currentTask.waitingBlock} / piece ${currentTask.waitingPiece} @ ${bytes(currentTask.waitingFileOffset)}: $peerAvailability")
-                }
                 add("\u4e0b\u8f7d ${bytes(currentTask.payloadRate.toLong())}/s")
                 if (transferInProgress) add("\u8fde\u63a5\u8282\u70b9 ${currentTask.peers}")
             }.joinToString("  \u00b7  ")
