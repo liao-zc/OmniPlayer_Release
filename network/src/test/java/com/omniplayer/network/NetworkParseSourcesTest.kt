@@ -70,6 +70,7 @@ class NetworkParseSourcesTest {
     @Test fun measuredProviderRoutesCanBePrioritizedWithoutDroppingFallbacks() {
         assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("youku"))
         assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("tencent"))
+        assertEquals("jx-qilin", NetworkParseSources.defaultPreferredSourceId("iqiyi"))
         assertEquals("jx-qilin", NetworkParseSources.defaultPreferredSourceId("mango"))
 
         val routes = NetworkParseSources.fallbackWebPages(

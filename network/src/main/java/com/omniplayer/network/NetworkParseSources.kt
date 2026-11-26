@@ -89,6 +89,8 @@ object NetworkParseSources {
         // VipVideo puts TXNP first. Prefer the same available route for these
         // providers, while retaining the complete automatic fallback list.
         "youku", "tencent" -> "jx-txnq"
+        // Live acceptance found iQIYI episodes only on Qilin after serial fallbacks.
+        "iqiyi" -> "jx-qilin"
         // Recent 5×3 playback checks only found Mango media on this route, after
         // slower serial fallbacks. Try it first and retain every configured fallback.
         "mango" -> "jx-qilin"

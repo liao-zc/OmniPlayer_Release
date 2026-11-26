@@ -1,6 +1,7 @@
 ﻿package com.omniplayer.network
 
 import com.omniplayer.network.model.*
+import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
@@ -357,12 +358,60 @@ class NetworkCatalogTest {
         assertTrue(result.episodes.single().accessClassified)
     }
 
-    @Test fun expiredYoukuCopyrightMetadataIsReportedAsAnAccessRestriction() {
+    @Test fun expiredYoukuCopyrightMetadataDoesNotBlockPublicEpisodeDiscovery() {
         val page = Jsoup.parse(
             "<script>window.__INITIAL_DATA__={\"copyright_status\":\"expired\"}</script>",
             "https://v.youku.com/v_show/id_test.html"
         )
-        assertTrue(NetworkAccessMetadata.restriction(page).contains("版权授权已失效"))
+        assertEquals("", NetworkAccessMetadata.restriction(page))
+    }
+
+    @Test fun tencentSeriesSearchCardFromAreaBoxPrecedesItsStandaloneClipResults() {
+        val series = JSONObject()
+            .put("doc", JSONObject().put("id", "mzc002001bk7moh"))
+            .put("videoInfo", JSONObject()
+                .put("title", "现在就出发 第4季")
+                .put("viewType", 25)
+                .put("subjectDoc", JSONObject().put("videoNum", 10)))
+        val clip = JSONObject()
+            .put("doc", JSONObject().put("id", "clip-video-id"))
+            .put("videoInfo", JSONObject().put("title", "现在就出发 第4季片段"))
+        val payload = JSONObject().put("data", JSONObject()
+            .put("areaBoxList", JSONArray().put(JSONObject()
+                .put("boxId", "MainNeed")
+                .put("itemList", JSONArray().put(series))))
+            .put("normalList", JSONObject().put("itemList", JSONArray().put(clip))))
+
+        val results = NetworkSiteSearchAdapters.parseTencent(payload)
+
+        assertEquals(2, results.size)
+        assertEquals("现在就出发 第4季", results.first().title)
+        assertEquals("https://v.qq.com/x/cover/mzc002001bk7moh.html", results.first().url)
+        assertEquals("mzc002001bk7moh", results.first().episodeCollectionId)
+        assertEquals(10, results.first().episodeCount)
+    }
+
+    @Test fun tencentOfficialDetailEpisodesReplaceMixedSearchPreviews() {
+        val details = listOf(
+            NetworkEpisode("official-1", "第1期", "https://v.qq.com/x/cover/season/official-1.html"),
+            NetworkEpisode("official-2", "第2期", "https://v.qq.com/x/cover/season/official-2.html")
+        )
+        val previews = details + NetworkEpisode(
+            "clip", "节目花絮", "https://v.qq.com/x/cover/season/clip.html"
+        )
+
+        val selected = NetworkSearchStrategy_Tencent.selectTencentEpisodeSource(details, previews)
+        val assembled = NetworkSearchStrategy_Tencent.detailPolicy.assembleEpisodes(
+            NetworkSites.defaults.first { it.id == "tencent" },
+            NetworkVideo("series", "Series", "https://v.qq.com/x/cover/series.html", siteId = "tencent"),
+            details,
+            previews,
+            nativeProvider = true
+        )
+
+        assertEquals(details.map { it.pageUrl }, selected.map { it.pageUrl })
+        assertEquals(details.map { it.pageUrl }, assembled.map { it.pageUrl })
+        assertEquals(previews.map { it.pageUrl }, NetworkSearchStrategy_Tencent.selectTencentEpisodeSource(emptyList(), previews).map { it.pageUrl })
     }
 
     @Test fun providerVerificationPageIsReportedAsAnAccessRequirement() {
@@ -472,6 +521,21 @@ class NetworkCatalogTest {
 
         assertEquals("https://v.youku.com/v_show/id_Xabc123.html", result.url)
         assertEquals("中国好声音现场回顾", result.title)
+    }
+
+    @Test fun youkuSearchFallbackReadsTheOfficialSeriesAndEpisodesFromHydration() {
+        val url = "https://so.youku.com/search_video/q_我是歌手"
+        val document = Jsoup.parse(
+            """<script>window.__INITIAL_DATA__ = {"data":{"nodes":[{"nodes":[{"data":{"showId":"singer-show","isYouku":1,"episodeCollect":71,"titleDTO":{"displayName":"我是歌手"}}},{"nodes":[{"data":{"videoId":"Xepisode01","title":"第1期：歌手舞台","orderStage":1}}]}]}]}};</script>""",
+            url
+        )
+
+        val result = NetworkSiteSearchAdapters.parseYoukuSearchFallback(document, url).single()
+
+        assertEquals("我是歌手", result.title)
+        assertEquals("https://www.youku.com/show_page/id_singer-show.html", result.url)
+        assertEquals(71, result.episodeCount)
+        assertEquals("https://v.youku.com/v_show/id_Xepisode01.html", result.episodes.single().pageUrl)
     }
 
     @Test fun iqiyiExactAlbumPreviewBeatsAOneRowNavigationResponse() {
@@ -1152,6 +1216,30 @@ class NetworkCatalogTest {
         assertEquals(45, pages.single().optInt("episode_end"))
         assertEquals("web_vsite", pages.single().optString("req_from"))
         assertEquals("官网", pages.single().optString("siteName"))
+    }
+
+    @Test fun tencentSelectedSeasonContextLoadsTheMainEpisodeCollection() {
+        val selectedSeason = "cid=series-1&detail_page_type=1&lid=season-4&req_from=web_vsite&req_from_second_type=detail_operation"
+        val bonusCategory = "chapter_name=花絮&cid=series-1&detail_page_type=1&lid=season-4&req_from=web_vsite&req_from_second_type=change_section"
+        val cards = org.json.JSONObject()
+            .put("0", org.json.JSONObject().put("cards", org.json.JSONArray().put(
+                org.json.JSONObject().put("params", org.json.JSONObject().put("title", "第4季").put("page_context", selectedSeason))
+            )))
+            .put("1", org.json.JSONObject().put("cards", org.json.JSONArray().put(
+                org.json.JSONObject().put("params", org.json.JSONObject().put("title", "花絮").put("page_context", bonusCategory))
+            )))
+        val payload = org.json.JSONObject().put("ret", 0).put("data", org.json.JSONObject().put(
+            "CardList", org.json.JSONArray().put(org.json.JSONObject()
+                .put("type", "pc_web_episode_list")
+                .put("children_list", cards))
+        ))
+
+        val pages = NetworkSearchStrategy_Tencent.tencentEpisodeTabPageParams(payload, "series-1")
+
+        assertEquals(1, pages.size)
+        assertEquals("series-1", pages.single().optString("cid"))
+        assertEquals("season-4", pages.single().optString("lid"))
+        assertFalse(pages.single().has("chapter_name"))
     }
 
     @Test fun mangoInitialStateReturnsEveryEpisodePage() {

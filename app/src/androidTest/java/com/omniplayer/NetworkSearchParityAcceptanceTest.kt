@@ -193,14 +193,16 @@ class NetworkSearchParityAcceptanceTest {
             val selectedQuery = mapOf(
                 "boy-detective" to queries[0],
                 "singer" to queries[1],
-                "voice" to queries[2]
+                "voice" to queries[2],
+                "now-dispatch" to "现在就出发"
             )[selectedQueryKey].orEmpty()
             val testSites = sites.filter {
                 if (selectedSite.isBlank()) it.id != "wsyzy" else it.id == selectedSite
             }
-            val testQueries = queries.filter { selectedQuery.isBlank() || it == selectedQuery }
+            val testQueries = if (selectedQueryKey == "now-dispatch") listOf(selectedQuery)
+                else queries.filter { selectedQuery.isBlank() || it == selectedQuery }
             assertTrue("Requested site must be one of the built-in presets", selectedSite.isBlank() || testSites.size == 1)
-            assertTrue("Requested query must be boy-detective, singer, or voice", selectedQueryKey.isBlank() || testQueries.size == 1)
+            assertTrue("Requested query must be boy-detective, singer, voice, or now-dispatch", selectedQueryKey.isBlank() || testQueries.size == 1)
             var completed = 0
             val pairFailures = mutableListOf<String>()
             val playbackFailures = mutableListOf<String>()
@@ -243,7 +245,14 @@ class NetworkSearchParityAcceptanceTest {
                     completed++
 
                     val normalizedQuery = query.filterNot(Char::isWhitespace)
-                    val relevant = queryCandidates.filter { it.title.filterNot(Char::isWhitespace).contains(normalizedQuery) }
+                    val requestedSeriesTitle = InstrumentationRegistry.getArguments()
+                        .getString("networkSeriesTitle").orEmpty()
+                        .filter(Char::isLetterOrDigit)
+                    val relevant = queryCandidates.filter { candidate ->
+                        candidate.title.filterNot(Char::isWhitespace).contains(normalizedQuery) &&
+                            (requestedSeriesTitle.isBlank() ||
+                                candidate.title.filter(Char::isLetterOrDigit).contains(requestedSeriesTitle))
+                    }
                     if (relevant.isEmpty()) pairFailures += "${site.name} / $query: no correctly attributed result retains the search phrase; titles=${queryCandidates.map { "${it.siteId}:${it.title}" }}"
                     completed++
 
@@ -268,6 +277,9 @@ class NetworkSearchParityAcceptanceTest {
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         inspectedCandidates += candidate to detail
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|collection=${candidate.episodeCollectionId}|url=${candidate.url.substringBefore('?')}")
+                        if (requestedSeriesTitle.isNotBlank()) {
+                            android.util.Log.i("NetworkEpisodeRows", "${site.id}|${candidate.title}|${detail.episodes.joinToString(";") { it.title + "=" + it.pageUrl.substringBefore('?') }}")
+                        }
                         if (detail.accessRestriction.isNotBlank()) {
                             android.util.Log.i("NetworkAccessRestriction", "${site.id}|$query|${candidate.title}|provider metadata: ${detail.accessRestriction}")
                         }

@@ -45,7 +45,7 @@ internal object NetworkSearchStrategy_Tencent {
             providerEpisodes: List<NetworkEpisode>,
             pageEpisodes: List<NetworkEpisode>,
             nativeProvider: Boolean
-        ): List<NetworkEpisode> = providerEpisodes + pageEpisodes
+        ): List<NetworkEpisode> = providerEpisodes.ifEmpty { pageEpisodes }
 
         override fun isSearchVideoPath(path: String): Boolean =
             path.startsWith("/x/cover/") || path.startsWith("/x/page/") || path.startsWith("/video/")
@@ -86,9 +86,22 @@ internal object NetworkSearchStrategy_Tencent {
     }
 
     internal fun parseTencent(json: JSONObject): List<NetworkVideo> {
-        val itemList = json.optJSONObject("data")?.optJSONObject("normalList")?.optJSONArray("itemList") ?: return emptyList()
+        val data = json.optJSONObject("data") ?: return emptyList()
+        // Tencent puts the official series card in areaBoxList (often MainNeed),
+        // while normalList contains individual clips from that series. Parse the
+        // official collection first so it is selectable ahead of clip fallbacks.
+        val itemLists = buildList {
+            val areaBoxes = data.optJSONArray("areaBoxList")
+            if (areaBoxes != null) {
+                for (index in 0 until areaBoxes.length()) {
+                    areaBoxes.optJSONObject(index)?.optJSONArray("itemList")?.let(::add)
+                }
+            }
+            data.optJSONObject("normalList")?.optJSONArray("itemList")?.let(::add)
+        }
+        if (itemLists.isEmpty()) return emptyList()
         return buildList {
-            for (index in 0 until itemList.length()) {
+            for (itemList in itemLists) for (index in 0 until itemList.length()) {
                 val item = itemList.optJSONObject(index) ?: continue
                 val info = item.optJSONObject("videoInfo") ?: continue
                 val subject = info.optJSONObject("subjectDoc")
@@ -190,11 +203,18 @@ internal object NetworkSearchStrategy_Tencent {
         val detailEpisodes = runCatching {
             val firstPage = fetchTencentDetailPage(endpoint, request, video.url)
                 ?: return@runCatching emptyList()
-            val pages = buildList {
-                add(firstPage)
-                tencentEpisodeTabPageParams(firstPage, collectionId).forEach { pageParams ->
-                    fetchTencentDetailPage(endpoint, request.put("page_params", pageParams), video.url)
-                        ?.let(::add)
+            val pageParams = tencentEpisodeTabPageParams(firstPage, collectionId)
+            val hasSelectedCollectionPage = pageParams.any {
+                it.optString("req_from_second_type") == "detail_operation"
+            }
+            val pages = if (pageParams.isEmpty()) {
+                listOf(firstPage)
+            } else {
+                buildList {
+                    if (!hasSelectedCollectionPage) add(firstPage)
+                    addAll(pageParams.mapNotNull { page ->
+                        fetchTencentDetailPage(endpoint, request.put("page_params", page), video.url)
+                    })
                 }
             }
             pages.flatMap { parseTencentDetailEpisodes(it, collectionId) }
@@ -202,17 +222,23 @@ internal object NetworkSearchStrategy_Tencent {
         }.onFailure { NetworkDiagnostics.warn("NetworkEpisodeTencent", "official detail lookup failed for $collectionId", it) }
             .getOrDefault(emptyList())
 
-        // The detail API is identity scoped to the selected cid. Keep search rows
-        // only as a fallback for official episode cards that the detail response omits.
-        val merged = (detailEpisodes + video.episodes)
-            .distinctBy { it.pageUrl.substringBefore('?') }
-            .sortedWith(compareBy<NetworkEpisode> { episodeNumber(it.title) ?: Int.MAX_VALUE }.thenBy { it.title })
+        // Search previews can mix bonus clips and only part of the current season.
+        // Once the selected collection's detail API returns rows, use those rows
+        // alone; use search episodes only when the official detail call is empty.
+        val selectedEpisodes = selectTencentEpisodeSource(detailEpisodes, video.episodes)
         NetworkDiagnostics.info(
             "NetworkEpisodeTencent",
-            "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} merged=${merged.size} declared=${video.episodeCount}"
+            "collection=$collectionId detail=${detailEpisodes.size} preview=${video.episodes.size} selected=${selectedEpisodes.size} source=${if (detailEpisodes.isNotEmpty()) "detail" else "preview"} declared=${video.episodeCount}"
         )
-        return merged
+        return selectedEpisodes
     }
+
+    internal fun selectTencentEpisodeSource(
+        detailEpisodes: List<NetworkEpisode>,
+        searchPreviewEpisodes: List<NetworkEpisode>
+    ): List<NetworkEpisode> = (detailEpisodes.ifEmpty { searchPreviewEpisodes })
+        .distinctBy { it.pageUrl.substringBefore('?') }
+        .sortedWith(compareBy<NetworkEpisode> { episodeNumber(it.title) ?: Int.MAX_VALUE }.thenBy { it.title })
 
     private fun fetchTencentDetailPage(
         endpoint: String,
@@ -237,7 +263,7 @@ internal object NetworkSearchStrategy_Tencent {
         .getOrNull()
 
     internal fun tencentEpisodeTabPageParams(payload: JSONObject, expectedCollectionId: String): List<JSONObject> {
-        val pages = linkedMapOf<Pair<Int, Int>, JSONObject>()
+        val pages = linkedMapOf<String, JSONObject>()
 
         fun parsePageContext(raw: String): JSONObject? {
             val params = JSONObject()
@@ -252,10 +278,12 @@ internal object NetworkSearchStrategy_Tencent {
             }
             val begin = params.optInt("episode_begin", 0)
             val end = params.optInt("episode_end", 0)
-            return params.takeIf {
-                params.optString("cid") == expectedCollectionId && begin > 1 &&
-                    end >= begin && end - begin < MAX_TENCENT_TAB_EPISODES
-            }
+            val pagedEpisodeRange = begin > 1 && end >= begin && end - begin < MAX_TENCENT_TAB_EPISODES
+            val selectedCollectionTab = params.optString("cid") == expectedCollectionId &&
+                params.optString("req_from") == "web_vsite" &&
+                params.optString("req_from_second_type") == "detail_operation" &&
+                !params.has("chapter_name")
+            return params.takeIf { params.optString("cid") == expectedCollectionId && (pagedEpisodeRange || selectedCollectionTab) }
         }
 
         fun visit(value: Any?) {
@@ -263,16 +291,21 @@ internal object NetworkSearchStrategy_Tencent {
                 is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
                 is JSONObject -> {
                     val params = value.optJSONObject("params")
+                    val rawPageContext = params?.optString("page_context").orEmpty()
+                    if (rawPageContext.isNotBlank()) {
+                        parsePageContext(rawPageContext)?.let { pageParams ->
+                            val key = "${pageParams.optString("cid")}:${pageParams.optInt("episode_begin")}:${pageParams.optInt("episode_end")}:${pageParams.optString("chapter_name")}"
+                            pages.putIfAbsent(key, pageParams)
+                        }
+                    }
                     if (value.optString("type") == "pc_web_episode_list" && params != null) {
                         val tabs = runCatching { JSONArray(params.optString("tabs")) }.getOrNull()
                         if (tabs != null) {
                             for (index in 0 until tabs.length()) {
                                 val tab = tabs.optJSONObject(index) ?: continue
                                 val pageParams = parsePageContext(tab.optString("page_context")) ?: continue
-                                pages.putIfAbsent(
-                                    pageParams.optInt("episode_begin") to pageParams.optInt("episode_end"),
-                                    pageParams
-                                )
+                                val key = "${pageParams.optString("cid")}:${pageParams.optInt("episode_begin")}:${pageParams.optInt("episode_end")}:${pageParams.optString("chapter_name")}"
+                                pages.putIfAbsent(key, pageParams)
                             }
                         }
                     }

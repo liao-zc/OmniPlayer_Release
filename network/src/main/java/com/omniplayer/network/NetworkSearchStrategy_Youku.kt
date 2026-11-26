@@ -95,7 +95,11 @@ internal object NetworkSearchStrategy_Youku {
         val apiResults = NetworkSiteSearchAdapters.selectProviderSearchResults("youku", parseYouku(searchPayload))
         NetworkDiagnostics.info("NetworkSearchYouku", "query=$query cards=${cards?.length() ?: 0} owned=$ownedCardCount parsed=${apiResults.size}")
         val apiHasNext = NetworkSiteSearchAdapters.hasNextSearchPage(searchPayload, page, cards?.length() ?: 0, 20)
-        if (apiResults.any { it.episodes.isNotEmpty() }) return NetworkSiteSearchAdapters.SearchPage(apiResults, apiHasNext)
+        val normalizedQuery = clean(query).filterNot(Char::isWhitespace)
+        val exactApiSeries = apiResults.any {
+            clean(it.title).filterNot(Char::isWhitespace) == normalizedQuery && it.episodes.isNotEmpty()
+        }
+        if (exactApiSeries) return NetworkSiteSearchAdapters.SearchPage(apiResults, apiHasNext)
 
         // The official API can omit selectable episodes on variety/music cards.
         val htmlResults = sequenceOf(searchUrl, "https://www.youku.com/search_video/q_$encoded")
@@ -111,7 +115,9 @@ internal object NetworkSearchStrategy_Youku {
                     NetworkDiagnostics.warn("NetworkSearchYouku", "official HTML search fallback failed for ${url.substringBefore('?')}", it)
                 }.getOrNull()?.takeIf(List<NetworkVideo>::isNotEmpty)
             }.firstOrNull().orEmpty()
-        val results = NetworkSiteSearchAdapters.selectProviderSearchResults("youku", apiResults + htmlResults)
+        // Prefer hydrated official search cards when API's same series card has
+        // only a sparse or unrelated episode preview.
+        val results = NetworkSiteSearchAdapters.selectProviderSearchResults("youku", htmlResults + apiResults)
         return NetworkSiteSearchAdapters.SearchPage(results, apiHasNext)
     }
 
@@ -504,6 +510,17 @@ internal object NetworkSearchStrategy_Youku {
     internal fun parseYoukuSearchFallback(document: org.jsoup.nodes.Document, searchUrl: String): List<NetworkVideo> {
         val youku = NetworkSites.defaults.first { it.id == "youku" }
         val query = NetworkCatalog.extractSearchQuery(searchUrl).filterNot(Char::isWhitespace)
+        val hydrationResults = document.select("script").asSequence()
+            .mapNotNull { script ->
+                val source = script.data().ifBlank { script.html() }
+                val marker = source.indexOf("__INITIAL_DATA__")
+                if (marker < 0) return@mapNotNull null
+                val start = (marker until source.length).firstOrNull { source[it] == '{' || source[it] == '[' }
+                    ?: return@mapNotNull null
+                balancedJson(source, start)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            }
+            .flatMap { root -> parseYoukuHydratedSearchResults(root, query).asSequence() }
+            .toList()
         val publicClips = document.select("a[href]").mapNotNull { link ->
             val href = link.absUrl("href")
             val queryVideoId = runCatching { java.net.URI(href).rawQuery.orEmpty() }
@@ -527,7 +544,49 @@ internal object NetworkSearchStrategy_Youku {
             .filter { isYoukuPage(it.url) &&
                 (query.isBlank() || it.title.filterNot(Char::isWhitespace).contains(query)) }
             .map { it.copy(id = "youku:${it.id}", siteId = "youku") }
-        return (publicClips + pageResults)
+        return (hydrationResults + publicClips + pageResults)
             .distinctBy { it.url }
+    }
+
+    private fun parseYoukuHydratedSearchResults(root: JSONObject, query: String): List<NetworkVideo> {
+        val wantedTitle = clean(query).filterNot(Char::isWhitespace)
+        if (wantedTitle.isBlank()) return emptyList()
+        val shows = linkedMapOf<String, JSONObject>()
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val common = value.optJSONObject("data") ?: value
+                    val title = firstText(common.optJSONObject("titleDTO"), "displayName", "title", "text", "name")
+                        .ifBlank { firstText(common, "title", "showName", "name") }
+                    val titleKey = clean(title).filterNot(Char::isWhitespace)
+                    val showId = firstText(common, "realShowId", "showId")
+                    if (titleKey == wantedTitle && showId.isNotBlank() &&
+                        (common.optInt("isYouku", 0) == 1 || common.has("episodeCollect") || common.has("episodeTotal"))) {
+                        shows.putIfAbsent(showId, common)
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) visit(value.opt(keys.next()))
+                }
+                is JSONArray -> for (index in 0 until value.length()) visit(value.opt(index))
+            }
+        }
+        visit(root)
+        return shows.map { (showId, common) ->
+            val title = firstText(common.optJSONObject("titleDTO"), "displayName", "title", "text", "name")
+                .ifBlank { firstText(common, "title", "showName", "name") }
+            val episodeCount = maxOf(common.optInt("episodeCollect"), common.optInt("episodeTotal"))
+            val episodes = parseYoukuEpisodeHydration(root, title, showId, episodeCount)
+            val poster = https(common.optJSONObject("posterDTO")?.optString("vThumbUrl").orEmpty())
+            NetworkVideo(
+                id = "youku:$showId",
+                title = clean(title),
+                url = "https://www.youku.com/show_page/id_$showId.html",
+                poster = poster,
+                episodeCount = episodeCount,
+                siteId = "youku",
+                episodes = episodes,
+                episodeCollectionId = showId
+            )
+        }
     }
 }
