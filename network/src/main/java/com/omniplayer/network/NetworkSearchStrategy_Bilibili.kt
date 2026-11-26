@@ -418,6 +418,14 @@ internal object NetworkSearchStrategy_Bilibili {
         if (payload.optInt("code", -1) != 0) return emptyList()
         val data = payload.optJSONObject("data") ?: payload.optJSONObject("result") ?: return emptyList()
         val viewData = unwrapBilibiliViewData(data)
+        val bvid = viewData.optString("bvid").ifBlank { bvidHint.orEmpty() }
+        val pages = viewData.optJSONArray("pages")
+        // Multi-part uploads own their `pages` array. Some also include a small
+        // ugc_season section for recommendations; treating that section as the
+        // video episode list truncates a 100-part upload to only a few rows.
+        if (pages != null && pages.length() > 1 && bvid.isNotBlank()) {
+            return parseBilibiliVideoPages(payload, bvid)
+        }
         val seasonRows = bilibiliSeasonEpisodeRows(viewData)
         if (seasonRows.isNotEmpty()) {
             val seasonVip = isVipEpisode(data)
@@ -445,13 +453,12 @@ internal object NetworkSearchStrategy_Bilibili {
                 }
             }.distinctBy { it.pageUrl }
         }
-        val bvid = viewData.optString("bvid").ifBlank { bvidHint.orEmpty() }
-        val pages = viewData.optJSONArray("pages") ?: return emptyList()
+        val pageRows = pages ?: return emptyList()
         val videoVip = isVipEpisode(viewData) || (viewData.optJSONObject("rights")?.optInt("ugcPay", 0) ?: 0) > 0
         if (bvid.isBlank()) return emptyList()
         return buildList {
-            for (index in 0 until pages.length()) {
-                val page = pages.optJSONObject(index) ?: continue
+            for (index in 0 until pageRows.length()) {
+                val page = pageRows.optJSONObject(index) ?: continue
                 val number = page.optInt("page", index + 1)
                 val title = page.optString("part").ifBlank { "P$number" }
                 if (isBilibiliTransportChunkTitle(title)) continue

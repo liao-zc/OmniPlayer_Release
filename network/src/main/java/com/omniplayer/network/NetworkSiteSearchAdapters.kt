@@ -359,6 +359,8 @@ internal object NetworkSiteSearchAdapters {
 
     internal fun youkuArchiveUrl(collectionId: String): String = NetworkSearchStrategy_Youku.youkuArchiveUrl(collectionId)
 
+    internal fun youkuMobileShowUrl(collectionId: String): String = NetworkSearchStrategy_Youku.youkuMobileShowUrl(collectionId)
+
     internal fun mergeYoukuEpisodeLists(
         hydrationEpisodes: List<NetworkEpisode>,
         pageEpisodes: List<NetworkEpisode>,

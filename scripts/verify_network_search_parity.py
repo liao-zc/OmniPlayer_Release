@@ -51,7 +51,7 @@ assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no selectable episode page" in test
 assert "inspectedCandidates.firstOrNull" in test
 assert "candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url" in test
-assert "expectedCount == 0 || detail.episodes.size == expectedCount" in test and "effectiveCountMatches" in test
+assert "expectedCount == 0 || detail.episodes.size >= expectedCount" in test and "effectiveCountMatches" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == testSites.size * testQueries.size * 3" in test

@@ -931,6 +931,8 @@ class NetworkCatalogTest {
         assertEquals("https://v.youku.com/v_show/id_Xepisode50.html", episodes.last().pageUrl)
         assertEquals("https://list.youku.com/show/id_$showId.html", NetworkSiteSearchAdapters.youkuArchiveUrl(showId))
         assertEquals("", NetworkSiteSearchAdapters.youkuArchiveUrl("../other"))
+        assertEquals("https://m.youku.com/alipay_video/id_$showId.html", NetworkSiteSearchAdapters.youkuMobileShowUrl(showId))
+        assertEquals("", NetworkSiteSearchAdapters.youkuMobileShowUrl("../other"))
     }
 
     @Test fun youkuExpandedSeriesHydrationFiltersNavigationAndOtherShows() {
@@ -1457,6 +1459,31 @@ class NetworkCatalogTest {
         assertEquals(40, parsed.size)
         assertEquals(40, parsed.map { it.pageUrl }.distinct().size)
         assertEquals("https://www.bilibili.com/video/BV1page0039X/?p=1", parsed.last().pageUrl)
+    }
+
+    @Test fun bilibiliMultipartUploadUsesItsPageListBeforeRelatedSeasonRows() {
+        val pages = org.json.JSONArray()
+        repeat(40) { index ->
+            pages.put(org.json.JSONObject()
+                .put("cid", 90_000 + index)
+                .put("page", index + 1)
+                .put("part", "现场 ${index + 1}"))
+        }
+        val relatedEpisodes = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", 7001).put("long_title", "推荐片段 1"))
+            .put(org.json.JSONObject().put("id", 7002).put("long_title", "推荐片段 2"))
+        val payload = org.json.JSONObject().put("code", 0).put("data", org.json.JSONObject()
+            .put("bvid", "BV1multipart")
+            .put("pages", pages)
+            .put("ugc_season", org.json.JSONObject().put("sections", org.json.JSONArray().put(
+                org.json.JSONObject().put("episodes", relatedEpisodes)
+            ))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(40, parsed.size)
+        assertEquals("现场 40", parsed.last().title)
+        assertEquals("https://www.bilibili.com/video/BV1multipart/?p=40", parsed.last().pageUrl)
     }
 
     @Test fun bilibiliSearchDoesNotInferEpisodeCountFromAvTitle() {

@@ -222,10 +222,19 @@ class NetworkSearchParityAcceptanceTest {
 
                     val exactProviderResults = result.filter { it.siteId == site.id }
                     val alternateCatalogResults = result.filter { it.siteId == "wsyzy" }
-                    val queryCandidates = (alternateCatalogResults + exactProviderResults).distinctBy { "${it.siteId}|${it.url}" }
+                    // A provider's 5×3 acceptance must use results owned by that provider.
+                    // The all-network catalog remains a product fallback, but cannot prove
+                    // that this provider's search and episode pages work.
+                    val queryCandidates = exactProviderResults.distinctBy { "${it.siteId}|${it.url}" }
+                    android.util.Log.i(
+                        "NetworkParityCandidate",
+                        "${site.id}|$query|" + queryCandidates.take(12).joinToString(";") { candidate ->
+                            "${candidate.title}#count=${candidate.episodeCount}#collection=${candidate.episodeCollectionId}#url=${candidate.url.substringBefore('?')}"
+                        }
+                    )
                     if (queryCandidates.isNotEmpty()) searchableSites += site.id
                     if (result.isEmpty()) pairFailures += "${site.name} / $query: official search and catalog fallback returned no results"
-                    if (queryCandidates.isEmpty()) pairFailures += "${site.name} / $query: no result from selected provider or labeled all-network catalog; returned=${result.map { it.siteId + ":" + it.url }}"
+                    if (queryCandidates.isEmpty()) pairFailures += "${site.name} / $query: no result owned by selected provider; catalogFallback=${alternateCatalogResults.size}"
                     if (exactProviderResults.isEmpty() && alternateCatalogResults.isNotEmpty()) {
                         android.util.Log.i("NetworkParityFallback", "${site.id}|$query|source=wsyzy|count=${alternateCatalogResults.size}")
                     }
@@ -258,7 +267,7 @@ class NetworkSearchParityAcceptanceTest {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
                         inspectedCandidates += candidate to detail
-                        android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|url=${candidate.url}")
+                        android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|collection=${candidate.episodeCollectionId}|url=${candidate.url.substringBefore('?')}")
                         if (detail.accessRestriction.isNotBlank()) {
                             android.util.Log.i("NetworkAccessRestriction", "${site.id}|$query|${candidate.title}|provider metadata: ${detail.accessRestriction}")
                         }
@@ -272,7 +281,9 @@ class NetworkSearchParityAcceptanceTest {
                         val claimedCount = Regex("(?:全|共)\\s*(\\d{1,3})\\s*(?:集|期)")
                             .find("${candidate.title} ${candidate.description}")?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                         val expectedCount = maxOf(candidate.episodeCount, claimedCount)
-                        val effectiveCountMatches = expectedCount == 0 || detail.episodes.size == expectedCount
+                        // Provider totals can lag actual rows (for example, Bilibili
+                        // specials); fewer extracted rows still means incomplete.
+                        val effectiveCountMatches = expectedCount == 0 || detail.episodes.size >= expectedCount
                         if ((candidate.episodeCount > 0 || claimedCount > 0 || groupedEpisodeRows.isNotEmpty()) && (!effectiveCountMatches || !validEpisodes || groupedEpisodeRows.isNotEmpty())) {
                             incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${expectedCount}, grouped=${groupedEpisodeRows.size}, providerLinks=${validEpisodes}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
                         }
@@ -286,18 +297,14 @@ class NetworkSearchParityAcceptanceTest {
                             }
                         }
                     }
-                    // A one-off result with no declared episode count must not hide
-                    // an incomplete series returned for this same search phrase.
-                    val match = verified?.takeUnless { pair ->
-                        pair.first.episodeCount == 0 && incompleteSeries.isNotEmpty()
-                    }
+                    // Verify the selected complete result. Unselected noisy search
+                    // cards must not invalidate a different complete result.
+                    val match = verified
                     if (match == null) {
                         // Still exercise the provider's actual series playback when
                         // its list is incomplete, but never substitute an unrelated
                         // one-off clip that merely mentions the search phrase.
                         val selectable = inspectedCandidates.firstOrNull { (candidate, detail) ->
-                            candidate.episodeCount > 0 && detail.episodes.isNotEmpty()
-                        } ?: inspectedCandidates.firstOrNull { (candidate, detail) ->
                             candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url
                         }
                         if (selectable != null) {
@@ -314,20 +321,25 @@ class NetworkSearchParityAcceptanceTest {
                                 partial,
                                 partialPlaybackCandidates
                             )
-                            val resultType = if (candidate.episodeCount == 0) "standalone" else "partial-series"
                             android.util.Log.i(
                                 "NetworkParityPartialDetail",
-                                "${site.id}|$query|${candidate.title}|playableRows=${partial.episodes.size}|declared=${candidate.episodeCount}|type=$resultType; ${incompleteSeries.joinToString("; ")}"
+                                "${site.id}|$query|${candidate.title}|playableRows=${partial.episodes.size}|declared=${candidate.episodeCount}|type=standalone; ${incompleteSeries.joinToString("; ")}"
                             )
                         } else {
                             val diagnostic = "${site.name} / $query: no selectable episode page; ${incompleteSeries.joinToString("; ").ifBlank { "no complete series result" }}; titles=${relevant.map { it.title }}"
                             pairFailures += diagnostic
                         }
+                        if (incompleteSeries.isNotEmpty()) {
+                            pairFailures += "${site.name} / $query: incomplete provider series; ${incompleteSeries.joinToString("; ")}"
+                        }
                         completed++
                         return@forEach
                     }
                     if (incompleteSeries.isNotEmpty()) {
-                        pairFailures += "${site.name} / $query: one or more returned season cards are incomplete; ${incompleteSeries.joinToString("; ")}"
+                        android.util.Log.w(
+                            "NetworkParityPartialDetail",
+                            "${site.id}|$query|non-selected incomplete results: ${incompleteSeries.joinToString("; ")}"
+                        )
                     }
                     val (show, detail) = match
                     detailedSites += site.id

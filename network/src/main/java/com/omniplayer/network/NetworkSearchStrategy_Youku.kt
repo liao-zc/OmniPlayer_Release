@@ -182,10 +182,23 @@ internal object NetworkSearchStrategy_Youku {
         // other browser agent; never replace it with a smaller episode list.
         var best = mergeYoukuEpisodeLists(searchPreview, archive.episodes, video.episodeCount)
             .let { NetworkSiteSearchAdapters.EpisodeLookup(it, archive.accessRestriction) }
+        val mobileShowUrl = youkuMobileShowUrl(video.episodeCollectionId)
+        val mobileShow = mobileShowUrl.takeIf(String::isNotBlank)?.let { url ->
+            runCatching { fetchYoukuEpisodePage(video, agent, url) }
+                .onFailure { logEpisodePageFailure("mobile-show", it) }
+                .getOrDefault(NetworkSiteSearchAdapters.EpisodeLookup())
+        } ?: NetworkSiteSearchAdapters.EpisodeLookup()
+        if (mobileShow.accessRestriction.isNotBlank()) return mobileShow
+        if (isCompleteYoukuEpisodeList(mobileShow.episodes, video.episodeCount)) return mobileShow
+        if (mobileShow.episodes.size > best.episodes.size) {
+            best = NetworkSiteSearchAdapters.EpisodeLookup(
+                mergeYoukuEpisodeLists(best.episodes, mobileShow.episodes, video.episodeCount)
+            )
+        }
         // The official archive and episode pages can redirect to a short anti-bot
         // shell with HTTP 200. The title-scoped official search preview is useful
-        // in that case and repeating the same shell request cannot add episodes.
-        if (searchPreview.isNotEmpty() && archive.episodes.isEmpty()) return best
+        // in that case. The mobile show page is a separate official source checked above.
+        if (searchPreview.isNotEmpty() && archive.episodes.isEmpty() && mobileShow.episodes.isEmpty()) return best
         for ((attempt, userAgent) in listOf(youkuPageAgent, agent, youkuPageAgent, agent).withIndex()) {
             val result = runCatching { fetchYoukuEpisodePage(video, userAgent) }
                 .onFailure { logEpisodePageFailure("detail-${attempt + 1}", it) }
@@ -260,6 +273,11 @@ internal object NetworkSearchStrategy_Youku {
     internal fun youkuArchiveUrl(collectionId: String): String = collectionId
         .takeIf { it.matches(Regex("[A-Za-z0-9]+")) }
         ?.let { "https://list.youku.com/show/id_$it.html" }
+        .orEmpty()
+
+    internal fun youkuMobileShowUrl(collectionId: String): String = collectionId
+        .takeIf { it.matches(Regex("[A-Za-z0-9]+")) }
+        ?.let { "https://m.youku.com/alipay_video/id_$it.html" }
         .orEmpty()
 
     internal fun mergeYoukuEpisodeLists(
