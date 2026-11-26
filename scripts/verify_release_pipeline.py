@@ -14,6 +14,7 @@ local_release = (ROOT / ".github/workflows/local-release.yml").read_text(encodin
 tag_release = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
 configurer = (ROOT / "scripts/configure_release_mirror_secret.ps1").read_text(encoding="utf-8")
 notes_writer = (ROOT / "scripts/write_release_notes.py").read_text(encoding="utf-8")
+manifest_writer = (ROOT / "scripts/write_update_manifest.py").read_text(encoding="utf-8")
 app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 app_version = re.search(r'versionName = "([0-9]+\.[0-9]+\.[0-9]+)"', app_gradle).group(1)
 
@@ -29,6 +30,7 @@ checks = {
     "published release bodies are compared exactly": "--publish $version" in local_release and "--method" in (ROOT / "scripts/verify_release_notes.py").read_text(encoding="utf-8") and "body != local" in (ROOT / "scripts/verify_release_notes.py").read_text(encoding="utf-8"),
     "primary release reads the UTF-8 notes file": '--notes-file (Join-Path $PWD \'release-assets\\release-notes.txt\')' in local_release,
     "primary release uploads the built ABI APK set": '& gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY' in local_release,
+    "both releases attach repository-specific static update manifests": "write_update_manifest.py $version $env:GITHUB_REPOSITORY" in local_release and "write_update_manifest.py $version 'liao-zc/OmniPlayer_Release'" in local_release and "update-manifest.json" in local_release and '"sha256": digest' in manifest_writer,
     "mirror release uploads the same generated APK set": '& gh release create "v$version" @files --repo liao-zc/OmniPlayer_Release' in local_release,
     "mirror publishing is authenticated with its dedicated repository secret": "secrets.OMNIPLAYER_RELEASE_TOKEN" in local_release,
     "dedicated release workflow uses the registered Windows runner": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in local_release and "ensure_local_release_runner.ps1" in runner,
@@ -52,7 +54,7 @@ checks = {
     "successful selected-CI PowerShell runner exits explicitly with code zero": "Write-Host 'LOCAL SELECTED CI PASSED.'" in runner and "if (-not $PublishRelease) { exit 0 }" in runner,
     "local CI can build and retain a versioned debug APK with a SHA-256 manifest": "[switch]$BuildApk" in runner and "build_local_apk.ps1" in runner and "assembleDebug" in (ROOT / "scripts/build_local_apk.ps1").read_text(encoding="utf-8") and 'dist\\local-ci\\v$version' in (ROOT / "scripts/build_local_apk.ps1").read_text(encoding="utf-8") and "Get-FileHash" in (ROOT / "scripts/build_local_apk.ps1").read_text(encoding="utf-8"),
     "already matching mirror assets bypass transfer": "already contains the same validated assets" in mirror and "sourceAsset.digest -ne $mirrorAsset.digest" in mirror,
-    "mirror validates all six assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror,
+    "mirror validates all seven assets against the primary release": "foreach ($assetName in $expectedNames)" in mirror and "[long]$sourceAsset.size -ne [long]$mirrorAsset.size" in mirror and "'update-manifest.json'" in mirror,
     "release-pipeline regression check is part of the scoped CI plan": '"scripts/verify_release_pipeline.py"' in (ROOT / "scripts/ci_plan.py").read_text(encoding="utf-8") and "ci_plan.py checks" in workflow,
     "mirror secret setup reads a secure prompt and never saves the token locally": "Read-Host" in configurer and "-AsSecureString" in configurer and "gh secret set OMNIPLAYER_RELEASE_TOKEN" in configurer and "--body" not in configurer,
     "Windows CI reuses an already configured local Android Virtual Device": "& $emulator -list-avds" in workflow and "No Android Virtual Device is configured on the local runner." in workflow,

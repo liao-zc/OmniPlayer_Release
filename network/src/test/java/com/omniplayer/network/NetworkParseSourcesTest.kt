@@ -68,10 +68,31 @@ class NetworkParseSourcesTest {
     }
 
     @Test fun measuredProviderRoutesCanBePrioritizedWithoutDroppingFallbacks() {
-        assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("youku"))
+        assertEquals("jx-aibox", NetworkParseSources.defaultPreferredSourceId("youku"))
         assertEquals("jx-txnq", NetworkParseSources.defaultPreferredSourceId("tencent"))
-        assertEquals("jx-qilin", NetworkParseSources.defaultPreferredSourceId("iqiyi"))
-        assertEquals("jx-qilin", NetworkParseSources.defaultPreferredSourceId("mango"))
+        assertEquals("jx-bingdou", NetworkParseSources.defaultPreferredSourceId("iqiyi"))
+        assertEquals("jx-789", NetworkParseSources.defaultPreferredSourceId("mango"))
+        assertEquals(listOf("jx-bingdou", "jx-txnq", "jx-qilin", "jx-789"), NetworkParseSources.defaultPreferredSourceIds("iqiyi"))
+
+        val youkuRoutes = NetworkParseSources.fallbackWebPages(
+            NetworkParseSources.defaults.filter { it.id != "cloud-wsyzy" },
+            selectedId = "",
+            explicitSelection = false,
+            episodeUrl = "https://v.youku.com/v_show/id_example.html",
+            preferredSourceIds = NetworkParseSources.defaultPreferredSourceIds("youku")
+        )
+        assertTrue(youkuRoutes[0].startsWith("https://aibox.eu.org/"))
+        assertTrue(youkuRoutes[1].startsWith("https://bfq.txnp.cn/"))
+
+        val iqiyiRoutes = NetworkParseSources.fallbackWebPages(
+            NetworkParseSources.defaults,
+            selectedId = "",
+            explicitSelection = false,
+            episodeUrl = "https://www.iqiyi.com/v_example.html",
+            preferredSourceIds = NetworkParseSources.defaultPreferredSourceIds("iqiyi")
+        )
+        assertTrue(iqiyiRoutes[0].startsWith("https://bd.jx.cn/"))
+        assertTrue(iqiyiRoutes[1].startsWith("https://bfq.txnp.cn/"))
 
         val routes = NetworkParseSources.fallbackWebPages(
             NetworkParseSources.defaults.filter { it.id != "cloud-wsyzy" },
@@ -89,9 +110,11 @@ class NetworkParseSourcesTest {
             selectedId = "",
             explicitSelection = false,
             episodeUrl = "https://www.mgtv.com/b/123/456.html",
-            preferredSourceId = NetworkParseSources.defaultPreferredSourceId("mango").orEmpty()
+            preferredSourceIds = NetworkParseSources.defaultPreferredSourceIds("mango")
         )
-        assertTrue(mangoRoutes.first().startsWith("https://free.maccms.xyz/"))
+        assertTrue(mangoRoutes[0].startsWith("https://jiexi.789jiexi.com/"))
+        assertTrue(mangoRoutes[1].startsWith("https://bfq.txnp.cn/"))
+        assertTrue(mangoRoutes[2].startsWith("https://bd.jx.cn/"))
         assertEquals(7, mangoRoutes.size)
     }
 

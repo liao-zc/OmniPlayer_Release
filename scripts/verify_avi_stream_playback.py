@@ -10,11 +10,11 @@ assert "pieceSignal.wait(250)" in source and "closed = true" in source and "piec
 assert "64L * 1024 * 1024 / pieceLength" not in source and "handle.setPieceDeadline(piece, 0)" in source, "Only the piece the demuxer is reading may receive an immediate deadline"
 policy = (root / "magnet/src/main/java/com/omniplayer/magnet/player/CachePlaybackPolicy.kt").read_text(encoding="utf-8")
 assert "handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)" in source and "handle.setPieceDeadline(firstPiece, 0)" in source, "The demuxer's current read must receive immediate piece priority"
-assert "CachePlaybackPolicy.aviStartupReadAheadPiece" in source and "setPieceDeadline(aheadPiece, 10_000)" in source, "AVI startup may pipeline exactly the next piece to avoid a boundary stall"
+assert "CachePlaybackPolicy.startupReadAheadPiece" in source and "setPieceDeadline(aheadPiece, 1_000)" in source, "Startup playback may pipeline exactly the next piece to avoid a boundary stall"
 player_activity = (root / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
 assert "canStartAviStream" in policy and "firstPieceVerified" in policy and "waitForAviDownloadToFinish" not in policy, "AVI startup must not wait for estimated swarm throughput or a complete download"
 assert "TorrentTasks.playFile(current, requestedVideo.index)" in player_activity and "waitForAviCompletion" not in player_activity, "AVI starts from metadata and lets verified reads wait for bytes"
-assert "CachePlaybackPolicy.aviStartupReadAheadPiece" in source and "piece == startupStart" in policy and "setPieceDeadline(aheadPiece, 10_000)" in source, "AVI startup may pipeline one adjacent piece"
+assert "CachePlaybackPolicy.startupReadAheadPiece" in source and "startupRangeStart == piece" in policy and "setPieceDeadline(aheadPiece, 1_000)" in source, "Startup playback may pipeline one adjacent piece"
 stream = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt").read_text(encoding="utf-8")
 assert 'val status = if (range == null) "200 OK" else "206 Partial Content"' in stream and "Content-Range: bytes $start-$end/$size" in stream, "Valid tail-index ranges are served immediately"
 assert "networkAviTailIndexRangeIsServedDuringStartup" in android_test and "startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers" in android_test, "HTTP integration keeps startup tail ranges valid across containers"

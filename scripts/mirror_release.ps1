@@ -21,15 +21,21 @@ $primary = & gh release view $tag --repo $SourceRepository --json name,isDraft,i
 if ($LASTEXITCODE -ne 0) { throw "Could not read $tag from $SourceRepository." }
 if ($primary.isDraft -or $primary.isPrerelease) { throw "Only a published stable release can be mirrored: $tag" }
 $expectedNames = @("OmniPlayer-$normalized-arm64-v8a.apk", "OmniPlayer-$normalized-armeabi-v7a.apk", "OmniPlayer-$normalized-x86.apk", "OmniPlayer-$normalized-x86_64.apk", 'SHA256SUMS', 'APK-SIZES.txt')
+if ($apiRelease.assets | Where-Object { $_.name -eq 'update-manifest.json' }) {
+    $expectedNames += 'update-manifest.json'
+}
 if ($existing) {
     if ($existing.isDraft -or $existing.isPrerelease) { throw "$ReleaseRepository has a non-stable $tag release; refusing to overwrite it." }
     foreach ($assetName in $expectedNames) {
         $sourceAsset = $apiRelease.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
         $mirrorAsset = $existing.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-        if (-not $sourceAsset -or -not $mirrorAsset -or [long]$sourceAsset.size -ne [long]$mirrorAsset.size) {
+        if (-not $sourceAsset -or -not $mirrorAsset) {
             throw "$ReleaseRepository already has $tag with a missing or mismatched asset: $assetName"
         }
-        if ($sourceAsset.digest -and $mirrorAsset.digest -and $sourceAsset.digest -ne $mirrorAsset.digest) {
+        if ($assetName -ne 'update-manifest.json' -and [long]$sourceAsset.size -ne [long]$mirrorAsset.size) {
+            throw "$ReleaseRepository already has $tag with a missing or mismatched asset: $assetName"
+        }
+        if ($assetName -ne 'update-manifest.json' -and $sourceAsset.digest -and $mirrorAsset.digest -and $sourceAsset.digest -ne $mirrorAsset.digest) {
             throw "$ReleaseRepository already has $tag with different asset contents: $assetName"
         }
     }
@@ -93,12 +99,13 @@ try {
         $normalizedSums += "$expected  $($apk.Name)"
     }
     [System.IO.File]::WriteAllLines($sumsPath,$normalizedSums,[System.Text.UTF8Encoding]::new($false))
-    # The mirror may use local APKs whose signatures differ from the primary
-    # release assets. Publish the matching manifest only to the mirror; never
-    # overwrite the source release's checksum asset with a different APK set.
+    # The mirror manifest must point to mirror-hosted APK assets.
     $notesPath = Join-Path $mirrorRoot 'release-notes.txt'
     [System.IO.File]::WriteAllText($notesPath,$releaseNotes,[System.Text.UTF8Encoding]::new($false))
-    $assets = @($apks.FullName) + @($sumsPath,(Join-Path $mirrorRoot 'APK-SIZES.txt'))
+    $manifestPath = Join-Path $mirrorRoot 'update-manifest.json'
+    & py -3.12 (Join-Path $PSScriptRoot 'write_update_manifest.py') $normalized $ReleaseRepository $notesPath $sumsPath $manifestPath
+    if ($LASTEXITCODE -ne 0) { throw 'Could not generate the mirror update manifest.' }
+    $assets = @($apks.FullName) + @($sumsPath,(Join-Path $mirrorRoot 'APK-SIZES.txt'),$manifestPath)
     & gh release create $tag @assets --repo $ReleaseRepository --title ([string]$primary.name) --notes-file $notesPath
     if ($LASTEXITCODE -ne 0) { throw "Could not publish $tag to $ReleaseRepository." }
     Write-Host "Mirrored $tag to $ReleaseRepository after SHA256 validation."

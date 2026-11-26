@@ -14,7 +14,12 @@ data class NetworkVideo(
     val episodes: List<NetworkEpisode> = emptyList(),
     val episodeCollectionId: String = "",
     /** The provider's search card marks this whole title as member-only. */
-    val vipRequired: Boolean = false
+    val vipRequired: Boolean = false,
+    val publishedAtMs: Long = 0L,
+    val sizeBytes: Long = 0L,
+    val isSupplementary: Boolean = false,
+    /** Provider whose search results produced this card; siteId owns its actual playback page. */
+    val searchSiteId: String = ""
 )
 
 data class NetworkSite(

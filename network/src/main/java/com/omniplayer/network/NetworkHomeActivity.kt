@@ -85,12 +85,24 @@ class NetworkHomeActivity : ComponentActivity() {
                 var favorites by remember { mutableStateOf(NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()) }
                 var showHistoryPicker by remember { mutableStateOf(false) }
                 var showSearchActions by remember { mutableStateOf(false) }
+                var showResultSortMenu by remember { mutableStateOf(false) }
+                var resultSort by remember { mutableStateOf(NetworkResultSort.Relevance) }
                 var listRefresh by remember { mutableIntStateOf(0) }
                 val searchRequestTracker = remember { NetworkSearchRequestTracker() }
                 var activeSearchKey by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
                 val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val effectiveResultSort = when (resultSort) {
+                    NetworkResultSort.Newest -> resultSort.takeIf { NetworkSearchResultPolicy.hasPublishedAt(videos) }
+                        ?: NetworkResultSort.Relevance
+                    NetworkResultSort.Size -> resultSort.takeIf { NetworkSearchResultPolicy.hasSize(videos) }
+                        ?: NetworkResultSort.Relevance
+                    else -> resultSort
+                }
+                val orderedVideos = remember(videos, query, effectiveResultSort) {
+                    NetworkSearchResultPolicy.sort(videos, query, effectiveResultSort)
+                }
 
                 fun loadPage(url: String, target: NetworkSite = site, page: Int = 1) {
                     val requestKey = "${target.id}|$url"
@@ -175,7 +187,34 @@ class NetworkHomeActivity : ComponentActivity() {
                             loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                items(videos, key = { "${it.siteId}|${it.id}|${it.url}" }) { video ->
+                                item(key = "search-result-sort") {
+                                    Row(
+                                        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("\u6392\u5e8f\uff1a", style = MaterialTheme.typography.labelLarge, color = Color(0xFF455A64))
+                                        TextButton(onClick = { showResultSortMenu = true }) {
+                                            Text(effectiveResultSort.label)
+                                        }
+                                        DropdownMenu(expanded = showResultSortMenu, onDismissRequest = { showResultSortMenu = false }) {
+                                            NetworkResultSort.values().forEach { option ->
+                                                val enabled = when (option) {
+                                                    NetworkResultSort.Relevance, NetworkResultSort.Name -> true
+                                                    NetworkResultSort.Newest -> NetworkSearchResultPolicy.hasPublishedAt(videos)
+                                                    NetworkResultSort.Size -> NetworkSearchResultPolicy.hasSize(videos)
+                                                }
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(option.label + if (enabled) "" else "（\u7ad9\u70b9\u672a\u63d0\u4f9b\u6b64\u5b57\u6bb5）")
+                                                    },
+                                                    enabled = enabled,
+                                                    onClick = { resultSort = option; showResultSortMenu = false }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                items(orderedVideos, key = { "${it.siteId}|${it.id}|${it.url}" }) { video ->
                                     val resultSite = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
                                     VideoCard(
                                         video,
@@ -307,7 +346,9 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COUNT, video.episodeCount)
             .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
             .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COLLECTION_ID, video.episodeCollectionId)
+            .putExtra(NetworkDetailActivity.EXTRA_IS_SUPPLEMENTARY, video.isSupplementary)
             .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
+            .putExtra(NetworkDetailActivity.EXTRA_SEARCH_SITE_ID, video.searchSiteId.ifBlank { site.id })
             .putExtra(NetworkDetailActivity.EXTRA_AUTO_DOWNLOAD, autoDownload))
     }
 
@@ -349,6 +390,9 @@ private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boole
                     Text("\u6765\u6e90\uff1a$sourceName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
                 }
                 Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (video.isSupplementary) {
+                    Text("\u82b1\u7d6e / \u9884\u544a\u7b49\uff08\u72ec\u7acb\u5185\u5bb9\uff09", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
                 if (video.episodeCount > 0) Text("${video.episodeCount} 集", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 if (video.description.isNotBlank()) Text(video.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

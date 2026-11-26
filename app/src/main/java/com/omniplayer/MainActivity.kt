@@ -202,16 +202,24 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     val updatePrefs = SettingsStore.prefs(this@MainActivity)
                     while (true) {
-                        if (updatePrefs.getBoolean("auto-update-check", true) && !UpdatePromptGate.promptedThisProcess) {
-                            runCatching { withContext(Dispatchers.IO) { AppUpdater.latest(this@MainActivity) } }
-                                .onSuccess { release ->
-                                    if (release != null) {
-                                        UpdatePromptGate.promptedThisProcess = true
-                                        availableUpdate = release
+                        if (updatePrefs.getBoolean("auto-update-check", true)) {
+                            if (!UpdatePromptGate.promptedThisProcess) {
+                                runCatching { AppUpdater.latest(this@MainActivity) }
+                                    .onSuccess { release ->
+                                        if (release != null) {
+                                            UpdatePromptGate.promptedThisProcess = true
+                                            availableUpdate = release
+                                        }
                                     }
                                 }
                         }
-                        delay(30 * 60 * 1000L)
+                        val now = System.currentTimeMillis()
+                        val retryAt = maxOf(
+                            updatePrefs.getLong("update-release-api-rate-limit-until", 0L),
+                            updatePrefs.getLong("update-check-retry-until", 0L)
+                        )
+                        val waitMillis = if (retryAt > now) retryAt - now + 1_000L else 12L * 60 * 60 * 1_000
+                        delay(waitMillis.coerceAtLeast(1_000L))
                     }
                 }
                 var keyword by remember { mutableStateOf(requestedQuery.orEmpty()) }

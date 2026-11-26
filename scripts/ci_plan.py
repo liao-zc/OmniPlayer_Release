@@ -47,7 +47,8 @@ SHARED_CHECKS = ("scripts/architecture-smoke-check.py", "scripts/verify_shared_a
                  "scripts/verify_network_ci_contract.py",
                  "scripts/verify_requested_updates.py", "scripts/verify_current_revision.py",
                  "scripts/verify_cache_replay_rotation.py", "scripts/verify_recent_requirements.py", "scripts/verify_update_flow.py",
-                 "scripts/verify_update_fallback.py", "scripts/verify_user_data_retention.py")
+                 "scripts/verify_update_fallback.py", "scripts/verify_update_manifest_writer.py",
+                 "scripts/verify_user_data_retention.py")
 ANDROID_CLASSES = {
     "magnet": ("SearchAdapterWebViewTest", "SearchEngineStoreTest",
                "CachePlaybackPolicyTest",

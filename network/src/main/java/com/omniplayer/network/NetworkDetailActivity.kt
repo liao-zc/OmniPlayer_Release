@@ -74,7 +74,10 @@ class NetworkDetailActivity : ComponentActivity() {
             episodeCount = intent.getIntExtra(EXTRA_EPISODE_COUNT, 0),
             episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES)),
             episodeCollectionId = intent.getStringExtra(EXTRA_EPISODE_COLLECTION_ID).orEmpty(),
-            vipRequired = intent.getBooleanExtra(EXTRA_VIP_REQUIRED, false)
+            vipRequired = intent.getBooleanExtra(EXTRA_VIP_REQUIRED, false),
+            isSupplementary = intent.getBooleanExtra(EXTRA_IS_SUPPLEMENTARY, false),
+            siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty(),
+            searchSiteId = intent.getStringExtra(EXTRA_SEARCH_SITE_ID).orEmpty()
         )
         val site = NetworkSites.load(this).firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
             ?: NetworkSites.defaults.firstOrNull { it.id == intent.getStringExtra(EXTRA_SITE_ID) }
@@ -249,23 +252,23 @@ class NetworkDetailActivity : ComponentActivity() {
         // that playback session. New selections start with automatic routing.
         NetworkParseSources.setAutomatic(this@NetworkDetailActivity)
         try {
-            val site = siteForIntent()
+            val searchSite = siteForIntent()
+            val site = NetworkCatalog.officialSiteForUrl(episode.pageUrl) ?: searchSite
             val resolved = withContext(Dispatchers.IO) {
                 NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)
             }
             if (token != resolveToken) return
             if (resolved is ResolvedMedia.Empty) {
                 if (download) onMessage(resolved.reason)
-                else showPlaybackMessage(resolved.reason, episode, seriesTitle)
+                else showPlaybackMessage(resolved.reason, episode, seriesTitle, site)
                 return
             }
-            val title = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteForIntent().id == "wsyzy")
+            val title = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = searchSite.id == "wsyzy")
             if (resolved is ResolvedMedia.NeedsScript) {
                 if (download) {
                     onMessage("该站点尚未提供可下载的公开媒体地址。")
                     return
                 }
-                val site = siteForIntent()
                 startActivity(
                     Intent(this, NetworkWebPlayerActivity::class.java)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
@@ -290,16 +293,16 @@ class NetworkDetailActivity : ComponentActivity() {
             val mediaUrl = direct.url
             val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
             if (download) {
-                NetworkDownloads.enqueue(this, playable, siteForIntent().name, direct.headers)
+                NetworkDownloads.enqueue(this, playable, site.name, direct.headers)
                 onMessage("\u5df2\u52a0\u5165\u4e0b\u8f7d\u4efb\u52a1")
             } else {
-                val record = NetworkRecord(episode.id, title, mediaUrl, siteForIntent().name, playable.poster)
+                val record = NetworkRecord(episode.id, title, mediaUrl, site.name, playable.poster)
                 NetworkLibrary.addToPlaylist(this, record)
                 NetworkLibrary.recordHistory(this, record)
                 startActivity(
                     networkResolvedMediaPlayerIntent(
                         context = this,
-                        site = siteForIntent(),
+                        site = site,
                         episode = episode,
                         seriesTitle = seriesTitle,
                         episodes = allEpisodes,
@@ -310,14 +313,13 @@ class NetworkDetailActivity : ComponentActivity() {
             }
         } catch (error: Exception) {
             val message = error.localizedMessage ?: "解析播放地址失败，请重试或返回剧集列表"
-            if (download) onMessage(message) else showPlaybackMessage(message, episode, seriesTitle)
+            if (download) onMessage(message) else showPlaybackMessage(message, episode, seriesTitle, NetworkCatalog.officialSiteForUrl(episode.pageUrl) ?: siteForIntent())
         } finally {
             if (token == resolveToken) onBusy(false)
         }
     }
 
-    private fun showPlaybackMessage(reason: String, episode: NetworkEpisode, seriesTitle: String) {
-        val site = siteForIntent()
+    private fun showPlaybackMessage(reason: String, episode: NetworkEpisode, seriesTitle: String, site: NetworkSite = siteForIntent()) {
         startActivity(Intent(this, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, "")
             .putExtra(NetworkPlayerActivity.EXTRA_PARSER_PENDING, true)
@@ -370,7 +372,9 @@ class NetworkDetailActivity : ComponentActivity() {
         const val EXTRA_EPISODE_COUNT = "network-detail-episode-count"
         const val EXTRA_EPISODES = "network-detail-episodes"
         const val EXTRA_EPISODE_COLLECTION_ID = "network-detail-episode-collection-id"
+        const val EXTRA_IS_SUPPLEMENTARY = "network-detail-is-supplementary"
         const val EXTRA_SITE_ID = "network-detail-site-id"
+        const val EXTRA_SEARCH_SITE_ID = "network-detail-search-site-id"
         const val EXTRA_AUTO_DOWNLOAD = "network-detail-auto-download"
     }
 }

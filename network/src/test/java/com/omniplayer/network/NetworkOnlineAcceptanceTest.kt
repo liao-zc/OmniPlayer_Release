@@ -39,7 +39,7 @@ class NetworkOnlineAcceptanceTest {
                 val results = runCatching { NetworkCatalog.fetch(site, site.searchUrl(query)) }
                     .onFailure { failures += "${site.id}/${query}: search failed: ${it.javaClass.simpleName}" }
                     .getOrDefault(emptyList())
-                    .filter { it.siteId == site.id }
+                    .filter { it.siteId == site.id || it.searchSiteId == site.id }
                 val normalizedQuery = query.filterNot(Char::isWhitespace)
                 val matching = results.filter {
                     it.title.filterNot(Char::isWhitespace).contains(normalizedQuery)
@@ -60,17 +60,18 @@ class NetworkOnlineAcceptanceTest {
                 val gateEvidence = linkedSetOf<String>()
                 var lastReason = "no official episode page"
                 candidateLoop@ for (video in candidates) {
-                    val detail = runCatching { NetworkCatalog.fetchDetail(site, video) }
+                    val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
+                    val detail = runCatching { NetworkCatalog.fetchDetail(provider, video) }
                         .onFailure { lastReason = "detail failed: ${it.javaClass.simpleName}" }
                         .getOrNull()
-                        ?.takeIf { it.video.siteId == site.id && it.video.url == video.url }
+                        ?.takeIf { it.video.siteId == provider.id && it.video.url == video.url }
                         ?: continue
                     if (detail.accessRestriction.isNotBlank()) {
                         gateEvidence += detail.accessRestriction
                         lastReason = "provider restriction: ${detail.accessRestriction}"
                     }
                     val episodes = detail.episodes.asSequence()
-                        .filter { episode -> episode.title.isNotBlank() && NetworkCatalog.isOfficialSitePage(site, episode.pageUrl) }
+                        .filter { episode -> episode.title.isNotBlank() && NetworkCatalog.isOfficialSitePage(provider, episode.pageUrl) }
                         .distinctBy { it.pageUrl }
                         .toList()
                     if (episodes.isEmpty()) continue
@@ -82,7 +83,7 @@ class NetworkOnlineAcceptanceTest {
                     }
                     // Do not resolve or request media for provider-marked VIP episodes.
                     for (episode in sampleByAccessClass(episodes.filterNot(NetworkAccessMetadata::isVipEpisode))) {
-                        val resolution = NetworkCatalog.resolveEpisodeMediaProbeResult(site, episode)
+                        val resolution = NetworkCatalog.resolveEpisodeMediaProbeResult(provider, episode)
                         if (resolution.accessRestriction.isNotBlank()) {
                             gateEvidence += resolution.accessRestriction
                             lastReason = "provider restriction: ${resolution.accessRestriction}"

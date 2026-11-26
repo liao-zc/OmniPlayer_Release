@@ -30,6 +30,8 @@ jobs:
         run: |
           py -3.12 scripts/check_repository.py
           if ($LASTEXITCODE -ne 0) { throw 'Source or documentation encoding check failed.' }
+          py -3.12 scripts/verify_update_manifest_writer.py
+          if ($LASTEXITCODE -ne 0) { throw 'Update manifest generation check failed.' }
       - name: Load stable signing key
         shell: powershell
         env:
@@ -72,12 +74,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Chinese release note generation failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $assetDir 'release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Release notes contain garbled text.' }
+          py -3.12 scripts/write_update_manifest.py $version $env:GITHUB_REPOSITORY (Join-Path $assetDir 'release-notes.txt') (Join-Path $assetDir 'SHA256SUMS') (Join-Path $assetDir 'update-manifest.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Public update manifest generation failed.' }
           $outputDirectory = $env:LOCAL_OUTPUT_DIRECTORY
           if ([string]::IsNullOrWhiteSpace($outputDirectory)) { $outputDirectory = Join-Path $env:RUNNER_TEMP 'OmniPlayer-release-output' }
           $outDir = [IO.Path]::GetFullPath($outputDirectory)
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
           Copy-Item -Path (Join-Path $assetDir 'OmniPlayer-*.apk') -Destination $outDir -Force
-          Copy-Item -LiteralPath (Join-Path $assetDir 'APK-SIZES.txt'),(Join-Path $assetDir 'SHA256SUMS') -Destination $outDir -Force
+          Copy-Item -LiteralPath (Join-Path $assetDir 'APK-SIZES.txt'),(Join-Path $assetDir 'SHA256SUMS'),(Join-Path $assetDir 'update-manifest.json') -Destination $outDir -Force
           "## Release verification" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           "- Locally built and signature-verified APKs for version $version." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
       - name: Publish signed APKs to the main repository
@@ -89,6 +93,7 @@ jobs:
           $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
           $files += (Join-Path $PWD 'release-assets\SHA256SUMS')
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
+          $files += (Join-Path $PWD 'release-assets\update-manifest.json')
           & gh release create "v$version" @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Main repository release upload failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version $env:GITHUB_REPOSITORY
@@ -103,6 +108,11 @@ jobs:
           $files = @(Get-ChildItem -LiteralPath (Join-Path $PWD 'release-assets') -Filter 'OmniPlayer-*.apk' | Sort-Object Name | ForEach-Object FullName)
           $files += (Join-Path $PWD 'release-assets\SHA256SUMS')
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
+          $mirrorManifestDir = Join-Path $PWD 'release-assets\mirror'
+          New-Item -ItemType Directory -Path $mirrorManifestDir -Force | Out-Null
+          py -3.12 scripts/write_update_manifest.py $version 'liao-zc/OmniPlayer_Release' (Join-Path $PWD 'release-assets\release-notes.txt') (Join-Path $PWD 'release-assets\SHA256SUMS') (Join-Path $mirrorManifestDir 'update-manifest.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Mirror update manifest generation failed.' }
+          $files += (Join-Path $mirrorManifestDir 'update-manifest.json')
           & gh release create "v$version" @files --repo liao-zc/OmniPlayer_Release --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'OmniPlayer_Release upload failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version 'liao-zc/OmniPlayer_Release'

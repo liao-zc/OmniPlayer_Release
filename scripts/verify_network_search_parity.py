@@ -45,7 +45,7 @@ assert "WebView" not in home, "Search cards must remain app-native"
 assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
 assert "siteIdForSearchUrl" in search
-assert "result.filter { it.siteId == site.id }" in test
+assert "it.siteId == site.id || it.searchSiteId == site.id" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no selectable episode page" in test

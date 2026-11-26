@@ -567,7 +567,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
 
     /** 当前解析页的“线路N · 解析源名称”，无法匹配时退回线路序号。 */
     private fun routeLabelFor(pageUrl: String, index: Int): String {
-        NetworkParseSources.labelForPage(this, providerEpisodeUrl, pageUrl)
+        NetworkParseSources.labelForPage(this, providerEpisodeUrl, pageUrl, providerSite?.id.orEmpty())
             .takeIf(String::isNotBlank)?.let { return it }
         val host = runCatching { URI(pageUrl).host.orEmpty().removePrefix("www.") }.getOrDefault("")
         return NetworkParseSources.lineLabel(index, host.ifBlank { "未知解析源" })
@@ -1410,9 +1410,10 @@ internal object NetworkNormalVideoProcessor {
         episode: NetworkEpisode,
         seriesTitle: String
     ): ResolvedMedia {
-        if (site.id == "wsyzy") {
+        val playbackSite = NetworkCatalog.officialSiteForUrl(episode.pageUrl) ?: site
+        if (playbackSite.id == "wsyzy") {
             val siteParsers = NetworkParseSources.choicesForSite(
-                NetworkParseSources.enabled(context), site.id
+                NetworkParseSources.enabled(context), playbackSite.id
             )
             val selectedParser = NetworkParseSources.explicitlySelectedId(context)
                 ?.let { selectedId -> siteParsers.firstOrNull { it.id == selectedId } }
@@ -1427,7 +1428,7 @@ internal object NetworkNormalVideoProcessor {
             )
         }
 
-        val official = if (selectedSource == null) resolveOfficialMedia(site, episode) else null
+        val official = if (selectedSource == null) resolveOfficialMedia(playbackSite, episode) else null
         if (official != null && official !is ResolvedMedia.NeedsScript) return official
 
         return withContext(Dispatchers.IO) {
@@ -1517,10 +1518,11 @@ internal object NetworkNormalVideoProcessor {
         episode: NetworkEpisode,
         resolution: EpisodeMediaResolution
     ): ResolvedMedia {
+        val playbackSite = NetworkCatalog.officialSiteForUrl(episode.pageUrl) ?: site
         if (resolution.accessRestriction.isNotBlank()) {
             return ResolvedMedia.NeedsScript(episode.pageUrl, resolution.accessRestriction)
         }
-        val hasPublicBilibiliDashTracks = site.id == "bilibili" &&
+        val hasPublicBilibiliDashTracks = playbackSite.id == "bilibili" &&
             NetworkSiteSearchAdapters.isBilibiliDashTrack(resolution.mediaUrl) &&
             NetworkSiteSearchAdapters.isBilibiliDashTrack(resolution.audioUrl)
         if (NetworkCatalog.isPublicDirectMedia(resolution.mediaUrl) || hasPublicBilibiliDashTracks) {
@@ -1534,12 +1536,12 @@ internal object NetworkNormalVideoProcessor {
             return ResolvedMedia.Direct(
                 url = resolution.mediaUrl,
                 headers = headers,
-                sourceId = "official-${site.id}", sourceName = "${site.name}官方源", attemptNumber = 1,
+                sourceId = "official-${playbackSite.id}", sourceName = "${playbackSite.name}官方源", attemptNumber = 1,
                 secondaryAudioUrl = resolution.audioUrl
             )
         }
 
-        if (isSelectedProviderPage(site, episode.pageUrl)) {
+        if (isSelectedProviderPage(playbackSite, episode.pageUrl)) {
             return ResolvedMedia.NeedsScript(
                 pageUrl = episode.pageUrl,
                 reason = "正在通过所选站点页面探测该集的公开媒体地址。"

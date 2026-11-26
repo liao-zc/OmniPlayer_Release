@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.71</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.72</title></head>
 <body>
-<h1>OmniPlayer 0.5.71</h1>
+<h1>OmniPlayer 0.5.72</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -49,4 +49,9 @@
 <h2>下载与项目资料</h2>
 <p>最新 APK、SHA-256 校验文件和中文版本说明：<a href="https://github.com/liao-zc/OmniPlayer_Release/releases">OmniPlayer_Release Releases</a>。发布包包含 arm64-v8a、armeabi-v7a、x86 和 x86_64 架构。</p>
 <p><a href="docs/architecture.html">软件架构</a> | <a href="docs/usage-zh.html">使用说明</a> | <a href="docs/requirements-checklist.html">需求与 CI 点检表</a> | <a href="docs/report.html">点检报告</a> | <a href="docs/delivery-rules.html">交付规则</a></p>
+<h3>应用更新</h3>
+<ul>
+<li>更新器优先读取 Release 附带的公开静态版本清单，减少 GitHub Release API 请求；成功结果缓存 24 小时，自动检查间隔为 12 小时。</li>
+<li>GitHub API 限流时按服务端重置时间延后重试；设置页仍可手动检查更新。</li>
+</ul>
 </body></html>

@@ -136,9 +136,11 @@ internal object NetworkSearchStrategy_Youku {
                     .ifBlank { common.optString("sourceImg") }
                 val episodes = youkuEpisodes(component)
                 val actionUrl = https(common.optJSONObject("leftButtonDTO")?.optJSONObject("action")?.optString("value").orEmpty())
-                // Youku's federated search cards can advertise a Mango or Tencent
-                // play button. Do not silently route a Youku result to that provider;
-                // use Youku's canonical show identity and keep the feature ownership.
+                // Youku's federated search can point to an official episode hosted
+                // by another supported provider. Keep that page's provider identity
+                // so detail hydration and playback use the provider's own adapter.
+                val crossProvider = NetworkCatalog.officialSiteForUrl(actionUrl)
+                    ?.takeIf { it.id != "youku" }
                 val detailUrl = actionUrl.takeIf { isYoukuPage(it) }
                     ?: episodes.firstOrNull { isYoukuPage(it.pageUrl) }?.pageUrl
                 val youkuEpisodes = episodes.filter { isYoukuPage(it.pageUrl) }
@@ -149,6 +151,7 @@ internal object NetworkSearchStrategy_Youku {
                     ?: when {
                         isYoukuOwned && showId.isNotBlank() -> "https://www.youku.com/show_page/id_$showId.html"
                         isYoukuOwned && videoId.isNotBlank() -> "https://v.youku.com/v_show/id_${videoId}.html"
+                        crossProvider != null -> actionUrl
                         else -> null
                     }
                     ?: continue
@@ -159,7 +162,29 @@ internal object NetworkSearchStrategy_Youku {
                     youkuEpisodes.map { it.copy(vipRequired = true, accessClassified = true) }
                 } else youkuEpisodes
                 val id = showId.ifBlank { videoId }
-                add(NetworkVideo("youku:$id", clean(title), officialYoukuUrl, https(poster), common.optString("feature"), episodeCount = common.optInt("episodeTotal"), siteId = "youku", episodes = ownedEpisodes, episodeCollectionId = common.optString("realShowId").ifBlank { showId.ifBlank { id } }, vipRequired = vipOnly))
+                val playbackSiteId = crossProvider?.id ?: "youku"
+                val externalCollectionId = when (crossProvider?.id) {
+                    "tencent" -> Regex("/x/cover/([^/?#]+)").find(actionUrl)?.groupValues?.getOrNull(1).orEmpty()
+                    "mango" -> Regex("/b/(\\d+)/(\\d+)").find(actionUrl)?.groupValues?.getOrNull(1).orEmpty()
+                    // An iQIYI /v_ URL identifies one episode, not its album.
+                    // Leave collection empty so the iQIYI adapter can inspect that page.
+                    else -> ""
+                }
+                val sortMetadata = NetworkSearchResultPolicy.metadata(common)
+                val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(common, title)
+                add(NetworkVideo(
+                    "$playbackSiteId:${externalCollectionId.ifBlank { id }}", clean(title), officialYoukuUrl, https(poster), common.optString("feature"),
+                    episodeCount = if (supplementary) 0 else common.optInt("episodeTotal"),
+                    episodes = if (supplementary || crossProvider != null) emptyList() else ownedEpisodes,
+                    episodeCollectionId = when {
+                        supplementary -> ""
+                        crossProvider != null -> externalCollectionId
+                        else -> common.optString("realShowId").ifBlank { showId.ifBlank { id } }
+                    },
+                    vipRequired = vipOnly, publishedAtMs = sortMetadata.publishedAtMs,
+                    sizeBytes = sortMetadata.sizeBytes, isSupplementary = supplementary,
+                    siteId = playbackSiteId, searchSiteId = "youku"
+                ))
             }
         }.distinctBy { it.url }
     }
@@ -537,7 +562,8 @@ internal object NetworkSearchStrategy_Youku {
                 "youku:$videoId", title,
                 if (canonicalVideoId != null) href.substringBefore('#')
                 else "https://v.youku.com/v_show/id_$videoId.html",
-                link.selectFirst("img")?.absUrl("src").orEmpty(), siteId = "youku"
+                link.selectFirst("img")?.absUrl("src").orEmpty(), siteId = "youku",
+                isSupplementary = NetworkSearchResultPolicy.isSupplementary(title)
             )
         }
         val pageResults = NetworkCatalog.parse(youku, searchUrl, document)

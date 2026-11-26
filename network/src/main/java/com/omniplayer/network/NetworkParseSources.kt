@@ -79,23 +79,25 @@ object NetworkParseSources {
 
     /** Try a manually chosen web parser first, then continue through the enabled fallbacks. */
     fun fallbackWebPages(context: Context, episodeUrl: String, siteId: String = ""): List<String> {
-        val preferredId = siteId.takeIf(String::isNotBlank)
-            ?.let(::defaultPreferredSourceId)
+        val preferredIds = siteId.takeIf(String::isNotBlank)
+            ?.let(::defaultPreferredSourceIds)
             .orEmpty()
-        return fallbackWebPages(enabled(context), selected(context), hasExplicitSelection(context), episodeUrl, preferredId)
+        return fallbackWebPages(enabled(context), selected(context), hasExplicitSelection(context), episodeUrl, preferredIds)
     }
 
-    internal fun defaultPreferredSourceId(siteId: String): String? = when (siteId) {
-        // VipVideo puts TXNP first. Prefer the same available route for these
-        // providers, while retaining the complete automatic fallback list.
-        "youku", "tencent" -> "jx-txnq"
-        // Live acceptance found iQIYI episodes only on Qilin after serial fallbacks.
-        "iqiyi" -> "jx-qilin"
-        // Recent 5×3 playback checks only found Mango media on this route, after
-        // slower serial fallbacks. Try it first and retain every configured fallback.
-        "mango" -> "jx-qilin"
-        else -> null
+    internal fun defaultPreferredSourceIds(siteId: String): List<String> = when (siteId) {
+        // Recent Youku playback was faster on Aibox. Keep TXNP next as fallback.
+        "youku" -> listOf("jx-aibox", "jx-txnq")
+        "tencent" -> listOf("jx-txnq")
+        // Live checks found iQIYI media on Bingdou and TXNP; try both first.
+        "iqiyi" -> listOf("jx-bingdou", "jx-txnq", "jx-qilin", "jx-789")
+        // Mango live checks found media on 789, TXNP, and Bingdou. Try these
+        // measured routes first and keep every configured parser as a fallback.
+        "mango" -> listOf("jx-789", "jx-txnq", "jx-bingdou", "jx-qilin")
+        else -> emptyList()
     }
+
+    internal fun defaultPreferredSourceId(siteId: String): String? = defaultPreferredSourceIds(siteId).firstOrNull()
 
     internal fun fallbackWebPages(
         sources: List<NetworkParseSource>,
@@ -103,12 +105,27 @@ object NetworkParseSources {
         explicitSelection: Boolean,
         episodeUrl: String,
         preferredSourceId: String = ""
+    ): List<String> = fallbackWebPages(
+        sources, selectedId, explicitSelection, episodeUrl,
+        listOfNotNull(preferredSourceId.takeIf(String::isNotBlank))
+    )
+
+    internal fun fallbackWebPages(
+        sources: List<NetworkParseSource>,
+        selectedId: String,
+        explicitSelection: Boolean,
+        episodeUrl: String,
+        preferredSourceIds: List<String>
     ): List<String> {
         val available = sources.filter { it.enabled && it.kind == ParseKind.WEB_PAGE }
         val selected = available.firstOrNull { explicitSelection && it.id == selectedId }
-        val preferred = available.firstOrNull { selected == null && it.id == preferredSourceId }
-        val first = selected ?: preferred
-        val ordered = if (first == null) available else listOf(first) + available.filterNot { it.id == first.id }
+        val preferred = preferredSourceIds.mapNotNull { id -> available.firstOrNull { it.id == id } }.distinctBy { it.id }
+        val ordered = if (selected != null) {
+            listOf(selected) + available.filterNot { it.id == selected.id }
+        } else {
+            val preferredIds = preferred.mapTo(hashSetOf()) { it.id }
+            preferred + available.filterNot { it.id in preferredIds }
+        }
         return ordered.map { it.pageUrl(episodeUrl) }
             .filter { address -> runCatching {
                 URI(address).let { it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() }
@@ -121,12 +138,12 @@ object NetworkParseSources {
     internal fun attemptNumber(attemptedPages: List<String>, parserUrl: String): Int =
         attemptedPages.indexOf(parserUrl).takeIf { it >= 0 }?.plus(1) ?: 1
 
-    fun lineNumberForPage(context: Context, episodeUrl: String, parserUrl: String): Int =
-        fallbackWebPages(context, episodeUrl).indexOf(parserUrl).takeIf { it >= 0 }?.plus(1) ?: 0
+    fun lineNumberForPage(context: Context, episodeUrl: String, parserUrl: String, siteId: String = ""): Int =
+        fallbackWebPages(context, episodeUrl, siteId).indexOf(parserUrl).takeIf { it >= 0 }?.plus(1) ?: 0
 
     /** 当前解析页对应的“线路N · 解析源名称”，无法匹配时返回空串。 */
-    fun labelForPage(context: Context, episodeUrl: String, parserUrl: String): String {
-        val pages = fallbackWebPages(context, episodeUrl)
+    fun labelForPage(context: Context, episodeUrl: String, parserUrl: String, siteId: String = ""): String {
+        val pages = fallbackWebPages(context, episodeUrl, siteId)
         val attempt = pages.indexOf(parserUrl)
         if (attempt < 0) return ""
         val source = enabled(context).firstOrNull { it.kind == ParseKind.WEB_PAGE && it.pageUrl(episodeUrl) == parserUrl }

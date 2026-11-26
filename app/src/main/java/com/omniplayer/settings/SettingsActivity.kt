@@ -191,7 +191,7 @@ class SettingsActivity : ComponentActivity() {
                                 checkingUpdate = true
                                 updateStatus = "正在检查更新…"
                                 updateScope.launch {
-                                    val result = runCatching { withContext(Dispatchers.IO) { AppUpdater.latest(this@SettingsActivity) } }
+                                    val result = runCatching { AppUpdater.latest(this@SettingsActivity, forceRefresh = true) }
                                     checkingUpdate = false
                                     result.onSuccess { release ->
                                         updateRelease = release

@@ -6,7 +6,8 @@ tasks = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.
 live = (root / "live/src/main/java/com/omniplayer/live/settings/IptvSettingsActivity.kt").read_text(encoding="utf-8")
 assert "if (download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)" in tasks
 assert "values.size - SettingsStore.maxCaches(context)" in tasks
-assert "noPeer || stalled || lowSupply -> 6_000" in tasks
+assert "if (noPeer || stalled || lowSupply || missingReadPiece)" in tasks
+assert "delay(when { noPeer || stalled || lowSupply || missingReadPiece -> 6_000; else -> 12_000 })" in tasks
 assert '"torrent-session-state-${task.id}.bin"' in tasks
 assert 'legacySessionState.copyTo(sessionStateFile, overwrite = false)' in tasks
 assert 'File(context.filesDir, "torrent-session-state-${task.id}.bin.tmp")' in tasks

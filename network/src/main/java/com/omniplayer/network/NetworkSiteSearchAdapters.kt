@@ -290,6 +290,11 @@ internal object NetworkSiteSearchAdapters {
         val output = mutableListOf<NetworkVideo>()
         val indexByCollection = mutableMapOf<Pair<String, String>, Int>()
         for (video in videos) {
+            if (video.isSupplementary || NetworkSearchResultPolicy.isSupplementary(video.title)) {
+                val standalone = video.copy(episodeCount = 0, episodes = emptyList(), episodeCollectionId = "", isSupplementary = true)
+                if (output.none { it.siteId == standalone.siteId && it.url == standalone.url }) output += standalone
+                continue
+            }
             val collectionId = video.episodeCollectionId.trim()
             if (video.siteId.isBlank() || collectionId.isBlank()) {
                 if (output.none { it.siteId == video.siteId && it.url == video.url }) output += video
@@ -340,7 +345,9 @@ internal object NetworkSiteSearchAdapters {
     internal fun providerSiteIds(): Set<String> = providers.keys
 
     internal fun selectProviderSearchResults(providerId: String, results: List<NetworkVideo>): List<NetworkVideo> =
-        results.filter { it.siteId.equals(providerId, ignoreCase = true) }.distinctBy { it.url }
+        results.filter {
+            it.siteId.equals(providerId, ignoreCase = true) || it.searchSiteId.equals(providerId, ignoreCase = true)
+        }.distinctBy { it.url }
 
     // 保留原有 internal API，所有站点实现均委托给对应策略文件。
     internal fun youkuSearchApiUrl(query: String, page: Int = 1): String =

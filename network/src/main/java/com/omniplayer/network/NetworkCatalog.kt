@@ -130,8 +130,23 @@ object NetworkCatalog {
             .firstOrNull(String::isNotBlank).orEmpty()
         val description = card.selectFirst("p,[class*=desc],[class*=intro]")?.text()?.trim().orEmpty()
             .takeUnless { isRestricted(it, href) }.orEmpty()
+        val timeElement = card.selectFirst("time[datetime], [data-publish-time], [data-pubdate], [data-release-time]")
+        val sizeElement = card.selectFirst("[data-file-size], [data-size-bytes], [data-filesize], [class*=file-size]")
         val key = href.substringBefore('?')
-        if (found.size < 120) found.putIfAbsent(key, NetworkVideo(key, title.take(160), href, poster, description))
+        if (found.size < 120) found.putIfAbsent(key, NetworkVideo(
+            key, title.take(160), href, poster, description,
+            publishedAtMs = NetworkSearchResultPolicy.parsePublishedAt(
+                sequenceOf("datetime", "data-publish-time", "data-pubdate", "data-release-time")
+                    .map { timeElement?.attr(it).orEmpty() }.firstOrNull(String::isNotBlank)
+                    ?: timeElement?.text().orEmpty()
+            ),
+            sizeBytes = NetworkSearchResultPolicy.parseSizeBytes(
+                sequenceOf("data-size-bytes", "data-file-size", "data-filesize")
+                    .map { sizeElement?.attr(it).orEmpty() }.firstOrNull(String::isNotBlank)
+                    ?: sizeElement?.text().orEmpty()
+            ),
+            isSupplementary = NetworkSearchResultPolicy.isSupplementary(title)
+        ))
     }
 
     internal fun cleanSearchResultTitle(value: String): String = value.lineSequence()
@@ -143,36 +158,117 @@ object NetworkCatalog {
         .trim()
 
     fun fetchDetail(site: NetworkSite, video: NetworkVideo): NetworkDetail {
+        if (video.isSupplementary || NetworkSearchResultPolicy.isSupplementary(video.title)) {
+            val standalone = video.copy(episodeCount = 0, episodes = emptyList(), episodeCollectionId = "")
+            val episode = NetworkEpisode(video.id, video.title, video.url, video.vipRequired)
+            return NetworkDetail(standalone, video.description, listOf(NetworkEpisodeGroup("单条视频", listOf(episode))))
+        }
         if (site.id == "wsyzy") return NetworkCloudLibrary.fetchDetail(video)
         // Native adapters retain provider and collection identity; custom sites
         // fall back to the bounded same-site detail and expansion-page crawler.
-        val provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
-        val nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
-        val policy = NetworkSiteSearchAdapters.detailPolicy(provider.id)
-        val episodeLookup = NetworkSiteSearchAdapters.fetchEpisodeLookup(provider, video)
+        var provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
+        var nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
+        var policy = NetworkSiteSearchAdapters.detailPolicy(provider.id)
+        val isCrossProviderResult = video.searchSiteId.isNotBlank() && video.searchSiteId != provider.id
+        var hydrationVideo = video
+        var episodeLookup = NetworkSiteSearchAdapters.fetchEpisodeLookup(provider, hydrationVideo)
+        if (isCrossProviderResult) {
+            android.util.Log.i(
+                "NetworkCrossProviderDetail",
+                "origin=${video.searchSiteId} target=${provider.id} declared=${video.episodeCount} " +
+                    "providerEpisodes=${episodeLookup.episodes.size} collection=${video.episodeCollectionId.isNotBlank()}"
+            )
+        }
+        if (isCrossProviderResult && video.episodeCount > 1 && episodeLookup.episodes.size < video.episodeCount) {
+            val providerResults = linkedMapOf<String, NetworkVideo>()
+            var matchedSeries: NetworkVideo? = null
+            val lookupQueries = crossProviderSeriesSearchQueries(provider, video)
+            for (query in lookupQueries) {
+                val pageResults = runCatching {
+                    NetworkSiteSearchAdapters.fetchSearchPage(provider, query, 1).videos
+                }.onFailure {
+                    NetworkDiagnostics.warn("NetworkCrossProviderDetail", "${provider.id} title lookup failed", it)
+                }.getOrDefault(emptyList())
+                pageResults.forEach { providerResults.putIfAbsent(it.url.substringBefore('#'), it) }
+                matchedSeries = matchCrossProviderSeries(provider, video, pageResults, query)
+                if (matchedSeries != null) break
+            }
+            android.util.Log.i(
+                "NetworkCrossProviderDetail",
+                "target=${provider.id} queries=${lookupQueries.size} searchResults=${providerResults.size} " +
+                    "matched=${matchedSeries != null} matchPreview=${matchedSeries?.episodes?.size ?: 0} " +
+                    "candidates=${providerResults.values.take(8).joinToString(";") { "${it.title}:${it.episodeCollectionId}:${it.episodeCount}:${it.episodes.size}" }}"
+            )
+            if (matchedSeries == null && provider.id == "iqiyi") {
+                val albumId = runCatching { NetworkSearchStrategy_Iqiyi.iqiyiAlbumIdFromEpisodePage(video.url) }
+                    .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI episode metadata lookup failed", it) }
+                    .getOrDefault("")
+                if (albumId.isNotBlank()) {
+                    val albumEpisodes = runCatching { NetworkSearchStrategy_Iqiyi.fetchIqiyiEpisodes(albumId) }
+                        .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI album episode lookup failed", it) }
+                        .getOrDefault(emptyList())
+                    android.util.Log.i(
+                        "NetworkCrossProviderDetail",
+                        "target=iqiyi pageAlbumId=true albumEpisodes=${albumEpisodes.size}"
+                    )
+                    if (albumEpisodes.isNotEmpty()) {
+                        hydrationVideo = video.copy(episodeCollectionId = albumId, episodes = emptyList())
+                        episodeLookup = NetworkSiteSearchAdapters.EpisodeLookup(albumEpisodes)
+                    }
+                }
+            }
+            if (matchedSeries != null) {
+                provider = NetworkSites.defaults.firstOrNull { it.id == matchedSeries.siteId } ?: provider
+                nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
+                policy = NetworkSiteSearchAdapters.detailPolicy(provider.id)
+                val selectedSeries = matchedSeries.copy(searchSiteId = video.searchSiteId)
+                hydrationVideo = video.copy(
+                    episodeCollectionId = selectedSeries.episodeCollectionId,
+                    episodes = selectedSeries.episodes,
+                    siteId = provider.id
+                )
+                episodeLookup = NetworkSiteSearchAdapters.fetchEpisodeLookup(provider, selectedSeries)
+                android.util.Log.i(
+                    "NetworkCrossProviderDetail",
+                    "target=${provider.id} matchedCollection=${matchedSeries.episodeCollectionId.isNotBlank()} " +
+                        "preview=${matchedSeries.episodes.size} detail=${episodeLookup.episodes.size}"
+                )
+                NetworkDiagnostics.info(
+                    "NetworkCrossProviderDetail",
+                    "origin=${video.searchSiteId} target=${provider.id} matchedCollection=${matchedSeries.episodeCollectionId} " +
+                        "preview=${matchedSeries.episodes.size} detail=${episodeLookup.episodes.size}"
+                )
+            }
+        }
         val providerEpisodes = episodeLookup.episodes
         // A generic page crawl can follow neighboring-season tabs or recommendation
         // links. Native providers use their own collection IDs and URLs; only custom
         // sites (and providers that declare it) use the expansion crawler.
         val pages = if (!nativeProvider || (policy.crawlDetailPages && providerEpisodes.isEmpty())) {
-            fetchEpisodePages(provider, video)
+            fetchEpisodePages(provider, hydrationVideo)
         } else emptyList()
         val pageDetail = pages.firstOrNull()
         val pageEpisodes = pages.flatMap { it.episodes }
-        policy.logEpisodeHydration(video, providerEpisodes, pageEpisodes)
+        policy.logEpisodeHydration(hydrationVideo, providerEpisodes, pageEpisodes)
         // A provider adapter's episode rows are tied to the selected provider
         // result/collection. Do not mix them with generic page links or search
         // previews, which can contain adjacent seasons and recommendations.
-        val allEpisodes = policy.assembleEpisodes(provider, video, providerEpisodes, pageEpisodes, nativeProvider)
-        val scopedEpisodes = policy.filterEpisodes(video, allEpisodes)
+        val allEpisodes = policy.assembleEpisodes(provider, hydrationVideo, providerEpisodes, pageEpisodes, nativeProvider)
+        val scopedEpisodes = policy.filterEpisodes(hydrationVideo, allEpisodes)
         val inheritSeriesAccess = video.vipRequired && scopedEpisodes.none(NetworkEpisode::accessClassified)
         val episodes = mergeEpisodes(scopedEpisodes.map { episode ->
             if (inheritSeriesAccess) episode.copy(vipRequired = true, accessClassified = true) else episode
         })
         val enrichedVideo = (pageDetail?.video ?: video).copy(
+            id = video.id,
+            title = video.title,
+            url = video.url,
+            siteId = provider.id,
+            searchSiteId = video.searchSiteId,
+            episodeCollectionId = hydrationVideo.episodeCollectionId,
             // Keep provider-declared totals. The number of rows fetched is not proof
             // that a season is complete, especially when the API returned a preview.
-            episodeCount = maxOf(video.episodeCount, pageDetail?.video?.episodeCount ?: 0),
+            episodeCount = maxOf(video.episodeCount, hydrationVideo.episodeCount, pageDetail?.video?.episodeCount ?: 0),
             episodes = episodes,
             vipRequired = video.vipRequired || pageDetail?.video?.vipRequired == true
         )
@@ -203,8 +299,92 @@ object NetworkCatalog {
         NetworkSearchStrategy_Bilibili.filterTransportEpisodes(episodes)
 
     internal fun ensureSelectableEpisodes(site: NetworkSite, video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
-        if (episodes.isNotEmpty() || video.episodeCount > 0 || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
+        if (episodes.isNotEmpty() || !isSitePage(video.url, registrableHost(site.homepage))) return episodes
+        val isCrossProviderResult = video.searchSiteId.isNotBlank() && video.searchSiteId != site.id
+        if (video.episodeCount > 0 && !isCrossProviderResult) return episodes
         return listOf(NetworkEpisode(video.id, video.title, video.url, isVipRequired(video.title + " " + video.description)))
+    }
+
+    internal fun matchCrossProviderSeries(
+        site: NetworkSite,
+        sourceVideo: NetworkVideo,
+        providerResults: List<NetworkVideo>,
+        searchQuery: String = ""
+    ): NetworkVideo? {
+        val targetUrl = sourceVideo.url.substringBefore('#').substringBefore('?').trimEnd('/').lowercase()
+        val targetPath = runCatching { URI(targetUrl).path.orEmpty() }.getOrDefault("")
+        val targetCollection = when (site.id) {
+            "tencent" -> Regex("/x/cover/([^/]+)").find(targetPath)?.groupValues?.getOrNull(1)
+                ?.removeSuffix(".html").orEmpty()
+            "mango" -> Regex("/b/(\\d+)/").find(targetPath)?.groupValues?.getOrNull(1).orEmpty()
+            else -> ""
+        }
+        val candidates = providerResults.filter {
+            (it.siteId.equals(site.id, ignoreCase = true) ||
+                (site.id == "iqiyi" && it.searchSiteId.equals("iqiyi", ignoreCase = true) &&
+                    it.siteId in setOf("tencent", "mango", "youku", "bilibili"))) &&
+                (it.episodeCount > 1 || (targetCollection.isNotBlank() && it.episodeCollectionId == targetCollection)) &&
+                !it.isSupplementary && !NetworkSearchResultPolicy.isSupplementary(it.title)
+        }
+        candidates.firstOrNull { candidate ->
+            candidate.episodes.any {
+                it.pageUrl.substringBefore('#').substringBefore('?').trimEnd('/').equals(targetUrl, ignoreCase = true)
+            }
+        }?.let { return it }
+        if (targetCollection.isNotBlank()) {
+            candidates.firstOrNull { it.episodeCollectionId == targetCollection }?.let { return it }
+        }
+        val sourceTitles = (searchQuery.takeIf(String::isNotBlank)?.let(::listOf)
+            ?: crossProviderSeriesSearchQueries(site, sourceVideo))
+            .filterNot { it == targetCollection }
+            .map { title -> title.filter(Char::isLetterOrDigit).lowercase() }
+            .filter { it.length >= 6 }
+        if (sourceTitles.isEmpty()) return null
+        return candidates
+            .filter { candidate ->
+                val title = candidate.title.filter(Char::isLetterOrDigit).lowercase()
+                title.length >= 4 && sourceTitles.any { sourceTitle ->
+                    if (title == sourceTitle) return@any true
+                    val requestedYear = Regex("20\\d{2}").find(sourceTitle)?.value
+                    val requestedSeason = Regex("第[一二三四五六七八九十0-9]+季").find(sourceTitle)?.value
+                        ?.filter(Char::isLetterOrDigit)
+                    val candidateYear = Regex("20\\d{2}").find(title)?.value
+                    val candidateSeason = Regex("第[一二三四五六七八九十0-9]+季").find(candidate.title)?.value
+                        ?.filter(Char::isLetterOrDigit)
+                    if (requestedSeason != null && candidateSeason != requestedSeason) return@any false
+                    if (requestedYear != null && candidateYear != null && candidateYear != requestedYear) return@any false
+                    if (requestedYear != null && candidateYear == null) {
+                        val yearlessQuery = sourceTitle.replace(requestedYear, "")
+                        return@any title == yearlessQuery
+                    }
+                    sourceTitle.contains(title) ||
+                        (title.startsWith(sourceTitle) && (requestedYear != null || requestedSeason != null))
+                }
+            }
+            .maxByOrNull { it.title.filter(Char::isLetterOrDigit).length }
+    }
+
+    internal fun crossProviderSeriesSearchQueries(site: NetworkSite, sourceVideo: NetworkVideo): List<String> {
+        val targetPath = runCatching {
+            URI(sourceVideo.url.substringBefore('#').substringBefore('?')).path.orEmpty()
+        }.getOrDefault("")
+        val targetCollection = when (site.id) {
+            "tencent" -> Regex("/x/cover/([^/]+)").find(targetPath)?.groupValues?.getOrNull(1)
+                ?.removeSuffix(".html").orEmpty()
+            "mango" -> Regex("/b/(\\d+)/").find(targetPath)?.groupValues?.getOrNull(1).orEmpty()
+            else -> ""
+        }
+        val withoutAlias = sourceVideo.title.replace(Regex("[（(][^）)]*[）)]"), " ").trim()
+        val aliases = Regex("[（(]([^）)]*)[）)]").findAll(sourceVideo.title)
+            .map { it.groupValues[1].substringAfter("别名:").substringAfter("别名：").trim() }
+            .filter { it.length >= 4 }
+            .toList()
+        val episodeId = Regex("/(?:a|v|w)_([^/?#.]+)").find(targetPath)?.groupValues?.getOrNull(1).orEmpty()
+        return listOf(targetCollection, episodeId, sourceVideo.title, withoutAlias)
+            .plus(aliases)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
     }
 
     internal fun selectSeriesEpisodeCandidates(
@@ -276,7 +456,7 @@ object NetworkCatalog {
         candidates.forEach { episode ->
             val title = episode.title.trim()
             val url = episode.pageUrl.trim()
-            if (title.isBlank() || isNavigationText(title) || isLoginOrDownload(title, url)) return@forEach
+            if (title.isBlank() || NetworkSearchResultPolicy.isSupplementary(title) || isNavigationText(title) || isLoginOrDownload(title, url)) return@forEach
             if (!isDirectMedia(url) && !url.startsWith("https://", true)) return@forEach
             found.putIfAbsent(url.substringBefore('#'), episode.copy(title = title, pageUrl = url.substringBefore('#')))
         }
@@ -284,6 +464,11 @@ object NetworkCatalog {
     }
 
     fun isOfficialSitePage(site: NetworkSite, url: String): Boolean = isSitePage(url, registrableHost(site.homepage))
+
+    fun officialSiteForUrl(url: String): NetworkSite? = NetworkSites.defaults
+        .asSequence()
+        .filterNot { it.id == "wsyzy" }
+        .firstOrNull { isOfficialSitePage(it, url) }
 
     internal fun isOfficialSearchVideoPage(site: NetworkSite, url: String): Boolean {
         if (!isOfficialSitePage(site, url)) return false
@@ -537,7 +722,13 @@ object NetworkCatalog {
                         else -> raw?.toString().orEmpty()
                     }
                     val key = url.substringBefore('?')
-                    found.putIfAbsent(key, NetworkVideo(key, title.take(160), url, resolveUrl(baseUrl, image), value.optString("description")))
+                    val metadata = NetworkSearchResultPolicy.metadata(value)
+                    found.putIfAbsent(key, NetworkVideo(
+                        key, title.take(160), url, resolveUrl(baseUrl, image), value.optString("description"),
+                        publishedAtMs = metadata.publishedAtMs,
+                        sizeBytes = metadata.sizeBytes,
+                        isSupplementary = NetworkSearchResultPolicy.isSupplementaryResult(value, title)
+                    ))
                 }
                 value.keys().forEach { key ->
                     val child = value.opt(key)

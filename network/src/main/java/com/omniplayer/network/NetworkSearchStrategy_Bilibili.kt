@@ -148,14 +148,19 @@ internal object NetworkSearchStrategy_Bilibili {
                         } else 0
                     val cardVip = NetworkAccessMetadata.hasExplicitVipFlag(item) ||
                         (media != null && NetworkAccessMetadata.hasExplicitVipFlag(media))
+                    val sortMetadata = NetworkSearchResultPolicy.metadata(item)
+                    val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(item, title)
                     add(NetworkVideo(
                         "bilibili:$id", title, target, poster, clean(firstText(item, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
                         // Search-card episode arrays can be short previews. Keep only
                         // the total advertised by the season metadata.
-                        episodeCount = if (onlyTransportChunks) 0 else declaredCount,
-                        siteId = "bilibili", episodes = episodes,
-                        episodeCollectionId = seasonId.takeIf { resultType != "video" }.orEmpty(),
-                        vipRequired = cardVip
+                        episodeCount = if (onlyTransportChunks || supplementary) 0 else declaredCount,
+                        siteId = "bilibili", episodes = if (supplementary) emptyList() else episodes,
+                        episodeCollectionId = seasonId.takeIf { resultType != "video" && !supplementary }.orEmpty(),
+                        vipRequired = cardVip,
+                        publishedAtMs = sortMetadata.publishedAtMs,
+                        sizeBytes = sortMetadata.sizeBytes,
+                        isSupplementary = supplementary
                     ))
                 }
             }
@@ -231,11 +236,17 @@ internal object NetworkSearchStrategy_Bilibili {
                 val id = firstText(row, "season_id", "media_id", "id").ifBlank { seasonId }
                 val posterRaw = firstText(row, "cover", "pic").ifBlank { firstText(media, "cover", "pic") }
                 val poster = posterRaw.let { if (it.startsWith("//")) "https:$it" else https(it) }
+                val sortMetadata = NetworkSearchResultPolicy.metadata(row)
+                val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(row, title)
                 add(NetworkVideo(
                     id = "bilibili:$id", title = title, url = target, poster = poster,
                     description = clean(firstText(row, "desc", "description").ifBlank { firstText(media, "desc", "description") }),
-                    episodeCount = episodeCount, siteId = "bilibili",
-                    episodes = previewEpisodes, episodeCollectionId = seasonId
+                    episodeCount = if (supplementary) 0 else episodeCount, siteId = "bilibili",
+                    episodes = if (supplementary) emptyList() else previewEpisodes,
+                    episodeCollectionId = if (supplementary) "" else seasonId,
+                    publishedAtMs = sortMetadata.publishedAtMs,
+                    sizeBytes = sortMetadata.sizeBytes,
+                    isSupplementary = supplementary
                 ))
             }
         }.distinctBy { it.url }

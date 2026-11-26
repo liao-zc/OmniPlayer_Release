@@ -118,14 +118,28 @@ internal object NetworkSearchStrategy_Mango {
             val target = https(firstText(item, "url", "href", "link", "pc", "playUrl"))
             if (title.isBlank() || !target.startsWith("https://")) continue
             val id = firstText(item, "vid", "id", "videoId", "cid").ifBlank { target.substringAfterLast('/') }
-            val collectionId = Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
+            val playbackSiteId = siteIdFor(target)
+            val collectionId = when (playbackSiteId) {
+                "tencent" -> Regex("/x/cover/([^/?#]+)").find(target)?.groupValues?.getOrNull(1)
+                    ?.removeSuffix(".html").orEmpty()
+                "iqiyi" -> firstText(item, "qipu_id", "qipuId", "albumId", "album_id")
+                "youku" -> Regex("youku\\.com/(?:show_page/id_|v_show/id_)([^/?#]+)")
+                    .find(target)?.groupValues?.getOrNull(1).orEmpty()
+                else -> Regex("mgtv\\.com/b/(\\d+)").find(target)?.groupValues?.getOrNull(1).orEmpty()
+            }
+            val sortMetadata = NetworkSearchResultPolicy.metadata(item)
+            val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(item, title)
             output.putIfAbsent(target, NetworkVideo(
                 "${siteIdFor(target)}:$id", title, target,
                 https(firstText(item, "img", "image", "cover", "pic")),
                 firstText(item, "desc", "description"),
-                episodeCount = item.optInt("videoCount", item.optInt("episodeCount")),
-                siteId = siteIdFor(target), episodeCollectionId = collectionId,
-                vipRequired = NetworkAccessMetadata.hasExplicitVipFlag(item)
+                episodeCount = if (supplementary) 0 else item.optInt("videoCount", item.optInt("episodeCount")),
+                siteId = playbackSiteId, searchSiteId = "mango",
+                episodeCollectionId = if (supplementary) "" else collectionId,
+                vipRequired = NetworkAccessMetadata.hasExplicitVipFlag(item),
+                publishedAtMs = sortMetadata.publishedAtMs,
+                sizeBytes = sortMetadata.sizeBytes,
+                isSupplementary = supplementary
             ))
         }
         return output.values.toList()
@@ -147,11 +161,11 @@ internal object NetworkSearchStrategy_Mango {
     /** Reads the public episode list used by the official Mango detail page. */
     internal fun fetchMangoEpisodes(video: NetworkVideo): List<NetworkEpisode> {
         // Mango search also returns related-clip collections for standalone videos.
-        // Without an explicit episode count, those rows can belong to other shows.
-        if (video.episodeCount <= 0) return emptyList()
-        val match = Regex("mgtv\\.com/b/(\\d+)/(\\d+)").find(video.url) ?: return emptyList()
-        val collectionId = video.episodeCollectionId.ifBlank { match.groupValues[1] }
-        val currentVideoId = match.groupValues[2]
+        // For season cards, the official list endpoint is more reliable than the
+        // search count, which is often absent. Keep one-off specials out of that path.
+        if (video.episodeCount <= 0 && !isSeasonCollectionCandidate(video.title)) return emptyList()
+        val requestIds = mangoEpisodeRequestIds(video.url, video.episodeCollectionId) ?: return emptyList()
+        val (collectionId, currentVideoId) = requestIds
         val found = linkedMapOf<String, NetworkEpisode>()
         for (page in 1..10) {
             val url = "https://mobile.api.mgtv.com/vod/video/positives?clipId=${enc(collectionId)}&mainClipId=${enc(collectionId)}&videoId=${enc(currentVideoId)}&page=$page&pageNum=$page&pageSize=60&t_mainClipId=${enc(collectionId)}&t_mainDisplayType=2&t_positiveVodRework=1&t_relClipIds=&t_seriesClipIds=${enc(collectionId)}&t_userIsVip=unknown&t_videoId=${enc(currentVideoId)}&vodAbStrategy=1"
@@ -165,6 +179,20 @@ internal object NetworkSearchStrategy_Mango {
             if (rows.length() == 0 || page >= (paging?.optInt("pageTotal", 1) ?: 1) || rows.length() < 60) break
         }
         return found.values.toList()
+    }
+
+    internal fun isSeasonCollectionCandidate(title: String): Boolean {
+        val namesSeason = Regex("第[一二三四五六七八九十0-9]+季|20\\d{2}").containsMatchIn(title)
+        val namesOneOff = Regex("巅峰会|巔峰會|精华版|精華版|半决赛|半決賽|花絮|精彩片段|预告|預告")
+            .containsMatchIn(title)
+        return namesSeason && !namesOneOff
+    }
+
+    internal fun mangoEpisodeRequestIds(pageUrl: String, declaredCollectionId: String): Pair<String, String>? {
+        val match = Regex("mgtv\\.com/b/(\\d+)(?:/(\\d+))?").find(pageUrl) ?: return null
+        val collectionId = declaredCollectionId.ifBlank { match.groupValues[1] }
+        if (collectionId.isBlank()) return null
+        return collectionId to match.groupValues[2].ifBlank { collectionId }
     }
 
     internal fun parseMangoEpisodeList(payload: JSONObject, collectionId: String): List<NetworkEpisode> {

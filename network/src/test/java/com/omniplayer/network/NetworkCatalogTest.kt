@@ -32,12 +32,12 @@ class NetworkCatalogTest {
     @Test fun searchPreviewRowsDoNotBecomeAnInventedSeasonTotal() {
         val merged = NetworkSiteSearchAdapters.mergeSearchSeriesResults(listOf(
             NetworkVideo(
-                id = "first", title = "Series clip 1", url = "https://v.qq.com/x/cover/season/1.html",
+                id = "first", title = "Series episode 1", url = "https://v.qq.com/x/cover/season/1.html",
                 siteId = "tencent", episodeCollectionId = "season",
                 episodes = listOf(NetworkEpisode("ep1", "第1期", "https://v.qq.com/x/cover/season/1.html"))
             ),
             NetworkVideo(
-                id = "second", title = "Series clip 2", url = "https://v.qq.com/x/cover/season/2.html",
+                id = "second", title = "Series episode 2", url = "https://v.qq.com/x/cover/season/2.html",
                 siteId = "tencent", episodeCollectionId = "season",
                 episodes = listOf(NetworkEpisode("ep2", "第2期", "https://v.qq.com/x/cover/season/2.html"))
             )
@@ -60,7 +60,7 @@ class NetworkCatalogTest {
         assertEquals(0, video.episodeCount)
     }
 
-    @Test fun tencentScatteredClipCardsUseSubjectIdentityAndMergeIntoSeasonResult() {
+    @Test fun tencentSupplementaryClipCardsStayOutsideOfficialSeasonResult() {
         fun item(videoId: String, episodeNo: Int) = JSONObject().put("videoInfo", JSONObject()
             .put("id", videoId).put("title", "中国好声音 第${episodeNo}期精彩片段")
             .put("subjectDoc", JSONObject().put("id", "voice-season-1").put("title", "中国好声音 第一季").put("videoNum", 13))
@@ -76,10 +76,33 @@ class NetworkCatalogTest {
         val grouped = NetworkSiteSearchAdapters.mergeSearchSeriesResults(parsed)
 
         assertEquals(2, parsed.size)
-        assertEquals(1, grouped.size)
-        assertEquals("中国好声音 第一季", grouped.single().title)
-        assertEquals("voice-season-1", grouped.single().episodeCollectionId)
-        assertEquals(listOf("第1期", "第2期"), grouped.single().episodes.map { it.title })
+        assertEquals(2, grouped.size)
+        assertTrue(grouped.all { it.isSupplementary })
+        assertTrue(grouped.all { it.episodeCollectionId.isBlank() })
+        assertTrue(grouped.all { it.episodes.isEmpty() })
+        assertTrue(grouped.all { it.title.contains("精彩片段") })
+    }
+
+    @Test fun youkuFederatedSearchRoutesTencentSeriesThroughTencentAdapter() {
+        val card = JSONObject().put("commonData", JSONObject()
+            .put("showId", "youku-show")
+            .put("realShowId", "youku-show")
+            .put("isYouku", 0)
+            .put("episodeTotal", 10)
+            .put("titleDTO", JSONObject().put("displayName", "现在就出发 第四季"))
+            .put("leftButtonDTO", JSONObject().put("action", JSONObject()
+                .put("value", "https://v.qq.com/x/cover/mzc002001bk7moh/b4102vfzih2.html"))))
+        val payload = JSONObject().put("pageComponentList", org.json.JSONArray().put(card))
+
+        val result = NetworkSearchStrategy_Youku.parseYouku(payload).single()
+        val selectedForYoukuSearch = NetworkSiteSearchAdapters.selectProviderSearchResults("youku", listOf(result)).single()
+
+        assertEquals("tencent", selectedForYoukuSearch.siteId)
+        assertEquals("youku", selectedForYoukuSearch.searchSiteId)
+        assertEquals("mzc002001bk7moh", selectedForYoukuSearch.episodeCollectionId)
+        assertEquals(10, selectedForYoukuSearch.episodeCount)
+        assertTrue(NetworkCatalog.isOfficialSitePage(NetworkSites.defaults.first { it.id == "tencent" }, selectedForYoukuSearch.url))
+        assertEquals("tencent", NetworkCatalog.officialSiteForUrl(selectedForYoukuSearch.url)?.id)
     }
 
     @Test fun tencentObjectEpisodeSitesRetainAllFortyFiveSeasonEpisodes() {
@@ -1109,6 +1132,21 @@ class NetworkCatalogTest {
         assertFalse(NetworkMediaResolver.isSelectedProviderPage(youku, "http://v.youku.com/v_show/id.html"))
     }
 
+    @Test fun crossProviderEpisodeUsesTheOfficialHostAdapterInsteadOfRejectingIt() {
+        val youku = NetworkSites.defaults.first { it.id == "youku" }
+        val tencentEpisode = NetworkEpisode(
+            id = "tx-episode-1",
+            title = "现在就出发 第1期",
+            pageUrl = "https://v.qq.com/x/cover/mzc002001bk7moh/b4102vfzih2.html"
+        )
+
+        val result = NetworkMediaResolver.classifyResolution(youku, tencentEpisode, EpisodeMediaResolution())
+
+        assertTrue(result is ResolvedMedia.NeedsScript)
+        assertEquals(tencentEpisode.pageUrl, (result as ResolvedMedia.NeedsScript).pageUrl)
+        assertEquals("tencent", NetworkCatalog.officialSiteForUrl(tencentEpisode.pageUrl)?.id)
+    }
+
     private fun idToDisplayName(id: String) = when (id) {
         "iqiyi" -> "iQIYI"
         "tencent" -> "Tencent"
@@ -1130,6 +1168,13 @@ class NetworkCatalogTest {
         assertEquals("https://www.iqiyi.com/a_1.html", iqiyiResult.url)
         assertEquals(45, iqiyiResult.episodeCount)
 
+        val crossProviderIqiyi = JSONObject("""{"data":{"docinfos":[{"albumDocInfo":{"albumTitle":"中国新歌声","qipu_id":"210373714","albumLink":"https://v.qq.com/x/cover/npc04ond6jqnb64.html","itemTotalNumber":38}}]}}""")
+        val crossProviderResult = NetworkSearchStrategy_Iqiyi.parseIqiyi(crossProviderIqiyi).single()
+        assertEquals("tencent", crossProviderResult.siteId)
+        assertEquals("iqiyi", crossProviderResult.searchSiteId)
+        assertEquals("npc04ond6jqnb64", crossProviderResult.episodeCollectionId)
+        assertEquals(38, crossProviderResult.episodeCount)
+
         val tencent = org.json.JSONObject("""{"data":{"normalList":{"itemList":[{"videoInfo":{"id":"vid-1","title":"少年包青天","subjectDoc":{"id":"cover-1","videoNum":40,"episodeSites":[{"episodeInfoList":[{"id":"ep-1","title":"Episode 1","url":"https://v.qq.com/x/cover/cover-1/ep-1.html"}]}]}}}]}}}""")
         val tencentResult = NetworkSiteSearchAdapters.parseTencent(tencent).single()
         assertEquals("少年包青天", tencentResult.title)
@@ -1142,6 +1187,12 @@ class NetworkCatalogTest {
         assertEquals("少年包青天", mangoResult.title)
         assertEquals(40, mangoResult.episodeCount)
 
+        val federatedMango = JSONObject("""{"data":{"contents":[{"type":"video","data":[{"id":"cross-1","title":"中国新歌声 2016","url":"https://v.qq.com/x/cover/npc04ond6jqnb64.html","videoCount":38}]}]}}""")
+        val federatedMangoResult = NetworkSearchStrategy_Mango.parseMango(federatedMango).single()
+        assertEquals("tencent", federatedMangoResult.siteId)
+        assertEquals("mango", federatedMangoResult.searchSiteId)
+        assertEquals("npc04ond6jqnb64", federatedMangoResult.episodeCollectionId)
+
         val bili = org.json.JSONObject("""{"data":{"result":[{"result_type":"video","data":[{"bvid":"BV1abc","title":"《<em class=keyword>少年包青天</em>》共40集","arcurl":"http://www.bilibili.com/video/BV1abc","pic":"//i.example/a.jpg"}]}]}}""")
         val biliResult = NetworkSiteSearchAdapters.parseBilibili(bili).single()
         assertEquals("《少年包青天》共40集", biliResult.title)
@@ -1149,10 +1200,105 @@ class NetworkCatalogTest {
         assertEquals("Count-like text in a video title must not fabricate 40 episode links", 0, biliResult.episodeCount)
     }
 
-    @Test fun youkuFederatedCardsNeverChangeProviderOrRouteToMango() {
+    @Test fun youkuFederatedCardsKeepTheActualMangoPlaybackProvider() {
         val payload = org.json.JSONObject("""{"pageComponentList":[{"commonData":{"showId":"series-1","episodeTotal":12,"titleDTO":{"displayName":"我是歌手 第二季"},"leftButtonDTO":{"action":{"value":"https://www.mgtv.com/b/44819/1107959.html"}}}}]}""")
 
-        assertTrue(NetworkSiteSearchAdapters.parseYouku(payload).isEmpty())
+        val result = NetworkSiteSearchAdapters.parseYouku(payload).single()
+        assertEquals("mango", result.siteId)
+        assertEquals("youku", result.searchSiteId)
+        assertEquals("https://www.mgtv.com/b/44819/1107959.html", result.url)
+        assertEquals(12, result.episodeCount)
+        assertEquals("44819", result.episodeCollectionId)
+    }
+
+    @Test fun youkuFederatedIqiyiCardDoesNotReuseYoukuCollectionId() {
+        val payload = JSONObject("""{"pageComponentList":[{"commonData":{"showId":"youku-series-1","realShowId":"youku-series-1","episodeTotal":15,"titleDTO":{"displayName":"中国好声音 2016"},"leftButtonDTO":{"action":{"value":"https://www.iqiyi.com/v_19n8eoknm48.html"}}}}]}""")
+
+        val result = NetworkSiteSearchAdapters.parseYouku(payload).single()
+
+        assertEquals("iqiyi", result.siteId)
+        assertEquals("youku", result.searchSiteId)
+        assertEquals("", result.episodeCollectionId)
+        assertEquals("https://www.iqiyi.com/v_19n8eoknm48.html", result.url)
+    }
+
+    @Test fun crossProviderResultRemainsPlayableWhenTargetHasNoEpisodeCollection() {
+        val site = NetworkSites.defaults.first { it.id == "iqiyi" }
+        val crossProviderVideo = NetworkVideo(
+            id = "iqiyi:episode-1", title = "中国好声音 2016", url = "https://www.iqiyi.com/v_19n8eoknm48.html",
+            siteId = "iqiyi", searchSiteId = "youku", episodeCount = 15
+        )
+
+        val episodes = NetworkCatalog.ensureSelectableEpisodes(site, crossProviderVideo, emptyList())
+
+        assertEquals(1, episodes.size)
+        assertEquals(crossProviderVideo.url, episodes.single().pageUrl)
+        assertEquals(crossProviderVideo.title, episodes.single().title)
+    }
+
+    @Test fun crossProviderSeriesMatchesByItsExactOfficialEpisodeUrl() {
+        val site = NetworkSites.defaults.first { it.id == "iqiyi" }
+        val targetUrl = "https://www.iqiyi.com/v_19n8eoknm48.html"
+        val source = NetworkVideo(
+            id = "iqiyi:series", title = "中国新歌声 2016（别名：中国好声音第五季）", url = targetUrl,
+            siteId = "iqiyi", searchSiteId = "youku", episodeCount = 15
+        )
+        val matching = NetworkVideo(
+            id = "iqiyi:album", title = "中国新歌声 2016", url = "https://www.iqiyi.com/a_album-2016.html",
+            siteId = "iqiyi", episodeCount = 15, episodeCollectionId = "album-2016",
+            episodes = listOf(NetworkEpisode("episode", "第1期", targetUrl))
+        )
+        val unrelated = matching.copy(
+            id = "iqiyi:other", title = "中国好声音 2021", episodeCollectionId = "album-2021",
+            episodes = listOf(NetworkEpisode("other", "第1期", "https://www.iqiyi.com/v_other.html"))
+        )
+
+        assertEquals(matching, NetworkCatalog.matchCrossProviderSeries(site, source, listOf(unrelated, matching)))
+    }
+
+    @Test fun crossProviderTencentSeriesMatchesTheTargetCoverId() {
+        val site = NetworkSites.defaults.first { it.id == "tencent" }
+        val source = NetworkVideo(
+            id = "tencent:episode", title = "中国好声音 2019", url = "https://v.qq.com/x/cover/cover-2019/episode.html",
+            siteId = "tencent", searchSiteId = "youku", episodeCount = 15
+        )
+        val matching = NetworkVideo(
+            id = "tencent:series", title = "中国好声音", url = "https://v.qq.com/x/cover/cover-2019.html",
+            siteId = "tencent", episodeCollectionId = "cover-2019"
+        )
+        val unrelated = matching.copy(id = "tencent:other", episodeCollectionId = "cover-2021")
+
+        assertEquals(matching, NetworkCatalog.matchCrossProviderSeries(site, source, listOf(unrelated, matching)))
+    }
+
+    @Test fun iqiyiFederatedSearchCanMatchASeasonHostedByTencent() {
+        val iqiyi = NetworkSites.defaults.first { it.id == "iqiyi" }
+        val source = NetworkVideo(
+            id = "iqiyi:episode", title = "中国新歌声 2016（别名：中国好声音 第五季）",
+            url = "https://www.iqiyi.com/v_19n8eoknm48.html", siteId = "iqiyi", searchSiteId = "youku"
+        )
+        val tencentSeason = NetworkVideo(
+            id = "iqiyi:210373714", title = "中国新歌声",
+            url = "https://v.qq.com/x/cover/npc04ond6jqnb64.html",
+            siteId = "tencent", searchSiteId = "iqiyi", episodeCollectionId = "npc04ond6jqnb64", episodeCount = 38
+        )
+
+        assertEquals(
+            tencentSeason,
+            NetworkCatalog.matchCrossProviderSeries(iqiyi, source, listOf(tencentSeason), "中国新歌声 2016")
+        )
+
+        val unrelatedCartoon = tencentSeason.copy(title = "中国好声音动画版", episodeCollectionId = "cartoon")
+        assertEquals(
+            null,
+            NetworkCatalog.matchCrossProviderSeries(iqiyi, source, listOf(unrelatedCartoon), "中国好声音 第五季")
+        )
+    }
+
+    @Test fun iqiyiEpisodePageCanRevealItsOwningAlbumId() {
+        val html = """<script>window.__INITIAL_DATA__={"tvId":"episode-1","qipuId":"album-2016","albumId":"album-2016"}</script>"""
+
+        assertEquals("album-2016", NetworkSearchStrategy_Iqiyi.iqiyiAlbumIdFromEpisodeHtml(html, "episode-1"))
     }
 
     @Test fun tencentEpisodesAreReadFromTheOfficialCoverDocument() {
@@ -1276,6 +1422,21 @@ class NetworkCatalogTest {
         assertEquals("mango", result.siteId)
         assertEquals("104622", result.episodeCollectionId)
         assertEquals(12, result.episodeCount)
+    }
+
+    @Test fun mangoSeasonTitlesCanHydrateWhenSearchOmitsEpisodeCount() {
+        assertTrue(NetworkSearchStrategy_Mango.isSeasonCollectionCandidate("我是歌手第四季"))
+        assertTrue(NetworkSearchStrategy_Mango.isSeasonCollectionCandidate("中国好声音 2021"))
+        assertFalse(NetworkSearchStrategy_Mango.isSeasonCollectionCandidate("2016 我是歌手第四季双年巅峰会 VIP"))
+        assertFalse(NetworkSearchStrategy_Mango.isSeasonCollectionCandidate("李荣浩加盟中国好声音"))
+        assertEquals(
+            "290525" to "290525",
+            NetworkSearchStrategy_Mango.mangoEpisodeRequestIds("https://www.mgtv.com/b/290525.html", "")
+        )
+        assertEquals(
+            "290525" to "3116640",
+            NetworkSearchStrategy_Mango.mangoEpisodeRequestIds("https://www.mgtv.com/b/290525/3116640.html", "")
+        )
     }
 
     @Test fun mangoStandaloneSearchResultDoesNotAdoptRelatedClipsAsEpisodes() {

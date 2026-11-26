@@ -34,7 +34,7 @@ checks = {
         "handle.piecePriority(requestedPiece, Priority.TOP_PRIORITY)" in tasks and
         "handle.setPieceDeadline(requestedPiece, 0)" in tasks and
         "prioritizeReadPosition(task, offset)" in stream,
-    "low-rate connected tasks trigger DHT only after sustained low supply": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "noPeer || stalled || lowSupply -> 6_000" in tasks,
+    "low-rate connected tasks trigger DHT only after sustained low supply": "task.payloadRate in 1 until 1024" in tasks and "now - task.lowSupplySince >= 15_000" in tasks and "noPeer || stalled || lowSupply || missingReadPiece -> 6_000" in tasks,
     "tracker refresh tries multiple HTTPS endpoints and preserves cached list on failure": "ENDPOINTS = listOf(" in trackers and trackers.count("https://") >= 4 and "return cached" in trackers,
     "peer snapshots are stored every 30 seconds while reconnect cadence remains 10 seconds": "ticks % 60 == 0" in tasks and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks,
     "task and library writes are coalesced while completion is persisted immediately": "if (ticks % 5 == 0 || completionJustReached)" in tasks and "if (ticks % 4 == 0) schedule()" in tasks and "if (ticks++ % 20 == 0 || completionJustReached) persist()" in tasks,

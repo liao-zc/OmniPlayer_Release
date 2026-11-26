@@ -105,15 +105,18 @@ internal object NetworkSearchStrategy_Tencent {
                 val item = itemList.optJSONObject(index) ?: continue
                 val info = item.optJSONObject("videoInfo") ?: continue
                 val subject = info.optJSONObject("subjectDoc")
-                // Search rows may be individual clips. Prefer official subject metadata
-                // so cards from one season keep the series title when grouped.
-                val title = clean(firstText(subject, "title", "name").ifBlank { firstText(info, "title", "name") })
-                val count = subject?.optInt("videoNum", 0)?.takeIf { it > 0 }
+                // A clip can point at the same subject as the series. Preserve its
+                // own title and keep it out of that series collection.
+                val itemTitle = clean(firstText(info, "title", "name"))
+                val seriesTitle = clean(firstText(subject, "title", "name"))
+                val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(item, itemTitle)
+                val title = if (supplementary) itemTitle else seriesTitle.ifBlank { itemTitle }
+                val count = if (supplementary) 0 else subject?.optInt("videoNum", 0)?.takeIf { it > 0 }
                     ?: info.optInt("videoNum", 0).takeIf { it > 0 }
                 val poster = https(firstText(info, "cover", "image", "pic").ifBlank { firstText(info.optJSONObject("coverDoc"), "imgUrl", "cover") })
                 val cardVip = NetworkAccessMetadata.hasExplicitVipFlag(info) ||
                     (subject != null && NetworkAccessMetadata.hasExplicitVipFlag(subject))
-                val episodeGroups = listOfNotNull(
+                val episodeGroups = if (supplementary) emptyList() else listOfNotNull(
                     info.opt("episodeSites"),
                     subject?.opt("episodeSites"),
                     info.optJSONObject("coverDoc")?.opt("episodeSites"),
@@ -149,11 +152,16 @@ internal object NetworkSearchStrategy_Tencent {
                 val target = firstText(info, "url", "link", "vUrl").let(::https)
                     .ifBlank { firstEpisode?.pageUrl.orEmpty() }
                     .ifBlank { "https://v.qq.com/x/cover/$id.html" }
+                val sortMetadata = NetworkSearchResultPolicy.metadata(item)
                 add(NetworkVideo(
                     "tencent:$id", title, target, poster, firstText(subject, "description", "desc"),
                     episodeCount = count ?: 0, siteId = "tencent",
-                    episodes = episodes, episodeCollectionId = firstText(subject, "id", "coverId").ifBlank { id },
-                    vipRequired = cardVip
+                    episodes = episodes,
+                    episodeCollectionId = if (supplementary) "" else firstText(subject, "id", "coverId").ifBlank { id },
+                    vipRequired = cardVip,
+                    publishedAtMs = sortMetadata.publishedAtMs,
+                    sizeBytes = sortMetadata.sizeBytes,
+                    isSupplementary = supplementary
                 ))
             }
         }.distinctBy { it.url }

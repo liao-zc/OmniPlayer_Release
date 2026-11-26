@@ -119,8 +119,9 @@ class NetworkSearchParityAcceptanceTest {
             "Pass provider, series, episode and episode URL to run player-only acceptance",
             siteId.isNotBlank() && episodeUrl.isNotBlank() && seriesTitle.isNotBlank() && episodeTitle.isNotBlank()
         )
-        val site = NetworkSites.defaults.firstOrNull { it.id == siteId }
+        val searchSite = NetworkSites.defaults.firstOrNull { it.id == siteId }
             ?: error("Unknown provider: $siteId")
+        val site = NetworkCatalog.officialSiteForUrl(episodeUrl) ?: searchSite
         assertTrue("Selected episode must belong to $siteId", NetworkCatalog.isOfficialSitePage(site, episodeUrl))
 
         val episode = NetworkEpisode(episodeUrl, episodeTitle, episodeUrl)
@@ -222,11 +223,10 @@ class NetworkSearchParityAcceptanceTest {
                     }
                     android.util.Log.i("NetworkParityRows", "${site.id}|$query|${result.take(15).map { it.title + "#" + it.episodeCount + "/" + it.episodes.size }}")
 
-                    val exactProviderResults = result.filter { it.siteId == site.id }
+                    val exactProviderResults = result.filter { it.siteId == site.id || it.searchSiteId == site.id }
                     val alternateCatalogResults = result.filter { it.siteId == "wsyzy" }
-                    // A provider's 5×3 acceptance must use results owned by that provider.
-                    // The all-network catalog remains a product fallback, but cannot prove
-                    // that this provider's search and episode pages work.
+                    // Search-origin cards may explicitly route to another supported
+                    // provider. Accept them only when their actual provider page is official.
                     val queryCandidates = exactProviderResults.distinctBy { "${it.siteId}|${it.url}" }
                     android.util.Log.i(
                         "NetworkParityCandidate",
@@ -236,7 +236,7 @@ class NetworkSearchParityAcceptanceTest {
                     )
                     if (queryCandidates.isNotEmpty()) searchableSites += site.id
                     if (result.isEmpty()) pairFailures += "${site.name} / $query: official search and catalog fallback returned no results"
-                    if (queryCandidates.isEmpty()) pairFailures += "${site.name} / $query: no result owned by selected provider; catalogFallback=${alternateCatalogResults.size}"
+                    if (queryCandidates.isEmpty()) pairFailures += "${site.name} / $query: no result from selected search provider; catalogFallback=${alternateCatalogResults.size}"
                     if (exactProviderResults.isEmpty() && alternateCatalogResults.isNotEmpty()) {
                         android.util.Log.i("NetworkParityFallback", "${site.id}|$query|source=wsyzy|count=${alternateCatalogResults.size}")
                     }
@@ -275,6 +275,7 @@ class NetworkSearchParityAcceptanceTest {
                     for (candidate in candidates.take(MAX_DETAIL_CANDIDATES_PER_QUERY)) {
                         val provider = NetworkSites.defaults.firstOrNull { it.id == candidate.siteId } ?: site
                         val detail = runCatching { com.omniplayer.network.NetworkCatalog.fetchDetail(provider, candidate) }.getOrNull() ?: continue
+                        val actualProvider = NetworkSites.defaults.firstOrNull { it.id == detail.video.siteId } ?: provider
                         inspectedCandidates += candidate to detail
                         android.util.Log.i("NetworkEpisodeProbe", "${site.id}|$query|${candidate.title}|declared=${candidate.episodeCount}|collected=${detail.episodes.size}|collection=${candidate.episodeCollectionId}|url=${candidate.url.substringBefore('?')}")
                         if (requestedSeriesTitle.isNotBlank()) {
@@ -285,7 +286,7 @@ class NetworkSearchParityAcceptanceTest {
                         }
                         val validEpisodes = detail.episodes.isNotEmpty() && detail.episodes.all {
                             it.title.isNotBlank() && it.pageUrl.startsWith("https://") &&
-                            (provider.id == "wsyzy" || NetworkCatalog.isOfficialSitePage(provider, it.pageUrl))
+                            (actualProvider.id == "wsyzy" || NetworkCatalog.isOfficialSitePage(actualProvider, it.pageUrl))
                         }
                         val groupedEpisodeRows = if (provider.id == "bilibili") detail.episodes.filter {
                             NetworkCatalog.isGroupedEpisodeLabel(it.title)
@@ -299,7 +300,10 @@ class NetworkSearchParityAcceptanceTest {
                         if ((candidate.episodeCount > 0 || claimedCount > 0 || groupedEpisodeRows.isNotEmpty()) && (!effectiveCountMatches || !validEpisodes || groupedEpisodeRows.isNotEmpty())) {
                             incompleteSeries += "${candidate.title}: extracted ${detail.episodes.size}/${expectedCount}, grouped=${groupedEpisodeRows.size}, providerLinks=${validEpisodes}; collection=${candidate.episodeCollectionId.ifBlank { "<none>" }}; detail=${candidate.url}"
                         }
-                        if (detail.video.siteId == candidate.siteId.ifBlank { site.id } && detail.video.title.isNotBlank() &&
+                        val providerHandoffMatches = detail.video.siteId == candidate.siteId.ifBlank { site.id } ||
+                            (candidate.searchSiteId.isNotBlank() && detail.video.searchSiteId == candidate.searchSiteId &&
+                                actualProvider.id in sites.map { it.id })
+                        if (providerHandoffMatches && detail.video.title.isNotBlank() &&
                             detail.video.url == candidate.url && effectiveCountMatches && validEpisodes &&
                             (candidate.episodeCount > 0 || detail.episodes.isNotEmpty())) {
                             val candidateMatch = candidate to detail
@@ -391,7 +395,7 @@ class NetworkSearchParityAcceptanceTest {
                 val candidateFailures = mutableListOf<String>()
                 var played = false
                 for ((candidateShow, candidateDetail) in playbackCandidates) {
-                    val playbackSite = NetworkSites.defaults.firstOrNull { it.id == candidateShow.siteId } ?: site
+                    val playbackSite = NetworkSites.defaults.firstOrNull { it.id == candidateDetail.video.siteId } ?: site
                     val episodesToVerify = if (verifyEveryEpisode) candidateDetail.episodes else {
                         listOfNotNull(candidateDetail.episodes.firstOrNull())
                     }

@@ -70,6 +70,21 @@ internal object NetworkSearchStrategy_Iqiyi {
     internal fun iqiyiAlbumId(pageUrl: String): String = Regex("""/(?:a|v|w)_([^/?#.]+)\.html""")
         .find(pageUrl)?.groupValues?.getOrNull(1).orEmpty()
 
+    internal fun iqiyiAlbumIdFromEpisodeHtml(html: String, episodeId: String): String {
+        val pattern = """(?:qipu_id|qipuId|album_id|albumId|aid)["']?\s*[:=]\s*["']?([A-Za-z0-9_-]{6,})"""
+        return Regex(pattern, RegexOption.IGNORE_CASE)
+            .findAll(html)
+            .map { it.groupValues[1] }
+            .firstOrNull { it != episodeId }
+            .orEmpty()
+    }
+
+    internal fun iqiyiAlbumIdFromEpisodePage(pageUrl: String): String {
+        val episodeId = iqiyiAlbumId(pageUrl)
+        val document = runCatching { NetworkCatalog.fetchPublicDocument(pageUrl) }.getOrNull() ?: return ""
+        return iqiyiAlbumIdFromEpisodeHtml(document.html(), episodeId)
+    }
+
     internal fun searchApiUrl(query: String, page: Int = 1): String =
         "https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${NetworkSiteSearchAdapters.encodeQuery(query)}&page=${page.coerceAtLeast(1)}&pageNo=${page.coerceAtLeast(1)}"
 
@@ -88,10 +103,15 @@ internal object NetworkSearchStrategy_Iqiyi {
         return buildList {
             for (index in 0 until docs.length()) {
                 val album = docs.optJSONObject(index)?.optJSONObject("albumDocInfo") ?: continue
-                val id = album.optString("albumId")
-                val title = album.optString("albumTitle")
                 val target = https(album.optString("albumLink"))
+                val id = album.optString("albumId")
+                    .ifBlank { album.optString("qipu_id") }
+                    .ifBlank { iqiyiAlbumId(target) }
+                val title = album.optString("albumTitle")
                 if (id.isBlank() || title.isBlank() || !target.startsWith("https://")) continue
+                val playbackSiteId = NetworkCatalog.officialSiteForUrl(target)?.id ?: "iqiyi"
+                val sortMetadata = NetworkSearchResultPolicy.metadata(album)
+                val supplementary = NetworkSearchResultPolicy.isSupplementaryResult(album, title)
                 val albumVip = NetworkAccessMetadata.hasExplicitVipFlag(album)
                 val episodeItems = album.optJSONArray("videoinfos")
                 val episodes = buildList {
@@ -109,10 +129,20 @@ internal object NetworkSearchStrategy_Iqiyi {
                 }
                 add(NetworkVideo(
                     "iqiyi:$id", clean(title), target, https(album.optString("albumImg")),
-                    album.optString("description"), episodeCount = album.optInt("itemTotalNumber"),
-                    siteId = "iqiyi", episodes = episodes,
-                    episodeCollectionId = album.optString("qipu_id").ifBlank { id },
-                    vipRequired = albumVip
+                    album.optString("description"),
+                    siteId = playbackSiteId, searchSiteId = "iqiyi",
+                    episodes = if (supplementary) emptyList() else episodes,
+                    episodeCollectionId = if (supplementary) "" else when (playbackSiteId) {
+                        "tencent" -> Regex("/x/cover/([^/?#]+)").find(target)?.groupValues?.getOrNull(1)
+                            ?.removeSuffix(".html").orEmpty()
+                        "mango" -> Regex("/b/(\\d+)/").find(target)?.groupValues?.getOrNull(1).orEmpty()
+                        else -> album.optString("qipu_id").ifBlank { id }
+                    },
+                    episodeCount = if (supplementary) 0 else album.optInt("itemTotalNumber"),
+                    vipRequired = albumVip,
+                    publishedAtMs = sortMetadata.publishedAtMs,
+                    sizeBytes = sortMetadata.sizeBytes,
+                    isSupplementary = supplementary
                 ))
             }
         }.distinctBy { it.url }
