@@ -286,11 +286,14 @@ internal object NetworkSearchStrategy_Tencent {
             }
             val begin = params.optInt("episode_begin", 0)
             val end = params.optInt("episode_end", 0)
-            val pagedEpisodeRange = begin > 1 && end >= begin && end - begin < MAX_TENCENT_TAB_EPISODES
+            val chapterName = params.optString("chapter_name").trim()
+            val mainChapter = chapterName.isBlank() || Regex("^(?:正片|正片完整版|完整版)$").matches(chapterName)
+            val supplementaryChapter = chapterName.isNotBlank() && !mainChapter
+            val pagedEpisodeRange = begin > 1 && end >= begin && end - begin < MAX_TENCENT_TAB_EPISODES && !supplementaryChapter
             val selectedCollectionTab = params.optString("cid") == expectedCollectionId &&
                 params.optString("req_from") == "web_vsite" &&
                 params.optString("req_from_second_type") == "detail_operation" &&
-                !params.has("chapter_name")
+                mainChapter
             return params.takeIf { params.optString("cid") == expectedCollectionId && (pagedEpisodeRange || selectedCollectionTab) }
         }
 

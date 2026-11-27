@@ -17,7 +17,7 @@ internal enum class NetworkResultSort(val label: String) {
 
 internal object NetworkSearchResultPolicy {
     private val supplementaryTitle = Regex(
-        "花絮|精彩片段|片段|幕后|采访|訪談|预告|預告|先导片|先導片|宣传片|宣傳片|精彩看点|精彩看點|抢先看|搶先看|直拍|音乐剧|全球行|巅峰会|巔峰會|大合集|歌曲合集|节目合集|盘点|盤點|十大.{0,8}(?:现场|現場|盲选|盲選)|直播回放|游戏实况|遊戲實況|20\\d{6}[-_ ]\\d{6}|reaction|highlights?|behind[_\\s-]*the[_\\s-]*scenes|making[-_ ]?of|trailers?|teasers?|previews?|short[_\\s-]*videos?|\\bclips?\\b|bonus[_\\s-]*features?",
+        "花絮|精彩片段|片段|幕后|采访|訪談|预告|預告|先导片|先導片|宣传片|宣傳片|精彩看点|精彩看點|抢先看|搶先看|纯享|純享|未播|加更|彩蛋|独家|獨家|专访|專訪|名场面|名場面|加料|番外|正片回顾|正片回顧|直拍|音乐剧|全球行|巅峰会|巔峰會|大合集|歌曲合集|节目合集|盘点|盤點|十大.{0,8}(?:现场|現場|盲选|盲選)|直播回放|游戏实况|遊戲實況|20\\d{6}[-_ ]\\d{6}|reaction|highlights?|behind[_\\s-]*the[_\\s-]*scenes|making[-_ ]?of|trailers?|teasers?|previews?|short[_\\s-]*videos?|\\bclips?\\b|bonus[_\\s-]*features?",
         RegexOption.IGNORE_CASE
     )
     private val publishKeys = setOf(

@@ -179,6 +179,7 @@ internal object NetworkSearchStrategy_Iqiyi {
                 val title = clean(row.optString("name").ifBlank { row.optString("shortTitle") })
                 val url = https(row.optString("playUrl")).substringBefore('#')
                 if (title.isBlank() || title.contains("更多") || !url.startsWith("https://")) continue
+                if (NetworkSearchResultPolicy.isSupplementaryResult(row, title)) continue
                 val id = row.optString("tvId").ifBlank { url.substringBefore('?') }
                 add(NetworkEpisode("iqiyi:$collectionId:$id", title, url, isVipEpisode(row), NetworkAccessMetadata.hasAccessClassification(row)))
             }

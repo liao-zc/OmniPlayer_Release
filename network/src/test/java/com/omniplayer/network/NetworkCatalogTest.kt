@@ -1,4 +1,4 @@
-﻿package com.omniplayer.network
+package com.omniplayer.network
 
 import com.omniplayer.network.model.*
 import org.json.JSONArray
@@ -1422,6 +1422,29 @@ class NetworkCatalogTest {
         assertFalse(pages.single().has("chapter_name"))
     }
 
+    @Test fun tencentChapterLabeledMainTabIsKeptButBonusPagesAreDropped() {
+        val mainChapter = "chapter_name=正片&cid=series-1&detail_page_type=1&lid=season-4&req_from=web_vsite&req_from_second_type=detail_operation"
+        val bonusPaged = "chapter_name=花絮&cid=series-1&episode_begin=31&episode_end=45&req_from=web_vsite"
+        val cards = org.json.JSONObject()
+            .put("0", org.json.JSONObject().put("cards", org.json.JSONArray().put(
+                org.json.JSONObject().put("params", org.json.JSONObject().put("title", "第4季").put("page_context", mainChapter))
+            )))
+            .put("1", org.json.JSONObject().put("cards", org.json.JSONArray().put(
+                org.json.JSONObject().put("params", org.json.JSONObject().put("title", "花絮").put("page_context", bonusPaged))
+            )))
+        val payload = org.json.JSONObject().put("ret", 0).put("data", org.json.JSONObject().put(
+            "CardList", org.json.JSONArray().put(org.json.JSONObject()
+                .put("type", "pc_web_episode_list")
+                .put("children_list", cards))
+        ))
+
+        val pages = NetworkSearchStrategy_Tencent.tencentEpisodeTabPageParams(payload, "series-1")
+
+        assertEquals(1, pages.size)
+        assertEquals("正片", pages.single().optString("chapter_name"))
+        assertEquals("season-4", pages.single().optString("lid"))
+    }
+
     @Test fun mangoInitialStateReturnsEveryEpisodePage() {
         val rows = org.json.JSONArray()
             .put(org.json.JSONObject().put("partId", "episode-1").put("clipId", "show-1").put("videoIndex", 1).put("title", "Episode 1").put("chargeType", "1"))
@@ -1975,6 +1998,25 @@ class NetworkCatalogTest {
         assertEquals(listOf("张碧晨《她说》", "周深演唱《大鱼》"), result.map { it.title })
     }
 
+    @Test fun youkuNumberedMainEpisodesOutrankUnnumberedBonusClipsWhenTruncating() {
+        val rows = org.json.JSONArray()
+            .put(org.json.JSONObject().put("videoId", "Xep1").put("title", "第1期"))
+            .put(org.json.JSONObject().put("videoId", "Xbonus").put("title", "花絮揭秘"))
+            .put(org.json.JSONObject().put("videoId", "Xep2").put("title", "第2期"))
+        val root = org.json.JSONObject().put("data", org.json.JSONObject()
+            .put("nodes", org.json.JSONArray().put(
+                org.json.JSONObject().put("data", org.json.JSONObject()
+                    .put("showId", "variety-show")
+                    .put("videoList", rows))
+            )))
+
+        val result = NetworkSiteSearchAdapters.parseYoukuEpisodeHydration(
+            root, "我是歌手 2013", "variety-show", expectedCount = 2
+        )
+
+        assertEquals(listOf("第1期", "第2期"), result.map { it.title })
+    }
+
     @Test fun youkuPageFallbackCompletesTheDeclaredCollectionWithoutAppendingDuplicateRows() {
         val hydration = listOf(
             NetworkEpisode("youku:1", "第1期", "https://v.youku.com/v_show/id_Xepisode1.html")
@@ -2018,6 +2060,22 @@ class NetworkCatalogTest {
 
         assertEquals(listOf("第1集", "第2集"), parsed.map { it.title })
         assertEquals(listOf("https://www.bilibili.com/bangumi/play/ep1", "https://www.bilibili.com/bangumi/play/ep2"), parsed.map { it.pageUrl })
+    }
+
+    @Test fun bilibiliBonusSectionsAreExcludedButMainSectionsAreKept() {
+        val main = org.json.JSONArray().put(org.json.JSONObject()
+            .put("id", 1).put("long_title", "第1集"))
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject()
+            .put("episodes", main)
+            .put("section", org.json.JSONArray()
+                .put(org.json.JSONObject().put("title", "花絮").put("episodes", org.json.JSONArray().put(
+                    org.json.JSONObject().put("id", 2).put("long_title", "花絮 第1集"))))
+                .put(org.json.JSONObject().put("title", "正片").put("episodes", org.json.JSONArray().put(
+                    org.json.JSONObject().put("id", 3).put("long_title", "第2集"))))))
+
+        val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
+
+        assertEquals(listOf("第1集", "第2集"), parsed.map { it.title })
     }
 
     @Test fun bilibiliMixedSeasonAndRecommendationsKeepsEpisodeOrdinalsAndDropsOtherShows() {

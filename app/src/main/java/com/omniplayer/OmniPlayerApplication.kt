@@ -37,6 +37,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
         backgroundScope.launch {
             try {
                 UserDataBackup.restoreIfNeeded(this@OmniPlayerApplication)
+                AppUpdater.migrateLegacyUpdateDirectory(this@OmniPlayerApplication)
                 AppUpdater.reconcileMissingUpdateArtifact(this@OmniPlayerApplication)
                 SettingsStore.root(this@OmniPlayerApplication, download = true)
                 SettingsStore.root(this@OmniPlayerApplication, download = false)

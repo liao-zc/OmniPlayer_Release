@@ -50,4 +50,18 @@ class NetworkSearchResultPolicyTest {
         assertTrue(metadata.publishedAtMs > 0L)
         assertEquals((1.5 * 1024 * 1024 * 1024).toLong(), metadata.sizeBytes)
     }
+
+    @Test fun varietyBonusKeywordsAreSupplementaryButMainEpisodesAreNot() {
+        listOf(
+            "我是歌手 第3期 纯享版",
+            "中国好声音 未播片段",
+            "我们的歌 加更版",
+            "歌手 彩蛋",
+            "声生不息 歌手专访",
+            "经典名场面盘点",
+            "番外篇"
+        ).forEach { assertTrue(it, NetworkSearchResultPolicy.isSupplementary(it)) }
+        assertFalse(NetworkSearchResultPolicy.isSupplementary("我是歌手 第3期 正片"))
+        assertFalse(NetworkSearchResultPolicy.isSupplementary("中国好声音 第1期"))
+    }
 }

@@ -546,13 +546,18 @@ internal object NetworkSearchStrategy_Bilibili {
             when (value) {
                 is JSONArray -> for (index in 0 until value.length()) visitSections(value.opt(index))
                 is JSONObject -> {
-                    addEpisodes(value.optJSONArray("episodes"), enforceSeriesTitle = true)
-                    addEpisodes(value.optJSONArray("episode_list"), enforceSeriesTitle = true)
-                    addEpisodes(value.optJSONArray("episodeList"), enforceSeriesTitle = true)
-                    val keys = value.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        if (key.contains("section", true) || key.contains("module", true)) visitSections(value.opt(key))
+                    val sectionTitle = clean(firstText(value, "title", "name"))
+                    val supplementarySection = sectionTitle.isNotBlank() &&
+                        Regex("花絮|预告|預告|推荐|推薦|相关|相關|精彩|看点|看點|片段|特辑|特輯|专访|專訪|幕后|幕後|周边|周邊|盘点|盤點").containsMatchIn(sectionTitle)
+                    if (!supplementarySection) {
+                        addEpisodes(value.optJSONArray("episodes"), enforceSeriesTitle = true)
+                        addEpisodes(value.optJSONArray("episode_list"), enforceSeriesTitle = true)
+                        addEpisodes(value.optJSONArray("episodeList"), enforceSeriesTitle = true)
+                        val keys = value.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            if (key.contains("section", true) || key.contains("module", true)) visitSections(value.opt(key))
+                        }
                     }
                 }
             }

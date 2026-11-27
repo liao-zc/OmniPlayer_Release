@@ -419,12 +419,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                 val terminalParserMessage = (parserResult as? ScriptExtractionResult.Empty)
                     ?.takeIf { it.sessionId == parserSessionId }
                     ?.reason
-                val visiblePlaybackMessage = when {
+                val rawPlaybackMessage = when {
                     resolutionTerminal -> terminalParserMessage ?: playbackGateMessage
                     terminalParserMessage != null -> terminalParserMessage
                     parserPending && parserResult == null -> parserStatus
                     else -> playbackGateMessage
                 }
+                val visiblePlaybackMessage = NetworkPlaybackMessagePolicy.concise(rawPlaybackMessage)
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
                     it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId
                 }
@@ -637,42 +638,46 @@ class NetworkPlayerActivity : ComponentActivity() {
                             }
                             if (visiblePlaybackMessage.isNotBlank()) key(parserSessionId, resolutionTerminal, visiblePlaybackMessage) {
                                 Surface(
-                                    modifier = Modifier.align(Alignment.Center).padding(18.dp),
-                                    color = Color(0xE61B1B1B),
+                                    modifier = Modifier.align(Alignment.Center).padding(10.dp),
+                                    color = Color(0xCC1B1B1B),
                                     shape = MaterialTheme.shapes.medium
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         if (parserPending && !resolutionTerminal && parserResult == null) {
-                                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
-                                            Spacer(Modifier.height(10.dp))
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.height(5.dp))
                                         }
                                         Text(
                                             visiblePlaybackMessage,
                                             color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.semantics {
                                                 contentDescription = visiblePlaybackMessage
                                             }
                                         )
-                                        Spacer(Modifier.height(8.dp))
-                                        if (parserPending && !resolutionTerminal) TextButton(onClick = {
-                                            if (parserResult is ScriptExtractionResult.Video) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (parserPending && !resolutionTerminal) TextButton(onClick = {
+                                                if (parserResult is ScriptExtractionResult.Video) {
+                                                    player.prepare()
+                                                    player.playWhenReady = true
+                                                    playbackGateMessage = ""
+                                                } else NetworkParserUiState.requestRetry()
+                                            }) { Text("重试") }
+                                            else if (resolutionTerminal && episodes.any { it.id == currentEpisodeId }) TextButton(onClick = {
+                                                episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
+                                            }) { Text("重试") }
+                                            else if (player.playerError != null) TextButton(onClick = {
                                                 player.prepare()
                                                 player.playWhenReady = true
                                                 playbackGateMessage = ""
-                                            } else NetworkParserUiState.requestRetry()
-                                        }) { Text(if (parserResult is ScriptExtractionResult.Video) "重试播放" else "重新解析") }
-                                        else if (resolutionTerminal && episodes.any { it.id == currentEpisodeId }) TextButton(onClick = {
-                                            episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
-                                        }) { Text("重新解析") }
-                                        else if (player.playerError != null) TextButton(onClick = {
-                                            player.prepare()
-                                            player.playWhenReady = true
-                                            playbackGateMessage = ""
-                                        }) { Text("重试播放") }
-                                        TextButton(onClick = { finish() }) { Text("返回剧集列表") }
+                                            }) { Text("重试") }
+                                            TextButton(onClick = { finish() }) { Text("返回") }
+                                        }
                                     }
                                 }
                             }

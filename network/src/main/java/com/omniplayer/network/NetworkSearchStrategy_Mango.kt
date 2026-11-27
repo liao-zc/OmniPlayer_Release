@@ -30,13 +30,16 @@ internal object NetworkSearchStrategy_Mango {
 
     /** Mango detail HTML contains season tabs and recommendations; clipId scopes its own series. */
     internal val detailPolicy = object : NetworkSiteDetailPolicy {
-        override fun filterEpisodes(video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> =
-            if (video.episodeCollectionId.isNotBlank()) {
-                episodes.filter { episode ->
-                    val episodeCollection = Regex("mgtv\\.com/b/(\\d+)/").find(episode.pageUrl)?.groupValues?.getOrNull(1)
-                    episodeCollection == null || episodeCollection == video.episodeCollectionId
-                }
-            } else episodes
+        override fun filterEpisodes(video: NetworkVideo, episodes: List<NetworkEpisode>): List<NetworkEpisode> {
+            if (video.episodeCollectionId.isBlank() || episodes.isEmpty()) return episodes
+            val matched = episodes.filter { episode ->
+                val episodeCollection = Regex("mgtv\\.com/b/(\\d+)/").find(episode.pageUrl)?.groupValues?.getOrNull(1)
+                episodeCollection == null || episodeCollection == video.episodeCollectionId
+            }
+            // A supplementary clip can be the search hit; keep the page's own
+            // main-series rows instead of dropping the whole batch when none match.
+            return matched.ifEmpty { episodes }
+        }
 
         override fun isSearchVideoPath(path: String): Boolean =
             Regex("/b/\\d+/\\d+").containsMatchIn(path)

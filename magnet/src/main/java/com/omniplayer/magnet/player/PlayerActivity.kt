@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.player.MagnetPlayerMessagePolicy
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.media.FullscreenPlaybackPolicy
@@ -1150,12 +1151,12 @@ class PlayerActivity : ComponentActivity() {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (requested && currentTask?.cancelled != true) CircularProgressIndicator(color = Color.White)
                             Text(
-                                playerMessage.ifBlank {
+                                concisePlayerMessage(playerMessage.ifBlank {
                                     waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)
-                                },
+                                }),
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 3,
+                                maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
@@ -1208,8 +1209,8 @@ class PlayerActivity : ComponentActivity() {
                         val message = playerMessage.ifBlank {
                             waitingPlaybackMessage(currentTask, activeFile, currentTask?.renderedFrameAt?.let { it > 0L } == true)
                         }
-                        Box(Modifier.align(Alignment.Center).padding(20.dp).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                        Box(Modifier.align(Alignment.Center).padding(12.dp).background(Color(0xB3000000)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                            Text(concisePlayerMessage(message), color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
@@ -1386,32 +1387,24 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun waitingPlaybackMessage(target: TorrentTask?, file: TaskFile?, renderedFrame: Boolean): String {
-        if (target == null) return "\u6b63\u5728\u8fde\u63a5\u78c1\u529b\u8d44\u6e90\uff0c\u51c6\u5907\u64ad\u653e"
-        target.unplayableReason.takeIf(String::isNotBlank)?.let { return it }
-        val prefix = if (renderedFrame) {
-            "\u64ad\u653e\u7f13\u51b2\u4e2d\uff0c\u7b49\u5f85\u5f53\u524d\u64ad\u653e\u4f4d\u7f6e\u6240\u9700\u5206\u7247\u5b8c\u6210\u6821\u9a8c"
-        } else {
-            "\u6b63\u5728\u7b49\u5f85\u64ad\u653e\u5668\u6240\u9700\u5206\u7247\u5b8c\u6210\u6821\u9a8c"
-        }
-        val progress = file?.let {
-            val percent = (it.done.toDouble() * 100.0 / it.size.coerceAtLeast(1L)).coerceIn(0.0, 100.0)
-            "\u7d2f\u8ba1\u4e0b\u8f7d ${"%.1f".format(percent)}%"
-        }
-        val connection = when {
+        if (target == null) return "\u6b63\u5728\u8fde\u63a5\u8d44\u6e90"
+        target.unplayableReason.takeIf(String::isNotBlank)?.let { return concisePlayerMessage(it) }
+        val state = when {
             target.cancelled -> "\u4efb\u52a1\u5df2\u53d6\u6d88"
             target.paused -> "\u4efb\u52a1\u5df2\u6682\u505c"
-            target.queued -> "\u4efb\u52a1\u6392\u961f\u4e2d"
-            target.complete -> "\u6587\u4ef6\u5df2\u5b8c\u6574\u6821\u9a8c"
-            target.peers == 0 -> "\u7b49\u5f85\u53ef\u7528\u8282\u70b9"
-            else -> "\u8fde\u63a5\u8282\u70b9 ${target.peers} \u4e2a\uff0c\u5f53\u524d\u6240\u9700\u5206\u7247\u5c1a\u672a\u6821\u9a8c"
+            target.queued -> "\u7b49\u5f85\u4e0b\u8f7d"
+            target.peers == 0 && !target.complete -> "\u7b49\u5f85\u8d44\u6e90\u8282\u70b9"
+            else -> if (renderedFrame) "\u64ad\u653e\u7f13\u51b2" else "\u6b63\u5728\u52a0\u8f7d\u89c6\u9891"
         }
-        return listOfNotNull(
-            prefix,
-            progress,
-            connection,
-            "${bytes(target.payloadRate.toLong())}/\u79d2",
-            "\u65f6\u95f4\u8f74\u767d\u8272\u6807\u8bb0\u662f\u5df2\u6821\u9a8c\u7f13\u5b58\u533a\u95f4\uff0c\u53ef\u8df3\u8f6c\u5230\u8fd9\u4e9b\u533a\u95f4"
-        ).joinToString(" \u00b7 ")
+        val progress = file?.takeIf { it.size > 0L && it.done > 0L }?.let {
+            val percent = (it.done.toDouble() * 100.0 / it.size.coerceAtLeast(1L)).coerceIn(0.0, 100.0)
+            "\u5df2\u4e0b\u8f7d ${"%.0f".format(percent)}%"
+        }
+        return listOfNotNull(state, progress).joinToString(" \u00b7 ")
+    }
+
+    private fun concisePlayerMessage(message: String): String {
+        return MagnetPlayerMessagePolicy.concise(message)
     }
 
     private fun mediaFactsFor(source: String, task: TorrentTask, file: TaskFile): Pair<Long, Int> {

@@ -483,9 +483,11 @@ internal object NetworkSearchStrategy_Youku {
         // Keep a provider's exact cap for unnumbered card lists. Ignore stale preview
         // counts when numbered rows prove the hydration contains later episodes.
         val numbers = episodes.mapNotNull { youkuEpisodeNumber(it.title) }
-        return if (expectedCount > 0 && episodes.size > expectedCount && numbers.none { it > expectedCount }) {
-            episodes.take(expectedCount)
-        } else episodes
+        if (expectedCount > 0 && episodes.size > expectedCount && numbers.none { it > expectedCount }) {
+            // Numbered main episodes must not be crowded out by unnumbered bonus clips.
+            return episodes.sortedByDescending { youkuEpisodeNumber(it.title) != null }.take(expectedCount)
+        }
+        return episodes
     }
 
     private fun isYoukuPage(raw: String): Boolean = runCatching {

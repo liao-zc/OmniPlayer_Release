@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.73</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.74</title></head>
 <body>
-<h1>OmniPlayer 0.5.73</h1>
+<h1>OmniPlayer 0.5.74</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -16,6 +16,7 @@
 <li>磁力任务在收到元数据回调、句柄短暂不可用时，播放器等待有效句柄和文件元数据恢复后继续读取，避免下载中打开视频立即白屏退出。</li>
 <li>播放器等待时显示任务累计有效载荷、目标文件进度、连续已校验 piece 区间、当前读取偏移/piece/block、安全读取状态和已连接节点对该 piece 的可用性；目标 piece 暂无来源时重新发现 peer。</li>
 <li>支持公开 tracker 清单、IP tracker 镜像回退和最近成功镜像优先；播放器支持进度拖动、倍速、音轨与字幕、全屏和播放记忆。</li>
+<li>磁力等待提示只显示当前状态和已下载百分比；网播解析提示使用短状态和精简操作，不再长时间遮挡视频。</li>
 <li>&#x64AD;&#x653E;&#x63A7;&#x5236;&#x6761;&#x6839;&#x636E;&#x5C4F;&#x5E45;&#x7D27;&#x51D1;&#x9002;&#x914D;&#xFF0C;&#x4E00;&#x884C;&#x5B8C;&#x6574;&#x663E;&#x793A;&#x64CD;&#x4F5C;&#x56FE;&#x6807;&#xFF1B;&#x8FDB;&#x5EA6;&#x6761;&#x767D;&#x8272;&#x4EE3;&#x8868;&#x5DF2;&#x4E0B;&#x8F7D;&#x6216;&#x7F13;&#x51B2;&#x7684;&#x533A;&#x95F4;&#xFF0C;&#x7070;&#x8272;&#x4EE3;&#x8868;&#x672A;&#x52A0;&#x8F7D;&#x533A;&#x95F4;&#xFF0C;&#x5706;&#x5F62;&#x6ED1;&#x5757;&#x4EE3;&#x8868;&#x5F53;&#x524D;&#x64AD;&#x653E;&#x4F4D;&#x7F6E;&#xFF1B;&#x4E0B;&#x8F7D;&#x65F6;&#x663E;&#x793A;&#x8FDE;&#x63A5;&#x8282;&#x70B9;&#x6570;&#x3002;</li>
 <li>磁力播放全屏使用纹理视频输出，布局切换后重新绑定解码画面；内嵌控制条持续显示；全屏控制条在最后一次操作两秒后隐藏，用户交互会重新显示并重置计时。</li>
 </ul>
@@ -48,6 +49,7 @@
 <li>独立的磁播、直播、网播设置以及统一的通用设置。</li>
 <li>应用内文件和文件夹选择、主题与字体设置、软件更新（支持断点续传，进度轻量刷新）。</li>
 <li>下载、收藏、设置和历史保存在应用数据目录；同一应用身份升级时保留用户数据。</li>
+<li>下载任务和应用更新包共用 <code>Downloads</code> 目录；升级后自动迁移旧更新目录与任务路径。</li>
 </ul>
 <h2>下载与项目资料</h2>
 <p>最新 APK、SHA-256 校验文件和中文版本说明：<a href="https://github.com/liao-zc/OmniPlayer_Release/releases">OmniPlayer_Release Releases</a>。发布包包含 arm64-v8a、armeabi-v7a、x86 和 x86_64 架构。</p>

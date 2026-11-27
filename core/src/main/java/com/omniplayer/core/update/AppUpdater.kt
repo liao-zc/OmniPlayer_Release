@@ -256,6 +256,99 @@ object AppUpdater {
         return true
     }
 
+    /** Move update artifacts out of Android's singular Download directory. */
+    fun migrateLegacyUpdateDirectory(context: Context) {
+        val filesRoot = context.getExternalFilesDir(null) ?: context.filesDir
+        val legacy = File(filesRoot, "Download")
+        if (!legacy.isDirectory) return
+        val target = File(filesRoot, "Downloads")
+        if (!target.isDirectory && !target.mkdirs()) return
+
+        val movedPaths = mutableMapOf<String, String>()
+        val mappedNames = mutableMapOf<String, String>()
+        legacy.listFiles()?.sortedBy { it.name.endsWith(".part") }?.forEach { source ->
+            if (!source.isFile) return@forEach
+            val isPart = source.name.endsWith(".part")
+            val sourceBaseName = if (isPart) source.name.removeSuffix(".part") else source.name
+            val mappedBaseName = mappedNames[sourceBaseName]
+            var destinationName = if (isPart && mappedBaseName != null) "$mappedBaseName.part" else source.name
+            var destination = File(target, destinationName)
+            if (destination.exists()) {
+                val sameFile = sameFileContents(source, destination)
+                if (sameFile) {
+                    source.delete()
+                    movedPaths[source.absolutePath] = destination.absolutePath
+                    if (!isPart) mappedNames[sourceBaseName] = destination.name
+                    return@forEach
+                }
+                if (isPart) {
+                    val stem = (mappedBaseName ?: sourceBaseName).removeSuffix(".apk")
+                    val suffix = if ((mappedBaseName ?: sourceBaseName).endsWith(".apk")) ".apk" else ""
+                    destinationName = "$stem-legacy${System.currentTimeMillis()}$suffix.part"
+                } else {
+                    val stem = sourceBaseName.removeSuffix(".apk")
+                    val suffix = if (sourceBaseName.endsWith(".apk")) ".apk" else ""
+                    destinationName = "$stem-legacy${System.currentTimeMillis()}$suffix"
+                }
+                destination = File(target, destinationName)
+            }
+            val moved = source.renameTo(destination) || runCatching {
+                source.inputStream().buffered().use { input ->
+                    destination.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
+                source.length() == destination.length() && source.delete()
+            }.getOrDefault(false)
+            if (!moved) return@forEach
+            movedPaths[source.absolutePath] = destination.absolutePath
+            if (isPart) {
+                val oldApkPath = File(legacy, sourceBaseName).absolutePath
+                val newApkPath = File(target, (mappedBaseName ?: sourceBaseName)).absolutePath
+                movedPaths.putIfAbsent(oldApkPath, newApkPath)
+            } else {
+                mappedNames[sourceBaseName] = destination.name
+            }
+        }
+
+        if (movedPaths.isNotEmpty()) {
+            val prefs = SettingsStore.prefs(context)
+            val editor = prefs.edit()
+            listOf("pending-update-apk", "update-apk-path").forEach { key ->
+                prefs.getString(key, null)?.let(movedPaths::get)?.let { editor.putString(key, it) }
+            }
+            editor.apply()
+        }
+        legacy.delete()
+    }
+
+    private fun sameFileContents(first: File, second: File): Boolean {
+        if (!first.isFile || !second.isFile || first.length() != second.length()) return false
+        return runCatching {
+            first.inputStream().buffered().use { left ->
+                second.inputStream().buffered().use { right ->
+                    val leftBuffer = ByteArray(64 * 1024)
+                    val rightBuffer = ByteArray(leftBuffer.size)
+                    var equal = true
+                    var finished = false
+                    while (equal && !finished) {
+                        val leftCount = left.read(leftBuffer)
+                        val rightCount = right.read(rightBuffer)
+                        when {
+                            leftCount != rightCount -> equal = false
+                            leftCount < 0 -> finished = true
+                            else -> for (index in 0 until leftCount) {
+                                if (leftBuffer[index] != rightBuffer[index]) {
+                                    equal = false
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    equal && finished
+                }
+            }
+        }.getOrDefault(false)
+    }
+
     fun enqueue(context: Context, release: Release) {
         if (compareVersions(installedVersion(context), release.version) >= 0) {
             reconcileInstalledUpdate(context)
@@ -264,7 +357,7 @@ object AppUpdater {
         val prefs = SettingsStore.prefs(context)
         val same = prefs.getString("update-url", null) == release.apkUrl
         val apkName = "OmniPlayer-${release.version}.apk"
-        val apk = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, apkName)
+        val apk = File(File(context.getExternalFilesDir(null) ?: context.filesDir, "Downloads"), apkName)
         if (apk.isFile && apk.length() > 0L && prefs.getString("pending-update-apk", null) == apk.absolutePath) {
             install(context, apk)
             return

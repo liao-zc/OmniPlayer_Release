@@ -2,6 +2,7 @@ package com.omniplayer
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.content.ContextWrapper
 import com.omniplayer.core.AppUpdater
 import com.omniplayer.core.SettingsStore
 import org.junit.Assert.assertEquals
@@ -14,6 +15,38 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class UpdateInstallReconcileTest {
+    @Test fun oldUpdateArtifactsMoveIntoSharedDownloadsDirectory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, "update-directory-migration").apply { deleteRecursively(); mkdirs() }
+        val testContext = object : ContextWrapper(context) {
+            override fun getExternalFilesDir(type: String?): File = root
+            override fun getSharedPreferences(name: String, mode: Int) =
+                context.getSharedPreferences("update-directory-migration", mode)
+        }
+        val prefs = SettingsStore.prefs(testContext)
+        val legacy = File(root, "Download")
+        val name = "OmniPlayer-0.5.74.apk"
+        val apk = File(legacy, name).apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 3, 5, 7)) }
+        File(legacy, "$name.part").writeBytes(byteArrayOf(2, 4, 6, 8))
+        try {
+            prefs.edit().putString("pending-update-apk", apk.absolutePath)
+                .putString("update-apk-path", apk.absolutePath).commit()
+
+            AppUpdater.migrateLegacyUpdateDirectory(testContext)
+
+            val migratedApk = File(root, "Downloads/$name")
+            assertTrue(migratedApk.isFile)
+            assertTrue(File(root, "Downloads/$name.part").isFile)
+            assertFalse(legacy.exists())
+            assertEquals(migratedApk.absolutePath, prefs.getString("pending-update-apk", null))
+            assertEquals(migratedApk.absolutePath, prefs.getString("update-apk-path", null))
+            assertTrue(migratedApk.readBytes().contentEquals(byteArrayOf(1, 3, 5, 7)))
+        } finally {
+            root.deleteRecursively()
+            prefs.edit().clear().commit()
+        }
+    }
+
     @Test fun alreadyInstalledVersionClearsInstallerAndSuppressesRepeatPrompt() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)

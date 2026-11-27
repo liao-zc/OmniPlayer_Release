@@ -254,8 +254,8 @@ class NetworkPlaybackUiTest {
             try {
                 val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
                 // Retry and return appear only inside the native player's nonempty status overlay.
-                assertNotNull("A waiting resolver shows a status and retry action", awaitNode(ui, "重新解析"))
-                assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回剧集列表"))
+                assertNotNull("A waiting resolver shows a status and retry action", awaitNode(ui, "重试"))
+                assertNotNull("The waiting player can return to the episode list", awaitNode(ui, "返回"))
             } finally {
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -303,8 +303,8 @@ class NetworkPlaybackUiTest {
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试播放", 30_000))
-            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回剧集列表", 30_000))
+            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试", 30_000))
+            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回", 30_000))
             scenario.onActivity { activity ->
                 assertNotNull("The failed media remains on the native player screen", findPlayerView(activity.window.decorView))
             }
@@ -326,8 +326,8 @@ class NetworkPlaybackUiTest {
             try {
                 val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
                 assertNotNull("The native player shows the final extraction reason",
-                    awaitNode(ui, "站点要求会员，请返回剧集列表"))
-                assertNotNull("The native player offers a return action", awaitNode(ui, "返回剧集列表"))
+                    awaitNode(ui, "此视频受站点权限限制"))
+                assertNotNull("The native player offers a return action", awaitNode(ui, "返回"))
                 assertEquals("An empty result never becomes a media URL", "",
                     player.get()?.intent?.getStringExtra(NetworkPlayerActivity.EXTRA_URL))
             } finally {
