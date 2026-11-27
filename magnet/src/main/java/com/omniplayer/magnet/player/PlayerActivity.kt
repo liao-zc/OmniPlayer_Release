@@ -413,7 +413,12 @@ class PlayerActivity : ComponentActivity() {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
                         val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight()
-                        Box(Modifier.fillMaxWidth().height(playbackSurfaceHeight).onGloballyPositioned { coordinates ->
+                        // Paint the video region black from the first composition.
+                        // The surface overlay is zero-sized until onGloballyPositioned
+                        // reports its bounds, and the surrounding Column is light; without
+                        // this the whole player flashes a white/blank area on open and
+                        // whenever the task or file is switched.
+                        Box(Modifier.fillMaxWidth().height(playbackSurfaceHeight).background(Color.Black).onGloballyPositioned { coordinates ->
                             val position = coordinates.positionInRoot()
                             inlineVideoPosition = IntOffset(position.x.toInt(), position.y.toInt())
                             inlineVideoSize = coordinates.size

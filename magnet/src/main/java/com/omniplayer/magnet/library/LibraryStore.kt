@@ -26,6 +26,22 @@ object LibraryStore {
     private const val FAVORITES = "favorite-entries"
     private const val PLAYBACKS = "playback-entries"
 
+    /**
+     * Resolve a real, distinct title so several active tasks never flash the
+     * same «磁力资源» placeholder. Prefer the row title, then the magnet/file
+     * `dn=` display name, then a stable short-hash label.
+     */
+    private fun resolvedTitle(title: String, source: String): String {
+        val trimmed = title.trim()
+        if (trimmed.isNotEmpty() && trimmed != "磁力资源") return trimmed
+        Regex("(?i)[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)?.let { raw ->
+            val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.trim()
+            if (!decoded.isNullOrEmpty() && decoded != "磁力资源") return decoded
+        }
+        val hash = Regex("(?i)btih:([a-f0-9]{8})").find(source)?.groupValues?.get(1)
+        return if (hash != null) "资源 ${hash.lowercase()}" else "磁力资源"
+    }
+
     @Synchronized
     fun readDownloads(context: Context): List<LibraryEntry> = read(context, DOWNLOADS).sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })
 
@@ -77,7 +93,7 @@ object LibraryStore {
         val values = read(context, PLAYBACKS).toMutableList()
         values.removeAll { it.source == source }
         val warning = taskFor(source)?.unplayableReason.orEmpty()
-        values.add(0, LibraryEntry(title.ifBlank { "磁力资源" }, source, warning.ifBlank { "最近播放" },position=position,duration=duration,unplayableReason=warning))
+        values.add(0, LibraryEntry(resolvedTitle(title, source), source, warning.ifBlank { "最近播放" },position=position,duration=duration,unplayableReason=warning))
         write(context, PLAYBACKS, values.take(100))
     }
 
@@ -86,7 +102,7 @@ object LibraryStore {
         val values = read(context, FAVORITES).toMutableList()
         val existing = values.indexOfFirst { it.source == source }
             val warning = taskFor(source)?.unplayableReason.orEmpty()
-            val entry = LibraryEntry(title.ifBlank { "磁力资源" }, source, warning.ifBlank { "已收藏" }, unplayableReason = warning)
+            val entry = LibraryEntry(resolvedTitle(title, source), source, warning.ifBlank { "已收藏" }, unplayableReason = warning)
         if (existing >= 0) values[existing] = entry else values.add(0, entry)
         write(context, FAVORITES, values)
     }
@@ -149,7 +165,7 @@ object LibraryStore {
         val values = read(context, DOWNLOADS).toMutableList()
         val existing = values.indexOfFirst { it.source == source }
         val stableTime = values.getOrNull(existing)?.time?.takeIf { it > 0L } ?: task?.downloadCreatedAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
-        val entry = LibraryEntry(title.ifBlank { "磁力资源" }, source, status, downloaded.coerceAtLeast(0), total.coerceAtLeast(0), time = stableTime)
+        val entry = LibraryEntry(resolvedTitle(title, source), source, status, downloaded.coerceAtLeast(0), total.coerceAtLeast(0), time = stableTime)
         if (existing >= 0) values[existing] = entry else values.add(0, entry)
         write(context, DOWNLOADS, values.sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source }))
     }
@@ -194,6 +210,7 @@ object LibraryStore {
         val existing = rows.indexOfFirst { it.source == entry.source }
         val previous = rows.getOrNull(existing)
         val normalized = entry.copy(
+            title = resolvedTitle(entry.title, entry.source),
             status = entry.unplayableReason.ifBlank {
                 entry.status.takeIf { it.startsWith("删除失败") || it.startsWith("清理失败") }
                     ?: if (entry.totalBytes > 0 && entry.downloadedBytes >= entry.totalBytes) "下载完成" else "下载中，可播放"
@@ -252,9 +269,10 @@ object LibraryStore {
         val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))
         (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val source = item.optString("source")
             LibraryEntry(
-                title = item.optString("title"),
-                source = item.optString("source"),
+                title = resolvedTitle(item.optString("title"), source),
+                source = source,
                 status = item.optString("status"),
                 downloadedBytes = item.optLong("downloaded"),
                 totalBytes = item.optLong("total"), time=item.optLong("time",0), position=item.optLong("position"), duration=item.optLong("duration")

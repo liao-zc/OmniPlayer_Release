@@ -138,7 +138,33 @@ object TorrentTasks {
             if (!task.download && !task.retainedCache) {
                 task.cancelled = true; task.paused = true
             }
-            task.status = task.unplayableReason.ifBlank { if (task.cancelled) "已取消，已下载文件保留" else if (task.paused) "已暂停" else "正在恢复并校验下载文件…" }
+            // Reconcile the persisted byte counters with disk truth before the
+            // scheduler runs. Otherwise a fully downloaded task is restored as
+            // incomplete, schedule() starts libtorrent and re-hashes every piece,
+            // which users see as a fresh 0%→100% load even though the file is done.
+            if (task.files.isNotEmpty() && !task.cancelled) {
+                val roots = listOfNotNull(task.folder, task.destination)
+                val reconciled = task.files.map { file ->
+                    if (file.size > 0L && file.done < file.size && roots.any { root ->
+                            runCatching { File(root, file.path).let { it.isFile && it.length() >= file.size } }.getOrDefault(false)
+                        }) file.copy(done = file.size) else file
+                }
+                if (reconciled != task.files) task.files = reconciled
+                task.complete = allWantedFilesPresent(task)
+                if (task.complete) {
+                    task.paused = true
+                    task.queued = false
+                    task.completionPaused = true
+                }
+            }
+            task.status = task.unplayableReason.ifBlank {
+                when {
+                    task.complete -> "下载完成"
+                    task.cancelled -> "已取消，已下载文件保留"
+                    task.paused -> "已暂停"
+                    else -> "正在恢复并校验下载文件…"
+                }
+            }
             tasks[task.id] = task
         }
         LibraryStore.pruneOrphanDownloads(c, tasks.keys)
@@ -187,7 +213,7 @@ object TorrentTasks {
                 cacheFolder != null && hasData(cacheFolder) -> cacheFolder
                 else -> SettingsStore.taskFolder(c, true, id)
             }
-            TorrentTask(id, source, title.ifBlank { "磁力资源" }, folder, download).also { tasks[id] = it }
+            TorrentTask(id, source, title.ifBlank { titleFromSource(source) }, folder, download).also { tasks[id] = it }
         }
         Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()?.let {
             task.selected = if (task.download || task.retainedCache) task.selected + it else setOf(it); task.deletedFiles = task.deletedFiles - it; task.playingIndex = it
@@ -241,6 +267,16 @@ object TorrentTasks {
         val service = Intent(c, DownloadService::class.java)
         if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(service) else c.startService(service)
         return task
+    }
+
+    /** Derive a distinct display name from the link so tasks never share the «磁力资源» placeholder. */
+    private fun titleFromSource(source: String): String {
+        Regex("(?i)[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)?.let { raw ->
+            val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.trim()
+            if (!decoded.isNullOrEmpty() && decoded != "磁力资源") return decoded
+        }
+        val hash = Regex("(?i)xt=urn:btih:([a-f0-9]{8})").find(source)?.groupValues?.get(1)
+        return if (hash != null) "资源 ${hash.lowercase()}" else "任务 ${System.currentTimeMillis() % 100000}"
     }
 
     fun taskIdForSource(raw: String): String {
