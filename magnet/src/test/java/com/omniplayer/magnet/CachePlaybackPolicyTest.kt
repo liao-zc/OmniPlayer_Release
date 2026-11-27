@@ -52,4 +52,17 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, false, false))
     }
 
+    @Test fun tailIndexPiecesTargetsTheFinalWindowAndClampsToFileStart() {
+        val piece = 256L * 1024
+        // The 4 MiB window is six pieces; the last window starts at piece 5.
+        assertEquals(listOf(5, 6, 7, 8, 9, 10), CachePlaybackPolicy.tailIndexPieces(0, 10, piece))
+        // A window smaller than one piece still yields exactly one piece.
+        assertEquals(listOf(10), CachePlaybackPolicy.tailIndexPieces(0, 10, 8L * 1024 * 1024))
+        // Never reaches before the first piece of a short file.
+        assertEquals(listOf(0, 1, 2), CachePlaybackPolicy.tailIndexPieces(0, 2, piece))
+        // Degenerate inputs produce no scheduling.
+        assertEquals(emptyList<Int>(), CachePlaybackPolicy.tailIndexPieces(5, 4, piece))
+        assertEquals(emptyList<Int>(), CachePlaybackPolicy.tailIndexPieces(0, 10, 0L))
+    }
+
 }

@@ -130,6 +130,8 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var transportFallbackUsed = false
     var transportRecoveryAt = 0L
     var renderedFrameAt = 0L
+    /** Last time the tail container index (moov/cues/AVI index) was re-promoted. */
+    @Volatile var tailIndexUrgeAt = 0L
     var lastPayloadAt = System.currentTimeMillis()
     var retainedCache by mutableStateOf(false)
     val nativeLock = Any()

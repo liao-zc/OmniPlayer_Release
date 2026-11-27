@@ -494,6 +494,21 @@ object TorrentTasks {
                             }
                         }
                     }
+                    // Deadlines are short-lived scheduling hints. While the first
+                    // frame is still missing, keep re-stamping the trailing index
+                    // (moov/cues/AVI index) so a slow swarm cannot let a playback
+                    // duration/seek-map piece fall back behind the sequential head.
+                    if (task.streaming && task.renderedFrameAt == 0L &&
+                        System.currentTimeMillis() - task.tailIndexUrgeAt >= 1_500L) {
+                        task.tailIndexUrgeAt = System.currentTimeMillis()
+                        synchronized(task.nativeLock) {
+                            if (handle.isValid) {
+                                val info = handle.torrentFile()
+                                val file = task.files.firstOrNull { it.index == task.playingIndex }
+                                if (info != null && file != null) promoteTailIndex(task, handle, info, file)
+                            }
+                        }
+                    }
                     task.done = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.done }
                     task.total = task.files.filter { it.index in task.selected || (task.streaming && it.index == task.playingIndex) }.sumOf { it.size }
                     task.complete = task.total > 0 && task.done >= task.total
@@ -808,6 +823,10 @@ object TorrentTasks {
             handle.piecePriority(requestedPiece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(requestedPiece, 0)
         }
+        // clearPieceDeadlines() above also dropped the trailing index deadline.
+        // Restore it so an interleaved head read (or a demuxer probe) cannot
+        // starve the moov/cues/AVI tail and leave the player without a duration.
+        promoteTailIndex(task, handle, info, file)
         true
     }
     private fun allWantedFilesPresent(task: TorrentTask): Boolean = StoredDataPolicy.hasCompleteData(
@@ -863,6 +882,34 @@ object TorrentTasks {
         task.status = "\u6b63\u5728\u91cd\u65b0\u53d1\u73b0\u5206\u7247 $piece \u7684\u8282\u70b9\uff08block $block\uff09"
     }
 
+    /**
+     * Promote the container index stored at the end of the file (MP4 moov after
+     * mdat, MKV cues/seekhead, AVI tail index). The demuxer needs these pieces
+     * to report a duration and build a seek map before it can decode frame 1,
+     * but a plain head-to-tail sequential pass only reaches them at ~100%
+     * download. libtorrent serves deadline pieces ahead of the sequential
+     * order, so stamping short deadlines on this small tail window makes it
+     * arrive during startup without abandoning the head. Must hold nativeLock.
+     */
+    private fun promoteTailIndex(task: TorrentTask, handle: TorrentHandle, info: TorrentInfo, file: TaskFile) {
+        // Once a frame has rendered the demuxer already parsed the index; stop
+        // stealing bandwidth from the playback range.
+        if (task.renderedFrameAt > 0L || file.size <= 0L) return
+        val pieceLength = info.pieceLength().toLong()
+        if (pieceLength <= 0L) return
+        val offset = info.files().fileOffset(file.index)
+        val first = (offset / pieceLength).toInt()
+        val last = ((offset + file.size - 1L) / pieceLength).toInt()
+        CachePlaybackPolicy.tailIndexPieces(first, last, pieceLength).forEachIndexed { index, piece ->
+            if (!handle.havePiece(piece)) {
+                handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                // Stagger behind the demuxer's exact current read (deadline 0)
+                // so the tiny head header still lands first, then the tail.
+                handle.setPieceDeadline(piece, (index + 1) * 400)
+            }
+        }
+    }
+
     private fun applyPriorities(task: TorrentTask) {
         val handle = task.handle ?: return
         synchronized(task.nativeLock) {
@@ -888,8 +935,10 @@ object TorrentTasks {
                 handle.piecePriority(urgentPiece, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(urgentPiece, 0)
             }
-            // Index reads at the tail are prioritized by TorrentFileDataSource
-            // when the demuxer requests them. Keep startup bandwidth on the head.
+            // A trailing container index (moov/cues/AVI index) must arrive early
+            // so the demuxer can publish a duration and seek map; keep its
+            // deadline stamped independently of the head read window.
+            promoteTailIndex(task, handle, info, file)
         }
     }
     fun download(task: TorrentTask) {

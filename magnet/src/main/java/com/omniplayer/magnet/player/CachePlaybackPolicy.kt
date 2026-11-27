@@ -33,4 +33,17 @@ object CachePlaybackPolicy {
     fun seekCandidatePieces(estimatedPiece: Int, firstPiece: Int, lastPiece: Int): List<Int> =
         (estimatedPiece - 1..estimatedPiece + 1).filter { it in firstPiece..lastPiece }
 
+    /**
+     * Pieces holding a container index stored at the end of the file
+     * (MP4 moov after mdat, MKV cues/seekhead, AVI tail index). Fetching these
+     * first lets the demuxer report a duration and build a seek map before the
+     * head-to-tail sequential pass would otherwise reach them.
+     */
+    fun tailIndexPieces(firstPiece: Int, lastPiece: Int, pieceLength: Long, windowBytes: Long = 4L * 1024 * 1024, maxPieces: Int = 6): List<Int> {
+        if (lastPiece < firstPiece || pieceLength <= 0L) return emptyList()
+        val wanted = ((windowBytes + pieceLength - 1L) / pieceLength).toInt().coerceIn(1, maxPieces)
+        val start = (lastPiece - wanted + 1).coerceAtLeast(firstPiece)
+        return (start..lastPiece).toList()
+    }
+
 }
