@@ -350,6 +350,9 @@ class PlayerActivity : ComponentActivity() {
                                         }
                                     }
                                     val startupPieces = JSONArray()
+                                    val readTrace = JSONArray().also { trace -> current.readTrace.forEach { point ->
+                                        trace.put(JSONObject().put("fileOffset", point.fileOffset).put("piece", point.piece).put("atMs", point.atMs))
+                                    } }
                                     synchronized(current.nativeLock) {
                                         current.handle?.takeIf { it.isValid }?.let { handle ->
                                             runCatching {
@@ -379,7 +382,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("rate", current.rate).put("dhtNodes", current.dhtNodes).put("seeds", current.seeds)
                                         .put("downloadLimit", current.downloadLimit).put("uploadLimit", current.uploadLimit)
                                         .put("outgoingUtp", current.outgoingUtp).put("fullscreen", fullscreen).put("floating", floating).put("transportFallbackUsed", current.transportFallbackUsed).put("metadataReplacements", current.engine?.metadataReplacements ?: 0).put("restoredTrackers", current.engine?.restoredTrackers ?: 0).put("networkMessage", current.networkMessage)
-                                        .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("lastSeekPositionMs", current.lastSeekPositionMs).put("lastSeekPiece", current.lastSeekPiece).put("startupPieces", startupPieces).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
+                                        .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("lastSeekPositionMs", current.lastSeekPositionMs).put("lastSeekPiece", current.lastSeekPiece).put("startupPieces", startupPieces).put("readTrace", readTrace).put("readState", current.readState?.let { state -> JSONObject().put("fileOffset", state.fileOffset).put("piece", state.piece).put("block", state.block).put("safeReadable", state.safeReadable).put("peersWithPiece", state.peersWithPiece).put("stage", state.stage.name) }).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
                                         .put("controllerEnabled", controlsVisible).put("controllerFullyVisible", controlsVisible).put("controllerRootVisibility", if (controlsVisible) View.VISIBLE else View.GONE).put("qualityViewVisibility", -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: lastVlcDebug)
                                         .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
                                     val tasks = JSONArray()
@@ -684,16 +687,19 @@ class PlayerActivity : ComponentActivity() {
                     { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                     startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
                     startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
-                    onOpenPosition = { offset, _ ->
+                    onOpenPosition = { offset, piece ->
+                        task.recordReadPosition(offset, piece)
                         if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
                     onReadPosition = { offset, piece ->
+                        task.recordReadPosition(offset, piece)
                         if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
-                    onReadState = { offset, piece, block, safe, peers ->
-                        task.updateReadState(offset, piece, block, safe, peers)
+                    onReadState = { offset, piece, block, safe, peers, stage ->
+                        task.updateReadState(offset, piece, block, safe, peers, stage)
                     },
-                    onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
+                    onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
+                    startupPayloadRate = { task.payloadRate }
                 ) }
             )).build()
         var playedOnce = false
@@ -847,16 +853,19 @@ class PlayerActivity : ComponentActivity() {
             { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
             startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
             startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
-            onOpenPosition = { offset, _ ->
+            onOpenPosition = { offset, piece ->
+                task.recordReadPosition(offset, piece)
                 if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
             },
             onReadPosition = { offset, piece ->
+                task.recordReadPosition(offset, piece)
                 if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
             },
-            onReadState = { offset, piece, block, safe, peers ->
-                task.updateReadState(offset, piece, block, safe, peers)
+            onReadState = { offset, piece, block, safe, peers, stage ->
+                task.updateReadState(offset, piece, block, safe, peers, stage)
             },
-            onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) }
+            onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
+            startupPayloadRate = { task.payloadRate }
         )
         try {
             source.open(DataSpec.Builder().setUri(Uri.fromFile(File(task.folder, file.path)))
@@ -1080,13 +1089,16 @@ class PlayerActivity : ComponentActivity() {
                 add("\u76ee\u6807\u6587\u4ef6\u8fdb\u5ea6 ${"%.1f".format(downloadedPercent)}%")
                 add("\u5b8c\u6574 piece \u8fde\u7eed\u533a\u95f4 ${"%.1f".format(prefixPercent)}%")
                 if (readState != null && player?.playbackState == Player.STATE_BUFFERING) {
-                    val readAvailability = when {
-                        readState.safeReadable -> "\u5f53\u524d block \u5df2\u5b89\u5168\u53ef\u8bfb"
-                        readState.peersWithPiece > 0 -> "${readState.peersWithPiece} \u4e2a\u5df2\u8fde\u63a5\u8282\u70b9\u6301\u6709\u6b64 piece\uff0c\u7b49\u5f85 block \u6821\u9a8c"
-                        readState.peersWithPiece == 0 -> "\u5f53\u524d\u8282\u70b9\u65e0\u6b64 piece\uff0c\u6b63\u5728\u91cd\u65b0\u53d1\u73b0\u8282\u70b9"
-                        else -> "\u6b64 piece \u7684\u8282\u70b9\u53ef\u7528\u6027\u672a\u77e5"
+                    val readAvailability = when (readState.stage) {
+                        TorrentReadStage.SAFE_TO_READ -> "\u5f53\u524d block \u5df2\u5b89\u5168\u53ef\u8bfb"
+                        TorrentReadStage.WAITING_FOR_DISK -> "block \u5df2\u5b8c\u6210\uff0c\u7b49\u5f85\u78c1\u76d8\u5199\u5165\u53ef\u89c1"
+                        TorrentReadStage.WAITING_FOR_BLOCK -> "${readState.peersWithPiece} \u4e2a\u5df2\u8fde\u63a5\u8282\u70b9\u58f0\u660e\u6301\u6709\u6b64 piece\uff0c\u7b49\u5f85 block \u4e0b\u8f7d\u4e0e\u6821\u9a8c"
+                        TorrentReadStage.WAITING_FOR_SOURCE -> "\u5f53\u524d\u8fde\u63a5\u8282\u70b9\u65e0\u6b64 piece\uff0c\u6b63\u5728\u9000\u907f\u91cd\u8bd5\u5e76\u91cd\u65b0\u53d1\u73b0\u8282\u70b9"
+                        TorrentReadStage.SOURCE_UNKNOWN -> "\u76ee\u6807 piece \u7684\u8282\u70b9\u53ef\u7528\u6027\u672a\u77e5\uff0c\u6b63\u5728\u66f4\u65b0\u72b6\u6001"
                     }
                     add("\u5f53\u524d\u8bfb\u53d6 piece ${readState.piece} / block ${readState.block} @ ${bytes(readState.fileOffset)}\uff1a$readAvailability")
+                    val recentOffsets = currentTask.readTrace.takeLast(4)
+                    if (recentOffsets.size > 1) add("\u89e3\u590d\u7528\u5668\u5b9e\u9645\u8bfb\u53d6\u504f\u79fb ${recentOffsets.joinToString(" \u2192 ") { bytes(it.fileOffset) }}")
                 }
                 add(if (mediaDuration > 0) historyTime(mediaDuration) else "\u65f6\u957f\u8bfb\u53d6\u4e2d")
                 add(if (mediaHeight > 0) "${mediaHeight}P" else "\u5206\u8fa8\u7387\u8bfb\u53d6\u4e2d")

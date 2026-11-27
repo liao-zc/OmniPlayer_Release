@@ -23,9 +23,12 @@ class UserMagnetAcceptanceTest {
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val requireFullPlayback = InstrumentationRegistry.getArguments().getString("requireFullPlayback") == "true"
+        val requirePartialPlayback = InstrumentationRegistry.getArguments().getString("requirePartialPlayback") == "true"
         val hash = InstrumentationRegistry.getArguments().getString("hash", "2BBBEE8956892338B47F0284F0C16D0C513092A5").lowercase()
         assertTrue("acceptance BTIH must be 40 hexadecimal characters", hash.matches(Regex("[a-f0-9]{40}")))
-        val magnet = "magnet:?xt=urn:btih:$hash"
+        val explicitPeer = InstrumentationRegistry.getArguments().getString("peer").orEmpty()
+        assertTrue("acceptance peer must be an IPv4 address and port", explicitPeer.isBlank() || explicitPeer.matches(Regex("[0-9.]+:[0-9]{1,5}")))
+        val magnet = "magnet:?xt=urn:btih:$hash" + explicitPeer.takeIf(String::isNotBlank)?.let { "&x.pe=$it" }.orEmpty()
         val stateFile = File(context.filesDir, "torrent-check.json")
         val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
             .putExtra("source", magnet).putExtra("title", "user magnet acceptance").putExtra("mode", "play"))
@@ -104,6 +107,10 @@ class UserMagnetAcceptanceTest {
             val videoFiles = last.optJSONArray("files")
             assertTrue("resolved metadata has no video file: $last", videoFiles != null && (0 until videoFiles.length()).any { videoFiles.getJSONObject(it).optString("path").substringAfterLast('.').lowercase() in setOf("mp4", "mkv", "avi", "mov", "webm", "ts", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "rmvb", "rm", "ogv", "m2ts", "divx") })
             assertTrue("no video frame was produced: $last", firstFrameAt > 0L)
+            if (requirePartialPlayback) {
+                assertTrue("first video frame arrived only after the selected file completed: $last",
+                    firstFrameDownloadedBytes in 0 until firstFrameFileSize)
+            }
             val playerDebug = last.optJSONObject("playerDebug") ?: JSONObject()
             if (playerDebug.optInt("vlcAudioTracks") > 0) {
                 assertTrue("video has audio but the decoder disabled its audio track: $last",

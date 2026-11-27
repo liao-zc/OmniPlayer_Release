@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
+import com.omniplayer.magnet.model.TorrentReadStage
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
@@ -29,9 +30,10 @@ class TorrentFileDataSource(
     private val startupRangeStart: () -> Int? = { null },
     private val onOpenPosition: (Long, Int) -> Unit = { _, _ -> },
     private val onReadPosition: (Long, Int) -> Unit = { _, _ -> },
-    private val onReadState: (Long, Int, Int, Boolean, Int) -> Unit = { _, _, _, _, _ -> },
+    private val onReadState: (Long, Int, Int, Boolean, Int, TorrentReadStage) -> Unit = { _, _, _, _, _, _ -> },
     private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> },
-    private val isReadRequestCurrent: () -> Boolean = { true }
+    private val isReadRequestCurrent: () -> Boolean = { true },
+    private val startupPayloadRate: () -> Int = { 0 }
 ) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
@@ -45,6 +47,7 @@ class TorrentFileDataSource(
     private var lastPriorityRefreshAt = 0L
     private var lastAvailabilityRefreshAt = 0L
     private var cachedPieceAvailability = -1
+    private var lastReadAheadPieces = emptySet<Int>()
     private var pieceWaitStartedAt = 0L
     private var waitingBlockKey = -1L
     @Volatile private var debugFileOffset = -1L
@@ -121,16 +124,20 @@ class TorrentFileDataSource(
                 onOpenPosition(position, firstPiece)
                 handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(firstPiece, 0)
-                val aheadPiece = CachePlaybackPolicy.startupReadAheadPiece(
-                    startupRangeStart(), startupRangeEnd(), firstPiece
+                val aheadPieces = CachePlaybackPolicy.startupReadAheadPieces(
+                    startupRangeStart(), startupRangeEnd(), firstPiece,
+                    CachePlaybackPolicy.startupReadAheadCount(pieceLength, startupPayloadRate())
                 )
-                if (aheadPiece != null && !handle.havePiece(aheadPiece)) {
-                    // Match streaming clients' small critical buffer without
-                    // scheduling a distant tail before the demuxer asks for it.
-                    handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
-                    handle.setPieceDeadline(aheadPiece, 1_000)
-                    debugDeadlinePiece = aheadPiece
+                aheadPieces.forEachIndexed { index, aheadPiece ->
+                    if (!handle.havePiece(aheadPiece)) {
+                        // Keep a short, rate-sized buffer. The actual demuxer read
+                        // still outranks every speculative piece.
+                        handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
+                        handle.setPieceDeadline(aheadPiece, (index + 1) * 500)
+                    }
                 }
+                lastReadAheadPieces = aheadPieces.toSet()
+                debugDeadlinePiece = aheadPieces.firstOrNull() ?: -1
             }
         }
         while (!local.exists()) {
@@ -180,6 +187,13 @@ class TorrentFileDataSource(
                 handle.torrentFile() ?: throw IOException("元数据不可用")
                 val now = System.currentTimeMillis()
                 if (lastPrefetched != piece || now - lastPriorityRefreshAt >= PIECE_PRIORITY_REFRESH_MS) {
+                    val aheadPieces = CachePlaybackPolicy.startupReadAheadPieces(
+                        startupRangeStart(), startupRangeEnd(), piece,
+                        CachePlaybackPolicy.startupReadAheadCount(pieceLength, startupPayloadRate())
+                    ).toSet()
+                    (lastReadAheadPieces - aheadPieces - piece).forEach { stalePiece ->
+                        if (!handle.havePiece(stalePiece)) handle.piecePriority(stalePiece, Priority.DEFAULT)
+                    }
                     if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
                         handle.piecePriority(lastPrefetched, Priority.DEFAULT)
                     }
@@ -187,6 +201,13 @@ class TorrentFileDataSource(
                     // tail indexes. Keep sequential mode enabled for all other pieces.
                     handle.piecePriority(piece, Priority.TOP_PRIORITY)
                     handle.setPieceDeadline(piece, 0)
+                    aheadPieces.forEachIndexed { index, aheadPiece ->
+                        if (!handle.havePiece(aheadPiece)) {
+                            handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
+                            handle.setPieceDeadline(aheadPiece, (index + 1) * 500)
+                        }
+                    }
+                    lastReadAheadPieces = aheadPieces
                     debugDeadlinePiece = piece
                     // AVI/OpenDML parsers seek across the file while opening.
                     // Speculative deadlines for many large BT pieces expire
@@ -205,7 +226,13 @@ class TorrentFileDataSource(
                 }
                 cachedPieceAvailability
             }
-            onReadState(position, piece, block, debugPieceAvailable, peerAvailability)
+            val stage = when {
+                debugPieceAvailable -> TorrentReadStage.SAFE_TO_READ
+                peerAvailability == 0 -> TorrentReadStage.WAITING_FOR_SOURCE
+                peerAvailability < 0 -> TorrentReadStage.SOURCE_UNKNOWN
+                else -> TorrentReadStage.WAITING_FOR_BLOCK
+            }
+            onReadState(position, piece, block, debugPieceAvailable, peerAvailability, stage)
             if (debugPieceAvailable) break
             try {
                 synchronized(pieceSignal) {
@@ -222,6 +249,7 @@ class TorrentFileDataSource(
         }
         val disk = file ?: throw IOException("视频文件已关闭")
         var read: Int
+        var waitingForDisk = false
         while (true) {
             if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
             disk.seek(position)
@@ -232,7 +260,8 @@ class TorrentFileDataSource(
             // request alive; turning this short visibility window into an I/O
             // error releases the player and drops its controls.
             debugPieceAvailable = false
-            onReadState(position, piece, block, false, cachedPieceAvailability)
+            waitingForDisk = true
+            onReadState(position, piece, block, false, cachedPieceAvailability, TorrentReadStage.WAITING_FOR_DISK)
             try {
                 synchronized(pieceSignal) {
                     if (closed || !isReadRequestCurrent()) throw IOException("read cancelled or superseded")
@@ -243,6 +272,7 @@ class TorrentFileDataSource(
                 throw IOException("读取已取消", interrupted)
             }
         }
+        if (waitingForDisk) onReadState(position, piece, block, true, cachedPieceAvailability, TorrentReadStage.SAFE_TO_READ)
         position += read
         remaining -= read
         bytesTransferred(read)
@@ -258,6 +288,7 @@ class TorrentFileDataSource(
             file = null
             uri = null
             lastPrefetched = -1
+            lastReadAheadPieces = emptySet()
             lastPriorityRefreshAt = 0L; lastAvailabilityRefreshAt = 0L
             pieceWaitStartedAt = 0L; waitingBlockKey = -1L; cachedPieceAvailability = -1
             if (opened) { opened = false; transferEnded() }

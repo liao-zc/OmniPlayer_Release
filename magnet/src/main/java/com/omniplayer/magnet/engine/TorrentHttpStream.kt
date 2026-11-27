@@ -111,14 +111,20 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                 startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
                 startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
-                onOpenPosition = { offset, _ ->
+                onOpenPosition = { offset, piece ->
+                    task.recordReadPosition(offset, piece)
                     if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
                 },
-                onReadState = { offset, piece, block, safe, peers ->
-                    task.updateReadState(offset, piece, block, safe, peers)
+                onReadPosition = { offset, piece ->
+                    task.recordReadPosition(offset, piece)
+                    if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
+                },
+                onReadState = { offset, piece, block, safe, peers, stage ->
+                    task.updateReadState(offset, piece, block, safe, peers, stage)
                 },
                 onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
-                isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) }
+                isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) },
+                startupPayloadRate = { task.payloadRate }
             )
             lastDataSource = source
             requestState.source = source

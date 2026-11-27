@@ -8,7 +8,7 @@
 <li>将同一提交同步到主仓，将相同 APK、校验和与说明发布到 OmniPlayer 和 OmniPlayer_Release 两个 Release。</li>
 <li>发布后核对两个 Release 的标签、说明、APK 名称及 SHA256 完全一致。</li>
 </ol>
-<p>当前应用版本：0.5.72。VIP、登录限制及 DRM 内容遵循站点权限，不绕过限制；此类内容不作为公开媒体可播放验收。</p>
+<p>当前应用版本：0.5.73。VIP、登录限制及 DRM 内容遵循站点权限，不绕过限制；此类内容不作为公开媒体可播放验收。</p>
 
 <h2>更新检查</h2>
 <p>每个 Release 附带公开的 update-manifest.json。应用优先请求静态清单，按设备 ABI 选择 APK 并验证 SHA-256，常规检查不调用 GitHub Release API。结果缓存 24 小时，自动检查间隔为 12 小时。API 兼容回退遇到 403 限流时，读取 X-RateLimit-Reset 并延后重试。双仓清单分别指向各自仓库的 APK 下载地址。</p>

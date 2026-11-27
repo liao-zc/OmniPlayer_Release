@@ -12,6 +12,21 @@ class CachePlaybackPolicyTest {
         assertEquals(10, CachePlaybackPolicy.startupRangeStart(10, 100, 8, preserveCurrent = true))
     }
 
+    @Test fun seekSchedulingBoundsEstimatedTargetsUntilExactReadArrives() {
+        assertEquals(listOf(9, 10, 11), CachePlaybackPolicy.seekCandidatePieces(10, 0, 20))
+        assertEquals(listOf(0, 1), CachePlaybackPolicy.seekCandidatePieces(0, 0, 20))
+        assertEquals(listOf(19, 20), CachePlaybackPolicy.seekCandidatePieces(20, 0, 20))
+    }
+
+    @Test fun startupReadAheadAdaptsToRateAndStaysInsideStartupRange() {
+        assertEquals(1, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 0))
+        assertEquals(1, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 1_000_000))
+        assertEquals(2, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 4_000_000))
+        assertEquals(4, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 20_000_000))
+        assertEquals(listOf(11, 12), CachePlaybackPolicy.startupReadAheadPieces(10, 12, 10, 4))
+        assertEquals(listOf(12), CachePlaybackPolicy.startupReadAheadPieces(10, 12, 11, 4))
+    }
+
     @Test fun diskPlaybackRequiresCompleteVerifiedBytesAndExistingFile() {
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 100, true, 100))
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 140, true, 100))
@@ -37,32 +52,4 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, false, false))
     }
 
-    @Test fun containerStartupPrioritiesKeepOnlyAviTailReadsDeferred() {
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, false, 212))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, false, 213))
-        assertFalse(CachePlaybackPolicy.prioritizeReadPiece(212, false, 221))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(212, true, 221))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece(null, false, 221))
-        assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 221))
-        assertTrue(CachePlaybackPolicy.isStartupTailRead(212, 221, 220))
-        assertFalse(CachePlaybackPolicy.isStartupTailRead(212, 221, 219))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.mp4", 212, false, 221))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.mkv", 212, false, 217))
-        assertFalse(CachePlaybackPolicy.prioritizeReadPiece("movie.avi", 212, false, 221))
-        assertTrue(CachePlaybackPolicy.prioritizeReadPiece("movie.avi", 212, false, 213))
-        assertFalse(CachePlaybackPolicy.isStartupTailRead("movie.mp4", 212, 221, 221))
-        assertTrue(CachePlaybackPolicy.isStartupTailRead("movie.avi", 212, 221, 221))
-        assertEquals(213, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 212))
-        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.mkv", 212, 221, 212))
-        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 212, 221, 213))
-        assertEquals(null, CachePlaybackPolicy.aviStartupReadAheadPiece("movie.avi", 221, 221, 221))
-        assertEquals(213, CachePlaybackPolicy.startupReadAheadPiece(212, 221, 212))
-        assertEquals(null, CachePlaybackPolicy.startupReadAheadPiece(212, 221, 213))
-        assertEquals(null, CachePlaybackPolicy.startupReadAheadPiece(221, 221, 221))
-        assertEquals(null, CachePlaybackPolicy.startupReadAheadPiece(null, 221, 212))
-        assertFalse(CachePlaybackPolicy.canStartAviStream(false, false, false))
-        assertFalse(CachePlaybackPolicy.canStartAviStream(true, false, false))
-        assertTrue(CachePlaybackPolicy.canStartAviStream(true, true, false))
-        assertTrue(CachePlaybackPolicy.canStartAviStream(false, false, true))
-    }
 }

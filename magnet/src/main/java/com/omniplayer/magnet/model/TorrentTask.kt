@@ -23,9 +23,14 @@ data class TorrentReadState(
     val safeReadable: Boolean,
     /** Number of currently connected peers whose bitfields advertise this piece; -1 means unknown. */
     val peersWithPiece: Int,
+    val stage: TorrentReadStage = TorrentReadStage.WAITING_FOR_SOURCE,
     val updatedAtMs: Long,
     val noSourceSinceMs: Long
 )
+
+enum class TorrentReadStage { WAITING_FOR_SOURCE, SOURCE_UNKNOWN, WAITING_FOR_BLOCK, WAITING_FOR_DISK, SAFE_TO_READ }
+
+data class TorrentReadPosition(val fileOffset: Long, val piece: Int, val atMs: Long)
 
 object TorrentReadAvailabilityPolicy {
     const val REDISCOVERY_DELAY_MS = 5_000L
@@ -35,6 +40,17 @@ object TorrentReadAvailabilityPolicy {
         state != null && !state.safeReadable && state.peersWithPiece == 0 &&
             state.noSourceSinceMs > 0L && nowMs >= state.updatedAtMs &&
             nowMs - state.updatedAtMs <= MAX_STATE_AGE_MS && nowMs - state.noSourceSinceMs >= REDISCOVERY_DELAY_MS
+
+    fun rediscoveryDelayMs(previousAttempts: Int): Long = when (previousAttempts.coerceAtLeast(0)) {
+        0 -> 0L
+        1 -> 15_000L
+        2 -> 30_000L
+        else -> 60_000L
+    }
+
+    fun shouldRetryRediscovery(attempts: Int, lastAttemptAtMs: Long, nowMs: Long): Boolean =
+        lastAttemptAtMs <= 0L || nowMs < lastAttemptAtMs ||
+            nowMs - lastAttemptAtMs >= rediscoveryDelayMs(attempts)
 }
 
 /** Reject stale/corrupt task rows that can otherwise reappear as phantom downloads after restart. */
@@ -131,13 +147,28 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var playbackFailed = false
     var readState by mutableStateOf<TorrentReadState?>(null)
         private set
+    private val readTraceLock = Any()
+    private var lastTracedPiece = -1
+    var readTrace by mutableStateOf<List<TorrentReadPosition>>(emptyList())
+        private set
+    private val readRecoveryLock = Any()
+    private var recoveryPiece = -1
+    private var recoveryBlock = -1
+    private var recoveryAttempts = 0
+    private var lastRediscoveryAtMs = 0L
     val waitingFileOffset get() = readState?.fileOffset ?: -1L
     val waitingPiece get() = readState?.piece ?: -1
     val waitingBlock get() = readState?.block ?: -1
     val waitingBlockSafe get() = readState?.safeReadable == true
     val waitingPiecePeers get() = readState?.peersWithPiece ?: -1
-    fun updateReadState(fileOffset: Long, piece: Int, block: Int, safe: Boolean, peersWithPiece: Int) {
+    fun updateReadState(fileOffset: Long, piece: Int, block: Int, safe: Boolean, peersWithPiece: Int, stage: TorrentReadStage) {
         val now = System.currentTimeMillis()
+        if (safe) synchronized(readRecoveryLock) {
+            recoveryPiece = -1
+            recoveryBlock = -1
+            recoveryAttempts = 0
+            lastRediscoveryAtMs = 0L
+        }
         val previous = readState
         val noSourceSince = if (!safe && peersWithPiece == 0) {
             previous?.takeIf {
@@ -146,9 +177,30 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
             }
                 ?.noSourceSinceMs ?: now
         } else 0L
-        readState = TorrentReadState(fileOffset, piece, block, safe, peersWithPiece, now, noSourceSince)
+        readState = TorrentReadState(fileOffset, piece, block, safe, peersWithPiece, stage, now, noSourceSince)
     }
-    fun clearReadState() { readState = null }
+    fun recordReadPosition(fileOffset: Long, piece: Int) = synchronized(readTraceLock) {
+        if (piece == lastTracedPiece) return@synchronized
+        lastTracedPiece = piece
+        readTrace = (readTrace + TorrentReadPosition(fileOffset, piece, System.currentTimeMillis())).takeLast(12)
+    }
+    fun shouldRediscoverReadSource(piece: Int, block: Int, nowMs: Long): Boolean = synchronized(readRecoveryLock) {
+        if (piece != recoveryPiece || block != recoveryBlock) {
+            recoveryPiece = piece
+            recoveryBlock = block
+            recoveryAttempts = 0
+            lastRediscoveryAtMs = 0L
+        }
+        if (!TorrentReadAvailabilityPolicy.shouldRetryRediscovery(recoveryAttempts, lastRediscoveryAtMs, nowMs)) return@synchronized false
+        recoveryAttempts++
+        lastRediscoveryAtMs = nowMs
+        true
+    }
+    fun clearReadState() {
+        readState = null
+        synchronized(readTraceLock) { lastTracedPiece = -1; readTrace = emptyList() }
+        synchronized(readRecoveryLock) { recoveryPiece = -1; recoveryBlock = -1; recoveryAttempts = 0; lastRediscoveryAtMs = 0L }
+    }
     @Volatile var readWaitTimeoutAt = 0L
     @Volatile var readWaitTimeoutPiece = -1
     @Volatile var readWaitTimeoutBlock = -1

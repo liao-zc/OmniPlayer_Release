@@ -761,15 +761,21 @@ object TorrentTasks {
             val wantedPiece = (bytePosition / info.pieceLength()).toInt().coerceIn(first, last)
             task.lastSeekPositionMs = positionMs
             task.lastSeekPiece = wantedPiece
+            task.streamRangeStart = wantedPiece
+            task.streamRangeEnd = last
             task.sequentialStartupActive = false
-            task.tailRefillPending = false
+            task.tailRefillPending = wantedPiece > first
             handle.clearPieceDeadlines()
+            handle.setSequentialRange(wantedPiece, last)
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            if (!handle.havePiece(wantedPiece)) {
-                // This ratio is only an early hint. Container seek maps and
-                // variable bitrates make time-to-byte estimates inaccurate.
-                handle.piecePriority(wantedPiece, Priority.TOP_PRIORITY)
-                handle.setPieceDeadline(wantedPiece, 0)
+            // This ratio is an estimate. Keep a tiny neighboring window urgent
+            // until the demuxer reports the exact byte offset.
+            CachePlaybackPolicy.seekCandidatePieces(wantedPiece, first, last).forEach { candidate ->
+                if (!handle.havePiece(candidate)) {
+                    handle.piecePriority(candidate, Priority.TOP_PRIORITY)
+                    val distance = kotlin.math.abs(candidate - wantedPiece)
+                    handle.setPieceDeadline(candidate, if (distance == 0) 0 else 750 * distance)
+                }
             }
         }
         task.status = "正在优先下载当前播放位置至片尾"
@@ -793,6 +799,9 @@ object TorrentTasks {
         task.streamRangeEnd = lastPiece
         task.sequentialStartupActive = false
         task.tailRefillPending = requestedPiece > firstPiece
+        // The demuxer gives the actual byte offset. Drop stale seek deadlines
+        // from the time estimate before promoting this exact piece.
+        handle.clearPieceDeadlines()
         handle.setSequentialRange(requestedPiece, lastPiece)
         handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         if (!handle.havePiece(requestedPiece)) {
@@ -829,7 +838,8 @@ object TorrentTasks {
 
     /** Reissue a stalled read without pausing the user's stream task. */
     fun recoverBlockedRead(task: TorrentTask, piece: Int, block: Int) {
-        task.readWaitTimeoutAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        task.readWaitTimeoutAt = now
         task.readWaitTimeoutPiece = piece
         task.readWaitTimeoutBlock = block
         synchronized(task.nativeLock) {
@@ -837,11 +847,20 @@ object TorrentTasks {
             if (handle.havePiece(piece)) return
             handle.piecePriority(piece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(piece, 0)
+            val peersWithPiece = runCatching { handle.pieceAvailability().getOrNull(piece) }.getOrNull() ?: -1
+            if (peersWithPiece > 0) {
+                task.status = "\u5206\u7247 $piece \u5df2\u6709 $peersWithPiece \u4e2a\u8282\u70b9\u63d0\u4f9b\uff0c\u7b49\u5f85 block $block \u4e0b\u8f7d\u4e0e\u6821\u9a8c"
+                return
+            }
+            if (!task.shouldRediscoverReadSource(piece, block, now)) {
+                task.status = "\u5206\u7247 $piece \u6682\u65e0\u53ef\u7528\u8282\u70b9\uff0c\u5df2\u6309\u9000\u907f\u65f6\u95f4\u7b49\u5f85\u4e0b\u6b21\u53d1\u73b0"
+                return
+            }
             handle.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
             handle.forceDHTAnnounce()
             runCatching { PeerPool.reconnect(context, task.id, handle) }
         }
-        task.status = "\u6b63\u5728\u91cd\u65b0\u8bf7\u6c42\u5206\u7247 $piece \u7684\u7b2c $block \u5757"
+        task.status = "\u6b63\u5728\u91cd\u65b0\u53d1\u73b0\u5206\u7247 $piece \u7684\u8282\u70b9\uff08block $block\uff09"
     }
 
     private fun applyPriorities(task: TorrentTask) {
