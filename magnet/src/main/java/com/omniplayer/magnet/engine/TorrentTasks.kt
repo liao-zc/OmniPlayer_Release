@@ -516,9 +516,21 @@ object TorrentTasks {
                         // sequential startup window until a real frame is rendered.
                         if (task.renderedFrameAt > 0L) {
                             task.sequentialStartupActive = false
-                            // 首帧已渲染：末尾索引分片不再需要抢带宽，恢复顺序下载。
+                            // 首帧已渲染：容器索引已读取，切回从当前播放位置到片尾的
+                            // 顺序下载，保证后续线性播放流畅。
                             synchronized(task.nativeLock) {
-                                if (handle.isValid) handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                                if (handle.isValid) {
+                                    val info = handle.torrentFile()
+                                    val file = task.files.firstOrNull { it.index == task.playingIndex }
+                                    if (info != null && file != null && info.pieceLength() > 0) {
+                                        val offset = info.files().fileOffset(file.index)
+                                        val first = (offset / info.pieceLength()).toInt()
+                                        val last = ((offset + file.size - 1) / info.pieceLength()).toInt()
+                                        val start = task.streamRangeStart.coerceIn(first, last)
+                                        handle.setSequentialRange(start, last)
+                                    }
+                                    handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                                }
                             }
                         }
                     }
@@ -862,8 +874,15 @@ object TorrentTasks {
         // The demuxer gives the actual byte offset. Drop stale seek deadlines
         // from the time estimate before promoting this exact piece.
         handle.clearPieceDeadlines()
-        handle.setSequentialRange(requestedPiece, lastPiece)
-        handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        if (task.renderedFrameAt > 0L) {
+            handle.setSequentialRange(requestedPiece, lastPiece)
+            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        } else {
+            // Startup read of a trailing-index container (e.g. MP4 moov at EOF):
+            // sequential download would only reach the tail at ~99%. Keep it off
+            // and let the exact requested piece + promoteTailIndex win instead.
+            handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        }
         if (!handle.havePiece(requestedPiece)) {
             handle.piecePriority(requestedPiece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(requestedPiece, 0)
@@ -1082,10 +1101,21 @@ object TorrentTasks {
             task.streamRangeStart = rangeStart
             task.streamRangeEnd = last
             if (!preserveReadCursor) task.sequentialStartupActive = true
-            // Refresh the current read window without rewinding the demuxer's
-            // active index/data request to the file head every five seconds.
-            handle.setSequentialRange(rangeStart, last)
-            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            if (task.renderedFrameAt > 0L) {
+                // First frame is live: a head-to-tail sequential pass keeps linear
+                // playback smooth, and the container index has already been read.
+                // Refresh the window without rewinding the active read cursor.
+                handle.setSequentialRange(rangeStart, last)
+                handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            } else {
+                // Before frame 1 the sequential picker walks head-to-tail, so a
+                // trailing moov/cues/idx1 is only scheduled when that pass reaches
+                // the file end (≈99%). Even a TOP_PRIORITY deadline is starved.
+                // Disable sequential download during startup and rely solely on the
+                // exact top-priority index/read pieces; otherwise a 7 GB MP4 cannot
+                // start until it is fully downloaded.
+                handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            }
             val urgentPiece = if (preserveReadCursor) task.lastSeekPiece.takeIf { it in rangeStart..last } ?: rangeStart else first
             if (!handle.havePiece(urgentPiece)) {
                 handle.piecePriority(urgentPiece, Priority.TOP_PRIORITY)
