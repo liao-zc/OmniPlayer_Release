@@ -127,6 +127,7 @@ object TorrentTasks {
             task.downloadCreatedAt = row.optLong("downloadCreatedAt", if (task.download) task.startedAt else 0L)
             task.paused = row.optBoolean("paused")
             task.complete = row.optBoolean("complete")
+            task.verifiedComplete = row.optBoolean("verifiedComplete")
             task.unplayableReason = row.optString("unplayableReason")
             task.selected = row.optJSONArray("selected")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
             task.playingIndex = row.optInt("playing", -1)
@@ -138,23 +139,50 @@ object TorrentTasks {
             if (!task.download && !task.retainedCache) {
                 task.cancelled = true; task.paused = true
             }
-            // Reconcile the persisted byte counters with disk truth before the
-            // scheduler runs. Otherwise a fully downloaded task is restored as
-            // incomplete, schedule() starts libtorrent and re-hashes every piece,
-            // which users see as a fresh 0%→100% load even though the file is done.
+            // Completion can only be trusted when libtorrent itself hashed every
+            // wanted piece before the app was closed. A file's on-disk length is
+            // NOT proof of completion: libtorrent pre-allocates full-length sparse
+            // files, so a partly downloaded torrent still reports the full declared
+            // size. Mistaking that length for completion marked every task as done,
+            // stopped it from resuming and made playback show only the region that
+            // had actually been downloaded.
             if (task.files.isNotEmpty() && !task.cancelled) {
                 val roots = listOfNotNull(task.folder, task.destination)
-                val reconciled = task.files.map { file ->
-                    if (file.size > 0L && file.done < file.size && roots.any { root ->
-                            runCatching { File(root, file.path).let { it.isFile && it.length() >= file.size } }.getOrDefault(false)
-                        }) file.copy(done = file.size) else file
+                if (task.complete && task.verifiedComplete) {
+                    // Genuinely complete: trust disk length so we skip a needless
+                    // re-hash and keep the local playback asset immediately.
+                    val reconciled = task.files.map { file ->
+                        if (file.size > 0L && file.done < file.size && roots.any { root ->
+                                runCatching { File(root, file.path).let { it.isFile && it.length() >= file.size } }.getOrDefault(false)
+                            }) file.copy(done = file.size) else file
+                    }
+                    if (reconciled != task.files) task.files = reconciled
+                    task.complete = allWantedFilesPresent(task)
+                } else {
+                    // Never confirmed complete by the engine, or completed by a
+                    // build that trusted a sparse file. An inflated byte counter
+                    // only happens on the false-completion path, so drop it there
+                    // and let libtorrent start, re-hash and resume the missing
+                    // pieces. Normally-incomplete tasks keep their honest progress.
+                    val falselyComplete = task.complete
+                    task.complete = false
+                    if (falselyComplete) {
+                        task.files = task.files.map { file ->
+                            if (file.size > 0L && file.done >= file.size) file.copy(done = 0L) else file
+                        }
+                        // It was paused only because of the false completion;
+                        // resume so libtorrent can verify on-disk pieces and
+                        // continue downloading the remainder.
+                        task.paused = false
+                        task.completionPaused = false
+                    }
                 }
-                if (reconciled != task.files) task.files = reconciled
-                task.complete = allWantedFilesPresent(task)
                 if (task.complete) {
                     task.paused = true
                     task.queued = false
                     task.completionPaused = true
+                } else {
+                    task.verifiedComplete = false
                 }
             }
             task.status = task.unplayableReason.ifBlank {
@@ -609,6 +637,9 @@ object TorrentTasks {
                         task.lowSupplySince.takeIf { it > 0L } ?: System.currentTimeMillis()
                     } else 0L
                     if (task.complete) {
+                        // libtorrent hashed every wanted piece: this is the only
+                        // point where completion may be trusted and persisted.
+                        task.verifiedComplete = true
                         // A completed cache is a local playback asset. Stop this torrent's
                         // announce/peer churn while keeping the session available for a
                         // later explicit request to download another selected file.
@@ -618,7 +649,10 @@ object TorrentTasks {
                         task.connectionCount = 0
                         task.seeds = 0
                         task.payloadRate = 0
-                    } else task.completionPaused = false
+                    } else {
+                        task.verifiedComplete = false
+                        task.completionPaused = false
+                    }
                     if (task.peers > 0 && task.peerAt == 0L) task.peerAt = System.currentTimeMillis()
                     if (task.done > 0 && task.verifiedPieceAt == 0L) task.verifiedPieceAt = System.currentTimeMillis()
                     val requestedVideo = task.files.any { it.video && (it.index in task.selected || it.index == task.playingIndex) }
@@ -1355,7 +1389,7 @@ object TorrentTasks {
         tasks.values.filter { it.download && !it.clearing && it.id !in deleted }.forEach { LibraryStore.updateDownload(context, it.title, it.source, it.status, it.done, it.total) }
         tasks.values.filter { !it.clearing && it.id !in deleted }.forEach { rows.put(JSONObject().put("id", it.id).put("source", it.source).put("title", it.title)
             .put("folder", it.folder.absolutePath).put("destination", it.destination?.absolutePath ?: "").put("download", it.download).put("paused", it.paused)
-            .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
+            .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("verifiedComplete", it.verifiedComplete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
         SettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()
     }
     fun stopAll(reason: String = "后台服务已停止，已下载数据保留") {

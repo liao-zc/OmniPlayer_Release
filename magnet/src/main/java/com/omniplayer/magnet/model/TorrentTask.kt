@@ -92,6 +92,10 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var paused by mutableStateOf(false)
     var cancelled by mutableStateOf(false)
     var complete by mutableStateOf(false)
+    // True only after libtorrent itself hashed every wanted piece to completion.
+    // Restoring must never infer completion from on-disk file length, because
+    // libtorrent pre-allocates full-length sparse files for partial downloads.
+    @Volatile var verifiedComplete = false
     @Volatile var completionPaused = false
     var queued by mutableStateOf(true)
     var done by mutableLongStateOf(0)
