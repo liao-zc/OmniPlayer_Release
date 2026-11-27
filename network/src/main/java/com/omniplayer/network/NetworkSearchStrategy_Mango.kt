@@ -142,6 +142,9 @@ internal object NetworkSearchStrategy_Mango {
                 vipRequired = NetworkAccessMetadata.hasExplicitVipFlag(item),
                 publishedAtMs = sortMetadata.publishedAtMs,
                 sizeBytes = sortMetadata.sizeBytes,
+                durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(item.opt("duration")),
+                isOfficialCollection = !supplementary &&
+                    item.optInt("videoCount", item.optInt("episodeCount")) >= 2,
                 isSupplementary = supplementary
             ))
         }

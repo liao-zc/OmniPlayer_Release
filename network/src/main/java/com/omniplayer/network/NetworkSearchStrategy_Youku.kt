@@ -182,7 +182,10 @@ internal object NetworkSearchStrategy_Youku {
                         else -> common.optString("realShowId").ifBlank { showId.ifBlank { id } }
                     },
                     vipRequired = vipOnly, publishedAtMs = sortMetadata.publishedAtMs,
-                    sizeBytes = sortMetadata.sizeBytes, isSupplementary = supplementary,
+                    sizeBytes = sortMetadata.sizeBytes,
+                    durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(common.opt("duration")),
+                    isOfficialCollection = showId.isNotBlank() && !supplementary,
+                    isSupplementary = supplementary,
                     siteId = playbackSiteId, searchSiteId = "youku"
                 ))
             }

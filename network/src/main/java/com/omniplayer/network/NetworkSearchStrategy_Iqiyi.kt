@@ -142,6 +142,10 @@ internal object NetworkSearchStrategy_Iqiyi {
                     vipRequired = albumVip,
                     publishedAtMs = sortMetadata.publishedAtMs,
                     sizeBytes = sortMetadata.sizeBytes,
+                    durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(
+                        album.optJSONArray("videoinfos")?.optJSONObject(0)?.opt("timeLength")
+                    ),
+                    isOfficialCollection = !supplementary && album.optInt("itemTotalNumber") >= 2,
                     isSupplementary = supplementary
                 ))
             }

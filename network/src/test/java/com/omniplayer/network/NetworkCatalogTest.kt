@@ -83,6 +83,59 @@ class NetworkCatalogTest {
         assertTrue(grouped.all { it.title.contains("精彩片段") })
     }
 
+    @Test fun tencentOfficialSeasonCardReplacesItsClipFeed() {
+        fun clip(id: String, title: String, seconds: Int) = JSONObject().put("videoInfo", JSONObject()
+            .put("id", id).put("title", title)
+            .put("videoDoc", JSONObject().put("timeLong", seconds)))
+        val official = JSONObject().put("videoInfo", JSONObject()
+            .put("id", "voice-season-1-first").put("title", "中国好声音 第1期")
+            .put("subjectDoc", JSONObject().put("id", "voice-season-1").put("title", "中国好声音").put("videoNum", 13))
+            .put("episodeSites", JSONArray().put(JSONObject().put("episodeInfoList", JSONArray().put(
+                JSONObject().put("id", "ep-1").put("title", "第1期")
+                    .put("url", "https://v.qq.com/x/cover/voice-season-1/ep1.html")
+            )))))
+        val payload = JSONObject().put("data", JSONObject()
+            .put("areaBoxList", JSONArray().put(JSONObject().put("itemList", JSONArray().put(official))))
+            .put("normalList", JSONObject().put("itemList", JSONArray()
+                .put(clip("clip-song", "中国好声音 纯享：那英战队合唱", 240))
+                .put(clip("clip-talk", "中国好声音 那英战队四人合唱", 90)))))
+
+        val parsed = NetworkSiteSearchAdapters.parseTencent(payload)
+        val grouped = NetworkSiteSearchAdapters.mergeSearchSeriesResults(parsed)
+
+        assertEquals(3, parsed.size)
+        assertTrue(parsed.first().isOfficialCollection)
+        assertEquals(1, grouped.size)
+        assertTrue(grouped.single().isOfficialCollection)
+        assertEquals("中国好声音", grouped.single().title)
+    }
+
+    @Test fun iqiyiAlbumCardSuppressesSingleVideoSearchClips() {
+        fun doc(title: String, link: String, total: Int, seconds: Int) = JSONObject().put("albumDocInfo", JSONObject()
+            .put("albumId", "album-voice").put("albumTitle", title).put("albumLink", link)
+            .put("itemTotalNumber", total)
+            .put("videoinfos", JSONArray().put(JSONObject().put("timeLength", seconds))))
+        val payload = JSONObject().put("data", JSONObject().put("docinfos", JSONArray()
+            .put(doc("中国好声音", "https://www.iqiyi.com/a_voice.html", 13, 5400))
+            .put(doc("中国好声音 那英战队四人合唱", "https://www.iqiyi.com/v_clip.html", 0, 240))))
+
+        val parsed = NetworkSiteSearchAdapters.parseIqiyi(payload)
+        val grouped = NetworkSiteSearchAdapters.mergeSearchSeriesResults(parsed)
+
+        assertEquals(2, parsed.size)
+        assertTrue(parsed.first().isOfficialCollection)
+        assertEquals(1, grouped.size)
+        assertTrue(grouped.single().isOfficialCollection)
+        assertEquals("中国好声音", grouped.single().title)
+    }
+
+    @Test fun providerDurationStringsBecomeSeconds() {
+        assertEquals(90L, NetworkSearchResultPolicy.parseDurationSeconds("01:30"))
+        assertEquals(3723L, NetworkSearchResultPolicy.parseDurationSeconds("1:02:03"))
+        assertEquals(480L, NetworkSearchResultPolicy.parseDurationSeconds(480))
+        assertEquals(0L, NetworkSearchResultPolicy.parseDurationSeconds(""))
+    }
+
     @Test fun youkuFederatedSearchRoutesTencentSeriesThroughTencentAdapter() {
         val card = JSONObject().put("commonData", JSONObject()
             .put("showId", "youku-show")

@@ -160,6 +160,8 @@ internal object NetworkSearchStrategy_Bilibili {
                         vipRequired = cardVip,
                         publishedAtMs = sortMetadata.publishedAtMs,
                         sizeBytes = sortMetadata.sizeBytes,
+                        durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(item.opt("duration")),
+                        isOfficialCollection = resultType != "video" && !supplementary,
                         isSupplementary = supplementary
                     ))
                 }
@@ -246,6 +248,8 @@ internal object NetworkSearchStrategy_Bilibili {
                     episodeCollectionId = if (supplementary) "" else seasonId,
                     publishedAtMs = sortMetadata.publishedAtMs,
                     sizeBytes = sortMetadata.sizeBytes,
+                    durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(row.opt("duration")),
+                    isOfficialCollection = !supplementary,
                     isSupplementary = supplementary
                 ))
             }

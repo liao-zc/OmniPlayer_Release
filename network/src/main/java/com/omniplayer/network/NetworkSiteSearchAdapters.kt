@@ -288,9 +288,16 @@ internal object NetworkSiteSearchAdapters {
 
     /** Collapse multiple official cards for the same provider collection into one selectable series. */
     internal fun mergeSearchSeriesResults(videos: List<NetworkVideo>): List<NetworkVideo> {
+        // When the provider returned an official season/album card, its clip feed
+        // (song cuts, highlights, teasers) must not be offered as a search result:
+        // tapping those plays a few minutes instead of the show the user searched for.
+        val hasOfficialCollection = videos.any { it.isOfficialCollection && !it.isSupplementary }
         val output = mutableListOf<NetworkVideo>()
         val indexByCollection = mutableMapOf<Pair<String, String>, Int>()
         for (video in videos) {
+            if (hasOfficialCollection && !video.isOfficialCollection &&
+                (video.isSupplementary || NetworkSearchResultPolicy.isShortClip(video))
+            ) continue
             if (video.isSupplementary || NetworkSearchResultPolicy.isSupplementary(video.title)) {
                 val standalone = video.copy(episodeCount = 0, episodes = emptyList(), episodeCollectionId = "", isSupplementary = true)
                 if (output.none { it.siteId == standalone.siteId && it.url == standalone.url }) output += standalone
@@ -325,7 +332,10 @@ internal object NetworkSiteSearchAdapters {
                 vipRequired = existing.vipRequired || video.vipRequired
             )
         }
-        return output
+        // Official season cards lead the page; standalone clips follow, supplements last.
+        return output.sortedWith(
+            compareBy<NetworkVideo> { !it.isOfficialCollection }.thenBy { it.isSupplementary }
+        )
     }
 
     fun fetchEpisodes(site: NetworkSite, video: NetworkVideo): List<NetworkEpisode> =

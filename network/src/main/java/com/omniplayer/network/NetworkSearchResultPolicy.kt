@@ -41,6 +41,28 @@ internal object NetworkSearchResultPolicy {
         "yyyy-MM-dd", "yyyyMMdd"
     )
 
+    /** Search cards shorter than this are individual clips rather than a full episode/show. */
+    private const val shortClipMaximumSeconds = 20 * 60L
+
+    fun isShortClip(video: NetworkVideo): Boolean =
+        video.episodeCount <= 1 && video.episodes.size <= 1 &&
+            video.durationSeconds in 1..shortClipMaximumSeconds
+
+    /** Reads a provider duration that is either a second count or a `mm:ss` / `hh:mm:ss` string. */
+    fun parseDurationSeconds(value: Any?): Long {
+        if (value is Number) return value.toLong().takeIf { it > 0L } ?: 0L
+        val text = value?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return 0L
+        text.toLongOrNull()?.let { seconds -> if (seconds > 0L) return seconds }
+        val parts = text.split(':')
+        if (parts.size !in 2..3) return 0L
+        val numbers = parts.map { it.trim().toLongOrNull() ?: return 0L }
+        return when (numbers.size) {
+            2 -> numbers[0] * 60 + numbers[1]
+            else -> numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        }
+    }
+
     fun isSupplementary(title: String): Boolean = supplementaryTitle.containsMatchIn(title)
 
     fun isSupplementaryResult(value: JSONObject, title: String): Boolean {

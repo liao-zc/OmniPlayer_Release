@@ -18,6 +18,10 @@ data class NetworkVideo(
     val publishedAtMs: Long = 0L,
     val sizeBytes: Long = 0L,
     val isSupplementary: Boolean = false,
+    /** Length of this search card's own video in seconds; 0 when the provider does not expose it. */
+    val durationSeconds: Long = 0L,
+    /** Card comes from the provider's official season/album block rather than the clip feed. */
+    val isOfficialCollection: Boolean = false,
     /** Provider whose search results produced this card; siteId owns its actual playback page. */
     val searchSiteId: String = ""
 )

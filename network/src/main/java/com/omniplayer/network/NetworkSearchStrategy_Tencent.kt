@@ -90,18 +90,18 @@ internal object NetworkSearchStrategy_Tencent {
         // Tencent puts the official series card in areaBoxList (often MainNeed),
         // while normalList contains individual clips from that series. Parse the
         // official collection first so it is selectable ahead of clip fallbacks.
-        val itemLists = buildList {
+        val itemLists = buildList<Pair<JSONArray, Boolean>> {
             val areaBoxes = data.optJSONArray("areaBoxList")
             if (areaBoxes != null) {
                 for (index in 0 until areaBoxes.length()) {
-                    areaBoxes.optJSONObject(index)?.optJSONArray("itemList")?.let(::add)
+                    areaBoxes.optJSONObject(index)?.optJSONArray("itemList")?.let { add(it to true) }
                 }
             }
-            data.optJSONObject("normalList")?.optJSONArray("itemList")?.let(::add)
+            data.optJSONObject("normalList")?.optJSONArray("itemList")?.let { add(it to false) }
         }
         if (itemLists.isEmpty()) return emptyList()
         return buildList {
-            for (itemList in itemLists) for (index in 0 until itemList.length()) {
+            for ((itemList, officialBlock) in itemLists) for (index in 0 until itemList.length()) {
                 val item = itemList.optJSONObject(index) ?: continue
                 val info = item.optJSONObject("videoInfo") ?: continue
                 val subject = info.optJSONObject("subjectDoc")
@@ -161,6 +161,10 @@ internal object NetworkSearchStrategy_Tencent {
                     vipRequired = cardVip,
                     publishedAtMs = sortMetadata.publishedAtMs,
                     sizeBytes = sortMetadata.sizeBytes,
+                    durationSeconds = NetworkSearchResultPolicy.parseDurationSeconds(
+                        info.optJSONObject("videoDoc")?.opt("timeLong")
+                    ),
+                    isOfficialCollection = officialBlock && !supplementary,
                     isSupplementary = supplementary
                 ))
             }

@@ -50,7 +50,10 @@ assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
 assert "incompleteSeries" in test and "no selectable episode page" in test
 assert "inspectedCandidates.firstOrNull" in test
-assert "candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url" in test
+assert re.search(
+    r"candidate\.episodeCount == 0 &&\s+detail\.episodes\.singleOrNull\(\)\?\.pageUrl == candidate\.url",
+    test,
+), "One-off clip fallback must require the single episode to be the candidate page itself"
 assert "expectedCount == 0 || detail.episodes.size >= expectedCount" in test and "effectiveCountMatches" in test
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
