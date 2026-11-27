@@ -440,7 +440,10 @@ class PlayerActivity : ComponentActivity() {
                                 val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
                                 val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
                                 val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
-                            Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
+                                // 未下载完成且仍有有效速率时才估算剩余时间；已完成任务不显示。
+                                val remaining = if (!current.complete && current.payloadRate > 0 && displayedDone < file.size)
+                                    formatTime((file.size - displayedDone) * 1000L / current.payloadRate) else null
+                            Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}${if (remaining != null) " · 剩余 $remaining" else ""}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
                                 }
                             }
                         }

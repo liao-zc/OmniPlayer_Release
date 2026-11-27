@@ -132,6 +132,16 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var renderedFrameAt = 0L
     /** Last time the tail container index (moov/cues/AVI index) was re-promoted. */
     @Volatile var tailIndexUrgeAt = 0L
+    /**
+     * Where the container index lives, probed from the file head.
+     * -3 = not probed yet, -1 = index at head (faststart), -2 = non-ISO container,
+     * >= 0 = byte offset within the file where a trailing ISO BMFF `moov` starts.
+     */
+    @Volatile var indexTailStart = -3L
+    /** Byte offset within the file where a head-resident index (faststart moov) ends, or -1. */
+    @Volatile var indexHeadEnd = -1L
+    /** Last time the file head was probed for the index location. */
+    @Volatile var indexProbeAt = 0L
     var lastPayloadAt = System.currentTimeMillis()
     var retainedCache by mutableStateOf(false)
     val nativeLock = Any()

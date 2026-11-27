@@ -65,4 +65,63 @@ class CachePlaybackPolicyTest {
         assertEquals(emptyList<Int>(), CachePlaybackPolicy.tailIndexPieces(0, 10, 0L))
     }
 
+    @Test fun indexProbePinsTrailingMoovAndRecognisesFaststart() {
+        // ftyp (16 bytes) then an 800-byte mdat: moov begins at 816 of 1000.
+        val tailHead = box(16, "ftyp") + box(800, "mdat")
+        val tail = CachePlaybackPolicy.probeIndexLocation(tailHead, tailHead.size, 1000)
+        assertEquals(CachePlaybackPolicy.IndexLocation.TAIL, tail.location)
+        assertEquals(816L, tail.tailStart)
+
+        // moov before mdat is faststart: the index already sits at the head.
+        val fastHead = box(16, "ftyp") + box(40, "moov") + box(800, "mdat")
+        val fast = CachePlaybackPolicy.probeIndexLocation(fastHead, fastHead.size, 1000)
+        assertEquals(CachePlaybackPolicy.IndexLocation.HEAD, fast.location)
+        assertEquals(56L, fast.headEnd) // moov spans [16, 56)
+
+        // An mdat that extends to EOF leaves nothing at the tail.
+        val eofHead = box(16, "ftyp") + ByteArray(8).also { "mdat".toByteArray().copyInto(it, 4) }
+        assertEquals(CachePlaybackPolicy.IndexLocation.HEAD,
+            CachePlaybackPolicy.probeIndexLocation(eofHead, eofHead.size, 5000).location)
+    }
+
+    @Test fun indexProbeSendsHeadOnlyContainersToTheHeadNotTheTail() {
+        val flv = "FLV".toByteArray() + ByteArray(16)
+        assertEquals(CachePlaybackPolicy.IndexLocation.HEAD,
+            CachePlaybackPolicy.probeIndexLocation(flv, flv.size, 1000).location)
+        val ts = byteArrayOf(0x47) + ByteArray(187)
+        assertEquals(CachePlaybackPolicy.IndexLocation.HEAD,
+            CachePlaybackPolicy.probeIndexLocation(ts, ts.size, 1000).location)
+        val asf = byteArrayOf(0x30, 0x26, 0xB2.toByte(), 0x75, 0, 0, 0, 0)
+        assertEquals(CachePlaybackPolicy.IndexLocation.HEAD,
+            CachePlaybackPolicy.probeIndexLocation(asf, asf.size, 1000).location)
+    }
+
+    @Test fun indexProbeUsesGenericWindowForMatroskaAviAndBlankHeads() {
+        val ebml = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0, 0, 0, 0)
+        assertEquals(CachePlaybackPolicy.IndexLocation.OTHER,
+            CachePlaybackPolicy.probeIndexLocation(ebml, ebml.size, 1000).location)
+
+        val riff = "RIFF".toByteArray() + ByteArray(4) + "AVI ".toByteArray()
+        assertEquals(CachePlaybackPolicy.IndexLocation.OTHER,
+            CachePlaybackPolicy.probeIndexLocation(riff, riff.size, 1000).location)
+
+        // Blank heads mean the pieces have not reached disk yet; retry later.
+        assertEquals(CachePlaybackPolicy.IndexLocation.UNKNOWN,
+            CachePlaybackPolicy.probeIndexLocation(ByteArray(64), 64, 1000).location)
+        assertEquals(CachePlaybackPolicy.IndexLocation.UNKNOWN,
+            CachePlaybackPolicy.probeIndexLocation(ByteArray(4), 4, 1000).location)
+        assertEquals(CachePlaybackPolicy.IndexLocation.UNKNOWN,
+            CachePlaybackPolicy.probeIndexLocation(ByteArray(64), 64, 0).location)
+    }
+
+    private fun box(size: Int, type: String): ByteArray {
+        val b = ByteArray(size)
+        b[0] = ((size ushr 24) and 0xFF).toByte()
+        b[1] = ((size ushr 16) and 0xFF).toByte()
+        b[2] = ((size ushr 8) and 0xFF).toByte()
+        b[3] = (size and 0xFF).toByte()
+        type.toByteArray(Charsets.US_ASCII).copyInto(b, 4)
+        return b
+    }
+
 }

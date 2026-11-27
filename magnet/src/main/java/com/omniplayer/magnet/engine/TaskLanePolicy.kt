@@ -14,4 +14,19 @@ object TaskLanePolicy {
     fun playbackPriority(task: TorrentTask) = task.viewers > 0 && !task.playbackFailed && !task.paused && !task.cancelled
     fun activeCount(tasks: Collection<TorrentTask>, download: Boolean) =
         tasks.count { it.download == download && active(it) }
+
+    /** Earliest explicit download click wins; fall back to start time for legacy rows. */
+    fun downloadOrder(task: TorrentTask): Long = if (task.downloadCreatedAt > 0L) task.downloadCreatedAt else task.startedAt
+
+    /**
+     * Dispatch order inside one lane: a currently playing task always ranks first,
+     * then explicit downloads in click order (earliest first) or caches by least
+     * recent use. The firm requirement is that playback outranks every download.
+     */
+    fun dispatchOrder(download: Boolean): Comparator<TorrentTask> = Comparator { a, b ->
+        val pa = playbackPriority(a)
+        val pb = playbackPriority(b)
+        if (pa != pb) return@Comparator if (pa) -1 else 1
+        if (download) downloadOrder(a).compareTo(downloadOrder(b)) else a.lastUsed.compareTo(b.lastUsed)
+    }
 }

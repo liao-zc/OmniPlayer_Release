@@ -46,4 +46,91 @@ object CachePlaybackPolicy {
         return (start..lastPiece).toList()
     }
 
+    /**
+     * Where the mandatory index lives.
+     * - HEAD  : only the head carries structure the demuxer needs (faststart MP4,
+     *           FLV, MPEG-TS, ASF, unknown streams). Prioritize the head.
+     * - TAIL  : the mandatory index trails the media (MP4 moov after mdat).
+     *           Prioritize the tail.
+     * - OTHER : the container keeps bookkeeping at both ends (Matroska Info +
+     *           Cues, AVI headers + idx1). Prioritize both ends.
+     * - UNKNOWN: head bytes are not on disk yet; retry later.
+     */
+    enum class IndexLocation { UNKNOWN, HEAD, TAIL, OTHER }
+
+    data class IndexProbe(val location: IndexLocation, val tailStart: Long = -1L, val headEnd: Long = -1L)
+
+    /**
+     * Inspect the file head to locate the container index. The caller raises the
+     * winning end to top priority so whatever the demuxer must read before it can
+     * decode frame 1 (or seek) arrives first, independent of container family.
+     */
+    fun probeIndexLocation(head: ByteArray, headLength: Int, fileSize: Long): IndexProbe {
+        val len = headLength.coerceAtMost(head.size)
+        if (len < 8 || fileSize <= 0L) return IndexProbe(IndexLocation.UNKNOWN)
+        val isIsoBmff = head[4].toInt() == 'f'.code && head[5].toInt() == 't'.code &&
+            head[6].toInt() == 'y'.code && head[7].toInt() == 'p'.code
+        val isEbml = (head[0].toInt() and 0xFF) == 0x1A && (head[1].toInt() and 0xFF) == 0x45 &&
+            (head[2].toInt() and 0xFF) == 0xDF && (head[3].toInt() and 0xFF) == 0xA3
+        val isAvi = len >= 12 && head[0].toInt() == 'R'.code && head[1].toInt() == 'I'.code &&
+            head[2].toInt() == 'F'.code && head[3].toInt() == 'F'.code &&
+            head[8].toInt() == 'A'.code && head[9].toInt() == 'V'.code && head[10].toInt() == 'I'.code
+        // Matroska keeps Info/Tracks at the head but Cues at the tail; AVI keeps
+        // its header at the head and idx1 at the tail. Prioritize both ends.
+        if (isEbml || isAvi) return IndexProbe(IndexLocation.OTHER)
+        if (isIsoBmff) return probeIsoBmff(head, len, fileSize)
+        // FLV ("FLV"), MPEG-TS (0x47 sync) and ASF/WMV (GUID 30 26 B2 75) carry
+        // everything the demuxer needs at the head and have no tail index.
+        val isFlv = head[0].toInt() == 'F'.code && head[1].toInt() == 'L'.code && head[2].toInt() == 'V'.code
+        val isTs = (head[0].toInt() and 0xFF) == 0x47
+        val isAsf = (head[0].toInt() and 0xFF) == 0x30 && (head[1].toInt() and 0xFF) == 0x26 &&
+            (head[2].toInt() and 0xFF) == 0xB2 && (head[3].toInt() and 0xFF) == 0x75
+        if (isFlv || isTs || isAsf) return IndexProbe(IndexLocation.HEAD)
+        // All-zero / unrecognised heads mean the pieces have not reached disk yet;
+        // retry later rather than guessing. Anything else is a stream whose head
+        // is mandatory, so head-first is the safe default.
+        val blank = (0 until minOf(len, 16)).all { head[it].toInt() == 0 }
+        return IndexProbe(if (blank) IndexLocation.UNKNOWN else IndexLocation.HEAD)
+    }
+
+    private fun probeIsoBmff(head: ByteArray, len: Int, fileSize: Long): IndexProbe {
+        var offset = 0L
+        while (offset + 8L <= len) {
+            val at = offset.toInt()
+            val size32 = readU32(head, at)
+            val type = String(head, at + 4, 4, Charsets.US_ASCII)
+            var headerSize = 8L
+            val boxSize = when {
+                size32 == 1L -> {
+                    if (offset + 16L > len) return IndexProbe(IndexLocation.UNKNOWN)
+                    headerSize = 16L
+                    readU64(head, at + 8)
+                }
+                size32 == 0L -> fileSize - offset // extends to EOF
+                else -> size32
+            }
+            if (boxSize < headerSize) return IndexProbe(IndexLocation.UNKNOWN)
+            // moov before mdat = faststart: the whole atom sits at the head.
+            if (type == "moov") return IndexProbe(IndexLocation.HEAD, headEnd = offset + boxSize)
+            if (type == "mdat") {
+                val tailStart = offset + boxSize
+                return if (tailStart in 1 until fileSize) IndexProbe(IndexLocation.TAIL, tailStart)
+                else IndexProbe(IndexLocation.HEAD)
+            }
+            offset += boxSize
+        }
+        // Head buffer ended before reaching moov/mdat; need more bytes.
+        return IndexProbe(IndexLocation.UNKNOWN)
+    }
+
+    private fun readU32(b: ByteArray, at: Int): Long =
+        ((b[at].toLong() and 0xFF) shl 24) or ((b[at + 1].toLong() and 0xFF) shl 16) or
+            ((b[at + 2].toLong() and 0xFF) shl 8) or (b[at + 3].toLong() and 0xFF)
+
+    private fun readU64(b: ByteArray, at: Int): Long {
+        var v = 0L
+        for (i in 0 until 8) v = (v shl 8) or (b[at + i].toLong() and 0xFF)
+        return v
+    }
+
 }

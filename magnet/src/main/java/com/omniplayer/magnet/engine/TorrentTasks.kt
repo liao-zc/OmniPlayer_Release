@@ -31,6 +31,24 @@ object TorrentTasks {
     private var initialized = false
     var serviceRunning = false
     private const val DELETED_TASKS = "explicitly-deleted-task-ids"
+    // Container-index probe states stored on TorrentTask.indexTailStart.
+    private const val INDEX_TAIL_UNPROBED = -3L
+    private const val INDEX_TAIL_HEAD = -1L
+    private const val INDEX_TAIL_OTHER = -2L
+    private const val TAIL_PROBE_BYTES = 128 * 1024
+    // Fallback window for containers whose index offset we cannot pin down
+    // (Matroska cues, AVI idx1). Kept generous so a 4 MB moov is never truncated.
+    private const val TAIL_FALLBACK_WINDOW = 8L * 1024 * 1024
+    // Hard cap on how many pieces we stamp deadlines on when we know the exact
+    // trailing index range, so a pathological moov cannot flood the scheduler.
+    private const val TAIL_MAX_PIECES = 256
+    // Head index window for containers whose head layout we cannot measure
+    // (Matroska Info/Tracks, AVI headers, FLV, MPEG-TS, ASF).
+    private const val HEAD_FALLBACK_WINDOW = 8L * 1024 * 1024
+    // When the index is known to trail the media only the leading ftyp/mdat header
+    // is needed up front; keep it small so the tail index keeps top bandwidth.
+    private const val HEAD_MINIMUM_EXTENT = 1L * 1024 * 1024
+    private const val HEAD_MAX_PIECES = 256
 
     private fun deletedTaskIds(c: Context): Set<String> =
         SettingsStore.prefs(c).getStringSet(DELETED_TASKS, emptySet()).orEmpty().toSet()
@@ -236,11 +254,13 @@ object TorrentTasks {
         trimCaches()
         if (!serviceRunning) return
         for (download in listOf(true, false)) {
+            val order = TaskLanePolicy.dispatchOrder(download)
             var active = TaskLanePolicy.activeCount(tasks.values, download)
             val limit = if (download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
             if (active > limit) {
-                for (task in tasks.values.filter { it.download == download && TaskLanePolicy.active(it) }
-                    .sortedWith(compareBy<TorrentTask> { TaskLanePolicy.playbackPriority(it) }.thenBy { it.lastUsed })) {
+                // Evict the lowest-priority tasks first: never drop a playing task,
+                // and for downloads keep the earliest click while the newest waits.
+                for (task in tasks.values.filter { it.download == download && TaskLanePolicy.active(it) }.sortedWith(order.reversed())) {
                     if (active <= limit) break
                     task.queued = true; task.engine?.pause(); task.status = "排队中：并发数量已调整"; active--; stateChanged = true
                 }
@@ -248,7 +268,9 @@ object TorrentTasks {
             val lane = tasks.values.filter { it.download == download }
             val waitingPlayback = lane.firstOrNull { TaskLanePolicy.playbackPriority(it) && it.queued && !it.stopping && !it.clearing }
             if (active >= limit && waitingPlayback != null) {
-                val victim = lane.filter { TaskLanePolicy.active(it) && !TaskLanePolicy.playbackPriority(it) }.minByOrNull { it.lastUsed }
+                // Preemption keeps a playing task absolutely first; the newest
+                // click (lowest priority) yields its slot.
+                val victim = lane.filter { TaskLanePolicy.active(it) && !TaskLanePolicy.playbackPriority(it) }.sortedWith(order.reversed()).firstOrNull()
                 if (victim != null) {
                     victim.queued = true
                     victim.engine?.pause()
@@ -257,7 +279,8 @@ object TorrentTasks {
                     active--
                 }
             }
-            for (task in lane.sortedWith(compareByDescending<TorrentTask> { TaskLanePolicy.playbackPriority(it) }.thenByDescending { it.lastUsed })) {
+            // Highest priority starts first: playing tasks, then earliest download click.
+            for (task in lane.sortedWith(order)) {
                 if (task.cancelled || task.stopping || task.clearing || task.paused || task.moving) continue
                 if (task.engine != null) {
                     if (task.queued && (active < limit || task.complete)) { task.queued = false; resumeEngine(task); if (!task.complete) active++; stateChanged = true }
@@ -322,6 +345,11 @@ object TorrentTasks {
                     options.settingsPack.setInteger(settings_pack.int_types.connection_speed.swigValue(), 50)
                     // 连接超时从默认 15s 缩短到 10s，死节点更快释放槽位给活节点。
                     options.settingsPack.setInteger(settings_pack.int_types.peer_connect_timeout.swigValue(), 10)
+                    // 分片 block 请求超时从默认 60s 缩短到 20s。播放位置的分片一旦被
+                    // 死节点占住请求，若等满 60s 顺序下载器早已跳过它继续往后跑，
+                    // 表现为“进度在涨但当前画面卡住”。20s 让这些 block 及时回到
+                    // 调度池重新分配给活节点，保证边下边播不断流。
+                    options.settingsPack.setInteger(settings_pack.int_types.request_timeout.swigValue(), 20)
                     // 更多上传槽位换取更多对端互传（公共种子的下载速度主要靠这个）。
                     options.settingsPack.setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 20)
                     for (flag in listOf(settings_pack.bool_types.enable_dht, settings_pack.bool_types.enable_lsd,
@@ -494,10 +522,20 @@ object TorrentTasks {
                             }
                         }
                     }
+                    // Learn whether this container keeps its index at the tail (non
+                    // faststart MP4). Reading the head runs off nativeLock and is
+                    // throttled until a definitive answer is cached on the task.
+                    if (task.streaming && task.renderedFrameAt == 0L && task.indexTailStart == INDEX_TAIL_UNPROBED &&
+                        System.currentTimeMillis() - task.indexProbeAt >= 2_000L) {
+                        task.indexProbeAt = System.currentTimeMillis()
+                        val file = task.files.firstOrNull { it.index == task.playingIndex }
+                        if (file != null) probeIndexLocation(task, file)
+                    }
                     // Deadlines are short-lived scheduling hints. While the first
-                    // frame is still missing, keep re-stamping the trailing index
-                    // (moov/cues/AVI index) so a slow swarm cannot let a playback
-                    // duration/seek-map piece fall back behind the sequential head.
+                    // frame is still missing, keep re-stamping the mandatory index
+                    // (head for most containers, tail for trailing-moov MP4 /
+                    // MKV cues / AVI idx1) so a slow swarm cannot let a startup
+                    // piece fall back behind the sequential order.
                     if (task.streaming && task.renderedFrameAt == 0L &&
                         System.currentTimeMillis() - task.tailIndexUrgeAt >= 1_500L) {
                         task.tailIndexUrgeAt = System.currentTimeMillis()
@@ -505,7 +543,10 @@ object TorrentTasks {
                             if (handle.isValid) {
                                 val info = handle.torrentFile()
                                 val file = task.files.firstOrNull { it.index == task.playingIndex }
-                                if (info != null && file != null) promoteTailIndex(task, handle, info, file)
+                                if (info != null && file != null) {
+                                    promoteHeadIndex(task, handle, info, file)
+                                    promoteTailIndex(task, handle, info, file)
+                                }
                             }
                         }
                     }
@@ -743,6 +784,10 @@ object TorrentTasks {
             selectedFiles = task.selected
         )
         task.streaming = true; task.playbackFailed = false; task.playingIndex = index; task.complete = allWantedFilesPresent(task); task.lastUsed = System.currentTimeMillis()
+        // A new playing file has its own layout; re-probe where its index lives.
+        task.indexTailStart = INDEX_TAIL_UNPROBED
+        task.indexHeadEnd = -1L
+        task.indexProbeAt = 0L
         if (!task.complete && !task.paused && !task.queued) resumeEngine(task)
         task.tailRefillPending = false
         task.sequentialStartupActive = true
@@ -864,6 +909,12 @@ object TorrentTasks {
         synchronized(task.nativeLock) {
             val handle = task.handle?.takeIf { it.isValid } ?: return
             if (handle.havePiece(piece)) return
+            // Cycle the deadline so libtorrent drops the stale time-critical
+            // entry and re-picks a fresh peer for this piece. Without this a dead
+            // peer that grabbed every block of the piece keeps the sequential
+            // picker moving past it, which is exactly the "80% downloaded but
+            // playback still stalls" symptom.
+            handle.resetPieceDeadline(piece)
             handle.piecePriority(piece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(piece, 0)
             val peersWithPiece = runCatching { handle.pieceAvailability().getOrNull(piece) }.getOrNull() ?: -1
@@ -883,29 +934,111 @@ object TorrentTasks {
     }
 
     /**
-     * Promote the container index stored at the end of the file (MP4 moov after
-     * mdat, MKV cues/seekhead, AVI tail index). The demuxer needs these pieces
-     * to report a duration and build a seek map before it can decode frame 1,
-     * but a plain head-to-tail sequential pass only reaches them at ~100%
-     * download. libtorrent serves deadline pieces ahead of the sequential
-     * order, so stamping short deadlines on this small tail window makes it
-     * arrive during startup without abandoning the head. Must hold nativeLock.
+     * Read the first bytes of the playing file from disk to learn where the
+     * container index lives. Runs off nativeLock and is throttled by the caller;
+     * a definitive answer is cached on the task so the file is not read again.
      */
-    private fun promoteTailIndex(task: TorrentTask, handle: TorrentHandle, info: TorrentInfo, file: TaskFile) {
-        // Once a frame has rendered the demuxer already parsed the index; stop
-        // stealing bandwidth from the playback range.
+    private fun probeIndexLocation(task: TorrentTask, file: TaskFile) {
+        if (task.indexTailStart != INDEX_TAIL_UNPROBED) return
+        val disk = File(task.folder, file.path)
+        if (!disk.isFile || disk.length() < 8L) return
+        val head = ByteArray(TAIL_PROBE_BYTES)
+        val read = runCatching { java.io.FileInputStream(disk).use { it.read(head) } }.getOrDefault(0)
+        if (read <= 0) return
+        val probe = CachePlaybackPolicy.probeIndexLocation(head, read, file.size)
+        when (probe.location) {
+            CachePlaybackPolicy.IndexLocation.UNKNOWN -> Unit // retry next tick
+            CachePlaybackPolicy.IndexLocation.HEAD -> {
+                task.indexTailStart = INDEX_TAIL_HEAD
+                task.indexHeadEnd = probe.headEnd
+            }
+            CachePlaybackPolicy.IndexLocation.OTHER -> {
+                task.indexTailStart = INDEX_TAIL_OTHER
+                task.indexHeadEnd = -1L
+            }
+            CachePlaybackPolicy.IndexLocation.TAIL -> {
+                task.indexTailStart = probe.tailStart
+                task.indexHeadEnd = -1L
+            }
+        }
+    }
+
+    /**
+     * Promote the mandatory index that sits at the head of the file. Every
+     * container needs its head before the demuxer can decode: faststart MP4
+     * `moov`, Matroska Info/Tracks, AVI headers, FLV tags, MPEG-TS, ASF. When
+     * the probe pinned a faststart `moov` we cover exactly that atom; otherwise
+     * a generous head window is used so scattered 80%-complete files fill the
+     * startup gaps first. Must hold nativeLock.
+     */
+    private fun promoteHeadIndex(task: TorrentTask, handle: TorrentHandle, info: TorrentInfo, file: TaskFile) {
         if (task.renderedFrameAt > 0L || file.size <= 0L) return
         val pieceLength = info.pieceLength().toLong()
         if (pieceLength <= 0L) return
-        val offset = info.files().fileOffset(file.index)
-        val first = (offset / pieceLength).toInt()
-        val last = ((offset + file.size - 1L) / pieceLength).toInt()
-        CachePlaybackPolicy.tailIndexPieces(first, last, pieceLength).forEachIndexed { index, piece ->
+        val fileStart = info.files().fileOffset(file.index)
+        val fileEnd = fileStart + file.size
+        val firstPiece = (fileStart / pieceLength).toInt()
+        val lastPiece = ((fileEnd - 1L) / pieceLength).toInt()
+        val detected = task.indexTailStart
+        val headEnd = when {
+            // Faststart: the demuxer reads the whole moov at the head first.
+            detected == INDEX_TAIL_HEAD && task.indexHeadEnd > 0L -> fileStart + task.indexHeadEnd
+            // Trailing moov: only the leading ftyp/mdat header is needed up front;
+            // the tail region is where the index actually lives.
+            detected >= 0L -> fileStart + HEAD_MINIMUM_EXTENT
+            // Matroska/AVI/unknown: cover a generous head window (Info, tracks).
+            else -> fileStart + HEAD_FALLBACK_WINDOW
+        }.coerceIn(fileStart, fileEnd)
+        val endPiece = ((headEnd - 1L).coerceAtLeast(fileStart) / pieceLength).toInt()
+            .coerceAtMost(firstPiece + HEAD_MAX_PIECES - 1)
+            .coerceIn(firstPiece, lastPiece)
+        for (piece in firstPiece..endPiece) {
             if (!handle.havePiece(piece)) {
                 handle.piecePriority(piece, Priority.TOP_PRIORITY)
-                // Stagger behind the demuxer's exact current read (deadline 0)
-                // so the tiny head header still lands first, then the tail.
-                handle.setPieceDeadline(piece, (index + 1) * 400)
+                // The head index gates the very first frame, so keep it time-critical.
+                handle.setPieceDeadline(piece, 0)
+            }
+        }
+    }
+
+    /**
+     * Promote the container index stored at the tail (MP4 moov after mdat,
+     * Matroska cues, AVI idx1). A plain head-to-tail sequential pass only reaches
+     * them near 100%, so stamping short deadlines makes them arrive during
+     * startup. Containers whose index lives at the head are skipped here. Must
+     * hold nativeLock.
+     */
+    private fun promoteTailIndex(task: TorrentTask, handle: TorrentHandle, info: TorrentInfo, file: TaskFile) {
+        if (task.renderedFrameAt > 0L || file.size <= 0L) return
+        val pieceLength = info.pieceLength().toLong()
+        if (pieceLength <= 0L) return
+        val detected = task.indexTailStart
+        // Index lives at the head, or the head is not readable yet: nothing useful
+        // to fetch from the tail (avoid wasting bandwidth on streams without one).
+        if (detected == INDEX_TAIL_HEAD || detected == INDEX_TAIL_UNPROBED) return
+        val fileStart = info.files().fileOffset(file.index)
+        val fileEnd = fileStart + file.size
+        val firstPiece = (fileStart / pieceLength).toInt()
+        val lastPiece = ((fileEnd - 1L) / pieceLength).toInt()
+        val exact = detected >= 0L
+        val pieces: List<Int> = if (exact) {
+            // We know exactly where moov begins: prioritize the whole region from
+            // its header forward (the demuxer reads it top-down), capped so a
+            // pathological atom cannot flood the scheduler.
+            val startPiece = ((fileStart + detected) / pieceLength).toInt().coerceIn(firstPiece, lastPiece)
+            val endPiece = (startPiece + TAIL_MAX_PIECES - 1).coerceAtMost(lastPiece)
+            (startPiece..endPiece).toList()
+        } else {
+            // Matroska/AVI: take a generous window from the end for cues/idx1.
+            CachePlaybackPolicy.tailIndexPieces(firstPiece, lastPiece, pieceLength, TAIL_FALLBACK_WINDOW, 32)
+        }
+        pieces.forEachIndexed { index, piece ->
+            if (!handle.havePiece(piece)) {
+                handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                // A pinned moov is mandatory to decode at all, so keep it tight;
+                // cues/idx1 stay nearly as urgent because seeking needs them too.
+                val deadline = (index * 100).coerceAtMost(if (exact) 6_000 else 4_000)
+                handle.setPieceDeadline(piece, deadline)
             }
         }
     }
@@ -916,8 +1049,31 @@ object TorrentTasks {
             if (!handle.isValid || task.files.isEmpty() || (task.selected.isEmpty() && !task.streaming)) return
             handle.prioritizeFiles(Array((task.files.maxOfOrNull { it.index } ?: -1) + 1) { if (it !in task.deletedFiles && (it in task.selected || (task.streaming && it == task.playingIndex))) Priority.DEFAULT else Priority.IGNORE })
             val info = handle.torrentFile() ?: return
-            if (!task.streaming) return
-            val file = task.files.firstOrNull { it.index == task.playingIndex } ?: return
+            val playingFile = task.files.firstOrNull { it.index == task.playingIndex }
+            if (!task.streaming) {
+                if (task.download && playingFile != null) {
+                    // Explicit downloads advance as one contiguous head-to-tail pass
+                    // instead of rarest-first. That is what lets a partially
+                    // downloaded file be opened and played without waiting for the
+                    // whole torrent, and keeps the tail container index arriving
+                    // early. Playback later reuses the same sequential layout.
+                    val selectedFiles = task.files.filter { it.index in task.selected && it.index !in task.deletedFiles }
+                    val bounds = selectedFiles.ifEmpty { listOf(playingFile) }
+                    val pieceLength = info.pieceLength().toLong()
+                    if (pieceLength > 0L) {
+                        val files = info.files()
+                        val startBytes = bounds.minOf { files.fileOffset(it.index) }
+                        val endBytes = bounds.maxOf { files.fileOffset(it.index) + it.size }
+                        val first = (startBytes / pieceLength).toInt()
+                        val last = ((endBytes - 1L) / pieceLength).toInt().coerceAtLeast(first)
+                        handle.setSequentialRange(first, last)
+                        handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                    }
+                    promoteTailIndex(task, handle, info, playingFile)
+                }
+                return
+            }
+            val file = playingFile ?: return
             val offset = info.files().fileOffset(file.index)
             val first = (offset / info.pieceLength()).toInt()
             val last = ((offset + file.size - 1) / info.pieceLength()).toInt()
@@ -935,6 +1091,9 @@ object TorrentTasks {
                 handle.piecePriority(urgentPiece, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(urgentPiece, 0)
             }
+            // Whatever the container, the head carries structure the demuxer must
+            // read before frame 1; raise its index region to top priority.
+            promoteHeadIndex(task, handle, info, file)
             // A trailing container index (moov/cues/AVI index) must arrive early
             // so the demuxer can publish a duration and seek map; keep its
             // deadline stamped independently of the head read window.

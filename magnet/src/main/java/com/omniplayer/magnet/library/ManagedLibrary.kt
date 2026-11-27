@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -138,8 +139,19 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                 Icon(Icons.Default.Delete, "删除 ${entry.title}")
                             }
                             val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
-                            Text("${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${compactRate(currentRate)}  ${percent}%",
-                                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                            // 仅在未完成且当前有有效速率时显示剩余时间，已完成任务不显示；用计时图标代替中文描述。
+                            val remaining = if (currentRate > 0 && entry.totalBytes > entry.downloadedBytes && percent < 100)
+                                compactDuration((entry.totalBytes - entry.downloadedBytes) / currentRate) else null
+                            Row(Modifier.weight(1f), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${compactRate(currentRate)}  ${percent}%",
+                                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                                if (remaining != null) {
+                                    Icon(Icons.Default.Timer, contentDescription = "预计剩余下载时间",
+                                        modifier = Modifier.padding(start = 4.dp).size(12.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(" $remaining", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         } else TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Text("删除") }
                     }
                 }
@@ -171,3 +183,8 @@ private fun compactBytes(value: Long): String {
 }
 
 private fun compactRate(value: Int): String = if (value < 1024) value.coerceAtLeast(0).toString() + "b/s" else compactBytes(value.toLong()).lowercase() + "b/s"
+
+private fun compactDuration(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+}
