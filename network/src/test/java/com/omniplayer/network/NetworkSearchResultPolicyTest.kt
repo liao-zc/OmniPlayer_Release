@@ -11,10 +11,21 @@ class NetworkSearchResultPolicyTest {
     @Test fun supplementaryTitlesAndProviderFlagsAreIdentified() {
         assertTrue(NetworkSearchResultPolicy.isSupplementary("中国好声音 精彩片段"))
         assertFalse(NetworkSearchResultPolicy.isSupplementary("中国好声音 第三季"))
+        assertTrue(NetworkSearchResultPolicy.isSupplementary("中国音乐学院上演少年包青天音乐剧"))
+        assertTrue(NetworkSearchResultPolicy.isSupplementary("一带一路全球行：让世界听到中国好声音"))
+        assertTrue(NetworkSearchResultPolicy.isSupplementary("我是歌手神级Live现场大合集"))
+        assertTrue(NetworkSearchResultPolicy.isSupplementary("中国好声音十大盲选现场"))
+        assertTrue(NetworkSearchResultPolicy.isSupplementary("【雪绘Yukie】少年包青天！！- 20261031-201334"))
         assertTrue(
             NetworkSearchResultPolicy.isSupplementaryResult(
                 JSONObject().put("isTrailer", true),
                 "中国好声音"
+            )
+        )
+        assertTrue(
+            NetworkSearchResultPolicy.isSupplementaryResult(
+                JSONObject().put("typeName", "游戏直播"),
+                "少年包青天"
             )
         )
     }

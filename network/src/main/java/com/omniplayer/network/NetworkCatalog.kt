@@ -10,7 +10,9 @@ internal data class EpisodeMediaResolution(
     val mediaUrl: String = "",
     val accessRestriction: String = "",
     val audioUrl: String = "",
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val resolvedPageUrl: String = "",
+    val providerSiteId: String = ""
 )
 
 /** Turns a site's public home/search page into native app cards. It does not run site scripts or load ad frames. */
@@ -163,10 +165,15 @@ object NetworkCatalog {
             val episode = NetworkEpisode(video.id, video.title, video.url, video.vipRequired)
             return NetworkDetail(standalone, video.description, listOf(NetworkEpisodeGroup("单条视频", listOf(episode))))
         }
-        if (site.id == "wsyzy") return NetworkCloudLibrary.fetchDetail(video)
+        val resultProvider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
+        if (resultProvider.id == "wsyzy") {
+            return NetworkCloudLibrary.fetchDetail(
+                video.copy(searchSiteId = video.searchSiteId.ifBlank { site.id })
+            )
+        }
         // Native adapters retain provider and collection identity; custom sites
         // fall back to the bounded same-site detail and expansion-page crawler.
-        var provider = NetworkSites.defaults.firstOrNull { it.id == video.siteId } ?: site
+        var provider = resultProvider
         var nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
         var policy = NetworkSiteSearchAdapters.detailPolicy(provider.id)
         val isCrossProviderResult = video.searchSiteId.isNotBlank() && video.searchSiteId != provider.id
@@ -178,6 +185,30 @@ object NetworkCatalog {
                 "origin=${video.searchSiteId} target=${provider.id} declared=${video.episodeCount} " +
                     "providerEpisodes=${episodeLookup.episodes.size} collection=${video.episodeCollectionId.isNotBlank()}"
             )
+        }
+        // Federated iQIYI search cards can point at a single episode page while
+        // omitting the album ID. Recover that page's own collection first; a
+        // broad title search can otherwise replace the real season with a
+        // similarly named result from another provider.
+        if (isCrossProviderResult && provider.id == "iqiyi" && video.episodeCount > 1 &&
+            episodeLookup.episodes.size < video.episodeCount
+        ) {
+            val albumId = runCatching { NetworkSearchStrategy_Iqiyi.iqiyiAlbumIdFromEpisodePage(video.url) }
+                .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI episode metadata lookup failed", it) }
+                .getOrDefault("")
+            if (albumId.isNotBlank()) {
+                val albumEpisodes = runCatching { NetworkSearchStrategy_Iqiyi.fetchIqiyiEpisodes(albumId) }
+                    .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI episode list lookup failed", it) }
+                    .getOrDefault(emptyList())
+                android.util.Log.i(
+                    "NetworkCrossProviderDetail",
+                    "target=iqiyi pageAlbumId=true albumEpisodes=${albumEpisodes.size}"
+                )
+                if (albumEpisodes.isNotEmpty()) {
+                    hydrationVideo = video.copy(episodeCollectionId = albumId, episodes = emptyList())
+                    episodeLookup = NetworkSiteSearchAdapters.EpisodeLookup(albumEpisodes)
+                }
+            }
         }
         if (isCrossProviderResult && video.episodeCount > 1 && episodeLookup.episodes.size < video.episodeCount) {
             val providerResults = linkedMapOf<String, NetworkVideo>()
@@ -199,24 +230,6 @@ object NetworkCatalog {
                     "matched=${matchedSeries != null} matchPreview=${matchedSeries?.episodes?.size ?: 0} " +
                     "candidates=${providerResults.values.take(8).joinToString(";") { "${it.title}:${it.episodeCollectionId}:${it.episodeCount}:${it.episodes.size}" }}"
             )
-            if (matchedSeries == null && provider.id == "iqiyi") {
-                val albumId = runCatching { NetworkSearchStrategy_Iqiyi.iqiyiAlbumIdFromEpisodePage(video.url) }
-                    .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI episode metadata lookup failed", it) }
-                    .getOrDefault("")
-                if (albumId.isNotBlank()) {
-                    val albumEpisodes = runCatching { NetworkSearchStrategy_Iqiyi.fetchIqiyiEpisodes(albumId) }
-                        .onFailure { NetworkDiagnostics.warn("NetworkCrossProviderDetail", "iQIYI album episode lookup failed", it) }
-                        .getOrDefault(emptyList())
-                    android.util.Log.i(
-                        "NetworkCrossProviderDetail",
-                        "target=iqiyi pageAlbumId=true albumEpisodes=${albumEpisodes.size}"
-                    )
-                    if (albumEpisodes.isNotEmpty()) {
-                        hydrationVideo = video.copy(episodeCollectionId = albumId, episodes = emptyList())
-                        episodeLookup = NetworkSiteSearchAdapters.EpisodeLookup(albumEpisodes)
-                    }
-                }
-            }
             if (matchedSeries != null) {
                 provider = NetworkSites.defaults.firstOrNull { it.id == matchedSeries.siteId } ?: provider
                 nativeProvider = provider.id in NetworkSiteSearchAdapters.providerSiteIds()
@@ -340,7 +353,7 @@ object NetworkCatalog {
             .map { title -> title.filter(Char::isLetterOrDigit).lowercase() }
             .filter { it.length >= 6 }
         if (sourceTitles.isEmpty()) return null
-        return candidates
+        val titleMatches = candidates
             .filter { candidate ->
                 val title = candidate.title.filter(Char::isLetterOrDigit).lowercase()
                 title.length >= 4 && sourceTitles.any { sourceTitle ->
@@ -361,7 +374,11 @@ object NetworkCatalog {
                         (title.startsWith(sourceTitle) && (requestedYear != null || requestedSeason != null))
                 }
             }
-            .maxByOrNull { it.title.filter(Char::isLetterOrDigit).length }
+        // Federated iQIYI results can contain the same program from Tencent or
+        // other providers. Prefer an exact-provider collection when available;
+        // only hand off when the provider itself has no matching season.
+        return titleMatches.firstOrNull { it.siteId.equals(site.id, ignoreCase = true) }
+            ?: titleMatches.maxByOrNull { it.title.filter(Char::isLetterOrDigit).length }
     }
 
     internal fun crossProviderSeriesSearchQueries(site: NetworkSite, sourceVideo: NetworkVideo): List<String> {
@@ -470,6 +487,17 @@ object NetworkCatalog {
         .filterNot { it.id == "wsyzy" }
         .firstOrNull { isOfficialSitePage(it, url) }
 
+    internal fun playbackProviderPageContext(
+        selectedSite: NetworkSite,
+        episode: NetworkEpisode,
+        resolvedPageUrl: String
+    ): Pair<NetworkSite, NetworkEpisode> {
+        val pageUrl = resolvedPageUrl.takeIf { it.startsWith("https://", true) }.orEmpty()
+            .ifBlank { episode.pageUrl }
+        val provider = officialSiteForUrl(pageUrl) ?: selectedSite
+        return provider to if (pageUrl == episode.pageUrl) episode else episode.copy(pageUrl = pageUrl)
+    }
+
     internal fun isOfficialSearchVideoPage(site: NetworkSite, url: String): Boolean {
         if (!isOfficialSitePage(site, url)) return false
         val path = runCatching { URI(url).rawPath.orEmpty() }.getOrDefault("")
@@ -488,7 +516,7 @@ object NetworkCatalog {
             val href = anchor.absUrl("href").substringBefore('#')
             val label = sequenceOf(anchor.attr("title"), anchor.attr("aria-label"), anchor.selectFirst(rules.episodeTitleSelectors)?.text().orEmpty(), anchor.text())
                 .map(String::trim).firstOrNull { it.isNotBlank() && !isNavigationText(it) && !isLoginOrDownload(it, href) }.orEmpty()
-            if (label.isNotBlank() && (isDirectMedia(href) || isSitePage(href, rootHost)) && !href.endsWith("#")) {
+            if (label.isNotBlank() && (isDirectMedia(href) || isSitePage(href, rootHost) || officialSiteForUrl(href) != null) && !href.endsWith("#")) {
                 val key = href.substringBefore('?')
                 val markers = anchor.parents().take(3).joinToString(" ") { it.className() + " " + it.attr("data-pay") + " " + it.attr("data-vip") }
                 episodes.putIfAbsent(key, NetworkEpisode(key, label.take(120), href, isVipRequired("$label $markers")))
@@ -532,7 +560,7 @@ object NetworkCatalog {
                 var target = if (rawUrl.isNotBlank()) resolveUrl(pageUrl, rawUrl) else ""
                 policy.episodeTargetOverride(value, pageUrl, expectedCollectionId, target, isEpisode)?.let { target = it }
                 if (isEpisode && title.isNotBlank() && target.isNotBlank() && !isLoginOrDownload(title, target) &&
-                    (isDirectMedia(target) || isSitePage(target, rootHost))) {
+                    (isDirectMedia(target) || isSitePage(target, rootHost) || officialSiteForUrl(target) != null)) {
                     val key = target.substringBefore('?')
                     out.putIfAbsent(key, NetworkEpisode(key, title.take(120), target, isVipJson(value) || isVipRequired(title)))
                 }
@@ -578,25 +606,38 @@ object NetworkCatalog {
             }
         }
         val document = policy.loadEpisodeDocument(episode.pageUrl) ?: return EpisodeMediaResolution()
+        val (playbackSite, playbackEpisode) = playbackProviderPageContext(site, episode, document.location())
+        val resolvedPageUrl = playbackEpisode.pageUrl
         NetworkAccessMetadata.restriction(document).takeIf(String::isNotBlank)?.let {
-            return EpisodeMediaResolution(accessRestriction = it)
+            return EpisodeMediaResolution(accessRestriction = it, resolvedPageUrl = resolvedPageUrl, providerSiteId = playbackSite.id)
         }
         if (isRestricted("", document.location())) {
-            return EpisodeMediaResolution(accessRestriction = "所选剧集页面要求登录或跳转到受限页面，无法作为公开媒体播放。")
+            return EpisodeMediaResolution(
+                accessRestriction = "所选剧集页面要求登录或跳转到受限页面，无法作为公开媒体播放。",
+                resolvedPageUrl = resolvedPageUrl,
+                providerSiteId = playbackSite.id
+            )
         }
-        val embedded = extractPublicMedia(site, document)
+        val playbackPolicy = NetworkSiteSearchAdapters.detailPolicy(playbackSite.id)
+        val embedded = extractPublicMedia(playbackSite, document)
         if (embedded.isNotBlank()) {
-            return EpisodeMediaResolution(mediaUrl = embedded.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty())
+            return EpisodeMediaResolution(
+                mediaUrl = embedded.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
+                resolvedPageUrl = resolvedPageUrl,
+                providerSiteId = playbackSite.id
+            )
         }
-        val providerMedia = policy.resolveProviderMedia(episode, episode.pageUrl, document)
+        val providerMedia = playbackPolicy.resolveProviderMedia(playbackEpisode, resolvedPageUrl, document)
         if (providerMedia != null) {
             return EpisodeMediaResolution(
                 mediaUrl = providerMedia.mediaUrl.takeIf { isDirectMedia(it) && !isRestricted("", it) }.orEmpty(),
                 accessRestriction = providerMedia.accessRestriction,
-                headers = providerMedia.headers
+                headers = providerMedia.headers,
+                resolvedPageUrl = resolvedPageUrl,
+                providerSiteId = playbackSite.id
             )
         }
-        return EpisodeMediaResolution()
+        return EpisodeMediaResolution(resolvedPageUrl = resolvedPageUrl, providerSiteId = playbackSite.id)
     }
 
     internal fun isPublicDirectMedia(url: String): Boolean = isDirectMedia(url) && !isRestricted("", url)

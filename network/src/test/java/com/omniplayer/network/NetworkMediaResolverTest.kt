@@ -46,6 +46,39 @@ class NetworkMediaResolverTest {
         assertEquals("video.dispatch.tc.qq.com", result.headers["Host"])
     }
 
+    @Test fun redirectedEpisodeUsesTheDestinationProviderForNativePlayback() {
+        val youku = NetworkSites.defaults.first { it.id == "youku" }
+        val episode = NetworkEpisode("ep-1", "第1集", "https://v.youku.com/v_show/id_example.html")
+        val finalPage = "https://v.qq.com/x/cover/series/episode.html"
+        val result = NetworkMediaResolver.classifyResolution(
+            youku,
+            episode,
+            EpisodeMediaResolution(
+                mediaUrl = "https://video.dispatch.tc.qq.com/episode.m3u8",
+                resolvedPageUrl = finalPage,
+                providerSiteId = "tencent"
+            )
+        ) as ResolvedMedia.Direct
+
+        assertEquals("tencent", result.providerSiteId)
+        assertEquals(finalPage, result.providerEpisodeUrl)
+        assertEquals(finalPage, result.headers["Referer"])
+    }
+
+    @Test fun redirectedOfficialPageFallsBackThroughTheDestinationSiteScript() {
+        val youku = NetworkSites.defaults.first { it.id == "youku" }
+        val episode = NetworkEpisode("ep-1", "第1集", "https://v.youku.com/v_show/id_example.html")
+        val finalPage = "https://v.qq.com/x/cover/series/episode.html"
+        val result = NetworkMediaResolver.classifyResolution(
+            youku,
+            episode,
+            EpisodeMediaResolution(resolvedPageUrl = finalPage, providerSiteId = "tencent")
+        ) as ResolvedMedia.NeedsScript
+
+        assertEquals("tencent", result.providerSiteId)
+        assertEquals(finalPage, result.pageUrl)
+    }
+
     @Test fun bilibiliDashKeepsVideoAndAudioResourcesTogetherForTheNativePlayer() {
         val bilibili = NetworkSites.defaults.first { it.id == "bilibili" }
         val episode = NetworkEpisode("BV1fixture", "Episode 1", "https://www.bilibili.com/video/BV1fixture")

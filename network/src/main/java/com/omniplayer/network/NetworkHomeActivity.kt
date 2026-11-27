@@ -59,6 +59,9 @@ import java.net.URL
 
 private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 
+internal fun detailProviderSiteId(searchSite: NetworkSite, video: NetworkVideo): String =
+    video.siteId.ifBlank { searchSite.id }
+
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -347,7 +350,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkDetailActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(video.episodes))
             .putExtra(NetworkDetailActivity.EXTRA_EPISODE_COLLECTION_ID, video.episodeCollectionId)
             .putExtra(NetworkDetailActivity.EXTRA_IS_SUPPLEMENTARY, video.isSupplementary)
-            .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, site.id)
+            .putExtra(NetworkDetailActivity.EXTRA_SITE_ID, detailProviderSiteId(site, video))
             .putExtra(NetworkDetailActivity.EXTRA_SEARCH_SITE_ID, video.searchSiteId.ifBlank { site.id })
             .putExtra(NetworkDetailActivity.EXTRA_AUTO_DOWNLOAD, autoDownload))
     }

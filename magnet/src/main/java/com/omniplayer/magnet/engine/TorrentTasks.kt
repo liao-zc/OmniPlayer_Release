@@ -345,7 +345,8 @@ object TorrentTasks {
                             synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }
                         }
                         override fun onAddTorrent(handle: TorrentHandle, state: TorrentSessionStatus) {
-                            task.handle = engine.retainHandle(handle)
+                            synchronized(task.nativeLock) { task.handle = engine.retainHandle(handle) }
+                            synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }
                             handle.setDownloadLimit(0); handle.setUploadLimit(0)
                             connectExplicitPeers(task, handle)
                             // Saved endpoints let a restart resume before the fresh
@@ -355,7 +356,18 @@ object TorrentTasks {
                             handle.forceReannounce(); handle.forceDHTAnnounce()
                         }
                         override fun onMetadataReceived(handle: TorrentHandle, state: TorrentSessionStatus) {
+                            if (!TorrentMetadataPolicy.shouldAttachMetadata(
+                                    isCurrentSession = task.engine === engine,
+                                    isCancelled = task.cancelled,
+                                    handleValid = handle.isValid
+                                )) return
+                            val retainedHandle = engine.retainHandle(handle) ?: return
+                            // The HTTP metadata fallback temporarily clears this reference before
+                            // supplying metainfo. Reattach it here so the scheduler and player can
+                            // see the now-readable torrent instead of waiting forever.
+                            synchronized(task.nativeLock) { task.handle = retainedHandle }
                             setMetadataPriorities(handle, task)
+                            synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }
                         }
                     }
                     val metadataFile = File(context.filesDir, "${task.id}.torrent")

@@ -27,6 +27,7 @@ class NetworkCloudSeriesFallbackTest {
 
         assertEquals(listOf("cloud-series", "official-clip"), result.videos.map(NetworkVideo::id))
         assertEquals("wsyzy", result.videos.first().siteId)
+        assertEquals("tencent", result.videos.first().searchSiteId)
         assertTrue(result.hasNext)
     }
 

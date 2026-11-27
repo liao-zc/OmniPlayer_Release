@@ -33,6 +33,9 @@ import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 
+private fun requiresEpisodeCollection(query: String): Boolean =
+    query.filterNot(Char::isWhitespace) in setOf("少年包青天", "我是歌手", "中国好声音")
+
 /** Verify search, episode identity and real playback for five providers and three phrases. */
 @RunWith(AndroidJUnit4::class)
 class NetworkSearchParityAcceptanceTest {
@@ -250,6 +253,7 @@ class NetworkSearchParityAcceptanceTest {
                         .filter(Char::isLetterOrDigit)
                     val relevant = queryCandidates.filter { candidate ->
                         candidate.title.filterNot(Char::isWhitespace).contains(normalizedQuery) &&
+                            !candidate.isSupplementary &&
                             (requestedSeriesTitle.isBlank() ||
                                 candidate.title.filter(Char::isLetterOrDigit).contains(requestedSeriesTitle))
                     }
@@ -263,8 +267,14 @@ class NetworkSearchParityAcceptanceTest {
                     }
 
                     val candidates = relevant.filterNot(::isAudioOnlyResult).sortedWith(
-                        compareByDescending<com.omniplayer.network.model.NetworkVideo> { it.episodes.size }
-                            .thenByDescending { it.episodeCount }
+                        compareByDescending<com.omniplayer.network.model.NetworkVideo> { candidate ->
+                            val title = candidate.title.filterNot(Char::isWhitespace)
+                            when {
+                                title == normalizedQuery -> 3
+                                title.startsWith(normalizedQuery) -> 2
+                                else -> 1
+                            }
+                        }
                     )
                     var verified: Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>? = null
                     val verifiedCandidates = mutableListOf<Pair<com.omniplayer.network.model.NetworkVideo, NetworkDetail>>()
@@ -303,7 +313,8 @@ class NetworkSearchParityAcceptanceTest {
                         val providerHandoffMatches = detail.video.siteId == candidate.siteId.ifBlank { site.id } ||
                             (candidate.searchSiteId.isNotBlank() && detail.video.searchSiteId == candidate.searchSiteId &&
                                 actualProvider.id in sites.map { it.id })
-                        if (providerHandoffMatches && detail.video.title.isNotBlank() &&
+                        val hasSelectableSeries = !requiresEpisodeCollection(query) || detail.episodes.size > 1
+                        if (providerHandoffMatches && hasSelectableSeries && detail.video.title.isNotBlank() &&
                             detail.video.url == candidate.url && effectiveCountMatches && validEpisodes &&
                             (candidate.episodeCount > 0 || detail.episodes.isNotEmpty())) {
                             val candidateMatch = candidate to detail
@@ -321,7 +332,8 @@ class NetworkSearchParityAcceptanceTest {
                         // its list is incomplete, but never substitute an unrelated
                         // one-off clip that merely mentions the search phrase.
                         val selectable = inspectedCandidates.firstOrNull { (candidate, detail) ->
-                            candidate.episodeCount == 0 && detail.episodes.singleOrNull()?.pageUrl == candidate.url
+                            !requiresEpisodeCollection(query) && candidate.episodeCount == 0 &&
+                                detail.episodes.singleOrNull()?.pageUrl == candidate.url
                         }
                         if (selectable != null) {
                             val (candidate, partial) = selectable

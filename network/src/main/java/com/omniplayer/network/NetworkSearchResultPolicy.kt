@@ -17,7 +17,7 @@ internal enum class NetworkResultSort(val label: String) {
 
 internal object NetworkSearchResultPolicy {
     private val supplementaryTitle = Regex(
-        "花絮|精彩片段|片段|幕后|采访|訪談|预告|預告|先导片|先導片|宣传片|宣傳片|精彩看点|精彩看點|抢先看|搶先看|直拍|reaction|highlights?|behind[_\\s-]*the[_\\s-]*scenes|making[-_ ]?of|trailers?|teasers?|previews?|short[_\\s-]*videos?|\\bclips?\\b|bonus[_\\s-]*features?",
+        "花絮|精彩片段|片段|幕后|采访|訪談|预告|預告|先导片|先導片|宣传片|宣傳片|精彩看点|精彩看點|抢先看|搶先看|直拍|音乐剧|全球行|巅峰会|巔峰會|大合集|歌曲合集|节目合集|盘点|盤點|十大.{0,8}(?:现场|現場|盲选|盲選)|直播回放|游戏实况|遊戲實況|20\\d{6}[-_ ]\\d{6}|reaction|highlights?|behind[_\\s-]*the[_\\s-]*scenes|making[-_ ]?of|trailers?|teasers?|previews?|short[_\\s-]*videos?|\\bclips?\\b|bonus[_\\s-]*features?",
         RegexOption.IGNORE_CASE
     )
     private val publishKeys = setOf(
@@ -28,7 +28,12 @@ internal object NetworkSearchResultPolicy {
         "filesize", "filesizebytes", "sizebytes", "videosizebytes", "totalbytes", "bytes"
     )
     private val metadataTypeKeys = setOf(
-        "contenttype", "videotype", "cardtype", "resulttype", "mediatype", "itemtype", "biztype"
+        "contenttype", "videotype", "cardtype", "resulttype", "mediatype", "itemtype", "biztype",
+        "typename", "tname", "category", "categoryname"
+    )
+    private val supplementaryType = Regex(
+        "花絮|片段|幕后|预告|預告|直播|游戏|遊戲|音乐剧|音樂劇|音乐现场|音樂現場|reaction|highlight|trailer|preview|clip",
+        RegexOption.IGNORE_CASE
     )
     private val supplementaryFlagKeys = setOf("isclip", "istrailer", "ishighlight", "isbonus", "ispreview")
     private val dateFormats = listOf(
@@ -41,7 +46,7 @@ internal object NetworkSearchResultPolicy {
     fun isSupplementaryResult(value: JSONObject, title: String): Boolean {
         if (isSupplementary(title)) return true
         return hasTrueFlag(value) || findString(value) { key, text ->
-            key in metadataTypeKeys && supplementaryTitle.containsMatchIn(text)
+            key in metadataTypeKeys && supplementaryType.containsMatchIn(text)
         }
     }
 

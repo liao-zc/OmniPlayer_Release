@@ -258,9 +258,23 @@ class NetworkDetailActivity : ComponentActivity() {
                 NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)
             }
             if (token != resolveToken) return
+            val resolvedSiteId = when (resolved) {
+                is ResolvedMedia.Direct -> resolved.providerSiteId
+                is ResolvedMedia.NeedsScript -> resolved.providerSiteId
+                is ResolvedMedia.Empty -> ""
+            }
+            val playbackSite = NetworkSites.load(this@NetworkDetailActivity).firstOrNull { it.id == resolvedSiteId }
+                ?: NetworkSites.defaults.firstOrNull { it.id == resolvedSiteId }
+                ?: site
+            val resolvedEpisodeUrl = when (resolved) {
+                is ResolvedMedia.Direct -> resolved.providerEpisodeUrl
+                is ResolvedMedia.NeedsScript -> resolved.pageUrl
+                is ResolvedMedia.Empty -> ""
+            }.ifBlank { episode.pageUrl }
+            val playbackEpisode = episode.copy(pageUrl = resolvedEpisodeUrl)
             if (resolved is ResolvedMedia.Empty) {
                 if (download) onMessage(resolved.reason)
-                else showPlaybackMessage(resolved.reason, episode, seriesTitle, site)
+                else showPlaybackMessage(resolved.reason, playbackEpisode, seriesTitle, playbackSite)
                 return
             }
             val title = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = searchSite.id == "wsyzy")
@@ -274,36 +288,36 @@ class NetworkDetailActivity : ComponentActivity() {
                         .putExtra(NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_TITLE, title)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, site.name)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, site.id)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, episode.pageUrl)
-                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE, playbackSite.name)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_SITE_ID, playbackSite.id)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_REFERER, playbackEpisode.pageUrl)
+                        .putExtra(NetworkWebPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, playbackEpisode.pageUrl)
                         .putExtra(NetworkWebPlayerActivity.EXTRA_SELECTED_PARSE_SOURCE_ID, NetworkParseSources.explicitlySelectedId(this@NetworkDetailActivity).orEmpty())
                         .putExtra(NetworkWebPlayerActivity.EXTRA_POSTER, intent.getStringExtra(EXTRA_POSTER).orEmpty())
                         .putExtra(NetworkWebPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(allEpisodes))
                         .putExtra(NetworkWebPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
                         .putStringArrayListExtra(
                             NetworkWebPlayerActivity.EXTRA_FALLBACK_URLS,
-                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkDetailActivity, episode.pageUrl, site.id))
+                            ArrayList(NetworkParseSources.fallbackWebPages(this@NetworkDetailActivity, playbackEpisode.pageUrl, playbackSite.id))
                         )
                 )
                 return
             }
             val direct = resolved as ResolvedMedia.Direct
             val mediaUrl = direct.url
-            val playable = NetworkVideo(episode.id, title, episode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
+            val playable = NetworkVideo(episode.id, title, playbackEpisode.pageUrl, intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = mediaUrl)
             if (download) {
-                NetworkDownloads.enqueue(this, playable, site.name, direct.headers)
+                NetworkDownloads.enqueue(this, playable, playbackSite.name, direct.headers)
                 onMessage("\u5df2\u52a0\u5165\u4e0b\u8f7d\u4efb\u52a1")
             } else {
-                val record = NetworkRecord(episode.id, title, mediaUrl, site.name, playable.poster)
+                val record = NetworkRecord(episode.id, title, mediaUrl, playbackSite.name, playable.poster)
                 NetworkLibrary.addToPlaylist(this, record)
                 NetworkLibrary.recordHistory(this, record)
                 startActivity(
                     networkResolvedMediaPlayerIntent(
                         context = this,
-                        site = site,
-                        episode = episode,
+                        site = playbackSite,
+                        episode = playbackEpisode,
                         seriesTitle = seriesTitle,
                         episodes = allEpisodes,
                         poster = playable.poster,

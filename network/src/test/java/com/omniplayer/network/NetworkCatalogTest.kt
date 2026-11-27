@@ -1236,6 +1236,18 @@ class NetworkCatalogTest {
         assertEquals(crossProviderVideo.title, episodes.single().title)
     }
 
+    @Test fun redirectedEpisodeUsesTheActualOfficialProviderForResolution() {
+        val youku = NetworkSites.defaults.first { it.id == "youku" }
+        val episode = NetworkEpisode("ep-1", "第1集", "https://v.youku.com/v_show/id_example.html")
+        val redirectedUrl = "https://v.qq.com/x/cover/series/episode.html"
+
+        val (provider, redirectedEpisode) = NetworkCatalog.playbackProviderPageContext(youku, episode, redirectedUrl)
+
+        assertEquals("tencent", provider.id)
+        assertEquals(redirectedUrl, redirectedEpisode.pageUrl)
+        assertEquals(episode.title, redirectedEpisode.title)
+    }
+
     @Test fun crossProviderSeriesMatchesByItsExactOfficialEpisodeUrl() {
         val site = NetworkSites.defaults.first { it.id == "iqiyi" }
         val targetUrl = "https://www.iqiyi.com/v_19n8eoknm48.html"
@@ -1292,6 +1304,28 @@ class NetworkCatalogTest {
         assertEquals(
             null,
             NetworkCatalog.matchCrossProviderSeries(iqiyi, source, listOf(unrelatedCartoon), "中国好声音 第五季")
+        )
+    }
+
+    @Test fun iqiyiFederatedSearchPrefersItsOwnMatchingSeasonBeforeHandoff() {
+        val iqiyi = NetworkSites.defaults.first { it.id == "iqiyi" }
+        val source = NetworkVideo(
+            id = "iqiyi:episode", title = "中国新歌声 2016（别名：中国好声音 第五季）",
+            url = "https://www.iqiyi.com/v_19n8eoknm48.html", siteId = "iqiyi", searchSiteId = "youku"
+        )
+        val ownSeason = NetworkVideo(
+            id = "iqiyi:season", title = "中国新歌声 2016",
+            url = "https://www.iqiyi.com/a_album-2016.html", siteId = "iqiyi", episodeCount = 15
+        )
+        val federatedSeason = NetworkVideo(
+            id = "tencent:season", title = "中国新歌声",
+            url = "https://v.qq.com/x/cover/npc04ond6jqnb64.html", siteId = "tencent",
+            searchSiteId = "iqiyi", episodeCollectionId = "npc04ond6jqnb64", episodeCount = 38
+        )
+
+        assertEquals(
+            ownSeason,
+            NetworkCatalog.matchCrossProviderSeries(iqiyi, source, listOf(federatedSeason, ownSeason), "中国新歌声 2016")
         )
     }
 
@@ -1453,6 +1487,21 @@ class NetworkCatalogTest {
 
         assertEquals(listOf(video.url), detail.episodes.map { it.pageUrl })
         assertEquals(listOf(video.title), detail.episodes.map { it.title })
+    }
+
+    @Test fun selectedSearchSiteDoesNotReplaceActualProviderOnResultNavigation() {
+        val mango = NetworkSites.defaults.single { it.id == "mango" }
+        val tencentResult = NetworkVideo(
+            id = "tencent:season",
+            title = "中国好声音 2022",
+            url = "https://v.qq.com/x/cover/season.html",
+            siteId = "tencent",
+            searchSiteId = "youku"
+        )
+        val cloudResult = tencentResult.copy(siteId = "wsyzy", searchSiteId = "mango")
+
+        assertEquals("tencent", detailProviderSiteId(mango, tencentResult))
+        assertEquals("wsyzy", detailProviderSiteId(mango, cloudResult))
     }
 
     @Test fun mangoRelatedClipFeedWithoutMatchingSeasonTabsIsNotEpisodeList() {

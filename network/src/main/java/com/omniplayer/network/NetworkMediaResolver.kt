@@ -40,10 +40,12 @@ sealed interface ResolvedMedia {
         val attemptNumber: Int = 0,
         val mimeType: String = "",
         val drmConfiguration: NetworkDrmConfiguration? = null,
-        val secondaryAudioUrl: String = ""
+        val secondaryAudioUrl: String = "",
+        val providerSiteId: String = "",
+        val providerEpisodeUrl: String = ""
     ) : Extracted
     /** No playable address yet. The selected episode still needs the shared script and page parser. */
-    data class NeedsScript(val pageUrl: String, val reason: String) : ResolvedMedia
+    data class NeedsScript(val pageUrl: String, val reason: String, val providerSiteId: String = "") : ResolvedMedia
 
     /** Extraction ended without a playable address. Show the reason in the native player. */
     data class Empty(val reason: String) : Extracted
@@ -86,12 +88,13 @@ fun networkResolvedMediaPlayerIntent(
     val sourceLabel = media.sourceName.takeIf(String::isNotBlank)?.let { name ->
         NetworkParseSources.lineLabel((media.attemptNumber - 1).coerceAtLeast(0), name)
     }.orEmpty()
+    val playbackSite = NetworkSites.defaults.firstOrNull { it.id == media.providerSiteId } ?: site
     return Intent(context, NetworkPlayerActivity::class.java)
         .putExtra(NetworkPlayerActivity.EXTRA_URL, media.url)
         .putExtra(NetworkPlayerActivity.EXTRA_TITLE, NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = site.id == "wsyzy"))
         .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, seriesTitle)
-        .putExtra(NetworkPlayerActivity.EXTRA_SITE, site.name)
-        .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, site.id)
+        .putExtra(NetworkPlayerActivity.EXTRA_SITE, playbackSite.name)
+        .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, playbackSite.id)
         .putExtra(NetworkPlayerActivity.EXTRA_REFERER, media.headers["Referer"] ?: episode.pageUrl)
         .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, media.headers["User-Agent"].orEmpty())
         .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, media.headers["Cookie"].orEmpty())
@@ -100,7 +103,7 @@ fun networkResolvedMediaPlayerIntent(
         .putExtra(NetworkPlayerActivity.EXTRA_POSTER, poster)
         .putExtra(NetworkPlayerActivity.EXTRA_EPISODES, NetworkEpisodeJson.encode(episodes))
         .putExtra(NetworkPlayerActivity.EXTRA_CURRENT_EPISODE_ID, episode.id)
-        .putExtra(NetworkPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, episode.pageUrl)
+        .putExtra(NetworkPlayerActivity.EXTRA_PROVIDER_EPISODE_URL, media.providerEpisodeUrl.ifBlank { episode.pageUrl })
         .putExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_ID, media.sourceId)
         .putExtra(NetworkPlayerActivity.EXTRA_PARSE_SOURCE_NAME, media.sourceName)
         .putExtra(NetworkPlayerActivity.EXTRA_PARSE_ATTEMPT, media.attemptNumber)
@@ -108,6 +111,10 @@ fun networkResolvedMediaPlayerIntent(
         .putExtra(NetworkPlayerActivity.EXTRA_SECONDARY_AUDIO_URL, media.secondaryAudioUrl)
         .putStringArrayListExtra(
             NetworkPlayerActivity.EXTRA_FALLBACK_URLS,
-            ArrayList(NetworkParseSources.fallbackWebPages(context, episode.pageUrl, site.id))
+            ArrayList(NetworkParseSources.fallbackWebPages(
+                context,
+                media.providerEpisodeUrl.ifBlank { episode.pageUrl },
+                media.providerSiteId.ifBlank { site.id }
+            ))
         )
 }

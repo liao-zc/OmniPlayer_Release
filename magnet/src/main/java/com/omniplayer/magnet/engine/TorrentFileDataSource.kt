@@ -14,6 +14,11 @@ import java.io.RandomAccessFile
 class TorrentBlockWaitTimeoutException(val piece: Int, val block: Int) :
     IOException("[BLOCK_WAIT_TIMEOUT] piece $piece block $block")
 
+private data class ReadyTorrentMetadata(
+    val handle: TorrentHandle,
+    val info: org.libtorrent4j.TorrentInfo
+)
+
 /** Read fully written blocks; v2 data also needs a verified Merkle proof. */
 class TorrentFileDataSource(
     private val handleProvider: () -> TorrentHandle?,
@@ -67,38 +72,66 @@ class TorrentFileDataSource(
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         val local = File(dataSpec.uri.path ?: throw IOException("文件地址无效"))
-        synchronized(nativeLock) {
-        val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
-        val info = handle.torrentFile() ?: throw IOException("尚未取得文件元数据")
-        val files = info.files()
-        val index = (0 until files.numFiles()).firstOrNull {
-            File(handle.savePath(), files.filePath(it)).canonicalPath == local.canonicalPath
-        } ?: throw IOException("文件不在当前种子列表中")
-        val size = files.fileSize(index)
-        if (dataSpec.position > size) throw IOException("播放位置超出文件范围")
-        pieceLength = info.pieceLength().toLong()
-        torrentOffset = files.fileOffset(index)
-        debugFileOffset = torrentOffset
-        position = dataSpec.position
-        remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
-        uri = dataSpec.uri
-        // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
-        if (position < size) {
-            val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
-            onOpenPosition(position, firstPiece)
-            handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
-            handle.setPieceDeadline(firstPiece, 0)
-            val aheadPiece = CachePlaybackPolicy.startupReadAheadPiece(
-                startupRangeStart(), startupRangeEnd(), firstPiece
-            )
-            if (aheadPiece != null && !handle.havePiece(aheadPiece)) {
-                // Match streaming clients' small critical buffer without
-                // scheduling a distant tail before the demuxer asks for it.
-                handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
-                handle.setPieceDeadline(aheadPiece, 1_000)
-                debugDeadlinePiece = aheadPiece
+        var ready: ReadyTorrentMetadata? = null
+        while (ready == null) {
+            ready = synchronized(nativeLock) {
+                handleProvider()?.let { handle ->
+                    if (!handle.isValid) null else {
+                        val info = handle.torrentFile()
+                        if (TorrentMetadataPolicy.isReadable(handle.isValid, info != null)) {
+                            info?.let { ReadyTorrentMetadata(handle, it) }
+                        } else null
+                    }
+                }
+            }
+            if (ready != null) break
+            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) {
+                throw IOException("torrent metadata wait cancelled")
+            }
+            try {
+                synchronized(pieceSignal) {
+                    if (!closed && isReadRequestCurrent()) pieceSignal.wait(250)
+                }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("torrent metadata wait interrupted", e)
             }
         }
+        val metadata = ready ?: throw IOException("torrent metadata unavailable")
+        val handle = metadata.handle
+        val info = metadata.info
+        synchronized(nativeLock) {
+            if (!handle.isValid) throw IOException("torrent handle changed during open")
+            val files = info.files()
+            val index = (0 until files.numFiles()).firstOrNull {
+                File(handle.savePath(), files.filePath(it)).canonicalPath == local.canonicalPath
+            } ?: throw IOException("文件不在当前种子列表中")
+            val size = files.fileSize(index)
+            if (dataSpec.position > size) throw IOException("播放位置超出文件范围")
+            pieceLength = info.pieceLength().toLong()
+            if (pieceLength <= 0L) throw IOException("torrent piece length unavailable")
+            torrentOffset = files.fileOffset(index)
+            debugFileOffset = torrentOffset
+            position = dataSpec.position
+            remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
+            uri = dataSpec.uri
+            // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
+            if (position < size) {
+                val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
+                onOpenPosition(position, firstPiece)
+                handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
+                handle.setPieceDeadline(firstPiece, 0)
+                val aheadPiece = CachePlaybackPolicy.startupReadAheadPiece(
+                    startupRangeStart(), startupRangeEnd(), firstPiece
+                )
+                if (aheadPiece != null && !handle.havePiece(aheadPiece)) {
+                    // Match streaming clients' small critical buffer without
+                    // scheduling a distant tail before the demuxer asks for it.
+                    handle.piecePriority(aheadPiece, Priority.TOP_PRIORITY)
+                    handle.setPieceDeadline(aheadPiece, 1_000)
+                    debugDeadlinePiece = aheadPiece
+                }
+            }
         }
         while (!local.exists()) {
             if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")

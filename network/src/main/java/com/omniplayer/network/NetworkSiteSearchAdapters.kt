@@ -179,6 +179,7 @@ internal object NetworkSiteSearchAdapters {
         val matchingCloudRows = cloudPage.videos
             .filter { video -> normalizedSearchKey(video.title).startsWith(queryKey) }
             .sortedBy { video -> normalizedSearchKey(video.title) != queryKey }
+            .map { video -> video.copy(searchSiteId = video.searchSiteId.ifBlank { providerId }) }
         if (matchingCloudRows.isEmpty()) {
             return officialPage.copy(hasNext = officialPage.hasNext || cloudPage.hasNext)
         }
