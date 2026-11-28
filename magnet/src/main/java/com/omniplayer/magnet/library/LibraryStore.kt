@@ -51,6 +51,9 @@ object LibraryStore {
         val seen = mutableSetOf<String>()
         val current = read(context, DOWNLOADS)
         val valid = current.filter { entry ->
+            // A task-level row (no `so=` selector) with 0 bytes is a metadata-not-ready
+            // placeholder from an older build, never a real download entry — drop it.
+            if (entry.totalBytes <= 0L && !entry.source.contains(Regex("[?&]so="))) return@filter false
             val id = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
             if (id == null || id !in validTaskIds) return@filter false
             val fileIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1) ?: "task"
@@ -261,9 +264,16 @@ object LibraryStore {
         return TorrentTasks.tasks[hash]
     }
     @Synchronized
-    fun removeCachePlaceholder(context: Context, source: String) {
-        val rows = readCaches(context)
-        if (rows.any { it.source == source && it.totalBytes == 0L }) write(context, "cache-entries", rows.filterNot { it.source == source && it.totalBytes == 0L })
+    fun removeCachePlaceholder(context: Context, source: String, taskId: String) {
+        val isGhost = { entry: LibraryEntry ->
+            entry.totalBytes <= 0L && !entry.source.contains(Regex("[?&]so=")) &&
+                (entry.source == source || (taskId.isNotEmpty() && entry.source.contains("btih:$taskId", true)))
+        }
+        for (key in listOf(DOWNLOADS, "cache-entries")) {
+            val rows = read(context, key)
+            val cleaned = rows.filterNot(isGhost)
+            if (cleaned.size != rows.size) write(context, key, cleaned)
+        }
     }
     private fun read(context: Context, key: String): List<LibraryEntry> = runCatching {
         val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))

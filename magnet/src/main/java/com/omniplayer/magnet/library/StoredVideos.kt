@@ -26,10 +26,13 @@ object StoredVideos {
         HistoryStore.update(context,"下载",HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",0,task.status,done=task.done,size=task.total))
         if (!task.retainedCache || task.clearing || task.stopping) return
         if (task.files.isEmpty()) {
-            LibraryStore.saveCache(context, LibraryEntry(task.title, task.source, task.unplayableReason.ifBlank { "下载任务，打开后恢复文件列表" }, unplayableReason = task.unplayableReason))
+            // Metadata has not arrived yet. Never write a 0-byte placeholder row:
+            // it would surface as a permanent «资源 xxxx» ghost with 0% progress.
+            // Also purge any placeholder left behind by an older build.
+            LibraryStore.removeCachePlaceholder(context, task.source, task.id)
             return
         }
-        LibraryStore.removeCachePlaceholder(context, task.source)
+        LibraryStore.removeCachePlaceholder(context, task.source, task.id)
         val failedDeleteStatus = task.status.takeIf { it.startsWith("删除失败") || it.startsWith("清理失败") }
         for (file in task.files.filter { it.video && it.index in task.selected && it.index !in task.deletedFiles && it.index !in task.deletingFiles }) {
             LibraryStore.saveCache(context, LibraryEntry(file.path.substringAfterLast('/'), fileSource(task, file),

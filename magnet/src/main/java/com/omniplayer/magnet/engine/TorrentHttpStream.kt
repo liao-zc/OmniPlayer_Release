@@ -124,7 +124,8 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 },
                 onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
                 isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) },
-                startupPayloadRate = { task.payloadRate }
+                startupPayloadRate = { task.payloadRate },
+                fileIndex = { target.index }
             )
             lastDataSource = source
             requestState.source = source

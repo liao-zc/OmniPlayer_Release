@@ -100,6 +100,10 @@ class PlayerActivity : ComponentActivity() {
     private var autoPlay = true
     private var playerMessage by mutableStateOf("")
     private var savedPosition = 0L
+    // Monotonic per-media duration shown in the UI. It only grows, so a player
+    // or demuxer that transiently reports 0 cannot make the timeline vanish.
+    private var stableDurationMs = 0L
+    private var stableDurationKey = ""
     private var retryAfter = 0L
     private var lastStartupUrgeAt = 0L
     private var startupUrgeJob: Job? = null
@@ -708,7 +712,8 @@ class PlayerActivity : ComponentActivity() {
                         task.updateReadState(offset, piece, block, safe, peers, stage)
                     },
                     onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
-                    startupPayloadRate = { task.payloadRate }
+                    startupPayloadRate = { task.payloadRate },
+                    fileIndex = { task.playingIndex }
                 ) }
             )).build()
         var playedOnce = false
@@ -874,7 +879,8 @@ class PlayerActivity : ComponentActivity() {
                 task.updateReadState(offset, piece, block, safe, peers, stage)
             },
             onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
-            startupPayloadRate = { task.payloadRate }
+            startupPayloadRate = { task.payloadRate },
+            fileIndex = { file.index }
         )
         try {
             source.open(DataSpec.Builder().setUri(Uri.fromFile(File(task.folder, file.path)))
@@ -1077,7 +1083,10 @@ class PlayerActivity : ComponentActivity() {
         val link = if (currentTask != null && activeFile != null) StoredVideos.fileSource(currentTask, activeFile)
             else currentTask?.source.orEmpty()
         val known = if (currentTask != null && activeFile != null) mediaFactsFor(link, currentTask, activeFile) else 0L to 0
-        val mediaDuration = player?.duration?.takeIf { it > 0 } ?: known.first
+        if (link != stableDurationKey) { stableDurationKey = link; stableDurationMs = 0L }
+        val rawDuration = player?.duration?.takeIf { it > 0 } ?: known.first
+        if (rawDuration > stableDurationMs) stableDurationMs = rawDuration
+        val mediaDuration = stableDurationMs
         val mediaHeight = player?.videoSize?.height?.takeIf { it > 0 } ?: known.second
         val coverage = when {
             currentTask == null || activeFile == null -> emptyList()

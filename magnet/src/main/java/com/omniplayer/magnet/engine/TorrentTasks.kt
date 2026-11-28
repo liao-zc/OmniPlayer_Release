@@ -605,7 +605,7 @@ object TorrentTasks {
                         System.currentTimeMillis() - task.indexProbeAt >= 2_000L) {
                         task.indexProbeAt = System.currentTimeMillis()
                         val file = task.files.firstOrNull { it.index == task.playingIndex }
-                        if (file != null) probeIndexLocation(task, file)
+                        if (file != null) probeIndexLocation(task, handle, file)
                     }
                     // Deadlines are short-lived scheduling hints. While the first
                     // frame is still missing, keep re-stamping the mandatory index
@@ -1027,9 +1027,12 @@ object TorrentTasks {
      * container index lives. Runs off nativeLock and is throttled by the caller;
      * a definitive answer is cached on the task so the file is not read again.
      */
-    private fun probeIndexLocation(task: TorrentTask, file: TaskFile) {
+    private fun probeIndexLocation(task: TorrentTask, handle: TorrentHandle, file: TaskFile) {
         if (task.indexTailStart != INDEX_TAIL_UNPROBED) return
-        val disk = File(task.folder, file.path)
+        // Prefer the path libtorrent is actually writing; a storage move can make
+        // task.folder lag behind handle.savePath(), and probing a stale path would
+        // never detect the tail index, leaving the timeline without a duration.
+        val disk = File(handle.savePath(), file.path).takeIf { it.isFile } ?: File(task.folder, file.path)
         if (!disk.isFile || disk.length() < 8L) return
         val head = ByteArray(TAIL_PROBE_BYTES)
         val read = runCatching { java.io.FileInputStream(disk).use { it.read(head) } }.getOrDefault(0)

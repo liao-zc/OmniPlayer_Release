@@ -225,7 +225,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     }
     override fun getState(): State {
         if (released) return State.Builder().build()
-        val duration = decoder.length.takeIf { it > 0L } ?: durationHintMs
+        // The demuxer can transiently report length 0 while it rebuffers on a
+        // torrent piece or re-opens the range request. Latch the largest known
+        // duration so the timeline never collapses back to 00:00 mid-playback.
+        val engineLength = decoder.length
+        if (engineLength > durationHintMs) durationHintMs = engineLength
+        val duration = maxOf(engineLength, durationHintMs)
         val canPlay = ready && MediaFormats.hasRenderableTracks(file.path, videoSize.height, decoder.audioTracksCount)
         val data = MediaItemData.Builder(item.mediaId.ifEmpty { mediaUri.toString() }).setMediaItem(item)
             .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).setIsSeekable(true).build()

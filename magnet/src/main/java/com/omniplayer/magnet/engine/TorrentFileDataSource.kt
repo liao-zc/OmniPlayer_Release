@@ -33,7 +33,9 @@ class TorrentFileDataSource(
     private val onReadState: (Long, Int, Int, Boolean, Int, TorrentReadStage) -> Unit = { _, _, _, _, _, _ -> },
     private val onReadTimeout: (Int, Int) -> Unit = { _, _ -> },
     private val isReadRequestCurrent: () -> Boolean = { true },
-    private val startupPayloadRate: () -> Int = { 0 }
+    private val startupPayloadRate: () -> Int = { 0 },
+    /** Torrent file index of the media being read; makes folder moves harmless. */
+    private val fileIndex: () -> Int? = { null }
 ) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
@@ -103,12 +105,20 @@ class TorrentFileDataSource(
         val metadata = ready ?: throw IOException("torrent metadata unavailable")
         val handle = metadata.handle
         val info = metadata.info
+        // The file libtorrent actually writes. Resolve it from the torrent when
+        // the URI path no longer matches (a move/folder change can leave
+        // task.folder stale), otherwise every read would fail as "not in list".
+        var localFile = File(dataSpec.uri.path ?: throw IOException("文件地址无效"))
         synchronized(nativeLock) {
             if (!handle.isValid) throw IOException("torrent handle changed during open")
             val files = info.files()
-            val index = (0 until files.numFiles()).firstOrNull {
-                File(handle.savePath(), files.filePath(it)).canonicalPath == local.canonicalPath
-            } ?: throw IOException("文件不在当前种子列表中")
+            val byPath = (0 until files.numFiles()).firstOrNull {
+                runCatching { File(handle.savePath(), files.filePath(it)).canonicalPath == localFile.canonicalPath }.getOrDefault(false)
+            }
+            val index = byPath
+                ?: fileIndex()?.takeIf { it in 0 until files.numFiles() }
+                ?: throw IOException("文件不在当前种子列表中")
+            localFile = File(handle.savePath(), files.filePath(index))
             val size = files.fileSize(index)
             if (dataSpec.position > size) throw IOException("播放位置超出文件范围")
             pieceLength = info.pieceLength().toLong()
@@ -140,12 +150,12 @@ class TorrentFileDataSource(
                 debugDeadlinePiece = aheadPieces.firstOrNull() ?: -1
             }
         }
-        while (!local.exists()) {
+        while (!localFile.exists()) {
             if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
             if (handleProvider() == null || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
             try { Thread.sleep(20) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("读取已取消", e) }
         }
-        file = RandomAccessFile(local, "r").apply { seek(position) }
+        file = RandomAccessFile(localFile, "r").apply { seek(position) }
         opened = true
         transferStarted(dataSpec)
         return remaining
