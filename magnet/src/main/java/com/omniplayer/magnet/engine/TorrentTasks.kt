@@ -558,23 +558,12 @@ object TorrentTasks {
                             compareByDescending<TaskFile> { it.index in task.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()?.index ?: -1
                         applyPriorities(task)
                     } else task.files = snapshot.first
-                    if (task.streaming && task.tailRefillPending && task.streamRangeEnd >= 0) {
-                        synchronized(task.nativeLock) {
-                            if (handle.isValid && handle.havePiece(task.streamRangeEnd)) {
-                                val info = handle.torrentFile()
-                                val file = task.files.firstOrNull { it.index == task.playingIndex }
-                                if (info != null && file != null) {
-                                    val first = (info.files().fileOffset(file.index) / info.pieceLength()).toInt()
-                                    handle.setSequentialRange(first, task.streamRangeEnd)
-                                    handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-                                    task.streamRangeStart = first
-                                    task.tailRefillPending = false
-                                    task.sequentialStartupActive = false
-                                    task.status = "播放位置至片尾已下载，正在补齐前段缺失数据"
-                                }
-                            }
-                        }
-                    }
+                    // The sequential window belongs to the demuxer's active read
+                    // cursor (see prioritizeReadPosition). Rewinding it the moment
+                    // the tail piece verifies pulled a trailing moov window back to
+                    // piece 0, so the index stayed unread and playback never got a
+                    // duration. applyPriorities below already keeps the window on
+                    // lastSeekPiece, so no refill rewind is needed here.
                     if (task.streaming && task.sequentialStartupActive && !task.tailRefillPending && task.streamRangeStart >= 0) {
                         // AVI demuxers probe the tail before decoding frame 1. Keep the
                         // sequential startup window until a real frame is rendered.
@@ -944,15 +933,15 @@ object TorrentTasks {
         // The demuxer gives the actual byte offset. Drop stale seek deadlines
         // from the time estimate before promoting this exact piece.
         handle.clearPieceDeadlines()
-        if (task.renderedFrameAt > 0L) {
-            handle.setSequentialRange(requestedPiece, lastPiece)
-            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        } else {
-            // Startup read of a trailing-index container (e.g. MP4 moov at EOF):
-            // sequential download would only reach the tail at ~99%. Keep it off
-            // and let the exact requested piece + promoteTailIndex win instead.
-            handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        }
+        // Move the sequential window onto the exact piece the demuxer is blocked
+        // on, startup included. Piece priorities and deadlines are only hints; the
+        // dispatch loop of a swarm that is already downloading in order keeps
+        // consuming pieces head-to-tail and starves a trailing moov at ~99%.
+        // Jumping the window here makes the picker request this piece next, so a
+        // moov-at-end MP4 can be probed and played before the file is complete.
+        // A later read at the head (sample 0) moves the window back.
+        handle.setSequentialRange(requestedPiece, lastPiece)
+        handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         if (!handle.havePiece(requestedPiece)) {
             handle.piecePriority(requestedPiece, Priority.TOP_PRIORITY)
             handle.setPieceDeadline(requestedPiece, 0)
@@ -1174,21 +1163,14 @@ object TorrentTasks {
             task.streamRangeStart = rangeStart
             task.streamRangeEnd = last
             if (!preserveReadCursor) task.sequentialStartupActive = true
-            if (task.renderedFrameAt > 0L) {
-                // First frame is live: a head-to-tail sequential pass keeps linear
-                // playback smooth, and the container index has already been read.
-                // Refresh the window without rewinding the active read cursor.
-                handle.setSequentialRange(rangeStart, last)
-                handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            } else {
-                // Before frame 1 the sequential picker walks head-to-tail, so a
-                // trailing moov/cues/idx1 is only scheduled when that pass reaches
-                // the file end (≈99%). Even a TOP_PRIORITY deadline is starved.
-                // Disable sequential download during startup and rely solely on the
-                // exact top-priority index/read pieces; otherwise a 7 GB MP4 cannot
-                // start until it is fully downloaded.
-                handle.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            }
+            // Keep the sequential window anchored to the demuxer's active read
+            // cursor for both startup and steady state. On startup a trailing
+            // moov/cues/idx1 is reached by moving this window onto the requested
+            // piece (see prioritizeReadPosition). Rewinding or switching the flag
+            // off here would drop the picker back to a head-to-tail pass that only
+            // reaches the index at ~100%, so playback would need the whole file.
+            handle.setSequentialRange(rangeStart, last)
+            handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             val urgentPiece = if (preserveReadCursor) task.lastSeekPiece.takeIf { it in rangeStart..last } ?: rangeStart else first
             if (!handle.havePiece(urgentPiece)) {
                 handle.piecePriority(urgentPiece, Priority.TOP_PRIORITY)

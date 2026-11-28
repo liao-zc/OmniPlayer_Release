@@ -113,11 +113,11 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
                 onOpenPosition = { offset, piece ->
                     task.recordReadPosition(offset, piece)
-                    if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+                    if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                 },
                 onReadPosition = { offset, piece ->
                     task.recordReadPosition(offset, piece)
-                    if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
+                    if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                 },
                 onReadState = { offset, piece, block, safe, peers, stage ->
                     task.updateReadState(offset, piece, block, safe, peers, stage)

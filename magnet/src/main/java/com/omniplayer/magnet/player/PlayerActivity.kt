@@ -666,7 +666,6 @@ class PlayerActivity : ComponentActivity() {
         verifiedLocalFile: Boolean,
         hasAudioTrackWithoutDecoder: Boolean
     ) {
-        val playbackAttemptStartedAt = System.currentTimeMillis()
         task.playbackFailed = false
         playerMessage = ""
         val isMatroska = MediaFormats.extension(file.path) == "mkv"
@@ -702,11 +701,11 @@ class PlayerActivity : ComponentActivity() {
                     startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
                     onOpenPosition = { offset, piece ->
                         task.recordReadPosition(offset, piece)
-                        if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+                        if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
                     onReadPosition = { offset, piece ->
                         task.recordReadPosition(offset, piece)
-                        if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
+                        if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
                     },
                     onReadState = { offset, piece, block, safe, peers, stage ->
                         task.updateReadState(offset, piece, block, safe, peers, stage)
@@ -789,11 +788,20 @@ class PlayerActivity : ComponentActivity() {
                 window.decorView.post {
                     if (player === media && !isDestroyed) {
                         savedPosition = media.currentPosition
+                        // The torrent data source reports its own close/supersede as an
+                        // IOException while the player swaps readers (seek, re-prepare).
+                        // That is not a media failure; tearing the player down here used
+                        // to feed an endless error -> retry -> cancel loop.
+                        val supersededByApp = generateSequence(error as Throwable?) { it.cause }
+                            .mapNotNull { it.message }
+                            .any { m -> m.contains("cancelled") || m.contains("superseded") || m.contains("取消") || m.contains("已关闭") }
+                        if (supersededByApp) return@post
+                        // Only a real read-timeout exception means the swarm stalled.
+                        // The old timestamp heuristic kept re-classifying every later
+                        // "cancelled" error as a stall, which re-prepared the player
+                        // in a loop and never let a blocking piece read finish.
                         val stalledRead = generateSequence(error as Throwable?) { it.cause }
                             .filterIsInstance<TorrentBlockWaitTimeoutException>().firstOrNull()
-                            ?: if (task.readWaitTimeoutAt >= playbackAttemptStartedAt) {
-                                TorrentBlockWaitTimeoutException(task.readWaitTimeoutPiece, task.readWaitTimeoutBlock)
-                            } else null
                         if (stalledRead != null) {
                             if (media is ExoPlayer) {
                                 retryStalledTorrentRead(media, task, stalledRead)
@@ -829,7 +837,10 @@ class PlayerActivity : ComponentActivity() {
                         if (error.errorCode >= 3000 || media is VlcTorrentPlayer) requested = false
                         playerMessage = error.message?.takeIf { it.isNotBlank() } ?: "播放失败：${error.errorCodeName}；可重试或查看网络诊断"
                         task.playbackFailed = true
-                        if (!task.download) TorrentTasks.pause(task)
+                        // A streaming task must keep fetching: the read path waits
+                        // for verified pieces instead of failing, and pausing the
+                        // torrent here would strand every later read forever.
+                        if (!task.download && !task.streaming) TorrentTasks.pause(task)
                         TorrentTasks.schedule()
                         retryAfter = System.currentTimeMillis() + 3000
                         releasePlayer()
@@ -869,11 +880,11 @@ class PlayerActivity : ComponentActivity() {
             startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
             onOpenPosition = { offset, piece ->
                 task.recordReadPosition(offset, piece)
-                if (offset > 0L) TorrentTasks.prioritizeReadPosition(task, offset)
+                if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
             },
             onReadPosition = { offset, piece ->
                 task.recordReadPosition(offset, piece)
-                if (offset > 0L && piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
+                if (piece != task.lastSeekPiece) TorrentTasks.prioritizeReadPosition(task, offset)
             },
             onReadState = { offset, piece, block, safe, peers, stage ->
                 task.updateReadState(offset, piece, block, safe, peers, stage)
@@ -1236,6 +1247,10 @@ class PlayerActivity : ComponentActivity() {
                         title = overlayTitle,
                         visible = !floating && (!fullscreen || controlsVisible),
                         fullscreen = fullscreen,
+                        // Fall back to the monotonic UI duration so a transient
+                        // player.duration == 0 (buffering / unparsed moov) cannot
+                        // collapse the timeline to 00:00 while streaming.
+                        durationHintMs = mediaDuration,
                         onToggleFullscreen = { changeFullscreen(!fullscreen) },
                         onPrev = { playPreviousStored() },
                         onNext = { playNextStored() },

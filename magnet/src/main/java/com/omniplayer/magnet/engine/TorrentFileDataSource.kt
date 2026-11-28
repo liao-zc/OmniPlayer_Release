@@ -52,6 +52,8 @@ class TorrentFileDataSource(
     private var lastReadAheadPieces = emptySet<Int>()
     private var pieceWaitStartedAt = 0L
     private var waitingBlockKey = -1L
+    private var lastWindowAssertedPiece = -1
+    private var lastWindowAssertAt = 0L
     @Volatile private var debugFileOffset = -1L
     @Volatile private var debugPiece = -1
     @Volatile private var debugPieceAvailable = false
@@ -64,17 +66,37 @@ class TorrentFileDataSource(
         // while the demuxer is blocked so a slow peer cannot leave its requested
         // index piece behind the sequential range for several seconds.
         const val PIECE_PRIORITY_REFRESH_MS = 1_000L
+        // Re-assert the sequential window while this reader stays blocked; a
+        // concurrent reader may have anchored it on another region.
+        const val PIECE_WINDOW_REASSERT_MS = 3_000L
         const val PIECE_AVAILABILITY_REFRESH_MS = 500L
         // Reissue a stalled block request without closing the active decoder source.
         // PeerPool applies its own 15-second reconnect cooldown across readers.
         const val PIECE_WAIT_TIMEOUT_MS = 15_000L
     }
 
+    /**
+     * True when this request was closed/superseded. Player loader threads are
+     * reused across load tasks, so an interrupt must be consumed here instead
+     * of being left set; otherwise every later read on that thread aborts
+     * immediately and playback can never recover.
+     */
+    private fun superseded(): Boolean = closed || !isReadRequestCurrent() || Thread.interrupted()
+
     fun debugInfo() = JSONObject().put("fileOffset", debugFileOffset).put("pieceLength", pieceLength)
         .put("readPiece", debugPiece).put("readPieceAvailable", debugPieceAvailable)
         .put("deadlinePiece", debugDeadlinePiece).put("flushGeneration", debugFlushGeneration)
 
     override fun open(dataSpec: DataSpec): Long {
+        // ExoPlayer's ProgressiveMediaPeriod keeps one DataSource instance and
+        // re-opens it for every load task (head probe, trailing moov seek, then
+        // the sample-0 read). close() marks the instance dead, so a fresh open()
+        // must revive it and drop any interrupt flag the previous cancelled task
+        // left on this reused loader thread. Without this every read after the
+        // first seek is rejected as superseded and the player dies with a source
+        // error instead of rendering.
+        closed = false
+        Thread.interrupted()
         transferInitializing(dataSpec)
         val local = File(dataSpec.uri.path ?: throw IOException("文件地址无效"))
         var ready: ReadyTorrentMetadata? = null
@@ -90,15 +112,14 @@ class TorrentFileDataSource(
                 }
             }
             if (ready != null) break
-            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) {
+            if (superseded()) {
                 throw IOException("torrent metadata wait cancelled")
             }
             try {
                 synchronized(pieceSignal) {
-                    if (!closed && isReadRequestCurrent()) pieceSignal.wait(250)
+                    if (!superseded()) pieceSignal.wait(250)
                 }
             } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
                 throw IOException("torrent metadata wait interrupted", e)
             }
         }
@@ -131,7 +152,9 @@ class TorrentFileDataSource(
             // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
             if (position < size) {
                 val firstPiece = ((torrentOffset + position) / pieceLength).toInt()
-                onOpenPosition(position, firstPiece)
+                // 回调必须是文件绝对偏移：上层按它定位分片并移动下载窗口。
+                // 传相对偏移会让 seek 到尾部的读取被当成文件开头。
+                onOpenPosition(torrentOffset + position, firstPiece)
                 handle.piecePriority(firstPiece, Priority.TOP_PRIORITY)
                 handle.setPieceDeadline(firstPiece, 0)
                 val aheadPieces = CachePlaybackPolicy.startupReadAheadPieces(
@@ -151,9 +174,9 @@ class TorrentFileDataSource(
             }
         }
         while (!localFile.exists()) {
-            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
-            if (handleProvider() == null || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
-            try { Thread.sleep(20) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("读取已取消", e) }
+            if (superseded()) throw IOException("read cancelled or superseded")
+            if (handleProvider() == null) throw IOException("读取已取消")
+            try { Thread.sleep(20) } catch (e: InterruptedException) { throw IOException("读取已取消", e) }
         }
         file = RandomAccessFile(localFile, "r").apply { seek(position) }
         opened = true
@@ -175,14 +198,14 @@ class TorrentFileDataSource(
             (SAFE_BLOCK_SIZE - blockOffset).toLong()
         ).toInt()
         val blockKey = (piece.toLong() shl 32) or block.toLong()
-        onReadPosition(position, piece)
+        onReadPosition(absolute, piece)
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
             pieceWaitStartedAt = System.currentTimeMillis()
             lastAvailabilityRefreshAt = 0L
         }
         while (true) {
-            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
+            if (superseded()) throw IOException("read cancelled or superseded")
             val now = System.currentTimeMillis()
             if (now - pieceWaitStartedAt >= PIECE_WAIT_TIMEOUT_MS) {
                 runCatching { onReadTimeout(piece, block) }
@@ -193,7 +216,7 @@ class TorrentFileDataSource(
             }
             val peerAvailability = synchronized(nativeLock) {
                 val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
-                if (!handle.isValid || Thread.currentThread().isInterrupted) throw IOException("读取已取消")
+                if (!handle.isValid) throw IOException("读取已取消")
                 handle.torrentFile() ?: throw IOException("元数据不可用")
                 val now = System.currentTimeMillis()
                 if (lastPrefetched != piece || now - lastPriorityRefreshAt >= PIECE_PRIORITY_REFRESH_MS) {
@@ -227,8 +250,24 @@ class TorrentFileDataSource(
                     // currently requested piece urgent.
                     lastPrefetched = piece
                     lastPriorityRefreshAt = now
+                    // Another reader (LibVLC can hold a header range and a tail
+                    // range at once) may have moved the sequential window onto
+                    // its own piece. Re-assert this reader's position; the
+                    // downstream guard is a no-op when the window already sits
+                    // here, so two readers simply alternate instead of starving.
+                    if (piece != lastWindowAssertedPiece || now - lastWindowAssertAt >= PIECE_WINDOW_REASSERT_MS) {
+                        lastWindowAssertedPiece = piece
+                        lastWindowAssertAt = now
+                        runCatching { onReadPosition(absolute, piece) }
+                    }
                 }
-                debugPieceAvailable = handle.isBlockReadSafe(piece, block)
+                // Only a piece that passed libtorrent's SHA-1 verification is
+                // guaranteed to be on disk. The picker marks a v1 block finished
+                // as soon as it arrives, before the disk write lands, so trusting
+                // block state hands the demuxer zero-filled pages and it dies
+                // with "Invalid NAL length". A whole piece is 256 KiB here, so
+                // waiting for it still streams well ahead of playback.
+                debugPieceAvailable = handle.havePiece(piece)
                 debugFlushGeneration = flushGeneration()
                 if (lastAvailabilityRefreshAt == 0L || now - lastAvailabilityRefreshAt >= PIECE_AVAILABILITY_REFRESH_MS) {
                     cachedPieceAvailability = runCatching { handle.pieceAvailability().getOrNull(piece) }.getOrNull() ?: -1
@@ -242,18 +281,17 @@ class TorrentFileDataSource(
                 peerAvailability < 0 -> TorrentReadStage.SOURCE_UNKNOWN
                 else -> TorrentReadStage.WAITING_FOR_BLOCK
             }
-            onReadState(position, piece, block, debugPieceAvailable, peerAvailability, stage)
+            onReadState(absolute, piece, block, debugPieceAvailable, peerAvailability, stage)
             if (debugPieceAvailable) break
             try {
                 synchronized(pieceSignal) {
-                    if (closed || !isReadRequestCurrent()) throw IOException("read cancelled or superseded")
+                    if (superseded()) throw IOException("read cancelled or superseded")
                     val available = synchronized(nativeLock) {
-                        handleProvider()?.takeIf { it.isValid }?.isBlockReadSafe(piece, block) == true
+                        handleProvider()?.takeIf { it.isValid }?.havePiece(piece) == true
                     }
                     if (!available) pieceSignal.wait(250)
                 }
             } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
                 throw IOException("读取已取消", interrupted)
             }
         }
@@ -261,7 +299,7 @@ class TorrentFileDataSource(
         var read: Int
         var waitingForDisk = false
         while (true) {
-            if (closed || !isReadRequestCurrent() || Thread.currentThread().isInterrupted) throw IOException("read cancelled or superseded")
+            if (superseded()) throw IOException("read cancelled or superseded")
             disk.seek(position)
             read = disk.read(buffer, offset, count)
             if (read >= 0) break
@@ -271,18 +309,17 @@ class TorrentFileDataSource(
             // error releases the player and drops its controls.
             debugPieceAvailable = false
             waitingForDisk = true
-            onReadState(position, piece, block, false, cachedPieceAvailability, TorrentReadStage.WAITING_FOR_DISK)
+            onReadState(absolute, piece, block, false, cachedPieceAvailability, TorrentReadStage.WAITING_FOR_DISK)
             try {
                 synchronized(pieceSignal) {
-                    if (closed || !isReadRequestCurrent()) throw IOException("read cancelled or superseded")
+                    if (superseded()) throw IOException("read cancelled or superseded")
                     pieceSignal.wait(50)
                 }
             } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
                 throw IOException("读取已取消", interrupted)
             }
         }
-        if (waitingForDisk) onReadState(position, piece, block, true, cachedPieceAvailability, TorrentReadStage.SAFE_TO_READ)
+        if (waitingForDisk) onReadState(absolute, piece, block, true, cachedPieceAvailability, TorrentReadStage.SAFE_TO_READ)
         position += read
         remaining -= read
         bytesTransferred(read)
@@ -301,6 +338,7 @@ class TorrentFileDataSource(
             lastReadAheadPieces = emptySet()
             lastPriorityRefreshAt = 0L; lastAvailabilityRefreshAt = 0L
             pieceWaitStartedAt = 0L; waitingBlockKey = -1L; cachedPieceAvailability = -1
+            lastWindowAssertedPiece = -1; lastWindowAssertAt = 0L
             if (opened) { opened = false; transferEnded() }
         }
     }
