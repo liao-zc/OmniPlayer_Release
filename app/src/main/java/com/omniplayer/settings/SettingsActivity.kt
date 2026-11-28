@@ -265,7 +265,7 @@ class SettingsActivity : ComponentActivity() {
                             )
 
                             Text("最大任务数", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–8）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–20）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Text("默认搜索引擎", style = MaterialTheme.typography.titleMedium)
                             Box {
                                 OmniActionButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("默认搜索引擎：$engine") }
@@ -278,7 +278,7 @@ class SettingsActivity : ComponentActivity() {
                                 runCatching {
                                     val d = SettingsStore.validateRoot(download)
                                     val md = downloads.toInt()
-                                    require(md in 1..8) { "任务数量超出允许范围" }
+                                    require(md in 1..20) { "任务数量超出允许范围" }
                                     val provider = providers.firstOrNull { it.name == engine } ?: error("请选择有效的搜索引擎")
                                     prefs.edit().putString("download-path", d.absolutePath)
                                         .putInt("max-downloads", md)

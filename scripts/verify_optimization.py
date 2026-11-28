@@ -82,7 +82,7 @@ def main():
     base = f'/storage/emulated/0/Android/data/{PACKAGE}/files'
     edit('下载目录（绝对路径）', base + '/CustomDownloads')
     edit('缓存目录（绝对路径）', base + '/CustomCache')
-    edit('最大同时下载数量（1–8，含缓存）', '1')
+    edit('最大同时下载数量（1–20，含缓存）', '1')
     edit('最大缓存任务数量（1–100）', '1')
     screenshot('opt-02-settings-storage.png')
     # Scroll to engine settings and save using actual UI.

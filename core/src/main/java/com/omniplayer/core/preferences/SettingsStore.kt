@@ -149,7 +149,7 @@ object SettingsStore {
         return digest(left).contentEquals(digest(right))
     }
 
-    fun maxDownloads(c: Context) = prefs(c).getInt("max-downloads", 5).coerceIn(1, 8)
+    fun maxDownloads(c: Context) = prefs(c).getInt("max-downloads", 5).coerceIn(1, 20)
     fun maxCaches(c: Context) = prefs(c).getInt("max-caches", 10).coerceIn(1, 100)
     fun validateRoot(path: String): File {
         require(path.startsWith("/")) { "请输入绝对路径" }

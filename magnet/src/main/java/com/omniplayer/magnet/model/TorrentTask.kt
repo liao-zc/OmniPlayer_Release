@@ -133,6 +133,8 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var outgoingUtp by mutableStateOf(false)
     var transportFallbackUsed = false
     var transportRecoveryAt = 0L
+    /** 有节点但长时间收不到有效数据时，是否已经做过一次强制加密重连。 */
+    var encryptionBoostUsed = false
     var renderedFrameAt = 0L
     /** Last time the tail container index (moov/cues/AVI index) was re-promoted. */
     @Volatile var tailIndexUrgeAt = 0L

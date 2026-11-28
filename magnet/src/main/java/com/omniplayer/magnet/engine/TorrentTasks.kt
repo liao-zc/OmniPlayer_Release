@@ -10,6 +10,7 @@ import com.omniplayer.core.*
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.wifi.WifiManager
 import androidx.compose.runtime.*
 import org.libtorrent4j.*
 import org.libtorrent4j.swig.settings_pack
@@ -29,6 +30,7 @@ object TorrentTasks {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var context: Context
     private var initialized = false
+    private var multicastLock: WifiManager.MulticastLock? = null
     var serviceRunning = false
     private const val DELETED_TASKS = "explicitly-deleted-task-ids"
     // Container-index probe states stored on TorrentTask.indexTailStart.
@@ -82,6 +84,7 @@ object TorrentTasks {
 
     fun initialize(c: Context) {
         context = c.applicationContext
+        acquireMulticastLock()
         if (initialized) {
             restorePersistedTasks(c)
             return
@@ -101,6 +104,21 @@ object TorrentTasks {
             } }
         }
         restorePersistedTasks(c)
+    }
+
+    /**
+     * UPnP 端口映射靠 SSDP 组播发现路由器；Android 默认在硬件层过滤组播包，
+     * 不持锁时收不到路由器回复，映射永远建不起来。NAT-PMP 是网关直连，不受影响。
+     */
+    private fun acquireMulticastLock() {
+        if (multicastLock?.isHeld == true) return
+        runCatching {
+            val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            multicastLock = wifi.createMulticastLock("omniplayer-upnp").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
     }
 
     /** Load state restored from shared storage after runtime storage access is granted. */
@@ -416,6 +434,13 @@ object TorrentTasks {
                     options.settingsPack.setInteger(settings_pack.int_types.request_timeout.swigValue(), 20)
                     // 更多上传槽位换取更多对端互传（公共种子的下载速度主要靠这个）。
                     options.settingsPack.setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 20)
+                    // 公共网络里相当一部分 peer 只接受加密握手（严格反吸血客户端、
+                    // 老版本客户端）。出站强制加密才能连上这批对端；入站仍保持可选
+                    // 加密，避免把只支持明文的客户端拒之门外。
+                    options.settingsPack.setInteger(settings_pack.int_types.out_enc_policy.swigValue(), 2)
+                    // 老客户端（含部分国产客户端）只实现 RC4 加密握手，优先 RC4
+                    // 可提高这类对端的握手成功率。
+                    options.settingsPack.setBoolean(settings_pack.bool_types.prefer_rc4.swigValue(), true)
                     for (flag in listOf(settings_pack.bool_types.enable_dht, settings_pack.bool_types.enable_lsd,
                         settings_pack.bool_types.enable_upnp, settings_pack.bool_types.enable_natpmp,
                         settings_pack.bool_types.enable_incoming_tcp, settings_pack.bool_types.enable_outgoing_tcp,
@@ -429,6 +454,7 @@ object TorrentTasks {
                     // Both transports must be available immediately on real mobile networks.
                     options.settingsPack.setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), true)
                     task.transportFallbackUsed = false; task.transportRecoveryAt = 0L
+                    task.encryptionBoostUsed = false; task.lowSupplySince = 0L
                     task.outgoingUtp = true; task.lastPayloadAt = System.currentTimeMillis()
                     val engine = TorrentSession(options)
                     task.engine = engine
@@ -661,6 +687,18 @@ object TorrentTasks {
                     task.uploadLimit = task.engine?.actualUploadLimit ?: 0
                     task.networkMessage = task.engine?.networkMessage.orEmpty()
                     if (task.payloadBytes > previousPayloadBytes) task.lastPayloadAt = System.currentTimeMillis()
+                    // 有节点却连续 60 秒没有收到任何有效字节：做一次“强制加密重连”，
+                    // 重新通告并重连已知节点，排除只接受加密握手的对端。
+                    // 用 lastPayloadAt 判断（只在有效载荷真正增长时刷新），避免瞬时
+                    // 速率抖动把计时反复清零。
+                    if (task.peers > 0 && !task.paused && !task.queued && !task.complete &&
+                        !task.encryptionBoostUsed &&
+                        System.currentTimeMillis() - maxOf(task.lastPayloadAt, task.startedAt) > 60_000) {
+                        task.encryptionBoostUsed = true
+                        handle.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+                        handle.forceDHTAnnounce(); connectExplicitPeers(task, handle)
+                        task.engine?.reconnectKnownPeers(handle)
+                    }
                     if (!task.transportFallbackUsed && task.outgoingUtp && !task.paused && !task.queued && !task.complete &&
                         task.peers > 0 && System.currentTimeMillis() - maxOf(task.lastPayloadAt, task.peerAt) > 30_000) {
                         task.transportFallbackUsed = true; task.transportRecoveryAt = System.currentTimeMillis()
@@ -688,8 +726,12 @@ object TorrentTasks {
                         task.files.isEmpty() && System.currentTimeMillis() - task.startedAt > 45_000 ->
                             "尚未找到提供文件信息的节点；DHT ${task.dhtNodes} 节点，可查看网络诊断或返回"
                         task.files.isEmpty() -> "正在连接种子并读取文件列表…"
+                        task.peers == 0 && task.done == 0L && System.currentTimeMillis() - task.startedAt > 90_000 ->
+                            "未发现任何可用节点（DHT ${task.dhtNodes} 个），该资源可能已无人做种；建议更换资源"
                         task.peers == 0 -> "尚无可连接资源节点，正在重新发现；应用未限速"
-                        task.payloadRate < 1024 -> "已连接 ${task.peers} 节点，但有效数据供给较低；可查看网络诊断"
+                        task.payloadRate < 1024 ->
+                            if (task.encryptionBoostUsed) "已连接 ${task.peers} 节点但 60 秒无有效数据；已强制加密重连，可查看网络诊断"
+                            else "已连接 ${task.peers} 节点，但有效数据供给较低；可查看网络诊断"
                         else -> "正在下载，可边下边播"
                     }
                     val completionJustReached = task.complete && !completionPersisted
