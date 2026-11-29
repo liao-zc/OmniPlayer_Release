@@ -1,7 +1,19 @@
 package com.omniplayer.magnet
 
-/** Select disk playback only after the complete file was piece-verified and persisted. */
+/**
+     * A saved resume point must never point past the media duration. LibVLC maps
+     * such a seek into EOF; the demuxer then loses the duration and never renders
+     * a frame, which a user experiences as "downloaded 100% but cannot play".
+     */
 object CachePlaybackPolicy {
+    fun resumePosition(positionMs: Long, durationMs: Long): Long {
+        if (positionMs <= 0L) return 0L
+        if (durationMs <= 0L) return positionMs
+        // Resuming in the last seconds only freezes on the final frame, and a
+        // position recorded past the end (high-speed overshoot) makes LibVLC
+        // seek into EOF and lose the duration entirely.
+        return if (positionMs >= durationMs - 10_000L) 0L else positionMs.coerceAtMost(durationMs - 1_000L)
+    }
     fun useVerifiedLocalFile(expectedSize: Long, verifiedBytes: Long, fileExists: Boolean, physicalBytes: Long): Boolean =
         expectedSize > 0 && verifiedBytes >= expectedSize && fileExists && physicalBytes >= expectedSize
 

@@ -207,7 +207,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             main.post {
             if (!released) {
                 when (event.type) {
-                    MediaPlayer.Event.Playing -> { playingEventAt = android.os.SystemClock.elapsedRealtime(); ready = true; ended = false; decoder.setRate(speed); pendingSeek?.let { decoder.setTime(it); pendingSeek = null } }
+                    MediaPlayer.Event.Playing -> { playingEventAt = android.os.SystemClock.elapsedRealtime(); ready = true; ended = false; decoder.setRate(speed); if (!applyPendingSeek()) retryPendingSeek(0) }
                     MediaPlayer.Event.Buffering -> {
                         if (ready && event.buffering < 100f) bufferingTransitions++
                         ready = event.buffering >= 100f
@@ -265,26 +265,41 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         val target = positionMs.coerceAtLeast(0)
         val duration = decoder.length.takeIf { it > 0L } ?: durationHintMs
         pendingSeek = target.takeIf { decoder.length <= 0L }
+        if (pendingSeek != null) retryPendingSeek(0)
         stream?.cancelPendingReadsForSeek()
         if (duration > 0L) {
             // VLC may leave old HTTP range reads blocked on missing torrent
             // blocks. Retire those requests before starting the new seek.
-            decoder.setTime(target.coerceAtMost(duration))
+            decoder.setTime(target.coerceAtMost((duration - 1_000L).coerceAtLeast(0L)))
         }
         ended = false
         invalidateState()
         return Futures.immediateVoidFuture()
     }
 
+    /** Apply a queued resume seek once the demuxer knows the real duration.
+     *  LibVLC reports length 0 right after Playing, so an unclamped seek there
+     *  would jump past EOF and blank the timeline; retry until length arrives. */
+    private fun applyPendingSeek(): Boolean {
+        val target = pendingSeek ?: return true
+        val length = decoder.length
+        if (length <= 0L) return false
+        decoder.setTime(target.coerceAtMost((length - 1_000L).coerceAtLeast(0L)))
+        pendingSeek = null
+        return true
+    }
+
+    private fun retryPendingSeek(attempt: Int) {
+        if (attempt >= 50) return
+        main.postDelayed({
+            if (!released && !applyPendingSeek()) retryPendingSeek(attempt + 1)
+        }, 200L)
+    }
+
     fun updateDurationHint(durationMs: Long) {
         if (durationMs <= durationHintMs) return
         durationHintMs = durationMs
-        pendingSeek?.let { target ->
-            if (decoder.length > 0L) {
-                decoder.setTime(target.coerceAtMost(decoder.length))
-                pendingSeek = null
-            }
-        }
+        applyPendingSeek()
         invalidateState()
     }
     override fun handleSetVideoOutput(videoOutput: Any): ListenableFuture<*> {

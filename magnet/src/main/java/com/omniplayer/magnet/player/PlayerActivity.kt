@@ -164,7 +164,12 @@ class PlayerActivity : ComponentActivity() {
         if (requested) task?.let { if ((it.paused || it.cancelled) && !hasVerifiedLocalVideo) TorrentTasks.resume(it) }
         autoPlay = savedInstanceState?.getBoolean("autoplay") ?: true
         val requestedFileIndex = task?.playingIndex ?: Regex("(?i)(?:[?&])so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-        savedPosition = savedInstanceState?.getLong("position") ?: task?.let { LibraryStore.playbackPosition(this, it.id, requestedFileIndex) } ?: 0L
+        savedPosition = savedInstanceState?.getLong("position") ?: task?.let {
+            CachePlaybackPolicy.resumePosition(
+                LibraryStore.playbackPosition(this, it.id, requestedFileIndex),
+                LibraryStore.playbackDuration(this, it.id, requestedFileIndex)
+            )
+        } ?: 0L
         speed = savedInstanceState?.getFloat("speed") ?: 1f
         fullscreen = savedInstanceState?.getBoolean("fullscreen") ?: false
         updateSystemBars()
@@ -332,7 +337,10 @@ class PlayerActivity : ComponentActivity() {
                                     val file = completeLocalFile ?: current.files.firstOrNull { it.index == current.playingIndex && it.video && it.index !in current.deletedFiles }
                                         ?: current.files.filter { it.video && it.index !in current.deletedFiles }.sortedWith(compareByDescending<TaskFile> { it.index in current.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()
                                     if (file != null) {
-                                        if (savedPosition <= 0L) savedPosition = LibraryStore.playbackPosition(this@PlayerActivity, current.id, file.index)
+                                        if (savedPosition <= 0L) savedPosition = CachePlaybackPolicy.resumePosition(
+                                            LibraryStore.playbackPosition(this@PlayerActivity, current.id, file.index),
+                                            LibraryStore.playbackDuration(this@PlayerActivity, current.id, file.index)
+                                        )
                                         if (completeLocalFile == null) TorrentTasks.playFile(current, file.index) else TorrentTasks.playLocalFile(current, file.index)
                                         runCatching { startPlayback(current, file) }.onFailure { releasePlayer(); playerMessage = "播放器准备失败：${it.localizedMessage}"; retryAfter = System.currentTimeMillis() + 3000 }
                                     } else playerMessage = "该链接没有可识别的视频文件，可选择文件下载"
@@ -625,7 +633,10 @@ class PlayerActivity : ComponentActivity() {
         if (player != null) { if (play) player?.play() else player?.pause() }
     }
     private fun switchVideo(task: TorrentTask, index: Int) {
-        releasePlayer(); savedPosition = LibraryStore.playbackPosition(this, task.id, index); retryAfter = 0
+        releasePlayer(); savedPosition = CachePlaybackPolicy.resumePosition(
+            LibraryStore.playbackPosition(this, task.id, index),
+            LibraryStore.playbackDuration(this, task.id, index)
+        ); retryAfter = 0
         val file = task.files.firstOrNull { it.index == index && it.video && it.index !in task.deletedFiles }
         if (file != null && StoredVideos.verifiedLocalFile(task, file) != null) {
             TorrentTasks.playLocalFile(task, index)
@@ -749,7 +760,8 @@ class PlayerActivity : ComponentActivity() {
                     val source = StoredVideos.fileSource(task, file)
                     MediaFacts.save(this@PlayerActivity, source, media.duration, media.videoSize.height)
                     durationCacheKey = ""
-                    LibraryStore.addPlayback(this@PlayerActivity, file.path.substringAfterLast('/'), source, savedPosition, media.duration.coerceAtLeast(0))
+                    LibraryStore.addPlayback(this@PlayerActivity, file.path.substringAfterLast('/'), source,
+                        CachePlaybackPolicy.resumePosition(savedPosition, media.duration), media.duration.coerceAtLeast(0))
                     // Some device decoders accept audio but silently reject the video codec.
                     // Retry once with LibVLC if audio plays without a video frame or dimensions.
                     if (media !is VlcTorrentPlayer && MediaFormats.isVideo(file.path)) {

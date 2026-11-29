@@ -27,6 +27,16 @@ class CachePlaybackPolicyTest {
         assertEquals(listOf(12), CachePlaybackPolicy.startupReadAheadPieces(10, 12, 11, 4))
     }
 
+    @Test fun resumePositionRestartsWhenSavedPointIsBeyondOrAtTheEnd() {
+        assertEquals(0L, CachePlaybackPolicy.resumePosition(0, 240_040))
+        assertEquals(120_000L, CachePlaybackPolicy.resumePosition(120_000, 240_040))
+        assertEquals(0L, CachePlaybackPolicy.resumePosition(253_965, 240_040))
+        assertEquals(0L, CachePlaybackPolicy.resumePosition(235_000, 240_040))
+        assertEquals(0L, CachePlaybackPolicy.resumePosition(239_000, 240_040))
+        assertEquals(229_000L, CachePlaybackPolicy.resumePosition(229_000, 240_040))
+        assertEquals(75_000L, CachePlaybackPolicy.resumePosition(75_000, 0))
+    }
+
     @Test fun diskPlaybackRequiresCompleteVerifiedBytesAndExistingFile() {
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 100, true, 100))
         assertTrue(CachePlaybackPolicy.useVerifiedLocalFile(100, 140, true, 100))
