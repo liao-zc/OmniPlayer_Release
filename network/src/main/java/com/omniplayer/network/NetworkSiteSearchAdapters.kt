@@ -171,7 +171,7 @@ internal object NetworkSiteSearchAdapters {
         cloudPage: NetworkCloudLibrary.SearchPage
     ): SearchPage {
         if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
-            hasCompleteOfficialCollection(officialPage)
+            hasCompleteOfficialCollection(officialPage, query)
         ) return officialPage
 
         val queryKey = normalizedSearchKey(query)
@@ -196,7 +196,7 @@ internal object NetworkSiteSearchAdapters {
         officialPage: SearchPage
     ): SearchPage {
         if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
-            hasCompleteOfficialCollection(officialPage)
+            hasCompleteOfficialCollection(officialPage, query)
         ) return officialPage
         val cloudPage = runCatching { NetworkCloudLibrary.searchPage(query, page) }
             .onFailure { NetworkDiagnostics.warn("NetworkSearchCloudFallback", "$providerId catalog lookup failed", it) }
@@ -209,13 +209,23 @@ internal object NetworkSiteSearchAdapters {
             .lowercase()
             .filter(Char::isLetterOrDigit)
 
-    private fun hasCompleteOfficialCollection(page: SearchPage): Boolean =
-        page.videos.any { video ->
-            video.episodeCollectionId.isNotBlank() && video.episodeCount > 1 &&
-                video.episodes.size == video.episodeCount
-        }
+    /**
+     * 官方结果里只要存在精确标题或正片季卡，就认为官方已覆盖该综艺，不再用云目录补齐。
+     * 衍生特辑（宝藏版/越剧特别季/校园推介会/天后归来等）即使集数完整也不算覆盖，
+     * 避免爱奇艺这类只返回衍生内容的站点缺少正片季卡。
+     */
+    private fun hasCompleteOfficialCollection(page: SearchPage, query: String): Boolean =
+        page.videos.any { video -> isMainSeriesCard(query, video.title) }
 
-    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("tencent", "mango", "bilibili")
+    /** 只有精确标题或正片季卡才算官方已覆盖；衍生特辑（如“我是歌手之天后归来”）不应阻止云目录补齐正片。 */
+    private fun isMainSeriesCard(query: String, title: String): Boolean {
+        val wanted = normalizedSearchKey(query)
+        val normalized = normalizedSearchKey(title)
+        return normalized == wanted || NetworkSearchResultPolicy.isMainSeriesTitle(query, title)
+    }
+
+    // 爱奇艺原生搜索经常只返回花絮/单集卡片，缺少官方季卡时用聚合目录补齐正片季卡。
+    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("iqiyi", "tencent", "mango", "bilibili")
 
     private fun fetchOfficialHtmlSearchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         val searchUrl = site.searchUrl(query, page)

@@ -36,6 +36,21 @@ internal object NetworkSearchResultPolicy {
         RegexOption.IGNORE_CASE
     )
     private val supplementaryFlagKeys = setOf("isclip", "istrailer", "ishighlight", "isbonus", "ispreview")
+    /**
+     * 综艺搜索里常见“正片衍生”卡片：踢馆赛、直播间、音乐小屋、宝藏版、特别篇等。
+     * 这些内容仍然保留在结果中，但排序必须排在正片季卡之后。
+     */
+    private val spinOffTitle = Regex(
+        "直播间|直播間|踢馆|踢館|音乐小屋|音樂小屋|宝藏版|寶藏版|校园推介会|校園推介會|动画版|動畫版|特别篇|特別篇|特别版|特別版|特别季|特別季|精编版|精編版|彩排|探班|发布会|發布會|见面会|見面會|后台|後台|路透|练习室|練習室|衍生|周边|周邊|音乐节|音樂節|演唱会|演唱會|盛典|颁奖|頒獎",
+        RegexOption.IGNORE_CASE
+    )
+    /** 正片标题在搜索词之后只允许剩余“季/期/集/年份”等季数标记。 */
+    private val seasonMarker = Regex(
+        "^(?:第[0-9一二三四五六七八九十百零〇]{1,4}(?:季|期|集|部|回|届|屆|年)|(?:19|20)[0-9]{2}|[0-9]{1,2}季?|season[0-9]{1,2}|s[0-9]{1,2}|[一二三四五六七八九十]{1,3}季?)*$",
+        RegexOption.IGNORE_CASE
+    )
+    /** 年份写在搜索词前面的正片标题，例如“2020中国好声音”。 */
+    private val leadingYear = Regex("^(?:19|20)[0-9]{2}$")
     private val dateFormats = listOf(
         "yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX", "yyyy-MM-dd HH:mm:ss",
         "yyyy-MM-dd", "yyyyMMdd"
@@ -64,6 +79,28 @@ internal object NetworkSearchResultPolicy {
     }
 
     fun isSupplementary(title: String): Boolean = supplementaryTitle.containsMatchIn(title)
+
+    /** 综艺衍生卡片：踢馆赛、直播间、音乐小屋、音乐节、特别篇等。 */
+    fun isSpinOff(title: String): Boolean = spinOffTitle.containsMatchIn(title) || isSupplementary(title)
+
+    /**
+     * 搜索到正片季卡时，把同系列的独立花絮/衍生/短片段卡片从结果页隐藏，
+     * 避免“卡片基本都是花絮”的情况；匹配不到正片时保留全部结果。
+     */
+    fun preferMainSeries(videos: List<NetworkVideo>, query: String): List<NetworkVideo> {
+        val wanted = normalize(query)
+        if (wanted.isBlank()) return videos
+        val hasMainSeries = videos.any { video ->
+            val title = normalize(video.title)
+            title == wanted || isMainSeriesTitle(wanted, title)
+        }
+        if (!hasMainSeries) return videos
+        return videos.filterNot { video ->
+            val title = normalize(video.title)
+            title != wanted && !isMainSeriesTitle(wanted, title) &&
+                (video.isSupplementary || isShortClip(video) || isSpinOff(video.title))
+        }
+    }
 
     fun isSupplementaryResult(value: JSONObject, title: String): Boolean {
         if (isSupplementary(title)) return true
@@ -100,14 +137,47 @@ internal object NetworkSearchResultPolicy {
         val wanted = normalize(query)
         val title = normalize(video.title)
         if (wanted.isBlank() || title.isBlank()) return 0
-        return when {
+        val supplementary = isSupplementary(video.title)
+        val spinOff = spinOffTitle.containsMatchIn(video.title)
+        val base = when {
             title == wanted -> 10_000
-            title.startsWith(wanted) -> 8_000
-            title.contains(wanted) -> 6_000
-            wanted.split(' ').filter(String::isNotBlank).all(title::contains) -> 4_000
+            isMainSeriesTitle(wanted, title) -> 9_000
+            title.startsWith(wanted) -> 7_000
+            title.contains(wanted) -> 5_000
+            wanted.split(' ').filter(String::isNotBlank).all(title::contains) -> 3_000
             normalize(video.description).contains(wanted) -> 1_000
             else -> 0
-        } + (wanted.length.coerceAtMost(title.length))
+        }
+        if (base == 0) return 0
+        // 正片季卡永远排在花絮/衍生卡片之前，避免“花絮卡片挤掉正片”的搜索结果。
+        val capped = when {
+            supplementary -> base.coerceAtMost(500)
+            spinOff -> base.coerceAtMost(800)
+            isShortClip(video) -> base.coerceAtMost(1_200)
+            else -> base
+        }
+        val seasonBoost = when {
+            supplementary -> 0
+            video.isOfficialCollection -> 600
+            video.episodeCount > 1 -> 400
+            else -> 0
+        }
+        return capped + seasonBoost + (wanted.length.coerceAtMost(title.length) / 10)
+    }
+
+    /** 搜索词之后只剩下季数/年份标记时才视为正片标题，例如“中国好声音2023”“我是歌手 第四季”。 */
+    internal fun isMainSeriesTitle(query: String, title: String): Boolean {
+        val wanted = normalize(query)
+        val normalized = normalize(title)
+        if (wanted.isBlank() || normalized.length <= wanted.length) return false
+        if (normalized.startsWith(wanted)) {
+            return seasonMarker.matches(normalized.substring(wanted.length))
+        }
+        // 年份写在前面也算正片，例如“2020中国好声音”。
+        if (normalized.endsWith(wanted)) {
+            return leadingYear.matches(normalized.dropLast(wanted.length))
+        }
+        return false
     }
 
     private fun normalize(value: String): String =

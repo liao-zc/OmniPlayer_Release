@@ -58,7 +58,7 @@ class NetworkCloudSeriesFallbackTest {
     }
 
     @Test
-    fun supplementsDeclaredButUnhydratedOfficialCollection() {
+    fun keepsUnhydratedMainSeriesWithoutAddingCloudDuplicate() {
         val official = NetworkSiteSearchAdapters.SearchPage(
             videos = listOf(video("official-series", "中国好声音 第一季", "tencent").copy(
                 episodeCollectionId = "collection-1",
@@ -75,7 +75,30 @@ class NetworkCloudSeriesFallbackTest {
             "tencent", "中国好声音", official, cloud
         )
 
-        assertEquals(listOf("cloud-series", "official-series"), result.videos.map(NetworkVideo::id))
+        assertEquals(listOf("official-series"), result.videos.map(NetworkVideo::id))
+    }
+
+    @Test
+    fun supplementsWhenOfficialOnlyReturnsSpinOffCollections() {
+        // 爱奇艺只返回衍生特辑（如“我是歌手之天后归来”），即使集数完整也必须补齐正片季卡。
+        val official = NetworkSiteSearchAdapters.SearchPage(
+            videos = listOf(video("spin-off", "我是歌手之天后归来", "iqiyi").copy(
+                episodeCollectionId = "collection-1",
+                episodeCount = 22,
+                episodes = (1..22).map { episode("spin-off:$it", "第${it}集") }
+            ))
+        )
+        val cloud = NetworkCloudLibrary.SearchPage(
+            videos = listOf(video("cloud-series", "我是歌手 第四季", "wsyzy")),
+            page = 1,
+            hasNext = false
+        )
+
+        val result = NetworkSiteSearchAdapters.supplementWithCloudSeries(
+            "iqiyi", "我是歌手", official, cloud
+        )
+
+        assertEquals(listOf("cloud-series", "spin-off"), result.videos.map(NetworkVideo::id))
     }
 
     @Test

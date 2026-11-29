@@ -104,7 +104,8 @@ class NetworkHomeActivity : ComponentActivity() {
                     else -> resultSort
                 }
                 val orderedVideos = remember(videos, query, effectiveResultSort) {
-                    NetworkSearchResultPolicy.sort(videos, query, effectiveResultSort)
+                    val displayed = NetworkSearchResultPolicy.preferMainSeries(videos, query)
+                    NetworkSearchResultPolicy.sort(displayed, query, effectiveResultSort)
                 }
 
                 fun loadPage(url: String, target: NetworkSite = site, page: Int = 1) {
