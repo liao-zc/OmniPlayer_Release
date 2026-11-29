@@ -29,6 +29,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
     var descending by remember(kind) { mutableStateOf(true) }
     var showingTrash by remember(kind) { mutableStateOf(false) }
+    var renamingEntry by remember { mutableStateOf<LibraryEntry?>(null) }
+    var renameText by remember { mutableStateOf("") }
     val displayedEntries = if (kind == "下载" && showingTrash) StoredVideos.trash(context) else entries.toList()
     // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
     // contents so deletes cannot keep rendering a stale list snapshot.
@@ -76,8 +78,49 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         },enabled=selected.isNotEmpty()) { Text("下载所选 (${selected.size})") }
         if (displayedEntries.isEmpty()) Text(if (showingTrash) "回收站为空" else "这里暂无记录")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        fun copyFavoriteLink(entry: LibraryEntry) {
+            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(entry.title, entry.source))
+            android.widget.Toast.makeText(context, "已复制磁力链接", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        fun startFavoriteDownload(entry: LibraryEntry) {
+            runCatching {
+                val task = TorrentTasks.obtain(context, entry.source, entry.title, true)
+                val index = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
+                if (index != null && task.files.isNotEmpty()) TorrentTasks.select(task, task.selected + index)
+                TorrentTasks.download(task)
+            }.onSuccess {
+                error = "已添加下载任务，可在下载列表查看"
+                onRefresh()
+            }.onFailure { error = it.localizedMessage.orEmpty() }
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(sortedEntries, key = { it.source }) { entry -> Card {
+            items(sortedEntries, key = { it.source }) { entry ->
+                if (kind == "收藏") {
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
+                                Text(entry.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    if (entry.unplayableReason.isNotBlank()) {
+                                        val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+                                        val task = id?.let { TorrentTasks.tasks[it] }
+                                        if (task != null) TorrentTasks.retryUnplayable(context, task)
+                                        onRefresh()
+                                    } else onOpen(entry)
+                                }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("播放/打开", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                                TextButton(onClick = { copyFavoriteLink(entry) }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("复制磁力链接", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                                TextButton(onClick = { startFavoriteDownload(entry) }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("下载", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                                TextButton(onClick = { renamingEntry = entry; renameText = entry.title }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("重命名", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                                TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("删除", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                            }
+                        }
+                    }
+                } else {
+                Card {
                 val taskId = TorrentTasks.taskIdForSource(entry.source)
                 val currentRate = TorrentTasks.tasks[taskId]?.payloadRate ?: 0
                 val compactTask = kind == "下载"
@@ -155,8 +198,19 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         } else TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Text("删除") }
                     }
                 }
+                }
             } }
         }
+    }
+    renamingEntry?.let { entry ->
+        AlertDialog(onDismissRequest = { renamingEntry = null }, title = { Text("重命名收藏") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("收藏名称") }, singleLine = true) },
+            confirmButton = { TextButton(enabled = renameText.isNotBlank(), onClick = {
+                LibraryStore.renameTorrentFavorite(context, entry.source, renameText)
+                renamingEntry = null
+                onRefresh()
+            }) { Text("保存") } },
+            dismissButton = { TextButton(onClick = { renamingEntry = null }) { Text("取消") } })
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {

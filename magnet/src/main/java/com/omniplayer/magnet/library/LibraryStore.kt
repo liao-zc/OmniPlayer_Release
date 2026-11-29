@@ -143,6 +143,14 @@ object LibraryStore {
         })
     }
 
+    @Synchronized
+    fun renameTorrentFavorite(context: Context, source: String, newTitle: String) {
+        val title = newTitle.trim().ifBlank { return }
+        val values = read(context, FAVORITES)
+        if (values.none { it.source == source }) return
+        write(context, FAVORITES, values.map { if (it.source == source) it.copy(title = title) else it })
+    }
+
     private fun canonicalTorrentSource(source: String): String = source
         .replace(Regex("([?&])so=\\d+(&)?")) { match -> if (match.groupValues[2].isNotEmpty()) match.groupValues[1] else "" }
 

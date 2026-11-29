@@ -438,57 +438,55 @@ class PlayerActivity : ComponentActivity() {
                             inlineVideoPosition = IntOffset(position.x.toInt(), position.y.toInt())
                             inlineVideoSize = coordinates.size
                         })
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = {
-                                when {
-                                    TorrentTasks.isDownloading(current) -> TorrentTasks.stopDownload(current)
-                                    current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
-                                    current.selected.isEmpty() -> playerMessage = "\u8bf7\u81f3\u5c11\u9009\u62e9\u4e00\u4e2a\u8981\u4e0b\u8f7d\u7684\u6587\u4ef6"
-                                    else -> { releasePlayer(); TorrentTasks.download(current) }
+                        val downloadingTask = TorrentTasks.isDownloading(current)
+                        val statusText = current.unplayableReason.ifBlank { current.status }
+                        val compactStatus = statusText.length <= 12
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(activeFile?.path?.substringAfterLast('/') ?: "正在准备文件信息…", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    IconButton(onClick = {
+                                        when {
+                                            downloadingTask -> TorrentTasks.stopDownload(current)
+                                            current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
+                                            current.selected.isEmpty() -> playerMessage = "请至少选择一个要下载的文件"
+                                            else -> { releasePlayer(); TorrentTasks.download(current) }
+                                        }
+                                    }, enabled = !current.moving && !current.stopping && !current.clearing, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.Download, if (downloadingTask) "停止下载" else "下载", tint = if (downloadingTask) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp))
+                                    }
+                                    IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, "删除文件", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                    if (current.files.isEmpty() || current.peers == 0 && !current.complete) {
+                                        IconButton(onClick = { TorrentTasks.retryDiscovery(current) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Refresh, "重新解析 / 连接", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
+                                        IconButton(onClick = { networkDialog = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Wifi, "网络诊断", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
+                                    }
                                 }
-                            }, enabled = !current.moving && !current.stopping && !current.clearing) {
-                                Icon(Icons.Default.Download, if (TorrentTasks.isDownloading(current)) "\u505c\u6b62\u4e0b\u8f7d" else "\u4e0b\u8f7d", tint = if (TorrentTasks.isDownloading(current)) Color(0xFFE53935) else Color(0xFF263238))
-                            }
-                            IconButton(onClick = { deleteFromToggle = false; deleteDialog = true }) { Icon(Icons.Default.Delete, "删除文件", tint = Color(0xFF263238)) }
-                        }
-                        activeFile?.let { file ->
-                            val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
-                            val fraction = (displayedDone.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
-                                val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
-                                val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
-                                // 未下载完成且仍有有效速率时才估算剩余时间；已完成任务不显示。
-                                val remaining = if (!current.complete && current.payloadRate > 0 && displayedDone < file.size)
-                                    formatTime((file.size - displayedDone) * 1000L / current.payloadRate) else null
-                            Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒 · ${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}${if (remaining != null) " · 剩余 $remaining" else ""}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF444444))
+                                activeFile?.let { file ->
+                                    val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
+                                    val fraction = (displayedDone.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
+                                    val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
+                                    val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
+                                    // 未下载完成且仍有有效速率时才估算剩余时间；已完成任务不显示。
+                                    val remaining = if (!current.complete && current.payloadRate > 0 && displayedDone < file.size)
+                                        formatTime((file.size - displayedDone) * 1000L / current.payloadRate) else null
+                                    Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = Color(0xFF444444))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}${if (remaining != null) " · 剩余 $remaining" else ""}", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = Color(0xFF444444))
+                                        if (compactStatus) Text(statusText, maxLines = 1, fontSize = 10.sp, color = if (current.unplayableReason.isBlank()) Color(0xFF607D8B) else MaterialTheme.colorScheme.error)
+                                    }
                                 }
-                            }
-                        }
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F3F5))) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(current.unplayableReason.ifBlank { current.status }, Modifier.weight(1f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                                if (current.files.isEmpty() || current.peers == 0 && !current.complete) {
-                                    IconButton(onClick = { TorrentTasks.retryDiscovery(current) }) { Icon(Icons.Default.Refresh, "重新解析 / 连接") }
-                                    IconButton(onClick = { networkDialog = true }) { Icon(Icons.Default.Wifi, "网络诊断") }
+                                if (!compactStatus) {
+                                    Text(statusText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = if (current.unplayableReason.isBlank()) Color(0xFF607D8B) else MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                         if (current.files.isNotEmpty()) {
                             val visibleFiles = if (videoOnly) current.files.filter { it.video } else current.files
-                            val allVisibleSelected = visibleFiles.isNotEmpty() && visibleFiles.all { it.index in current.selected }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("真实文件列表（${current.files.size} 项${if (videoOnly) "，视频 ${visibleFiles.size} 项" else ""}）", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                TextButton(onClick = { videoOnly = !videoOnly }) { Text(if (videoOnly) "仅视频 ✓" else "仅视频") }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = {
-                                    val indexes = visibleFiles.map { it.index }.toSet()
-                                    TorrentTasks.select(current, if (allVisibleSelected) current.selected - indexes else current.selected + indexes)
-                                }, enabled = visibleFiles.isNotEmpty()) { Text(if (allVisibleSelected) "取消全选" else "全选此磁力") }
-                                TextButton(onClick = {
+                                Text("文件 ${current.files.size} 项 · 视频 ${current.files.count { it.video }} 项", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                IconButton(onClick = { copyTaskMagnet(current) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力链接", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                IconButton(onClick = {
                                     if (torrentFavorite) {
                                         LibraryStore.removeTorrentFavorite(this@PlayerActivity, current.source)
                                         torrentFavorite = false
@@ -496,19 +494,32 @@ class PlayerActivity : ComponentActivity() {
                                         torrentFavoriteName = current.title
                                         showTorrentFavoriteDialog = true
                                     }
-                                }) { Text(if (torrentFavorite) "已收藏解析结果" else "收藏解析结果") }
-                                TextButton(onClick = { fileDialog = true }) { Text("选择文件") }
+                                }, modifier = Modifier.size(36.dp)) {
+                                    Icon(if (torrentFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (torrentFavorite) "取消收藏解析结果" else "收藏解析结果", tint = if (torrentFavorite) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp))
+                                }
+                                TextButton(onClick = { videoOnly = !videoOnly }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text(if (videoOnly) "仅视频 ✓" else "仅视频", maxLines = 1, style = MaterialTheme.typography.labelMedium, color = if (videoOnly) MaterialTheme.colorScheme.primary else Color(0xFF263238)) }
+                                TextButton(onClick = { fileDialog = true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("选择", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
                             }
                             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
                                 items(visibleFiles) { file ->
+                                    val fileName = file.path.substringAfterLast('/')
+                                    val fileDownloading = downloadingTask && file.index in current.selected
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(checked = file.index in current.selected, onCheckedChange = { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
                                         Column(Modifier.weight(1f)) {
-                                            Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                            Text(fileName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                                             Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
                                         }
-                                        IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制磁力：${file.path.substringAfterLast('/')}") }
-                                        if (file.video) TextButton(onClick = { switchVideo(current, file.index) }) { Text("播放此文件") }
+                                        IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                        if (file.video) IconButton(onClick = { switchVideo(current, file.index) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "播放此文件：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
+                                        IconButton(onClick = {
+                                            if (file.index !in current.selected) TorrentTasks.select(current, current.selected + file.index)
+                                            when {
+                                                TorrentTasks.isDownloading(current) -> Unit
+                                                current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
+                                                else -> TorrentTasks.download(current)
+                                            }
+                                        }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Download, "下载此文件：$fileName", tint = if (fileDownloading) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                     }
                                 }
                             }
@@ -566,17 +577,15 @@ class PlayerActivity : ComponentActivity() {
                                 Text("当前链接文件")
                                 Row { TextButton(onClick = { TorrentTasks.select(current, current.files.map { it.index }.toSet()) }) { Text("全选") }; TextButton(onClick = { TorrentTasks.select(current, emptySet()) }) { Text("全不选") } }
                                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                                    items(current.files.filter { it.index !in current.deletedFiles }) { file -> Column {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(file.index in current.selected, { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
-                                            Text(file.path.substringAfterLast('/'), Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        }
+                                    items(current.files.filter { it.index !in current.deletedFiles }) { file ->
+                                        val fileName = file.path.substringAfterLast('/')
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(file.path.substringAfterLast('/'), Modifier.weight(1f), maxLines = 1)
-                                            IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制磁力：${file.path.substringAfterLast('/')}") }
-                                            if (file.video) IconButton(onClick = { switchVideo(current, file.index); fileDialog = false }) { Icon(Icons.Default.PlayArrow, "切换播放：${file.path.substringAfterLast('/')}") }
+                                            Checkbox(file.index in current.selected, { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
+                                            Text(fileName, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                            if (file.video) IconButton(onClick = { switchVideo(current, file.index); fileDialog = false }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "切换播放：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
                                         }
-                                    } }
+                                    }
                                 }
                             }
                         }, confirmButton = { TextButton(onClick = { fileDialog = false }) { Text("完成") } })
@@ -993,6 +1002,16 @@ class PlayerActivity : ComponentActivity() {
             .setForceHighestSupportedBitrate(false).setMaxVideoSize(height*16/9,height)
             .setOverrideForType(androidx.media3.common.TrackSelectionOverride(candidate.first.mediaTrackGroup,listOf(candidate.second))).build()
 
+    }
+    private fun copyTaskMagnet(current: TorrentTask) {
+        val extras = current.source.substringAfter('?', "").split('&').filter {
+            it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) || it.startsWith("xs=", true)
+        }.distinct().joinToString("") { "&$it" }
+        val name = current.title.ifBlank { current.id }
+        val link = "magnet:?xt=urn:btih:${current.id}&dn=${java.net.URLEncoder.encode(name, "UTF-8")}$extras"
+        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(name, link))
+        android.widget.Toast.makeText(this, "已复制磁力链接", android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun copyFileMagnet(current: TorrentTask, file: TaskFile) {
         val extras = current.source.substringAfter('?', "").split('&').filter {
