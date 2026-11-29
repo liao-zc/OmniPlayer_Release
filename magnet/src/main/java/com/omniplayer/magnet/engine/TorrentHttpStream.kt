@@ -36,6 +36,8 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
     @Volatile private var lastError = ""
     @Volatile private var lastDataSource: TorrentFileDataSource? = null
     private val resourcePath = "/$token/video.${MediaFormats.extension(target.path).ifBlank { "bin" }}"
+    private val aviEdgePlayback = task.streaming &&
+        MediaFormats.extension(target.path) in setOf("avi", "divx")
     val uri: Uri = Uri.parse("http://127.0.0.1:${server.localPort}$resourcePath")
     fun debugInfo() = JSONObject().put("httpRequests", requests).put("httpLastRequest", lastRequest)
         .put("httpLastRange", lastRange).put("httpResponse", response).put("httpBytesSent", bytesSent)
@@ -125,7 +127,12 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 onReadTimeout = { piece, block -> TorrentTasks.recoverBlockedRead(task, piece, block) },
                 isReadRequestCurrent = { !closed && readGeneration.isCurrent(requestState.generation) },
                 startupPayloadRate = { task.payloadRate },
-                fileIndex = { target.index }
+                fileIndex = { target.index },
+                // AVI demuxers read the trailing idx1 index before frame 1. While
+                // nothing is rendered yet, do not block forever on a tail piece
+                // no peer advertises: let the demuxer skip the index and decode
+                // the verified prefix (AVI edge playback).
+                abandonUnavailableRead = { aviEdgePlayback && task.renderedFrameAt == 0L }
             )
             lastDataSource = source
             requestState.source = source

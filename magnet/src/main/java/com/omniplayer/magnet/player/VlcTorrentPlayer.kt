@@ -171,10 +171,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         val legacyAvi = MediaFormats.extension(file.path) in setOf("avi", "divx")
         media.setHWDecoderEnabled(!softwareDecode, false)
         if (legacyAvi) {
-            // The native AVI demuxer can start from sequential verified pieces
-            // without blocking on an HTTP Range read of the distant AVI index.
-            // A complete local copy uses FFmpeg's richer index/seek support.
-            media.addOption(if (readVerifiedLocalFile) ":demux=avformat" else ":demux=avi")
+            // Native "avi" demuxer waits for the trailing idx1 index before it
+            // decodes frame 1, so a file whose tail index pieces are missing
+            // (typical when the swarm only seeds the leading 80%) never starts.
+            // FFmpeg's demuxer decodes from the verified contiguous prefix and
+            // builds its index as it reads, so AVI can stream while downloading.
+            media.addOption(":demux=avformat")
         } else if (MediaFormats.extension(file.path) in setOf("m2ts", "mts", "m2t")) {
             // MPEG-2 transport streams often carry multiple elementary streams;
             // FFmpeg's demuxer preserves their IDs and handles Blu-ray packet framing.

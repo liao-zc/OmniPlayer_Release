@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,11 +18,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 播放器浮层统一使用的进度快照。 */
 data class PlaybackSnapshot(
@@ -131,7 +136,7 @@ fun rememberPlaybackSnapshot(player: Player?, intervalMs: Long = 500L): Playback
 }
 
 /**
- * 统一的播放手势层：单击播放/暂停，横向滑动快进/快退，并显示操作反馈。
+ * 统一的播放手势层：单击播放/暂停，横向滑动快进/快退，纵向滑动调节音量，并显示操作反馈。
  * 磁力播放与网络播放共用同一套阈值与反馈样式。
  */
 @Composable
@@ -143,18 +148,31 @@ fun PlayerGestureLayer(
     onTogglePlay: (() -> Unit)? = null,
     onSeekTo: ((Long) -> Unit)? = null,
     onGesture: ((PlaybackGestureAction, Long) -> Unit)? = null,
+    /** 传入后启用全屏纵向音量手势：上滑增大、下滑减小，参数为 0..1 的目标音量。 */
+    onVolumeChange: ((Float) -> Unit)? = null,
+    /** 手势开始时读取当前音量，避免使用过期状态。 */
+    volumeProvider: (() -> Float)? = null,
     seekThreshold: Dp = 80.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
     val thresholdPx = with(density) { seekThreshold.toPx() }
+    val volumeRangePx = with(density) { 300.dp.toPx() }
     var dragging by remember { mutableStateOf(false) }
     var dragDelta by remember { mutableFloatStateOf(0f) }
     var feedback by remember { mutableStateOf<Pair<PlaybackGestureAction, Long>?>(null) }
+    var volumeLevel by remember { mutableStateOf<Float?>(null) }
+    var volumeActive by remember { mutableStateOf(false) }
     LaunchedEffect(feedback) {
         if (feedback != null) {
             delay(1_100L)
             feedback = null
+        }
+    }
+    LaunchedEffect(volumeActive, volumeLevel) {
+        if (!volumeActive && volumeLevel != null) {
+            delay(1_000L)
+            volumeLevel = null
         }
     }
 
@@ -204,6 +222,29 @@ fun PlayerGestureLayer(
                     }
                 )
             }
+            .pointerInput(enabled, volumeRangePx, onVolumeChange != null) {
+                if (!enabled || onVolumeChange == null) return@pointerInput
+                var startVolume = 0f
+                var accumulated = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        startVolume = (volumeProvider?.invoke() ?: 1f).coerceIn(0f, 1f)
+                        accumulated = 0f
+                        volumeActive = true
+                        volumeLevel = startVolume
+                        onInteraction()
+                    },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        accumulated += amount
+                        val target = (startVolume - accumulated / volumeRangePx).coerceIn(0f, 1f)
+                        onVolumeChange.invoke(target)
+                        volumeLevel = target
+                    },
+                    onDragEnd = { volumeActive = false },
+                    onDragCancel = { volumeActive = false }
+                )
+            }
     ) {
         content()
         val shown = feedback
@@ -238,6 +279,30 @@ fun PlayerGestureLayer(
                         "$label ${formatPlaybackTime(position)}",
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
+        // 纵向音量条紧贴画面右侧，宽度很小，尽量不遮挡视频内容。
+        volumeLevel?.let { level ->
+            val fraction = level.coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
+                    .semantics { contentDescription = "音量 ${(fraction * 100).roundToInt()}%" },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("${(fraction * 100).roundToInt()}", color = Color.White,
+                    style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier.width(10.dp).height(180.dp)
+                        .background(Color(0x8020252B), RoundedCornerShape(5.dp))
+                        .padding(2.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        Modifier.width(6.dp).fillMaxHeight(fraction)
+                            .background(Color(0xF2FFFFFF), RoundedCornerShape(3.dp))
                     )
                 }
             }
@@ -386,7 +451,7 @@ fun PlayerControlsOverlay(
                         )
                     }
                     DropdownMenu(speedMenu, onDismissRequest = { speedMenu = false }) {
-                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { rate ->
+                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 5f, 10f).forEach { rate ->
                             DropdownMenuItem(
                                 text = { Text("${rate}×") },
                                 onClick = {

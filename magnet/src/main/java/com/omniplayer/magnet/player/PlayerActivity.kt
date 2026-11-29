@@ -21,6 +21,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.Manifest
+import android.media.AudioManager
 import android.net.Uri
 import android.widget.TextView
 import android.view.View
@@ -85,6 +86,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 
 class PlayerActivity : ComponentActivity() {
     private var player by mutableStateOf<Player?>(null)
@@ -197,6 +199,7 @@ class PlayerActivity : ComponentActivity() {
                 var showTorrentFavoriteDialog by remember { mutableStateOf(false) }
                 var torrentFavoriteName by remember(current) { mutableStateOf(current?.title.orEmpty()) }
                 var fileDialog by remember { mutableStateOf(false) }
+                var videoOnly by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
                 var deleteFromToggle by remember { mutableStateOf(false) }
@@ -466,8 +469,17 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                         if (current.files.isNotEmpty()) {
+                            val visibleFiles = if (videoOnly) current.files.filter { it.video } else current.files
+                            val allVisibleSelected = visibleFiles.isNotEmpty() && visibleFiles.all { it.index in current.selected }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("真实文件列表（${current.files.size} 项）", Modifier.weight(1f))
+                                Text("真实文件列表（${current.files.size} 项${if (videoOnly) "，视频 ${visibleFiles.size} 项" else ""}）", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                TextButton(onClick = { videoOnly = !videoOnly }) { Text(if (videoOnly) "仅视频 ✓" else "仅视频") }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    val indexes = visibleFiles.map { it.index }.toSet()
+                                    TorrentTasks.select(current, if (allVisibleSelected) current.selected - indexes else current.selected + indexes)
+                                }, enabled = visibleFiles.isNotEmpty()) { Text(if (allVisibleSelected) "取消全选" else "全选此磁力") }
                                 TextButton(onClick = {
                                     if (torrentFavorite) {
                                         LibraryStore.removeTorrentFavorite(this@PlayerActivity, current.source)
@@ -480,11 +492,11 @@ class PlayerActivity : ComponentActivity() {
                                 TextButton(onClick = { fileDialog = true }) { Text("选择文件") }
                             }
                             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
-                                items(current.files) { file ->
+                                items(visibleFiles) { file ->
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(checked = file.index in current.selected, onCheckedChange = { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
                                         Column(Modifier.weight(1f)) {
-                                            Text(file.path, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                                            Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                                             Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
                                         }
                                         IconButton(onClick = { copyFileMagnet(current, file) }) { Icon(Icons.Default.ContentCopy, "复制磁力：${file.path.substringAfterLast('/')}") }
@@ -549,7 +561,7 @@ class PlayerActivity : ComponentActivity() {
                                     items(current.files.filter { it.index !in current.deletedFiles }) { file -> Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Checkbox(file.index in current.selected, { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
-                                            Text(file.path, Modifier.weight(1f))
+                                            Text(file.path.substringAfterLast('/'), Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Text(file.path.substringAfterLast('/'), Modifier.weight(1f), maxLines = 1)
@@ -1074,6 +1086,18 @@ class PlayerActivity : ComponentActivity() {
             feedbackHandler.postDelayed(hide, PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
         }
     }
+    /** 全屏纵向滑动手势使用：读取媒体音量，归一化到 0..1。 */
+    private fun readVolumeFraction(): Float {
+        val manager = getSystemService(AudioManager::class.java) ?: return 1f
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return manager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+    }
+    /** 全屏纵向滑动手势使用：把 0..1 的目标音量写回媒体音量。 */
+    private fun applyVolumeFraction(level: Float) {
+        val manager = getSystemService(AudioManager::class.java) ?: return
+        val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        manager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).roundToInt().coerceIn(0, max), 0)
+    }
     private fun seekWithPriority(active: Player, targetMs: Long) {
         val before = active.currentPosition
         active.seekTo(targetMs)
@@ -1231,7 +1255,9 @@ class PlayerActivity : ComponentActivity() {
                         requestPlayback(active.playWhenReady != true)
                         showEmbeddedControls()
                     },
-                    onSeekTo = { seekWithPriority(active, it) }
+                    onSeekTo = { seekWithPriority(active, it) },
+                    onVolumeChange = ::applyVolumeFraction,
+                    volumeProvider = ::readVolumeFraction
                 ) {
                     if (active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
                         val message = playerMessage.ifBlank {

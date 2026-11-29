@@ -35,7 +35,15 @@ class TorrentFileDataSource(
     private val isReadRequestCurrent: () -> Boolean = { true },
     private val startupPayloadRate: () -> Int = { 0 },
     /** Torrent file index of the media being read; makes folder moves harmless. */
-    private val fileIndex: () -> Int? = { null }
+    private val fileIndex: () -> Int? = { null },
+    /**
+     * Abort a read that no peer can serve once the short grace passed. AVI
+     * demuxers probe the trailing idx1 index before frame 1; if the swarm has
+     * no copy of that tail piece, blocking forever means "80% downloaded but
+     * never plays". Failing the read lets FFmpeg skip the index and decode
+     * from the verified prefix while the rest of the file downloads.
+     */
+    private val abandonUnavailableRead: () -> Boolean = { false }
 ) : BaseDataSource(false) {
     private var file: RandomAccessFile? = null
     private var uri: Uri? = null
@@ -45,6 +53,8 @@ class TorrentFileDataSource(
     private var opened = false
     @Volatile private var closed = false
     private var pieceLength = 0L
+    private var fileSize = 0L
+    private var maxReadOffset = 0L
     private var lastPrefetched = -1
     private var lastPriorityRefreshAt = 0L
     private var lastAvailabilityRefreshAt = 0L
@@ -73,6 +83,10 @@ class TorrentFileDataSource(
         // Reissue a stalled block request without closing the active decoder source.
         // PeerPool applies its own 15-second reconnect cooldown across readers.
         const val PIECE_WAIT_TIMEOUT_MS = 15_000L
+        // Grace for a piece no peer advertises before the reader gives up on it.
+        // Long enough to let a tracker/peer discovery answer, short enough that
+        // an AVI whose tail index is simply absent still starts from the prefix.
+        const val ABANDON_UNAVAILABLE_READ_MS = 4_000L
     }
 
     /**
@@ -147,6 +161,7 @@ class TorrentFileDataSource(
             torrentOffset = files.fileOffset(index)
             debugFileOffset = torrentOffset
             position = dataSpec.position
+            fileSize = size
             remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
             uri = dataSpec.uri
             // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
@@ -199,6 +214,9 @@ class TorrentFileDataSource(
         ).toInt()
         val blockKey = (piece.toLong() shl 32) or block.toLong()
         onReadPosition(absolute, piece)
+        // A jump far beyond everything read so far is a random-access probe
+        // (the AVI tail index), not sequential payload.
+        val jumpedFar = absolute > maxReadOffset + fileSize / 4
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
             pieceWaitStartedAt = System.currentTimeMillis()
@@ -283,6 +301,15 @@ class TorrentFileDataSource(
             }
             onReadState(absolute, piece, block, debugPieceAvailable, peerAvailability, stage)
             if (debugPieceAvailable) break
+            // Abandoning a missing random probe only when no peer advertises
+            // the piece keeps normal slow starts (waiting on the head) intact.
+            if (peerAvailability == 0 && jumpedFar && abandonUnavailableRead() &&
+                now - pieceWaitStartedAt >= ABANDON_UNAVAILABLE_READ_MS
+            ) {
+                // No peer holds this piece (typically the trailing AVI index).
+                // Stop blocking so the demuxer can fall back to sequential play.
+                throw IOException("[READ_SOURCE_UNAVAILABLE] piece $piece block $block")
+            }
             try {
                 synchronized(pieceSignal) {
                     if (superseded()) throw IOException("read cancelled or superseded")
@@ -295,6 +322,7 @@ class TorrentFileDataSource(
                 throw IOException("读取已取消", interrupted)
             }
         }
+        maxReadOffset = maxOf(maxReadOffset, absolute)
         val disk = file ?: throw IOException("视频文件已关闭")
         var read: Int
         var waitingForDisk = false
