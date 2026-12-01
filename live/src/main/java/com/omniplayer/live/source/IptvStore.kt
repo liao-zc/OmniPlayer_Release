@@ -176,7 +176,7 @@ object IptvStore {
     @Synchronized
     fun savePlaylist(context: Context, url: String, channels: List<IptvChannel>) {
         ensureLegacyPlaylistCacheMigrated(context)
-        if (url.isBlank() || channels.isEmpty()) return
+        if (url.isBlank()) return
         val rows = JSONArray()
         channels.forEach { rows.put(it.toJson()) }
         val target = playlistCacheFile(context, url)
@@ -186,6 +186,11 @@ object IptvStore {
         if (!temporary.renameTo(target)) temporary.copyTo(target, overwrite = true)
         context.getSharedPreferences(PREFS, 0).edit().remove(playlistCacheKey(url)).apply()
     }
+    fun savePlaylistRefresh(context: Context, url: String, timestamp: Long) {
+        context.getSharedPreferences(PREFS, 0).edit().putLong("playlist-refresh-${playlistCacheKey(url)}", timestamp).apply()
+    }
+    fun playlistRefresh(context: Context, url: String): Long =
+        context.getSharedPreferences(PREFS, 0).getLong("playlist-refresh-${playlistCacheKey(url)}", 0L)
     fun favoriteChannels(context: Context): List<IptvChannel> { ensureLegacyPlaylistCacheMigrated(context); return runCatching {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(FAVORITE_ROWS, "[]"))
         buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->

@@ -136,7 +136,8 @@ class IptvPlayerActivity : ComponentActivity() {
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val videoTop = if (landscape) 8.dp else 90.dp
                 val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
-                val channelListTop = videoTop + videoHeight + 8.dp
+                val videoControlsHeight = 56.dp
+                val channelListTop = videoTop + videoHeight + videoControlsHeight + 8.dp
                 val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }.distinctBy { it.id }
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
@@ -209,9 +210,13 @@ class IptvPlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity)).then(
                     if (fullScreen) Modifier.pointerInput(fullScreen) { detectTapGestures(onTap = { fullScreenControls = !fullScreenControls }) } else Modifier
                 )) {
-                    BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier.padding(top = videoTop).fillMaxWidth().height(videoHeight).align(Alignment.TopCenter)) {
-                        val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, maxHeight.value, videoAspectRatio)
-                        val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).width(fitted.width.dp).height(fitted.height.dp)
+                    BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier
+                        .padding(top = videoTop).fillMaxWidth().height(videoHeight + videoControlsHeight).align(Alignment.TopCenter)
+                        .shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(Color(0xFF202124))) {
+                        val mediaHeight = if (fullScreen) maxHeight.value else videoHeight.value
+                        val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, mediaHeight, videoAspectRatio)
+                        val videoOffset = if (fullScreen) 0.dp else (mediaHeight - fitted.height).coerceAtLeast(0f).dp
+                        val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).offset(y = videoOffset).width(fitted.width.dp).height(fitted.height.dp)
                         Box(videoBounds) {
                         AndroidView(factory = { context ->
                             PlayerView(context).apply {
@@ -225,8 +230,8 @@ class IptvPlayerActivity : ComponentActivity() {
 
                         }
 if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignment.BottomCenter).then(
-                            if (fullScreen) Modifier.padding(bottom = 8.dp) else Modifier.padding(bottom = 3.dp)
-                        ).fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp, max = 58.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color(0xB8202124), RoundedCornerShape(12.dp)).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (fullScreen) Modifier.padding(bottom = 8.dp) else Modifier
+                        ).fillMaxWidth().then(if (fullScreen) Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp, max = 58.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color(0xB8202124), RoundedCornerShape(12.dp)) else Modifier.height(videoControlsHeight).background(Color(0xFF202124), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = ::goBack, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                             Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                                 Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)

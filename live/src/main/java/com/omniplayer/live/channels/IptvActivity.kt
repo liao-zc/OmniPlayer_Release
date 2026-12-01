@@ -9,9 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +60,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withPermit
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -80,6 +87,7 @@ class IptvActivity : ComponentActivity() {
                 var sources by remember { mutableStateOf(emptyList<IptvSource>()) }
                 var selectedSource by remember { mutableStateOf("") }
                 var channels by remember { mutableStateOf(emptyList<IptvChannel>()) }
+                var refreshedAt by remember { mutableLongStateOf(0L) }
                 var loading by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var group by remember { mutableStateOf("全部") }
@@ -111,16 +119,21 @@ class IptvActivity : ComponentActivity() {
                         runCatching {
                             withContext(Dispatchers.IO) {
                                 val body = IptvPlaylistRepository.fetch(target.url)
-                                val parsed = IptvStore.parseM3u(body, target.name)
+                                val candidates = IptvStore.parseM3u(body, target.name)
+                                val parsed = IptvPlaylistRepository.selectFastestPlayable(candidates)
                                 IptvStore.migrateKnownFavorites(context, parsed)
-                                if (parsed.isNotEmpty() && request == playlistRequest) IptvStore.savePlaylist(context, target.url, parsed)
-                                parsed
+                                if (request == playlistRequest) {
+                                    IptvStore.savePlaylist(context, target.url, parsed)
+                                    IptvStore.savePlaylistRefresh(context, target.url, System.currentTimeMillis())
+                                }
+                                parsed to IptvStore.playlistRefresh(context, target.url)
                             }
                         }.onSuccess { parsed ->
                                 if (request != playlistRequest) return@onSuccess
-                                channels = parsed
+                                channels = parsed.first
+                                refreshedAt = parsed.second
                                 group = "全部"
-                                error = if (parsed.isEmpty()) "播放列表中没有可识别的频道" else ""
+                                error = if (parsed.first.isEmpty()) "当前网络下没有可播放的频道" else ""
                             }
                             .onFailure { if (request == playlistRequest) error = "直播源加载失败：${it.localizedMessage ?: "网络错误"}" }
                         if (request == playlistRequest) loading = false
@@ -136,6 +149,7 @@ class IptvActivity : ComponentActivity() {
                     savedFavorites = withContext(Dispatchers.IO) { IptvStore.favoriteChannels(context) }
                     watchHistory = withContext(Dispatchers.IO) { IptvStore.watchHistory(context) }
                     val target = sources.firstOrNull { it.name == selectedSource }
+                    refreshedAt = target?.let { IptvStore.playlistRefresh(context, it.url) } ?: 0L
                     val cached = target?.let { withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) } }.orEmpty()
                     channels = cached
                     if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)
@@ -183,10 +197,37 @@ class IptvActivity : ComponentActivity() {
                         })
                 }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            var menu by remember { mutableStateOf(false) }
-                            Box(Modifier.weight(1f)) {
-                                OutlinedButton(onClick = { sourceMenu = true }, modifier = Modifier.fillMaxWidth().height(48.dp), enabled = !favoritesOnly && !showHistory) { Text(if (showHistory) "观看历史（跨直播源保存）" else "直播源：${if (favoritesOnly) "全部收藏" else selectedSource}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.weight(1.1f).height(32.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                decorationBox = { innerTextField ->
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                        if (query.isEmpty()) Text(
+                                            if (showHistory) "搜索记录" else "搜索频道",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                            Box(Modifier.weight(0.94f)) {
+                                OutlinedButton(
+                                    onClick = { sourceMenu = true },
+                                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                                    enabled = !favoritesOnly && !showHistory,
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
                                 DropdownMenu(sourceMenu, { sourceMenu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
@@ -199,7 +240,11 @@ class IptvActivity : ComponentActivity() {
                                     loadPlaylist(src)
                                 }) } }
                             }
-                            if (!showHistory) FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "我的收藏" else "收藏") })
+                            if (!showHistory) FilterChip(
+                                selected = favoritesOnly,
+                                onClick = { favoritesOnly = !favoritesOnly },
+                                label = { Text(if (favoritesOnly) "已收藏" else "收藏", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                            ) else Spacer(Modifier.width(64.dp))
                         }
                         if (showHistory) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!managingHistory) OutlinedButton(onClick = { managingHistory = true; selectedHistoryIds = emptySet() }) { Text("管理历史") }
@@ -227,7 +272,10 @@ class IptvActivity : ComponentActivity() {
                                 TextButton(onClick = { managingFavorites = false; selectedFavoriteIds = emptySet() }) { Text("完成") }
                             }
                         }
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (showHistory) "搜索观看记录" else "搜索频道") })
+                        if (!showHistory && !favoritesOnly) {
+                            val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
+                            Text("最后刷新：$refreshLabel（北京时间） · 可播频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                        }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item -> FilterChip(selected = group == item, onClick = { group = item }, label = { Text(item) }) }
                         }

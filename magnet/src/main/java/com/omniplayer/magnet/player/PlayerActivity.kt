@@ -32,13 +32,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
@@ -500,26 +505,69 @@ class PlayerActivity : ComponentActivity() {
                                 TextButton(onClick = { videoOnly = !videoOnly }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text(if (videoOnly) "仅视频 ✓" else "仅视频", maxLines = 1, style = MaterialTheme.typography.labelMedium, color = if (videoOnly) MaterialTheme.colorScheme.primary else Color(0xFF263238)) }
                                 TextButton(onClick = { fileDialog = true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text("选择", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
                             }
-                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
-                                items(visibleFiles) { file ->
-                                    val fileName = file.path.substringAfterLast('/')
-                                    val fileDownloading = downloadingTask && file.index in current.selected
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = file.index in current.selected, onCheckedChange = { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
-                                        Column(Modifier.weight(1f)) {
-                                            Text(fileName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                                            Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
-                                        if (file.video) IconButton(onClick = { switchVideo(current, file.index) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "播放此文件：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
-                                        IconButton(onClick = {
-                                            if (file.index !in current.selected) TorrentTasks.select(current, current.selected + file.index)
-                                            when {
-                                                TorrentTasks.isDownloading(current) -> Unit
-                                                current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
-                                                else -> TorrentTasks.download(current)
+                            val fileListState = rememberLazyListState()
+                            Card(
+                                Modifier.fillMaxWidth().border(1.dp, Color(0xFF616161), RoundedCornerShape(4.dp)),
+                                shape = RoundedCornerShape(4.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9F9))
+                            ) {
+                                Row(Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
+                                    LazyColumn(
+                                        Modifier.weight(1f).heightIn(max = 180.dp),
+                                        state = fileListState
+                                    ) {
+                                        items(visibleFiles, key = { it.index }) { file ->
+                                            val fileName = file.path.substringAfterLast('/')
+                                            val fileDownloading = downloadingTask && file.index in current.selected
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(checked = file.index in current.selected, onCheckedChange = { checked -> TorrentTasks.select(current, if (checked) current.selected + file.index else current.selected - file.index) })
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(fileName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                                    Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                                if (file.video) IconButton(onClick = { switchVideo(current, file.index) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "播放此文件：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
+                                                IconButton(onClick = {
+                                                    if (file.index !in current.selected) TorrentTasks.select(current, current.selected + file.index)
+                                                    when {
+                                                        TorrentTasks.isDownloading(current) -> Unit
+                                                        current.download && (current.paused || current.queued) -> TorrentTasks.resume(current)
+                                                        else -> TorrentTasks.download(current)
+                                                    }
+                                                }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Download, "下载此文件：$fileName", tint = if (fileDownloading) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                             }
-                                        }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Download, "下载此文件：$fileName", tint = if (fileDownloading) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                        }
+                                    }
+                                    if (visibleFiles.size > 4) {
+                                        BoxWithConstraints(
+                                            Modifier.width(18.dp).fillMaxHeight().padding(vertical = 8.dp)
+                                                .pointerInput(visibleFiles.size) {
+                                                    var dragTargetIndex = fileListState.firstVisibleItemIndex
+                                                    var accumulatedItemDelta = 0f
+                                                    detectDragGestures(onDragStart = {
+                                                        dragTargetIndex = fileListState.firstVisibleItemIndex
+                                                        accumulatedItemDelta = 0f
+                                                    }) { change, dragAmount ->
+                                                        change.consume()
+                                                        val total = fileListState.layoutInfo.totalItemsCount
+                                                        val travel = size.height.toFloat().coerceAtLeast(1f)
+                                                        accumulatedItemDelta += dragAmount.y / travel * total
+                                                        val deltaItems = accumulatedItemDelta.toInt()
+                                                        if (deltaItems != 0) {
+                                                            accumulatedItemDelta -= deltaItems
+                                                            dragTargetIndex = (dragTargetIndex + deltaItems).coerceIn(0, (total - 1).coerceAtLeast(0))
+                                                            this@PlayerActivity.lifecycleScope.launch { fileListState.scrollToItem(dragTargetIndex) }
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            val total = fileListState.layoutInfo.totalItemsCount.coerceAtLeast(1)
+                                            val visibleCount = fileListState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                                            val thumbHeight = (maxHeight * visibleCount / total).coerceAtLeast(28.dp)
+                                            val maxTravel = (maxHeight - thumbHeight).coerceAtLeast(0.dp)
+                                            val fraction = fileListState.firstVisibleItemIndex.toFloat() / (total - visibleCount).coerceAtLeast(1)
+                                            Box(Modifier.align(Alignment.TopCenter).offset(y = maxTravel * fraction).width(6.dp).height(thumbHeight).background(Color(0xFF424242), RoundedCornerShape(4.dp)))
+                                        }
                                     }
                                 }
                             }

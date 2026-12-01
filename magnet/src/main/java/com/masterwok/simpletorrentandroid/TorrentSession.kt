@@ -28,6 +28,10 @@ open class TorrentSession(
     companion object {
         private const val Tag = "TorrentSession"
 
+        // Libtorrent initializes process-wide OpenSSL tables during native session startup.
+        // Tasks run on separate IO workers, so serialize native session lifecycle calls.
+        private val nativeSessionStartLock = Any()
+
         // saveState() 包含 DHT 路由表，多个任务先后结束时会写同一个状态文件，需要串行化。
         private val stateFileLock = Any()
     }
@@ -429,6 +433,12 @@ open class TorrentSession(
         )
     }
 
+    private fun startNativeSessionIfNeeded() {
+        synchronized(nativeSessionStartLock) {
+            if (!sessionManager.isRunning) sessionManager.start(sessionParams)
+        }
+    }
+
     /**
      * Start the session using BEncoded data contained within the [bencode] [ByteArray].
      */
@@ -436,9 +446,7 @@ open class TorrentSession(
         setInitialStartState()
         rememberTrackers(bencode)
 
-        if (!sessionManager.isRunning) {
-            sessionManager.start(sessionParams)
-        }
+        startNativeSessionIfNeeded()
 
         sessionManager.download(
                 TorrentInfo.bdecode(bencode)
@@ -459,9 +467,7 @@ open class TorrentSession(
 
         val path = torrentUri.toString()
 
-        if (!sessionManager.isRunning) {
-            sessionManager.start(sessionParams)
-        }
+        startNativeSessionIfNeeded()
 
         if (path.startsWith("magnet")) {
             downloadUsingMagnetUri(
@@ -578,9 +584,10 @@ open class TorrentSession(
 
     fun stop() {
         persistSessionState()
-        sessionManager.stop()
-
-        sessionManager.removeListener(alertListener)
+        synchronized(nativeSessionStartLock) {
+            sessionManager.stop()
+            sessionManager.removeListener(alertListener)
+        }
     }
 
     /**
