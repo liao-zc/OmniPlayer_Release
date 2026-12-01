@@ -10,21 +10,30 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object IptvPlaylistRepository {
     private const val PROBE_CONCURRENCY = 128
-    private const val PROBE_BATCH_SIZE = 256
     private const val PROBE_CONNECT_TIMEOUT_MS = 5_000
     private const val PROBE_READ_TIMEOUT_MS = 5_000
     private val probeDispatcher = Dispatchers.IO.limitedParallelism(PROBE_CONCURRENCY)
 
-    suspend fun selectFastestPlayable(candidates: List<IptvChannel>): List<IptvChannel> = coroutineScope {
+    suspend fun selectFastestPlayable(
+        candidates: List<IptvChannel>,
+        onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }
+    ): List<IptvChannel> = coroutineScope {
         val semaphore = Semaphore(PROBE_CONCURRENCY)
-        val measured = candidates.chunked(PROBE_BATCH_SIZE).flatMap { batch ->
-            batch.map { channel ->
-                async(probeDispatcher) { semaphore.withPermit { probe(channel)?.let { channel to it } } }
-            }.awaitAll().filterNotNull()
-        }
+        val completed = AtomicInteger()
+        val measured = candidates.map { channel ->
+            async(probeDispatcher) {
+                try {
+                    semaphore.withPermit { probe(channel)?.let { channel to it } }
+                } finally {
+                    onProgress(completed.incrementAndGet(), candidates.size)
+                }
+            }
+        }.awaitAll().filterNotNull()
         measured.groupBy { it.first.name.trim().lowercase(Locale.ROOT) }
             .values.mapNotNull { alternatives -> alternatives.minByOrNull { it.second }?.first }
     }

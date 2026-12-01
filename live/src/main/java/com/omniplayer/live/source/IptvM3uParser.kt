@@ -35,7 +35,7 @@ internal object IptvM3uParser {
                 title = ""; group = "\u5176\u4ed6"; logo = ""; id = ""
             }
         }
-        return channels
+        return channels.distinctBy { it.id }
     }
 
     private fun attribute(line: String, key: String): String {

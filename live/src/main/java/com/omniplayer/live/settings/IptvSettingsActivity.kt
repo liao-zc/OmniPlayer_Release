@@ -36,8 +36,31 @@ class IptvSettingsActivity : ComponentActivity() {
                 var showFileBrowser by remember { mutableStateOf(false) }
                 var selectedSourceIndex by remember { mutableIntStateOf(-1) }
                 var editingSourceIndex by remember { mutableIntStateOf(-1) }
+                var creatingSource by remember { mutableStateOf(false) }
                 var parsingFile by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
+
+                fun saveEntries(updated: List<IptvSource>): Boolean {
+                    val valid = updated.filter { it.name.isNotBlank() && isValidSourceUrl(it.url) }
+                    if (valid.size != updated.size || valid.isEmpty()) {
+                        message = "每个直播源都需要名称和有效的 HTTP(S) 地址或本地文件"
+                        return false
+                    }
+                    IptvStore.saveSources(this@IptvSettingsActivity, valid)
+                    entries = valid.toMutableList()
+                    message = "已保存 ${valid.size} 个直播源"
+                    return true
+                }
+
+                fun dismissEditor() {
+                    if (creatingSource && editingSourceIndex in entries.indices) {
+                        entries = entries.toMutableList().also { it.removeAt(editingSourceIndex) }
+                    }
+                    editingSourceIndex = -1
+                    selectedSourceIndex = -1
+                    creatingSource = false
+                }
+
                 LaunchedEffect(Unit) {
                     entries = withContext(Dispatchers.IO) { IptvStore.sources(this@IptvSettingsActivity).toMutableList() }
                     entriesLoaded = true
@@ -56,7 +79,11 @@ class IptvSettingsActivity : ComponentActivity() {
                                 onEdit = { editingSourceIndex = index; selectedSourceIndex = index },
                                 onDelete = {
                                     if (entries.size <= 1) message = "至少保留一个直播源"
-                                    else { entries = entries.toMutableList().also { it.removeAt(index) }; if (editingSourceIndex == index) editingSourceIndex = -1 }
+                                    else {
+                                        val updated = entries.toMutableList().also { it.removeAt(index) }
+                                        saveEntries(updated)
+                                        if (editingSourceIndex == index) dismissEditor()
+                                    }
                                 }
                             )
                         }
@@ -65,13 +92,8 @@ class IptvSettingsActivity : ComponentActivity() {
                         entries = (entries + IptvSource("新直播源", "https://")).toMutableList()
                         editingSourceIndex = entries.lastIndex
                         selectedSourceIndex = entries.lastIndex
+                        creatingSource = true
                     }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("添加直播源") }
-                    Spacer(Modifier.height(8.dp))
-                    OmniActionButton(onClick = {
-                        val valid = entries.filter { it.name.isNotBlank() && (it.url.startsWith("https://", true) || it.url.startsWith("http://", true) || it.url.startsWith("file:", true) || (!it.url.contains("://") && java.io.File(it.url).isFile)) }
-                        if (valid.isEmpty()) message = "至少需要一个有效的 HTTP(S) 或本地文件直播源"
-                        else { IptvStore.saveSources(this@IptvSettingsActivity, valid); message = "已保存 ${valid.size} 个直播源" }
-                    }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("保存直播源") }
                     Text(message, Modifier.padding(top = 8.dp))
                 }
                 if (editingSourceIndex in entries.indices) {
@@ -79,7 +101,7 @@ class IptvSettingsActivity : ComponentActivity() {
                     var sourceName by remember(index) { mutableStateOf(entries[index].name) }
                     var sourceUrl by remember(index) { mutableStateOf(entries[index].url) }
                     AlertDialog(
-                        onDismissRequest = { editingSourceIndex = -1; selectedSourceIndex = -1 },
+                        onDismissRequest = { dismissEditor() },
                         title = { Text("编辑直播源") },
                         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(sourceName, { sourceName = it }, label = { Text("直播源名称") }, singleLine = true)
@@ -87,10 +109,14 @@ class IptvSettingsActivity : ComponentActivity() {
                             OmniActionButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
                         } },
                         confirmButton = { TextButton(onClick = {
-                            entries = entries.toMutableList().also { it[index] = IptvSource(sourceName.trim(), sourceUrl.trim()) }
-                            editingSourceIndex = -1; selectedSourceIndex = -1
-                        }, enabled = sourceName.isNotBlank()) { Text("保存") } },
-                        dismissButton = { TextButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = -1 }) { Text("取消") } }
+                            val updated = entries.toMutableList().also { it[index] = IptvSource(sourceName.trim(), sourceUrl.trim()) }
+                            if (saveEntries(updated)) {
+                                editingSourceIndex = -1
+                                selectedSourceIndex = -1
+                                creatingSource = false
+                            }
+                        }, enabled = sourceName.isNotBlank() && !parsingFile) { Text("保存") } },
+                        dismissButton = { TextButton(onClick = { dismissEditor() }) { Text("取消") } }
                     )
                 }
                 if (showFileBrowser) DeviceFileBrowserDialog(
@@ -112,15 +138,31 @@ class IptvSettingsActivity : ComponentActivity() {
                             result.onSuccess { channels ->
                                 if (channels.isEmpty()) message = "未解析到有效频道，请检查 M3U 文件内容"
                                 else if (targetIndex in entries.indices) {
-                                    entries = entries.toMutableList().also { rows -> rows[targetIndex] = rows[targetIndex].copy(url = picked.absolutePath) }
-                                    showFileBrowser = false; editingSourceIndex = -1; selectedSourceIndex = -1
-                                    message = "已解析 ${channels.size} 个频道，地址已设为 ${picked.absolutePath}"
+                                    val updated = entries.toMutableList().also { rows -> rows[targetIndex] = rows[targetIndex].copy(url = picked.absolutePath) }
+                                    if (saveEntries(updated)) {
+                                        showFileBrowser = false
+                                        editingSourceIndex = -1
+                                        selectedSourceIndex = -1
+                                        creatingSource = false
+                                        message = "已解析 ${channels.size} 个频道，已保存 ${picked.absolutePath}"
+                                    }
                                 } else message = "直播源已变化，请重新选择要导入的直播源"
                             }.onFailure { message = "解析失败：${it.localizedMessage ?: "无法读取 M3U 文件"}" }
                         }
                     }
                 )
             }
+        }
+    }
+
+    private fun isValidSourceUrl(value: String): Boolean {
+        val url = value.trim()
+        return when {
+            url.startsWith("http://", true) || url.startsWith("https://", true) ->
+                runCatching { java.net.URL(url).host.isNotBlank() }.getOrDefault(false)
+            url.startsWith("file:", true) -> runCatching { java.io.File(java.net.URI(url)).isFile }.getOrDefault(false)
+            !url.contains("://") -> java.io.File(url).isFile
+            else -> false
         }
     }
 }

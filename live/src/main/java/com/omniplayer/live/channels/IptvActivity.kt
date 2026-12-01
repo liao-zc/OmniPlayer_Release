@@ -53,9 +53,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withPermit
@@ -105,40 +102,29 @@ class IptvActivity : ComponentActivity() {
                 var historyRevision by remember { mutableIntStateOf(0) }
                 var query by remember { mutableStateOf("") }
                 var speeds by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-                var playlistRequest by remember { mutableIntStateOf(0) }
-                var playlistJob by remember { mutableStateOf<Job?>(null) }
                 var sourceMenu by remember { mutableStateOf(false) }
                 val speedSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
                 val lifecycleOwner = LocalLifecycleOwner.current
+                val refreshState by IptvRefreshController.state.collectAsState()
 
-                fun loadPlaylist(source: IptvSource? = null) {
+                fun loadPlaylist(source: IptvSource? = null, replaceActive: Boolean = false) {
                     val target = source ?: sources.firstOrNull { it.name == selectedSource } ?: sources.firstOrNull() ?: return
                     loading = true; error = ""
                     speeds = emptyMap()
-                    playlistJob?.cancel()
-                    val request = ++playlistRequest
-                    playlistJob = scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                val body = IptvPlaylistRepository.fetch(target.url)
-                                val candidates = IptvStore.parseM3u(body, target.name)
-                                val parsed = IptvPlaylistRepository.selectFastestPlayable(candidates)
-                                IptvStore.migrateKnownFavorites(context, parsed)
-                                if (request == playlistRequest) {
-                                    IptvStore.savePlaylist(context, target.url, parsed)
-                                    IptvStore.savePlaylistRefresh(context, target.url, System.currentTimeMillis())
-                                }
-                                parsed to IptvStore.playlistRefresh(context, target.url)
-                            }
-                        }.onSuccess { parsed ->
-                                if (request != playlistRequest) return@onSuccess
-                                channels = parsed.first
-                                refreshedAt = parsed.second
-                                group = "全部"
-                                error = if (parsed.first.isEmpty()) "当前网络下没有可播放的频道" else ""
-                            }
-                            .onFailure { if (request == playlistRequest) error = "直播源加载失败：${it.localizedMessage ?: "网络错误"}" }
-                        if (request == playlistRequest) loading = false
+                    IptvRefreshController.request(context, target, replaceActive)
+                }
+
+                LaunchedEffect(refreshState.requestId, refreshState.running, refreshState.finished, selectedSource, sources) {
+                    val target = sources.firstOrNull { it.name == selectedSource } ?: return@LaunchedEffect
+                    if (refreshState.sourceUrl != target.url) return@LaunchedEffect
+                    loading = refreshState.running
+                    if (refreshState.finished) {
+                        refreshState.channels?.let {
+                            channels = it
+                            refreshedAt = refreshState.refreshedAt
+                            group = "全部"
+                        }
+                        error = refreshState.error
                     }
                 }
 
@@ -197,7 +183,7 @@ class IptvActivity : ComponentActivity() {
                         navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } },
                         actions = {
                             IconButton(onClick = { showHistory = !showHistory; managingHistory = false; selectedHistoryIds = emptySet(); group = "全部" }) { Icon(Icons.Default.History, if (showHistory) "返回频道列表" else "观看历史") }
-                            IconButton(onClick = { loadPlaylist() }, enabled = !loading) { Icon(Icons.Default.Refresh, "刷新直播源") }
+                            IconButton(onClick = { loadPlaylist(replaceActive = true) }) { Icon(Icons.Default.Refresh, "刷新直播源") }
                             IconButton(onClick = { startActivity(Intent(this@IptvActivity, IptvSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "直播源设置") }
                         })
                 }) { padding ->
@@ -281,6 +267,9 @@ class IptvActivity : ComponentActivity() {
                         if (!showHistory && !favoritesOnly) {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
                             Text("最后刷新：$refreshLabel（北京时间） · 可播频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                            if (loading && refreshState.sourceUrl == sources.firstOrNull { it.name == selectedSource }?.url) {
+                                Text(if (refreshState.total > 0) "后台检测中：${refreshState.checked}/${refreshState.total}" else "后台读取直播源…", style = MaterialTheme.typography.labelSmall, color = iptvTeal, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                            }
                         }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item ->
