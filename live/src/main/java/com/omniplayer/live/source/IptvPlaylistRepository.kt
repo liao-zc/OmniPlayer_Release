@@ -8,17 +8,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 object IptvPlaylistRepository {
+    private const val PROBE_CONCURRENCY = 32
+    private const val PROBE_BATCH_SIZE = 64
+
     suspend fun selectFastestPlayable(candidates: List<IptvChannel>): List<IptvChannel> = coroutineScope {
-        candidates.groupBy { it.name.trim().lowercase(Locale.ROOT) }.values.chunked(8).flatMap { batch ->
-            batch.map { alternatives ->
-                async(Dispatchers.IO) {
-                    alternatives.mapNotNull { channel -> probe(channel)?.let { channel to it } }
-                        .minByOrNull { it.second }?.first
-                }
+        val semaphore = Semaphore(PROBE_CONCURRENCY)
+        val measured = candidates.chunked(PROBE_BATCH_SIZE).flatMap { batch ->
+            batch.map { channel ->
+                async(Dispatchers.IO) { semaphore.withPermit { probe(channel)?.let { channel to it } } }
             }.awaitAll().filterNotNull()
         }
+        measured.groupBy { it.first.name.trim().lowercase(Locale.ROOT) }
+            .values.mapNotNull { alternatives -> alternatives.minByOrNull { it.second }?.first }
     }
 
     private fun probe(channel: IptvChannel): Long? = runCatching {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +86,8 @@ class IptvActivity : ComponentActivity() {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 var sources by remember { mutableStateOf(emptyList<IptvSource>()) }
-                var selectedSource by remember { mutableStateOf("") }
+                var selectedSource by rememberSaveable { mutableStateOf("") }
+                var initialized by remember { mutableStateOf(false) }
                 var channels by remember { mutableStateOf(emptyList<IptvChannel>()) }
                 var refreshedAt by remember { mutableLongStateOf(0L) }
                 var loading by remember { mutableStateOf(false) }
@@ -142,8 +144,10 @@ class IptvActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     sources = withContext(Dispatchers.IO) { IptvStore.sources(context) }
-                    selectedSource = withContext(Dispatchers.IO) {
-                        IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()
+                    if (selectedSource.isBlank()) {
+                        selectedSource = withContext(Dispatchers.IO) {
+                            IptvStore.selectedSource(context)?.takeIf { saved -> sources.any { it.name == saved } } ?: sources.firstOrNull()?.name.orEmpty()
+                        }
                     }
                     favorites = withContext(Dispatchers.IO) { IptvStore.favorites(context) }
                     savedFavorites = withContext(Dispatchers.IO) { IptvStore.favoriteChannels(context) }
@@ -153,10 +157,11 @@ class IptvActivity : ComponentActivity() {
                     val cached = target?.let { withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) } }.orEmpty()
                     channels = cached
                     if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)
+                    initialized = true
                 }
 
                 DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) scope.launch {
+                    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && initialized) scope.launch {
                         val latest = withContext(Dispatchers.IO) { IptvStore.sources(context) }
                         sources = latest
                         if (latest.none { it.name == selectedSource }) {
@@ -201,7 +206,7 @@ class IptvActivity : ComponentActivity() {
                             BasicTextField(
                                 value = query,
                                 onValueChange = { query = it },
-                                modifier = Modifier.weight(1.1f).height(32.dp)
+                                modifier = Modifier.weight(1.1f).height(48.dp)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 8.dp),
                                 singleLine = true,
@@ -223,7 +228,7 @@ class IptvActivity : ComponentActivity() {
                             Box(Modifier.weight(0.94f)) {
                                 OutlinedButton(
                                     onClick = { sourceMenu = true },
-                                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
                                     enabled = !favoritesOnly && !showHistory,
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp)
@@ -243,7 +248,7 @@ class IptvActivity : ComponentActivity() {
                             if (!showHistory) FilterChip(
                                 selected = favoritesOnly,
                                 onClick = { favoritesOnly = !favoritesOnly },
-                                modifier = Modifier.height(32.dp),
+                                modifier = Modifier.height(48.dp),
                                 label = { Text(if (favoritesOnly) "已收藏" else "收藏", style = MaterialTheme.typography.labelLarge, maxLines = 1) }
                             ) else Spacer(Modifier.width(64.dp))
                         }
