@@ -205,7 +205,7 @@ class IptvActivity : ComponentActivity() {
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 8.dp),
                                 singleLine = true,
-                                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                                textStyle = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 decorationBox = { innerTextField ->
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
@@ -213,7 +213,7 @@ class IptvActivity : ComponentActivity() {
                                             if (showHistory) "搜索记录" else "搜索频道",
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         innerTextField()
@@ -227,7 +227,7 @@ class IptvActivity : ComponentActivity() {
                                     enabled = !favoritesOnly && !showHistory,
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                                ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
                                 DropdownMenu(sourceMenu, { sourceMenu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
@@ -243,7 +243,8 @@ class IptvActivity : ComponentActivity() {
                             if (!showHistory) FilterChip(
                                 selected = favoritesOnly,
                                 onClick = { favoritesOnly = !favoritesOnly },
-                                label = { Text(if (favoritesOnly) "已收藏" else "收藏", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                modifier = Modifier.height(32.dp),
+                                label = { Text(if (favoritesOnly) "已收藏" else "收藏", style = MaterialTheme.typography.labelLarge, maxLines = 1) }
                             ) else Spacer(Modifier.width(64.dp))
                         }
                         if (showHistory) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,7 +278,14 @@ class IptvActivity : ComponentActivity() {
                             Text("最后刷新：$refreshLabel（北京时间） · 可播频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(groups, key = { it }) { item -> FilterChip(selected = group == item, onClick = { group = item }, label = { Text(item) }) }
+                            items(groups, key = { it }) { item ->
+                                FilterChip(
+                                    selected = group == item,
+                                    onClick = { group = item },
+                                    modifier = Modifier.height(32.dp),
+                                    label = { Text(item, style = MaterialTheme.typography.labelLarge) }
+                                )
+                            }
                         }
                         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
