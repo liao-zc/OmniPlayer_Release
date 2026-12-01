@@ -46,6 +46,27 @@ class IptvM3uParserTest {
         assertEquals("https://cdn.example/two.m3u8", channels.last().url)
     }
 
+    @Test fun parsesRepositoryDisabledExtinfAndUrlCandidates() {
+        val playlist = """
+            #EXTINF:-1 tvg-id="CCTV-1",CCTV-1
+            https://cdn.example/cctv1-active.m3u8
+            # APTV-DISABLED channel="CCTV-1" reason="not selected"
+            #DISABLED-EXTINF:-1 tvg-id="CCTV-1",CCTV-1
+            #DISABLED-URL:http://cdn.example/cctv1-disabled.m3u8
+            # APTV-DISABLED channel="CCTV-5" reason="not probed"
+            #DISABLED-EXTINF:-1 tvg-id="CCTV-5",CCTV-5
+            #DISABLED-URL:http://cdn.example/cctv5-disabled.m3u8
+        """.trimIndent()
+
+        val channels = IptvM3uParser.parse(playlist)
+
+        assertEquals(3, channels.size)
+        assertEquals("https://cdn.example/cctv1-active.m3u8", channels[0].url)
+        assertEquals("http://cdn.example/cctv1-disabled.m3u8", channels[1].url)
+        assertEquals("CCTV-5", channels[2].name)
+        assertEquals("http://cdn.example/cctv5-disabled.m3u8", channels[2].url)
+    }
+
     @Test fun cachedPlaylistRequiresRefreshOnlyWhenNoValidHttpChannelExists() {
         val valid = IptvChannel("频道", "https://example.test/live.m3u8", "其他", "", "valid")
         val invalid = IptvChannel("坏频道", "file:///private/live.m3u8", "其他", "", "bad")

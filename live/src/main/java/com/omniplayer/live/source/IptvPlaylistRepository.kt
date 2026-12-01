@@ -12,14 +12,17 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 object IptvPlaylistRepository {
-    private const val PROBE_CONCURRENCY = 32
-    private const val PROBE_BATCH_SIZE = 64
+    private const val PROBE_CONCURRENCY = 128
+    private const val PROBE_BATCH_SIZE = 256
+    private const val PROBE_CONNECT_TIMEOUT_MS = 5_000
+    private const val PROBE_READ_TIMEOUT_MS = 5_000
+    private val probeDispatcher = Dispatchers.IO.limitedParallelism(PROBE_CONCURRENCY)
 
     suspend fun selectFastestPlayable(candidates: List<IptvChannel>): List<IptvChannel> = coroutineScope {
         val semaphore = Semaphore(PROBE_CONCURRENCY)
         val measured = candidates.chunked(PROBE_BATCH_SIZE).flatMap { batch ->
             batch.map { channel ->
-                async(Dispatchers.IO) { semaphore.withPermit { probe(channel)?.let { channel to it } } }
+                async(probeDispatcher) { semaphore.withPermit { probe(channel)?.let { channel to it } } }
             }.awaitAll().filterNotNull()
         }
         measured.groupBy { it.first.name.trim().lowercase(Locale.ROOT) }
@@ -29,8 +32,8 @@ object IptvPlaylistRepository {
     private fun probe(channel: IptvChannel): Long? = runCatching {
         val started = System.nanoTime()
         val connection = URL(channel.url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 5_000
-        connection.readTimeout = 5_000
+        connection.connectTimeout = PROBE_CONNECT_TIMEOUT_MS
+        connection.readTimeout = PROBE_READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("Range", "bytes=0-255")
         try {

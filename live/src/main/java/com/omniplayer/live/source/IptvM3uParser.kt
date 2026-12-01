@@ -17,6 +17,8 @@ internal object IptvM3uParser {
             // Keep disabled alternatives in the candidate set: refresh will test all URLs,
             // then publish only the fastest working source for each channel name.
             val line = when {
+                rawLine.startsWith("#DISABLED-EXTINF", true) -> "#" + rawLine.drop("#DISABLED-".length)
+                rawLine.startsWith("#DISABLED-URL:", true) -> rawLine.substringAfter(':')
                 rawLine.startsWith("#EXTINF", true) -> rawLine
                 rawLine.startsWith("#http://", true) || rawLine.startsWith("#https://", true) -> rawLine.drop(1)
                 else -> rawLine.removePrefix("# ")
