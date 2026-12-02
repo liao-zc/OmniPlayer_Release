@@ -172,7 +172,7 @@ class IptvActivity : ComponentActivity() {
 
                 LaunchedEffect(historyRevision) { watchHistory = withContext(Dispatchers.IO) { IptvStore.watchHistory(context) } }
                 val channelCatalog = when { showHistory -> watchHistory.map { it.channel }; favoritesOnly -> savedFavorites; else -> channels }.distinctBy { it.id }
-                val groups = remember(channelCatalog) { listOf("全部") + channelCatalog.map { it.group }.distinct().sorted() }
+                val groups = remember(channelCatalog) { channelCatalog.map { it.group }.distinct().sorted() }
                 val visible = remember(channelCatalog, group, query) {
                     channelCatalog.filter { (group == "全部" || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
                 }
@@ -183,7 +183,7 @@ class IptvActivity : ComponentActivity() {
                         navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } },
                         actions = {
                             IconButton(onClick = { showHistory = !showHistory; managingHistory = false; selectedHistoryIds = emptySet(); group = "全部" }) { Icon(Icons.Default.History, if (showHistory) "返回频道列表" else "观看历史") }
-                            IconButton(onClick = { loadPlaylist(replaceActive = true) }) { Icon(Icons.Default.Refresh, "刷新直播源") }
+                            IconButton(onClick = { loadPlaylist(replaceActive = true) }, enabled = initialized) { Icon(Icons.Default.Refresh, "刷新直播源") }
                             IconButton(onClick = { startActivity(Intent(this@IptvActivity, IptvSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "直播源设置") }
                         })
                 }) { padding ->
@@ -215,20 +215,22 @@ class IptvActivity : ComponentActivity() {
                                 OutlinedButton(
                                     onClick = { sourceMenu = true },
                                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    enabled = !favoritesOnly && !showHistory,
+                                    enabled = initialized && !favoritesOnly && !showHistory,
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp)
                                 ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
                                 DropdownMenu(sourceMenu, { sourceMenu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
-                                    channels = emptyList()
                                     speeds = emptyMap(); group = "全部"; sourceMenu = false
                                     scope.launch {
                                         val cached = withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, src.url).filter(IptvStore::isValidChannel) }
-                                        if (selectedSource == src.name && cached.isNotEmpty()) channels = cached
+                                        if (selectedSource == src.name) {
+                                            channels = cached
+                                            refreshedAt = IptvStore.playlistRefresh(context, src.url)
+                                            loadPlaylist(src)
+                                        }
                                     }
-                                    loadPlaylist(src)
                                 }) } }
                             }
                             if (!showHistory) FilterChip(
@@ -266,16 +268,13 @@ class IptvActivity : ComponentActivity() {
                         }
                         if (!showHistory && !favoritesOnly) {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
-                            Text("最后刷新：$refreshLabel（北京时间） · 可播频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                            if (loading && refreshState.sourceUrl == sources.firstOrNull { it.name == selectedSource }?.url) {
-                                Text(if (refreshState.total > 0) "后台检测中：${refreshState.checked}/${refreshState.total}" else "后台读取直播源…", style = MaterialTheme.typography.labelSmall, color = iptvTeal, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                            }
+                            Text("最后刷新：$refreshLabel（北京时间） · 频道总数：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item ->
                                 FilterChip(
                                     selected = group == item,
-                                    onClick = { group = item },
+                                    onClick = { group = if (group == item) "全部" else item },
                                     modifier = Modifier.height(32.dp),
                                     label = { Text(item, style = MaterialTheme.typography.labelLarge) }
                                 )

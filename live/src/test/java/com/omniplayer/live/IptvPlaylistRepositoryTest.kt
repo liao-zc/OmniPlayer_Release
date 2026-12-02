@@ -1,0 +1,293 @@
+package com.omniplayer.live
+
+import com.omniplayer.live.model.IptvChannel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.net.ServerSocket
+import java.net.SocketException
+import java.net.Socket
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.nio.charset.StandardCharsets.UTF_8
+import java.util.concurrent.atomic.AtomicInteger
+
+class IptvPlaylistRepositoryTest {
+    @Test
+    fun probesOneUrlOnceAndAppliesResultToEveryChannelThatUsesIt() {
+        val requests = AtomicInteger()
+        withServer(
+            mapOf("/shared" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3))),
+            onRequest = { requests.incrementAndGet() }
+        ) { baseUrl ->
+            val channels = runBlocking {
+                IptvPlaylistRepository.selectFastestPlayable(
+                    listOf(
+                        channel("Channel One", "$baseUrl/shared"),
+                        channel("Channel Two", "$baseUrl/shared")
+                    )
+                )
+            }
+
+            assertEquals(setOf("Channel One", "Channel Two"), channels.map { it.name }.toSet())
+            assertEquals(1, requests.get())
+        }
+    }
+
+    @Test
+    fun keepsReachableHlsWithAnUnrecognizedButValidPlaylistLayout() = withServer(
+        mapOf(
+            "/vendor.m3u8" to response(
+                "#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:2\n" +
+                    "#EXT-X-PART-INF:PART-TARGET=0.333\n" +
+                    "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES\n" +
+                    "#EXT-X-PART:DURATION=0.333,URI=\"part0.ts\"\n" +
+                    "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"part1.ts\"\n"
+            )
+        )
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Vendor HLS", "$baseUrl/vendor.m3u8"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals("application/x-mpegURL", channels.single().streamMimeType)
+        assertNull(channels.single().hasVideo)
+        assertNull(channels.single().hasAudio)
+    }
+
+    @Test
+    fun triesNextHlsVariantWhenFirstVariantFails() = withServer(
+        mapOf(
+            "/master.m3u8" to response(
+                "#EXTM3U\n" +
+                    "#EXT-X-STREAM-INF:BANDWIDTH=1800000,CODECS=\"avc1.64001f,mp4a.40.2\"\n" +
+                    "broken.m3u8\n" +
+                    "#EXT-X-STREAM-INF:BANDWIDTH=600000,CODECS=\"avc1.4d401e,mp4a.40.2\"\n" +
+                    "working.m3u8\n"
+            ),
+            "/broken.m3u8" to (404 to ByteArray(0)),
+            "/working.m3u8" to response(
+                "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\nsegment.m4s\n"
+            ),
+            "/init.mp4" to (200 to box("moov", "vide")),
+            "/segment.m4s" to (200 to box("mdat", "payload"))
+        )
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Variant fallback", "$baseUrl/master.m3u8"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals(true, channels.single().hasVideo)
+        assertEquals("application/x-mpegURL", channels.single().streamMimeType)
+    }
+
+    @Test
+    fun retainsEncryptedHlsWithoutDecodingItsSegmentDuringRefresh() = withServer(
+        mapOf(
+            "/encrypted.m3u8" to response(
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:4,\nsegment.ts\n"
+            ),
+            "/segment.ts" to (200 to ByteArray(188) { 0x13 })
+        )
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Encrypted channel", "$baseUrl/encrypted.m3u8"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun keepsReachableHlsWhenItsSegmentCannotBeCheckedDuringRefresh() = withServer(
+        mapOf(
+            "/live.m3u8" to response("#EXTM3U\n#EXTINF:4,\nsegment.ts\n"),
+            "/segment.ts" to (503 to ByteArray(0))
+        )
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Temporary segment failure", "$baseUrl/live.m3u8"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals("application/x-mpegURL", channels.single().streamMimeType)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun retainsChannelWhenEverySourceProbeGetsATransientServerFailure() = withServer(
+        mapOf("/temporary" to (503 to ByteArray(0)))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Temporary server error", "$baseUrl/temporary"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals("Temporary server error", channels.single().name)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun keepsReachableDirectStreamWhenContainerTracksAreNotRecognizedByProbe() = withServer(
+        mapOf("/stream" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Unrecognized stream", "$baseUrl/stream"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun keepsLongOpaqueBinaryStreamAsUnconfirmedCandidate() = withServer(
+        mapOf("/opaque" to (200 to ByteArray(1024) { (it % 251).toByte() }))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Opaque stream", "$baseUrl/opaque"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun rejectsSuccessfulHttpResponseWithNoMediaEvidence() = withServer(
+        mapOf("/not-media" to (200 to byteArrayOf(1, 2, 3, 4, 5, 6)))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Not media", "$baseUrl/not-media"))
+            )
+        }
+
+        assertEquals(0, channels.size)
+    }
+
+    @Test
+    fun retriesWithoutRangeWhenServerRejectsRangeRequests() = withRangeUnsupportedServer { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestPlayable(
+                listOf(channel("Range unsupported", "$baseUrl/stream"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertNull(channels.single().hasVideo)
+    }
+
+    private fun channel(name: String, url: String) = IptvChannel(
+        name = name,
+        url = url,
+        group = "Test",
+        logo = "",
+        id = name
+    )
+
+    private fun response(text: String): Pair<Int, ByteArray> = 200 to text.toByteArray(UTF_8)
+
+    private fun box(type: String, payload: String): ByteArray =
+        byteArrayOf(0, 0, 0, 8) + type.toByteArray(UTF_8) + payload.toByteArray(UTF_8)
+
+    private fun <T> withServer(
+        routes: Map<String, Pair<Int, ByteArray>>,
+        onRequest: (String) -> Unit = {},
+        block: (String) -> T
+    ): T {
+        val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { socket ->
+                        onRequest(socket.inetAddress.hostAddress.orEmpty())
+                        respond(socket, routes)
+                    }
+                } catch (failure: SocketException) {
+                    if (!server.isClosed) throw failure
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        return try {
+            block("http://127.0.0.1:${server.localPort}")
+        } finally {
+            server.close()
+            serverThread.join(1_000)
+        }
+    }
+
+    private fun <T> withRangeUnsupportedServer(block: (String) -> T): T {
+        val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val body = byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), UTF_8))
+                        val headers = mutableListOf<String>()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            headers += line
+                        }
+                        val rejectedRange = headers.any { it.startsWith("Range:", ignoreCase = true) }
+                        val status = if (rejectedRange) 403 else 200
+                        val responseBody = if (rejectedRange) ByteArray(0) else body
+                        val reason = if (rejectedRange) "Forbidden" else "OK"
+                        val response = "HTTP/1.1 $status $reason\r\n" +
+                            "Content-Type: application/octet-stream\r\n" +
+                            "Content-Length: ${responseBody.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        socket.getOutputStream().apply {
+                            write(response.toByteArray(UTF_8))
+                            write(responseBody)
+                            flush()
+                        }
+                    }
+                } catch (failure: SocketException) {
+                    if (!server.isClosed) throw failure
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        return try {
+            block("http://127.0.0.1:${server.localPort}")
+        } finally {
+            server.close()
+            serverThread.join(1_000)
+        }
+    }
+
+    private fun respond(socket: Socket, routes: Map<String, Pair<Int, ByteArray>>) {
+        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), UTF_8))
+        val requestPath = reader.readLine()?.split(' ')?.getOrNull(1)?.substringBefore('?')
+        while (reader.readLine()?.isNotEmpty() == true) Unit
+        val (status, body) = routes[requestPath] ?: (404 to ByteArray(0))
+        val reason = if (status == 200) "OK" else "Not Found"
+        val headers = "HTTP/1.1 $status $reason\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Length: ${body.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+            write(headers.toByteArray(UTF_8))
+            write(body)
+            flush()
+        }
+    }
+}

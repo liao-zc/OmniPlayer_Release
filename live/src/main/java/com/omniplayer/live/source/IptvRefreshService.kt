@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.omniplayer.live.model.IptvSource
+import com.omniplayer.live.source.IptvPlaylistPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +60,16 @@ class IptvRefreshService : Service() {
                 val candidates = withContext(Dispatchers.Default) {
                     IptvStore.parseM3u(body, sourceName)
                 }
+                if (candidates.isEmpty()) {
+                    throw IllegalStateException("订阅中没有可识别的频道，已保留现有列表")
+                }
+                val previous = withContext(Dispatchers.IO) {
+                    IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
+                        .filter(IptvStore::isValidChannel)
+                }
                 IptvRefreshController.progress(requestId, 0, candidates.size)
                 var lastNotificationUpdate = 0
-                val parsed = IptvPlaylistRepository.selectFastestPlayable(candidates) { checked, total ->
+                val selected = IptvPlaylistRepository.selectFastestPlayable(candidates) { checked, total ->
                     IptvRefreshController.progress(requestId, checked, total)
                     if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
                         lastNotificationUpdate = checked
@@ -69,6 +77,7 @@ class IptvRefreshService : Service() {
                             .notify(NOTIFICATION_ID, notification(sourceName, checked, total))
                     }
                 }
+                val parsed = IptvPlaylistPolicy.preserveUnconfirmedSelections(candidates, previous, selected)
                 withContext(Dispatchers.IO) {
                     IptvStore.migrateKnownFavorites(this@IptvRefreshService, parsed)
                     IptvStore.savePlaylist(this@IptvRefreshService, sourceUrl, parsed)

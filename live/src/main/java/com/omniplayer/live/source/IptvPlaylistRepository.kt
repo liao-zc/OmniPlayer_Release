@@ -2,33 +2,51 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.source.IptvMediaProbe
-import com.omniplayer.live.source.IptvMediaInspection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object IptvPlaylistRepository {
-    private const val PROBE_CONCURRENCY = 256
+    private const val PROBE_CONCURRENCY = 96
+    private const val PER_HOST_CONCURRENCY = 12
+    private const val MAX_HLS_PLAYLIST_DEPTH = 3
+    private const val MAX_HLS_VARIANTS_TO_PROBE = 2
     private const val PLAYLIST_MAX_BYTES = 64 * 1024
-    private const val MEDIA_MAX_BYTES = 64 * 1024
-    private const val PROBE_CONNECT_TIMEOUT_MS = 4_000
-    private const val PROBE_READ_TIMEOUT_MS = 4_000
+    private const val PROBE_CONNECT_TIMEOUT_MS = 5_000
+    private const val PROBE_READ_TIMEOUT_MS = 5_000
+    private const val PROBE_ATTEMPTS = 2
     private val probeDispatcher = Dispatchers.IO.limitedParallelism(PROBE_CONCURRENCY)
+    private val blockingProbeExecutor = ThreadPoolExecutor(
+        PROBE_CONCURRENCY,
+        PROBE_CONCURRENCY,
+        0L,
+        TimeUnit.MILLISECONDS,
+        SynchronousQueue(),
+        ThreadFactory { task -> Thread(task, "iptv-source-probe").apply { isDaemon = true } }
+    )
+    private val hostStates = ConcurrentHashMap<String, HostProbeState>()
+    private const val HOST_PROBE_TIMEOUT_MS = 15_000L
 
     private data class CandidateProbe(
         val channel: IptvChannel,
         val responseTimeMs: Long,
-        val segmentUrl: String? = null,
-        val segmentRange: String? = null,
-        val initializationUrl: String? = null,
-        val encrypted: Boolean = false
+        val mediaConfirmed: Boolean = true
     )
 
     private data class FetchResult(
@@ -36,6 +54,29 @@ object IptvPlaylistRepository {
         val contentType: String,
         val elapsedMs: Long
     )
+
+    private data class CandidateResult(
+        val channel: IptvChannel,
+        val probe: CandidateProbe?,
+        val networkUncertain: Boolean
+    )
+
+    private class ProbeContext(@Volatile var networkUncertain: Boolean = false)
+
+    private class HostProbeState {
+        val semaphore = Semaphore(PER_HOST_CONCURRENCY)
+        private val consecutiveFailures = AtomicInteger()
+        @Volatile var circuitOpen = false
+            private set
+
+        fun record(result: CandidateResult) {
+            if (result.probe != null) {
+                consecutiveFailures.set(0)
+            } else if (result.networkUncertain && consecutiveFailures.incrementAndGet() >= 3) {
+                circuitOpen = true
+            }
+        }
+    }
 
     suspend fun selectFastestPlayable(
         candidates: List<IptvChannel>,
@@ -46,78 +87,163 @@ object IptvPlaylistRepository {
             return@coroutineScope emptyList()
         }
 
-        val totalWork = candidates.size
+        val candidatesByUrl = candidates.groupBy { it.url.trim() }
+        val uniqueCandidates = candidatesByUrl.values.map { it.first() }
+        val totalWork = uniqueCandidates.size
         val completed = AtomicInteger()
         onProgress(0, totalWork)
 
-        val probed = candidates.map { channel ->
+        val results = uniqueCandidates.map { channel ->
             async(probeDispatcher) {
+                val context = ProbeContext()
                 try {
-                    inspectCandidate(channel)
+                    val hostState = hostState(channel.url)
+                    val result = if (hostState.circuitOpen) {
+                        CandidateResult(channel, null, networkUncertain = true)
+                    } else {
+                        hostState.semaphore.withPermit {
+                            if (hostState.circuitOpen) {
+                                CandidateResult(channel, null, networkUncertain = true)
+                            } else {
+                                inspectCandidateWithTimeout(channel, context)
+                            }
+                        }
+                    }
+                    hostState.record(result)
+                    result
                 } finally {
                     onProgress(completed.incrementAndGet(), totalWork)
                 }
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll()
+        val probed = results.mapNotNull { it.probe }.flatMap { probe ->
+            candidatesByUrl[probe.channel.url.trim()].orEmpty().map { original ->
+                probe.copy(
+                    channel = original.copy(
+                        streamMimeType = probe.channel.streamMimeType,
+                        hasVideo = probe.channel.hasVideo,
+                        hasAudio = probe.channel.hasAudio
+                    )
+                )
+            }
+        }
 
-        probed.groupBy { it.channel.name.trim().lowercase(Locale.ROOT) }
+        val selected = probed.groupBy { it.channel.name.trim().lowercase(Locale.ROOT) }
             .values.mapNotNull(::choosePlayableAlternative)
+        val selectedNames = selected.mapTo(mutableSetOf()) { it.name.trim().lowercase(Locale.ROOT) }
+        val uncertainFallbacks = results.asSequence()
+            .filter { it.probe == null && it.networkUncertain }
+            .flatMap { result -> candidatesByUrl[result.channel.url.trim()].orEmpty().asSequence() }
+            .filter { it.name.trim().lowercase(Locale.ROOT) !in selectedNames }
+            .distinctBy { it.name.trim().lowercase(Locale.ROOT) }
+            .map { channel ->
+                channel.copy(
+                    streamMimeType = mediaMimeType(channel.url, ""),
+                    hasVideo = null,
+                    hasAudio = null
+                )
+            }
+            .toList()
+        selected + uncertainFallbacks
     }
 
-    private fun inspectCandidate(channel: IptvChannel): CandidateProbe? {
+    private fun inspectCandidateWithTimeout(channel: IptvChannel, context: ProbeContext): CandidateResult {
+        val future = try {
+            blockingProbeExecutor.submit<CandidateProbe?> { inspectCandidate(channel, context) }
+        } catch (_: RejectedExecutionException) {
+            context.networkUncertain = true
+            return CandidateResult(channel, null, networkUncertain = true)
+        }
+
+        return try {
+            CandidateResult(
+                channel = channel,
+                probe = future.get(HOST_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS),
+                networkUncertain = context.networkUncertain
+            )
+        } catch (_: TimeoutException) {
+            future.cancel(true)
+            context.networkUncertain = true
+            CandidateResult(channel, null, networkUncertain = true)
+        } catch (failure: java.util.concurrent.ExecutionException) {
+            throw (failure.cause as? RuntimeException ?: IllegalStateException(failure.cause))
+        } catch (_: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            throw kotlinx.coroutines.CancellationException("IPTV probe interrupted")
+        }
+    }
+
+    private fun inspectCandidate(channel: IptvChannel, context: ProbeContext): CandidateProbe? {
         val startedAt = System.nanoTime()
-        val first = fetch(channel.url, range = "bytes=0-${PLAYLIST_MAX_BYTES - 1}", limit = PLAYLIST_MAX_BYTES)
+        val first = fetch(
+            channel.url,
+            range = "bytes=0-${PLAYLIST_MAX_BYTES - 1}",
+            limit = PLAYLIST_MAX_BYTES,
+            context = context
+        )
             ?: return null
         val firstText = first.bytes.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
 
         if (firstText.startsWith("#EXTM3U", ignoreCase = true)) {
-            var playlistUrl = channel.url
-            var playlistText = firstText
-            var plan = IptvMediaProbe.parseHlsPlaylist(playlistText, playlistUrl) ?: return null
-            repeat(2) {
-                val nextPlaylistUrl = plan.nextPlaylistUrl ?: return@repeat
-                playlistUrl = nextPlaylistUrl
-                val nextPlaylist = fetch(
-                    playlistUrl,
-                    range = "bytes=0-${PLAYLIST_MAX_BYTES - 1}",
-                    limit = PLAYLIST_MAX_BYTES
-                ) ?: return null
-                playlistText = nextPlaylist.bytes.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
-                plan = IptvMediaProbe.parseHlsPlaylist(playlistText, playlistUrl) ?: return null
-            }
-            if (plan.segmentUrl.isNullOrBlank()) return null
-            val candidate = CandidateProbe(
+            return inspectHlsPlaylist(
+                channel = channel,
+                playlistText = firstText,
+                playlistUrl = channel.url,
+                elapsedMs = first.elapsedMs,
+                depth = 0,
+                masterVideo = null,
+                masterAudio = null,
+                context = context
+            ) ?: CandidateProbe(
                 channel = channel.copy(
                     streamMimeType = "application/x-mpegURL",
-                    hasAudio = plan.audioAvailable
+                    hasVideo = null,
+                    hasAudio = null
                 ),
                 responseTimeMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(1L),
-                segmentUrl = plan.segmentUrl,
-                segmentRange = plan.segmentRange,
-                initializationUrl = plan.initializationUrl,
-                encrypted = plan.encrypted
+                mediaConfirmed = false
             )
-            return inspectHlsSegment(candidate)
         }
 
-        val inspection = IptvMediaProbe.inspectMedia(first.bytes, first.contentType) ?: return null
-        if (inspection.hasVideo != true) return null
+        val inspection = IptvMediaProbe.inspectMedia(first.bytes, first.contentType)
+        if (inspection?.hasVideo == false) return null
+        if (IptvMediaProbe.looksLikeErrorDocument(first.bytes)) return null
+        val mediaConfirmed = inspection?.hasVideo == true || IptvMediaProbe.isPlausibleMedia(first.bytes)
+        val opaqueBinaryCandidate = first.bytes.size >= 188 &&
+            first.contentType.substringBefore(';').trim().lowercase(Locale.ROOT) in
+            setOf("", "application/octet-stream", "binary/octet-stream")
+        if (!mediaConfirmed && !opaqueBinaryCandidate && !hasSupportedMediaType(channel.url, first.contentType)) {
+            return null
+        }
         return CandidateProbe(
             channel = channel.copy(
-                streamMimeType = inspection.mimeType,
-                hasVideo = inspection.hasVideo,
-                hasAudio = inspection.hasAudio
+                streamMimeType = inspection?.mimeType ?: mediaMimeType(channel.url, first.contentType),
+                hasVideo = inspection?.hasVideo,
+                hasAudio = inspection?.hasAudio
             ),
             responseTimeMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(1L),
+            mediaConfirmed = mediaConfirmed,
         )
     }
 
     private fun choosePlayableAlternative(alternatives: List<CandidateProbe>): IptvChannel? =
         alternatives.asSequence()
-            .filter { it.channel.hasVideo == true }
-            .sortedWith(compareBy<CandidateProbe> { audioPreference(it.channel.hasAudio) }.thenBy { it.responseTimeMs })
+            .filter { it.channel.hasVideo != false }
+            .sortedWith(
+                compareBy<CandidateProbe> { if (it.mediaConfirmed) 0 else 1 }
+                    .thenBy { videoConfidence(it.channel.hasVideo) }
+                    .thenBy { audioPreference(it.channel.hasAudio) }
+                    .thenBy { it.responseTimeMs }
+            )
             .firstOrNull()
             ?.channel
+
+    private fun videoConfidence(hasVideo: Boolean?): Int = when (hasVideo) {
+        true -> 0
+        null -> 1
+        false -> 2
+    }
 
     private fun audioPreference(hasAudio: Boolean?): Int = when (hasAudio) {
         true -> 0
@@ -125,71 +251,154 @@ object IptvPlaylistRepository {
         false -> 2
     }
 
-    private fun inspectHlsSegment(candidate: CandidateProbe): CandidateProbe? {
-        var initializationInspection: IptvMediaInspection? = null
-        var initializationElapsedMs = 0L
-        candidate.initializationUrl?.let { url ->
-            val initialization = fetch(url, "bytes=0-${MEDIA_MAX_BYTES - 1}", MEDIA_MAX_BYTES)
-            if (initialization != null) {
-                initializationElapsedMs = initialization.elapsedMs
-                initializationInspection = IptvMediaProbe.inspectMedia(initialization.bytes, initialization.contentType)
+    private fun inspectHlsPlaylist(
+        channel: IptvChannel,
+        playlistText: String,
+        playlistUrl: String,
+        elapsedMs: Long,
+        depth: Int,
+        masterVideo: Boolean?,
+        masterAudio: Boolean?,
+        context: ProbeContext
+    ): CandidateProbe? {
+        val plan = IptvMediaProbe.parseHlsPlaylist(playlistText, playlistUrl) ?: return null
+        if (plan.variants.isNotEmpty()) {
+            if (depth >= MAX_HLS_PLAYLIST_DEPTH) return null
+            for (variant in plan.variants.take(MAX_HLS_VARIANTS_TO_PROBE)) {
+                val nextPlaylist = fetch(
+                    variant.playlistUrl,
+                    range = "bytes=0-${PLAYLIST_MAX_BYTES - 1}",
+                    limit = PLAYLIST_MAX_BYTES,
+                    context = context
+                ) ?: continue
+                val nextText = nextPlaylist.bytes.toString(Charsets.UTF_8)
+                    .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                val candidate = inspectHlsPlaylist(
+                    channel = channel,
+                    playlistText = nextText,
+                    playlistUrl = variant.playlistUrl,
+                    elapsedMs = elapsedMs + nextPlaylist.elapsedMs,
+                    depth = depth + 1,
+                    masterVideo = variant.videoAvailable ?: masterVideo,
+                    masterAudio = variant.audioAvailable ?: masterAudio,
+                    context = context
+                )
+                if (candidate != null) return candidate
             }
+            return CandidateProbe(
+                channel = channel.copy(
+                    streamMimeType = "application/x-mpegURL",
+                    hasVideo = plan.videoAvailable ?: masterVideo,
+                    hasAudio = plan.audioAvailable ?: masterAudio
+                ),
+                responseTimeMs = elapsedMs,
+                mediaConfirmed = false
+            )
         }
-
-        val segment = fetch(
-            candidate.segmentUrl ?: return null,
-            candidate.segmentRange ?: "bytes=0-${MEDIA_MAX_BYTES - 1}",
-            MEDIA_MAX_BYTES
-        ) ?: return null
-        val segmentInspection = IptvMediaProbe.inspectMedia(segment.bytes, segment.contentType)
-        if (segmentInspection == null && (!candidate.encrypted || segment.bytes.size < 188)) return null
-        val hasVideo = segmentInspection?.hasVideo ?: initializationInspection?.hasVideo
-        val hasAudio = segmentInspection?.hasAudio ?: initializationInspection?.hasAudio
-        if (hasVideo != true) return null
-        return candidate.copy(
-            channel = candidate.channel.copy(
+        if (plan.segmentUrl.isNullOrBlank()) return null
+        return CandidateProbe(
+            channel = channel.copy(
                 streamMimeType = "application/x-mpegURL",
-                hasVideo = hasVideo,
-                hasAudio = hasAudio ?: candidate.channel.hasAudio
+                hasAudio = plan.audioAvailable ?: masterAudio,
+                hasVideo = plan.videoAvailable ?: masterVideo
             ),
-            responseTimeMs = candidate.responseTimeMs + initializationElapsedMs + segment.elapsedMs
+            responseTimeMs = elapsedMs,
+            mediaConfirmed = false
         )
     }
 
-    private fun fetch(url: String, range: String, limit: Int): FetchResult? {
-        val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
-        val startedAt = System.nanoTime()
-        return try {
-            connection.connectTimeout = PROBE_CONNECT_TIMEOUT_MS
-            connection.readTimeout = PROBE_READ_TIMEOUT_MS
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", PLAYLIST_USER_AGENT)
-            connection.setRequestProperty("Range", range)
-            val status = connection.responseCode
-            if (status !in 200..299) return null
-            val bytes = connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream(minOf(limit, 16 * 1024))
-                val buffer = ByteArray(8 * 1024)
-                var remaining = limit
-                while (remaining > 0) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))
-                    if (count <= 0) break
-                    output.write(buffer, 0, count)
-                    remaining -= count
-                }
-                output.toByteArray()
-            }
-            if (bytes.isEmpty()) return null
-            FetchResult(
-                bytes = bytes,
-                contentType = connection.contentType.orEmpty(),
-                elapsedMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(1L)
-            )
-        } catch (_: Exception) {
-            null
-        } finally {
-            connection.disconnect()
+    private fun hostState(url: String): HostProbeState {
+        val host = runCatching { URL(url).host.lowercase(Locale.ROOT) }.getOrDefault(url)
+        return hostStates.getOrPut(host) { HostProbeState() }
+    }
+
+    private fun mediaMimeType(url: String, contentType: String): String {
+        val type = contentType.substringBefore(';').trim()
+        if (type.startsWith("video/", ignoreCase = true)) return type
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return when {
+            path.endsWith(".m3u8") -> "application/x-mpegURL"
+            path.endsWith(".ts") -> "video/mp2t"
+            path.endsWith(".mp4") || path.endsWith(".m4s") -> "video/mp4"
+            else -> type
         }
+    }
+
+    private fun hasSupportedMediaType(url: String, contentType: String): Boolean {
+        val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return type.startsWith("video/") || type.startsWith("audio/") ||
+            type in setOf("application/x-mpegurl", "application/vnd.apple.mpegurl") ||
+            listOf(".ts", ".m3u8", ".mp4", ".m4s", ".flv", ".mkv", ".webm", ".mpg", ".mpeg", ".avi", ".mp3", ".aac")
+                .any(path::endsWith)
+    }
+
+    private fun fetch(url: String, range: String, limit: Int, context: ProbeContext): FetchResult? {
+        var attempt = 0
+        var rangeHeader: String? = range
+        while (attempt < PROBE_ATTEMPTS) {
+            val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull()
+            if (connection == null) {
+                context.networkUncertain = true
+                attempt++
+                if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
+                continue
+            }
+            val startedAt = System.nanoTime()
+            try {
+                connection.connectTimeout = PROBE_CONNECT_TIMEOUT_MS
+                connection.readTimeout = PROBE_READ_TIMEOUT_MS
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", PLAYLIST_USER_AGENT)
+                rangeHeader?.let { connection.setRequestProperty("Range", it) }
+                val status = connection.responseCode
+                if (status in setOf(400, 403, 416) && rangeHeader != null) {
+                    rangeHeader = null
+                    continue
+                }
+                if (status in 400..499 && status != 429) {
+                    if (status in setOf(401, 403)) context.networkUncertain = true
+                    return null
+                }
+                if (status !in 200..299) {
+                    context.networkUncertain = true
+                    attempt++
+                    if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
+                    continue
+                }
+                val bytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream(minOf(limit, 16 * 1024))
+                    val buffer = ByteArray(8 * 1024)
+                    var remaining = limit
+                    while (remaining > 0) {
+                        val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                        if (count <= 0) break
+                        output.write(buffer, 0, count)
+                        remaining -= count
+                    }
+                    output.toByteArray()
+                }
+                if (bytes.isNotEmpty()) {
+                    return FetchResult(
+                        bytes = bytes,
+                        contentType = connection.contentType.orEmpty(),
+                        elapsedMs = ((System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(1L)
+                    )
+                }
+                context.networkUncertain = true
+            } catch (_: InterruptedException) {
+                context.networkUncertain = true
+                Thread.currentThread().interrupt()
+                return null
+            } catch (_: Exception) {
+                context.networkUncertain = true
+                attempt++
+                if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return null
     }
 
     fun fetch(url: String): String {

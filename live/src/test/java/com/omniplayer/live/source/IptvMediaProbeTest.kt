@@ -21,6 +21,25 @@ class IptvMediaProbeTest {
 
         assertEquals("https://tv.example/live/variants/main.m3u8", plan?.nextPlaylistUrl)
         assertEquals(true, plan?.audioAvailable)
+        assertEquals(true, plan?.videoAvailable)
+    }
+
+    @Test
+    fun retainsAllHlsVariantsSoBrokenFirstVariantCanFallBack() {
+        val plan = IptvMediaProbe.parseHlsPlaylist(
+            """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=1800000,CODECS="avc1.64001f,mp4a.40.2"
+                high/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=600000,CODECS="avc1.4d401e,mp4a.40.2"
+                low/index.m3u8
+            """.trimIndent(),
+            "https://tv.example/live/master.m3u8"
+        )
+
+        assertEquals(2, plan?.variants?.size)
+        assertEquals("https://tv.example/live/high/index.m3u8", plan?.variants?.get(0)?.playlistUrl)
+        assertEquals("https://tv.example/live/low/index.m3u8", plan?.variants?.get(1)?.playlistUrl)
     }
 
     @Test
@@ -49,6 +68,13 @@ class IptvMediaProbeTest {
     }
 
     @Test
+    fun recognizesAdditionalMediaContainersWithoutRequiringTrackParsing() {
+        assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x46, 0x4C, 0x56, 1)))
+        assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())))
+        assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x4F, 0x67, 0x67, 0x53)))
+    }
+
+    @Test
     fun rejectsTransportStreamContainingOnlyNullPackets() {
         val emptyTransportStream = ByteArray(188) { 0xFF.toByte() }.apply {
             this[0] = 0x47
@@ -58,6 +84,23 @@ class IptvMediaProbeTest {
         }
 
         assertNull(IptvMediaProbe.inspectMedia(emptyTransportStream, "video/mp2t"))
+        assertFalse(IptvMediaProbe.isPlausibleMedia(emptyTransportStream))
+    }
+
+    @Test
+    fun acceptsTransportSegmentWhenTrackTablesAreOutsideProbeWindow() {
+        val segment = ByteArray(188 * 4) { 0x2A }.apply {
+            repeat(4) { index ->
+                val offset = index * 188
+                this[offset] = 0x47
+                this[offset + 1] = 0x01
+                this[offset + 2] = (index + 1).toByte()
+                this[offset + 3] = 0x10
+            }
+        }
+
+        assertNull(IptvMediaProbe.inspectMedia(segment, "video/mp2t"))
+        assertTrue(IptvMediaProbe.isPlausibleMedia(segment))
     }
 
     @Test
@@ -80,15 +123,26 @@ class IptvMediaProbeTest {
         assertEquals(false, inspection?.hasAudio)
     }
 
-    private fun transportStream(includeAudio: Boolean): ByteArray {
+    @Test
+    fun keepsVideoAvailabilityUnknownForUnrecognizedPmtStreamType() {
+        val inspection = IptvMediaProbe.inspectMedia(
+            transportStream(includeAudio = false, videoStreamType = 0xD2.toByte()),
+            "video/mp2t"
+        )
+
+        assertNotNull(inspection)
+        assertNull(inspection?.hasVideo)
+    }
+
+    private fun transportStream(includeAudio: Boolean, videoStreamType: Byte = 0x1B): ByteArray {
         val pat = byteArrayOf(
             0x00, 0xB0.toByte(), 0x0D, 0x00, 0x01, 0xC1.toByte(), 0x00, 0x00,
             0x00, 0x01, 0xE1.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00
         )
         val tracks = if (includeAudio) {
-            byteArrayOf(0x1B, 0xE1.toByte(), 0x01, 0xF0.toByte(), 0x00, 0x0F, 0xE1.toByte(), 0x02, 0xF0.toByte(), 0x00)
+            byteArrayOf(videoStreamType, 0xE1.toByte(), 0x01, 0xF0.toByte(), 0x00, 0x0F, 0xE1.toByte(), 0x02, 0xF0.toByte(), 0x00)
         } else {
-            byteArrayOf(0x1B, 0xE1.toByte(), 0x01, 0xF0.toByte(), 0x00)
+            byteArrayOf(videoStreamType, 0xE1.toByte(), 0x01, 0xF0.toByte(), 0x00)
         }
         val sectionLength = 9 + tracks.size + 4
         val pmt = byteArrayOf(

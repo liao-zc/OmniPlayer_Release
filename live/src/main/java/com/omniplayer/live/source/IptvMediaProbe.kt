@@ -5,11 +5,19 @@ import java.nio.charset.Charset
 
 internal data class IptvHlsProbePlan(
     val nextPlaylistUrl: String? = null,
+    val variants: List<IptvHlsVariant> = emptyList(),
     val segmentUrl: String? = null,
     val segmentRange: String? = null,
     val initializationUrl: String? = null,
     val audioAvailable: Boolean? = null,
+    val videoAvailable: Boolean? = null,
     val encrypted: Boolean = false
+)
+
+internal data class IptvHlsVariant(
+    val playlistUrl: String,
+    val audioAvailable: Boolean?,
+    val videoAvailable: Boolean?
 )
 
 internal data class IptvMediaInspection(
@@ -21,6 +29,7 @@ internal data class IptvMediaInspection(
 /** Small bounded inspections used during refresh; full decoding remains the player's job. */
 internal object IptvMediaProbe {
     private val audioCodec = Regex("(?i)(?:mp4a|aac|ac-3|ec-3|eac3|ac-4|opus|vorbis|mp3|mp2|dts)")
+    private val videoCodec = Regex("(?i)(?:avc[13]|h264|hev1|hvc1|hevc|vp09|vp9|av01|dvh1|dvhe|mp4v|theora|avs3?)")
 
     fun parseHlsPlaylist(text: String, baseUrl: String): IptvHlsProbePlan? {
         val lines = text.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
@@ -30,16 +39,26 @@ internal object IptvMediaProbe {
             lines.any { it.startsWith("#EXT-X-MEDIA:", true) && it.contains("TYPE=AUDIO", true) } -> true
             else -> null
         }
-        val variantIndex = lines.indexOfFirst { it.startsWith("#EXT-X-STREAM-INF:", true) }
-        if (variantIndex >= 0) {
-            val variantUrl = lines.drop(variantIndex + 1).firstOrNull { !it.startsWith('#') }
-                ?: return null
-            val codecs = Regex("(?i)CODECS=\"([^\"]*)\"")
-                .find(lines[variantIndex])?.groupValues?.getOrNull(1)
-            val hasAudio = declaredAudio ?: codecs?.let(audioCodec::containsMatchIn)
+        val variants = lines.indices
+            .filter { lines[it].startsWith("#EXT-X-STREAM-INF:", true) }
+            .mapNotNull { variantIndex ->
+                val reference = lines.drop(variantIndex + 1).firstOrNull { !it.startsWith('#') }
+                    ?: return@mapNotNull null
+                val codecs = Regex("(?i)CODECS=\"([^\"]*)\"")
+                    .find(lines[variantIndex])?.groupValues?.getOrNull(1)
+                IptvHlsVariant(
+                    playlistUrl = resolve(baseUrl, reference),
+                    audioAvailable = declaredAudio ?: codecs?.let(audioCodec::containsMatchIn),
+                    videoAvailable = codecs?.let(videoCodec::containsMatchIn)
+                )
+            }
+        if (variants.isNotEmpty()) {
+            val firstVariant = variants.first()
             return IptvHlsProbePlan(
-                nextPlaylistUrl = resolve(baseUrl, variantUrl),
-                audioAvailable = hasAudio
+                nextPlaylistUrl = firstVariant.playlistUrl,
+                variants = variants,
+                audioAvailable = firstVariant.audioAvailable,
+                videoAvailable = firstVariant.videoAvailable
             )
         }
 
@@ -89,6 +108,21 @@ internal object IptvMediaProbe {
         return null
     }
 
+    /** Accept valid media whose track table is outside the bounded probe window. */
+    fun isPlausibleMedia(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || looksLikeErrorDocument(bytes)) return false
+        return hasValidTransportPackets(bytes) || hasMp4Box(bytes) || hasAdtsFrame(bytes) ||
+            hasPrefix(bytes, 0x46, 0x4C, 0x56) || // FLV
+            hasPrefix(bytes, 0x1A, 0x45, 0xDF, 0xA3) || // Matroska/WebM
+            hasPrefix(bytes, 0x4F, 0x67, 0x67, 0x53) || // Ogg
+            hasPrefix(bytes, 0x52, 0x49, 0x46, 0x46) || // WAV/AVI
+            hasPrefix(bytes, 0x00, 0x00, 0x01, 0xBA) || // MPEG program stream
+            hasPrefix(bytes, 0x00, 0x00, 0x01, 0xB3)
+    }
+
+    private fun hasPrefix(bytes: ByteArray, vararg expected: Int): Boolean =
+        bytes.size >= expected.size && expected.indices.all { (bytes[it].toInt() and 0xFF) == expected[it] }
+
     private fun parseByteRange(value: String): String? {
         val match = Regex("(\\d+)(?:@(\\d+))?").find(value.trim()) ?: return null
         val length = match.groupValues[1].toLongOrNull() ?: return null
@@ -99,7 +133,7 @@ internal object IptvMediaProbe {
 
     private fun resolve(baseUrl: String, reference: String): String = URL(URL(baseUrl), reference).toString()
 
-    private fun looksLikeErrorDocument(bytes: ByteArray): Boolean {
+    fun looksLikeErrorDocument(bytes: ByteArray): Boolean {
         val prefix = bytes.take(512).toByteArray().toString(Charset.forName("UTF-8"))
             .trimStart('\uFEFF', ' ', '\t', '\r', '\n').lowercase()
         return prefix.startsWith("<!doctype html") || prefix.startsWith("<html") ||
@@ -107,13 +141,41 @@ internal object IptvMediaProbe {
             prefix.startsWith("<?xml")
     }
 
-    private fun hasTransportSync(bytes: ByteArray): Boolean {
+    private fun hasValidTransportPackets(bytes: ByteArray): Boolean {
         val offset = (0 until minOf(188, bytes.size)).firstOrNull { start ->
             bytes[start] == 0x47.toByte() &&
-                (start + 188 >= bytes.size || bytes[start + 188] == 0x47.toByte()) &&
-                (start + 376 >= bytes.size || bytes[start + 376] == 0x47.toByte())
+                start + 3 * 188 < bytes.size &&
+                bytes[start + 188] == 0x47.toByte() &&
+                bytes[start + 376] == 0x47.toByte()
         } ?: return false
-        return bytes.size - offset >= 188
+        var mediaPackets = 0
+        for (packetOffset in offset until bytes.size - 187 step 188) {
+            val packet = bytes.copyOfRange(packetOffset, packetOffset + 188)
+            if (!isTransportPacket(packet)) continue
+            val pid = ((packet[1].toInt() and 0x1f) shl 8) or (packet[2].toInt() and 0xff)
+            val adaptationControl = (packet[3].toInt() ushr 4) and 0x03
+            if (pid != 0x1fff && adaptationControl in 1..3 && packet.any { it != 0xff.toByte() }) {
+                mediaPackets++
+            }
+        }
+        return mediaPackets >= 3
+    }
+
+    private fun isTransportPacket(packet: ByteArray): Boolean =
+        packet.size == 188 && packet[0] == 0x47.toByte() &&
+            ((packet[3].toInt() ushr 4) and 0x03) != 0
+
+    private fun hasAdtsFrame(bytes: ByteArray): Boolean {
+        for (offset in 0 until bytes.size - 7) {
+            if (bytes[offset] == 0xff.toByte() &&
+                (bytes[offset + 1].toInt() and 0xf6) == 0xf0) {
+                val frameLength = ((bytes[offset + 3].toInt() and 0x03) shl 11) or
+                    ((bytes[offset + 4].toInt() and 0xff) shl 3) or
+                    ((bytes[offset + 5].toInt() and 0xe0) ushr 5)
+                if (frameLength >= 7 && offset + frameLength <= bytes.size) return true
+            }
+        }
+        return false
     }
 
     private fun inspectTransportStream(bytes: ByteArray): IptvMediaInspection? {
@@ -124,7 +186,10 @@ internal object IptvMediaProbe {
         } ?: return null
         if (bytes.size - offset < 188) return null
 
-        val packets = (offset until bytes.size - 187 step 188).map { bytes.copyOfRange(it, it + 188) }
+        val packets = (offset until bytes.size - 187 step 188)
+            .map { bytes.copyOfRange(it, it + 188) }
+            .filter(::isTransportPacket)
+        if (packets.size < 2) return null
         val pat = packets.firstNotNullOfOrNull { psiSection(it, 0) } ?: return null
         val pmtPid = parsePmtPid(pat) ?: return null
         val pmt = packets.firstNotNullOfOrNull { psiSection(it, pmtPid) }
@@ -172,14 +237,15 @@ internal object IptvMediaProbe {
         return null
     }
 
-    private fun parsePmtTracks(section: ByteArray): Pair<Boolean, Boolean> {
-        if (section.firstOrNull()?.toInt()?.and(0xff) != 0x02 || section.size < 16) return false to false
+    private fun parsePmtTracks(section: ByteArray): Pair<Boolean?, Boolean?> {
+        if (section.firstOrNull()?.toInt()?.and(0xff) != 0x02 || section.size < 16) return null to null
         val programInfoLength = ((section[10].toInt() and 0x0f) shl 8) or
             (section[11].toInt() and 0xff)
         var offset = 12 + programInfoLength
         val end = section.size - 4
         var hasVideo = false
         var hasAudio = false
+        var hasUnknownStream = false
         while (offset + 5 <= end) {
             val streamType = section[offset].toInt() and 0xff
             val descriptorsLength = ((section[offset + 3].toInt() and 0x0f) shl 8) or
@@ -189,11 +255,26 @@ internal object IptvMediaProbe {
             when (streamType) {
                 0x01, 0x02, 0x10, 0x1b, 0x24, 0x42, 0xdb -> hasVideo = true
                 0x03, 0x04, 0x0f, 0x11, 0x81, 0x87, 0x8a -> hasAudio = true
-                0x06 -> if (hasAudioDescriptor(section, descriptorStart, descriptorEnd)) hasAudio = true
+                0x06 -> if (hasAudioDescriptor(section, descriptorStart, descriptorEnd)) {
+                    hasAudio = true
+                } else {
+                    hasUnknownStream = true
+                }
+                else -> hasUnknownStream = true
             }
             offset = descriptorEnd
         }
-        return hasVideo to hasAudio
+        val videoAvailable = when {
+            hasVideo -> true
+            hasUnknownStream -> null
+            else -> false
+        }
+        val audioAvailable = when {
+            hasAudio -> true
+            hasUnknownStream -> null
+            else -> false
+        }
+        return videoAvailable to audioAvailable
     }
 
     private fun hasAudioDescriptor(bytes: ByteArray, start: Int, end: Int): Boolean {
