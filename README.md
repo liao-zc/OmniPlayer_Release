@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.94</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.95</title></head>
 <body>
-<h1>OmniPlayer 0.5.94</h1>
+<h1>OmniPlayer 0.5.95</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -25,7 +25,7 @@
 <li>导入并管理远程或本地 M3U 直播源。</li>
 <li>刷新时用 Media3 播放器确认视频首帧和播放推进，并检查音频是否实际开始输出。临时网络结果不确定的线路会标为待确认，不计入实播确认数量。</li>
 <li>网络筛选会检查每条来源；播放器按网速顺序实播尝试每频道最多 3 条候选线路；网络探测未识别的媒体类型也会交给 Media3 播放检查；尚未实播确认的候选会保留并标记为待确认。</li>
-<li>Media3 实播检查并行运行，最多同时使用 8 个播放器，同一主机最多 2 个；保留原有的首帧、播放推进、音频和超时校验。</li>
+<li>Media3 实播检查并行运行，最多同时使用 12 个播放器，同一主机最多 2 个；保留原有的首帧、播放推进、音频和超时校验。</li>
 <li>刷新并发检测启用和注释源，并按 URL 合并重复请求。网络失败会重试；同一主机连续探测不确定时会短路，保留该频道的未确认来源。可识别媒体优先；有效 HLS 清单不依赖短时分片解码结果。连接速度不代表播放器已成功出画面或出声。</li>
 <li>显示北京时间的最后刷新时间、频道总数、实时进度和预计剩余时间。</li>
 <li>刷新立即显示连接、解析、网络筛选或播放器实播阶段及状态提示；频道筛选行恢复“全部”。</li>

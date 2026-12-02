@@ -48,7 +48,7 @@ data class IptvPlaybackReport(
 object IptvPlaybackVerifier {
     private const val PLAYER_TIMEOUT_MS = 12_000L
     private const val POSITION_ADVANCE_WINDOW_MS = 2_500L
-    private const val MAX_CONCURRENT_PLAYERS = 8
+    private const val MAX_CONCURRENT_PLAYERS = 12
     private const val MAX_CONCURRENT_PLAYERS_PER_HOST = 2
     private const val MAX_PLAYBACK_ATTEMPTS_PER_CHANNEL = 3
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
