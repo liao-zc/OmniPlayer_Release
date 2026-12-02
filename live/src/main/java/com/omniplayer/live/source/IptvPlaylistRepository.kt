@@ -1,6 +1,7 @@
 package com.omniplayer.live
 
 import com.omniplayer.live.model.IptvChannel
+import com.omniplayer.live.model.IptvRankedChannelCandidates
 import com.omniplayer.live.source.IptvMediaProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -61,6 +62,13 @@ object IptvPlaylistRepository {
         val networkUncertain: Boolean
     )
 
+    private data class RankedCandidate(
+        val channel: IptvChannel,
+        val mediaConfirmed: Boolean,
+        val responseTimeMs: Long?,
+        val uncertain: Boolean
+    )
+
     private class ProbeContext(@Volatile var networkUncertain: Boolean = false)
 
     private class HostProbeState {
@@ -78,10 +86,10 @@ object IptvPlaylistRepository {
         }
     }
 
-    suspend fun selectFastestPlayable(
+    suspend fun rankCandidatesForPlayback(
         candidates: List<IptvChannel>,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }
-    ): List<IptvChannel> = coroutineScope {
+    ): List<IptvRankedChannelCandidates> = coroutineScope {
         if (candidates.isEmpty()) {
             onProgress(0, 0)
             return@coroutineScope emptyList()
@@ -116,36 +124,73 @@ object IptvPlaylistRepository {
                 }
             }
         }.awaitAll()
-        val probed = results.mapNotNull { it.probe }.flatMap { probe ->
-            candidatesByUrl[probe.channel.url.trim()].orEmpty().map { original ->
-                probe.copy(
-                    channel = original.copy(
-                        streamMimeType = probe.channel.streamMimeType,
-                        hasVideo = probe.channel.hasVideo,
-                        hasAudio = probe.channel.hasAudio
-                    )
-                )
+        val ranked = buildList {
+            results.forEach { result ->
+                val originals = candidatesByUrl[result.channel.url.trim()].orEmpty()
+                val probe = result.probe
+                if (probe != null) {
+                    originals.forEach { original ->
+                        add(
+                            RankedCandidate(
+                                channel = original.copy(
+                                    streamMimeType = probe.channel.streamMimeType,
+                                    hasVideo = probe.channel.hasVideo,
+                                    hasAudio = probe.channel.hasAudio,
+                                    playbackVerified = false,
+                                    networkMediaConfirmed = probe.mediaConfirmed
+                                ),
+                                mediaConfirmed = probe.mediaConfirmed,
+                                responseTimeMs = probe.responseTimeMs,
+                                uncertain = false
+                            )
+                        )
+                    }
+                } else if (result.networkUncertain) {
+                    originals.forEach { original ->
+                        add(
+                            RankedCandidate(
+                                channel = original.copy(
+                                    streamMimeType = mediaMimeType(original.url, ""),
+                                    hasVideo = null,
+                                    hasAudio = null,
+                                    playbackVerified = false,
+                                    networkMediaConfirmed = false
+                                ),
+                                mediaConfirmed = false,
+                                responseTimeMs = null,
+                                uncertain = true
+                            )
+                        )
+                    }
+                }
             }
         }
-
-        val selected = probed.groupBy { it.channel.name.trim().lowercase(Locale.ROOT) }
-            .values.mapNotNull(::choosePlayableAlternative)
-        val selectedNames = selected.mapTo(mutableSetOf()) { it.name.trim().lowercase(Locale.ROOT) }
-        val uncertainFallbacks = results.asSequence()
-            .filter { it.probe == null && it.networkUncertain }
-            .flatMap { result -> candidatesByUrl[result.channel.url.trim()].orEmpty().asSequence() }
-            .filter { it.name.trim().lowercase(Locale.ROOT) !in selectedNames }
-            .distinctBy { it.name.trim().lowercase(Locale.ROOT) }
-            .map { channel ->
-                channel.copy(
-                    streamMimeType = mediaMimeType(channel.url, ""),
-                    hasVideo = null,
-                    hasAudio = null
+        ranked.groupBy { it.channel.name.trim().lowercase(Locale.ROOT) }
+            .map { (name, alternatives) ->
+                IptvRankedChannelCandidates(
+                    name = name,
+                    candidates = alternatives
+                        .sortedWith(
+                            compareBy<RankedCandidate> {
+                                when {
+                                    it.uncertain -> 2
+                                    it.mediaConfirmed -> 0
+                                    else -> 1
+                                }
+                            }.thenBy { it.responseTimeMs ?: Long.MAX_VALUE }
+                        )
+                        .distinctBy { it.channel.url.trim() }
+                        .map { it.channel }
                 )
             }
-            .toList()
-        selected + uncertainFallbacks
     }
+
+    /** Fast network ranking only. A candidate is not playable until Media3 confirms it. */
+    suspend fun selectFastestNetworkCandidate(
+        candidates: List<IptvChannel>,
+        onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }
+    ): List<IptvChannel> = rankCandidatesForPlayback(candidates, onProgress)
+        .mapNotNull { it.candidates.firstOrNull() }
 
     private fun inspectCandidateWithTimeout(channel: IptvChannel, context: ProbeContext): CandidateResult {
         val future = try {

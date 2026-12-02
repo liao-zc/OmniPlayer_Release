@@ -247,6 +247,8 @@ object IptvStore {
         .put("streamMimeType", streamMimeType)
         .put("hasVideo", hasVideo?.let { it } ?: JSONObject.NULL)
         .put("hasAudio", hasAudio?.let { it } ?: JSONObject.NULL)
+        .put("playbackVerified", playbackVerified)
+        .put("networkMediaConfirmed", networkMediaConfirmed)
 
     private fun JSONObject.toChannel(): IptvChannel {
         val name = optString("name")
@@ -260,7 +262,9 @@ object IptvStore {
             optString("legacyId"),
             optString("streamMimeType"),
             optBoolean("hasVideo").takeIf { has("hasVideo") && !isNull("hasVideo") },
-            optBoolean("hasAudio").takeIf { has("hasAudio") && !isNull("hasAudio") }
+            optBoolean("hasAudio").takeIf { has("hasAudio") && !isNull("hasAudio") },
+            optBoolean("playbackVerified", false),
+            optBoolean("networkMediaConfirmed", false)
         )
     }
 }

@@ -23,7 +23,7 @@ class IptvPlaylistRepositoryTest {
             onRequest = { requests.incrementAndGet() }
         ) { baseUrl ->
             val channels = runBlocking {
-                IptvPlaylistRepository.selectFastestPlayable(
+                IptvPlaylistRepository.selectFastestNetworkCandidate(
                     listOf(
                         channel("Channel One", "$baseUrl/shared"),
                         channel("Channel Two", "$baseUrl/shared")
@@ -49,7 +49,7 @@ class IptvPlaylistRepositoryTest {
         )
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Vendor HLS", "$baseUrl/vendor.m3u8"))
             )
         }
@@ -79,7 +79,7 @@ class IptvPlaylistRepositoryTest {
         )
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Variant fallback", "$baseUrl/master.m3u8"))
             )
         }
@@ -99,7 +99,7 @@ class IptvPlaylistRepositoryTest {
         )
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Encrypted channel", "$baseUrl/encrypted.m3u8"))
             )
         }
@@ -116,7 +116,7 @@ class IptvPlaylistRepositoryTest {
         )
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Temporary segment failure", "$baseUrl/live.m3u8"))
             )
         }
@@ -131,7 +131,7 @@ class IptvPlaylistRepositoryTest {
         mapOf("/temporary" to (503 to ByteArray(0)))
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Temporary server error", "$baseUrl/temporary"))
             )
         }
@@ -146,7 +146,7 @@ class IptvPlaylistRepositoryTest {
         mapOf("/stream" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)))
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Unrecognized stream", "$baseUrl/stream"))
             )
         }
@@ -160,7 +160,7 @@ class IptvPlaylistRepositoryTest {
         mapOf("/opaque" to (200 to ByteArray(1024) { (it % 251).toByte() }))
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Opaque stream", "$baseUrl/opaque"))
             )
         }
@@ -174,7 +174,7 @@ class IptvPlaylistRepositoryTest {
         mapOf("/not-media" to (200 to byteArrayOf(1, 2, 3, 4, 5, 6)))
     ) { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Not media", "$baseUrl/not-media"))
             )
         }
@@ -185,7 +185,7 @@ class IptvPlaylistRepositoryTest {
     @Test
     fun retriesWithoutRangeWhenServerRejectsRangeRequests() = withRangeUnsupportedServer { baseUrl ->
         val channels = runBlocking {
-            IptvPlaylistRepository.selectFastestPlayable(
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
                 listOf(channel("Range unsupported", "$baseUrl/stream"))
             )
         }

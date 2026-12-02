@@ -268,7 +268,11 @@ class IptvActivity : ComponentActivity() {
                         }
                         if (!showHistory && !favoritesOnly) {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
-                            Text("最后刷新：$refreshLabel（北京时间） · 频道总数：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                            val verifiedCount = channels.count { it.playbackVerified }
+                            val pendingCount = channels.size - verifiedCount
+                            val playbackCounts = if (channels.isEmpty()) "频道总数：0" else
+                                "频道：${channels.size} · 实播确认：$verifiedCount · 待确认：$pendingCount"
+                            Text("最后刷新：$refreshLabel（北京时间） · $playbackCounts", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item ->
@@ -298,7 +302,7 @@ class IptvActivity : ComponentActivity() {
                                     if (seconds >= 60L) "，预计剩余 ${seconds / 60} 分 ${seconds % 60} 秒" else "，预计剩余 $seconds 秒"
                                 }.orEmpty()
                                 Text(
-                                    "刷新进度：${refreshState.checked}/${refreshState.total}（${(progress * 100).toInt()}%）$eta",
+                                    "${refreshState.phase}：${refreshState.checked}/${refreshState.total}（${(progress * 100).toInt()}%）$eta",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = iptvTeal
                                 )
@@ -341,7 +345,17 @@ class IptvActivity : ComponentActivity() {
                                             Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                                             Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                                             val historyTime = watchHistory.firstOrNull { it.channel.id == channel.id }?.watchedAt
-                                            Text(if (showHistory && historyTime != null) "观看于 ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(historyTime))}" else speeds[channel.id] ?: "连接时长：测速中", style = MaterialTheme.typography.labelSmall, color = if (speeds[channel.id]?.contains("失败") == true) Color(0xFFB3261E) else iptvTeal)
+                                            val playbackStatus = when {
+                                                showHistory -> null
+                                                channel.playbackVerified -> "播放器已确认"
+                                                else -> "待确认 · 播放时继续检查"
+                                            }
+                                            val detail = if (showHistory && historyTime != null) {
+                                                "观看于 ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(historyTime))}"
+                                            } else {
+                                                listOfNotNull(playbackStatus, speeds[channel.id] ?: "连接时长：测速中").joinToString(" · ")
+                                            }
+                                            Text(detail, style = MaterialTheme.typography.labelSmall, color = if (!channel.playbackVerified && !showHistory || speeds[channel.id]?.contains("失败") == true) Color(0xFFB3261E) else iptvTeal)
                                         }
                                         if (showHistory && managingHistory) {
                                             Checkbox(checked = channel.id in selectedHistoryIds, onCheckedChange = { checked -> selectedHistoryIds = if (checked) selectedHistoryIds + channel.id else selectedHistoryIds - channel.id })

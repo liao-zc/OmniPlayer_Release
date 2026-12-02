@@ -15,6 +15,7 @@ data class IptvRefreshSnapshot(
     val sourceName: String = "",
     val sourceUrl: String = "",
     val running: Boolean = false,
+    val phase: String = "读取订阅",
     val checked: Int = 0,
     val total: Int = 0,
     val startedAtElapsedMs: Long = 0L,
@@ -64,10 +65,14 @@ object IptvRefreshController {
     }
 
     @Synchronized
-    internal fun progress(requestId: Long, checked: Int, total: Int) {
+    internal fun progress(requestId: Long, phase: String, checked: Int, total: Int) {
         val current = mutableState.value
         if (current.requestId == requestId && current.running) {
-            mutableState.value = current.copy(checked = maxOf(current.checked, checked), total = total)
+            mutableState.value = current.copy(
+                phase = phase,
+                checked = if (current.phase == phase) maxOf(current.checked, checked) else checked,
+                total = total
+            )
         }
     }
 

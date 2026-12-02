@@ -9,12 +9,19 @@ data class IptvChannel(
     val legacyId: String = "",
     val streamMimeType: String = "",
     val hasVideo: Boolean? = null,
-    val hasAudio: Boolean? = null
+    val hasAudio: Boolean? = null,
+    val playbackVerified: Boolean = false,
+    val networkMediaConfirmed: Boolean = false
 )
 
 data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
 
 data class IptvSource(val name: String, val url: String)
+
+data class IptvRankedChannelCandidates(
+    val name: String,
+    val candidates: List<IptvChannel>
+)
 
 object IptvSession {
     @Volatile var channels: List<IptvChannel> = emptyList()

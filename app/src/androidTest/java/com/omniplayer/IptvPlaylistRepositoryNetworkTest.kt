@@ -33,12 +33,13 @@ class IptvPlaylistRepositoryNetworkTest {
         try {
             val url = "http://127.0.0.1:${server.localPort}/shared"
             val channels = runBlocking {
-                IptvPlaylistRepository.selectFastestPlayable(
+                IptvPlaylistRepository.selectFastestNetworkCandidate(
                     listOf(channel("Channel One", url), channel("Channel Two", url))
                 )
             }
 
             assertEquals(setOf("Channel One", "Channel Two"), channels.map { it.name }.toSet())
+            assertEquals(setOf(true), channels.map { it.networkMediaConfirmed }.toSet())
             assertEquals(1, requests.get())
         } finally {
             server.close()

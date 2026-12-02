@@ -11,7 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.omniplayer.live.model.IptvSource
-import com.omniplayer.live.source.IptvPlaylistPolicy
+import com.omniplayer.live.source.IptvPlaybackVerifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +42,7 @@ class IptvRefreshService : Service() {
 
         val source = IptvSource(sourceName, sourceUrl)
         IptvRefreshController.restoreRunningRequest(requestId, source)
-        startForeground(NOTIFICATION_ID, notification(sourceName, 0, 0))
+        startForeground(NOTIFICATION_ID, notification(sourceName, "读取订阅", 0, 0))
         if (activeRequestId == requestId && refreshJob?.isActive == true) return START_REDELIVER_INTENT
 
         refreshJob?.cancel()
@@ -67,17 +67,29 @@ class IptvRefreshService : Service() {
                     IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
                         .filter(IptvStore::isValidChannel)
                 }
-                IptvRefreshController.progress(requestId, 0, candidates.size)
                 var lastNotificationUpdate = 0
-                val selected = IptvPlaylistRepository.selectFastestPlayable(candidates) { checked, total ->
-                    IptvRefreshController.progress(requestId, checked, total)
+                val ranked = IptvPlaylistRepository.rankCandidatesForPlayback(candidates) { checked, total ->
+                    IptvRefreshController.progress(requestId, "网络筛选", checked, total)
                     if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
                         lastNotificationUpdate = checked
                         getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification(sourceName, checked, total))
+                            .notify(NOTIFICATION_ID, notification(sourceName, "网络筛选", checked, total))
                     }
                 }
-                val parsed = IptvPlaylistPolicy.preserveUnconfirmedSelections(candidates, previous, selected)
+                lastNotificationUpdate = 0
+                val report = IptvPlaybackVerifier.verify(
+                    context = this@IptvRefreshService,
+                    groups = ranked,
+                    previous = previous
+                ) { checked, total ->
+                    IptvRefreshController.progress(requestId, "播放器实播确认", checked, total)
+                    if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
+                        lastNotificationUpdate = checked
+                        getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, notification(sourceName, "播放器实播确认", checked, total))
+                    }
+                }
+                val parsed = report.confirmed + report.pending
                 withContext(Dispatchers.IO) {
                     IptvStore.migrateKnownFavorites(this@IptvRefreshService, parsed)
                     IptvStore.savePlaylist(this@IptvRefreshService, sourceUrl, parsed)
@@ -112,7 +124,7 @@ class IptvRefreshService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(sourceName: String, checked: Int, total: Int): Notification {
+    private fun notification(sourceName: String, phase: String, checked: Int, total: Int): Notification {
         val openIntent = Intent(this, IptvActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -120,7 +132,7 @@ class IptvRefreshService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val detail = if (total > 0) "正在检测直播源 $checked/$total" else "正在读取订阅地址"
+        val detail = if (total > 0) "$phase $checked/$total" else phase
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("正在刷新电视直播源")
