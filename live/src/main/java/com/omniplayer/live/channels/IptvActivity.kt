@@ -281,7 +281,30 @@ class IptvActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (loading) {
+                            val progress = if (refreshState.total > 0) {
+                                (refreshState.checked.toFloat() / refreshState.total).coerceIn(0f, 1f)
+                            } else 0f
+                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - refreshState.startedAtElapsedMs).coerceAtLeast(0L)
+                            val remainingMs = if (refreshState.checked > 0 && refreshState.total > refreshState.checked) {
+                                elapsedMs * (refreshState.total - refreshState.checked) / refreshState.checked
+                            } else null
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (refreshState.total > 0) {
+                                val eta = remainingMs?.let { remaining ->
+                                    val seconds = (remaining / 1_000L).coerceAtLeast(1L)
+                                    if (seconds >= 60L) "，预计剩余 ${seconds / 60} 分 ${seconds % 60} 秒" else "，预计剩余 $seconds 秒"
+                                }.orEmpty()
+                                Text(
+                                    "刷新进度：${refreshState.checked}/${refreshState.total}（${(progress * 100).toInt()}%）$eta",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = iptvTeal
+                                )
+                            }
+                        }
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
                         if (!loading && visible.isEmpty() && error.isBlank()) Text(if (showHistory) "还没有观看记录" else if (favoritesOnly) "还没有收藏频道" else "没有匹配的频道", modifier = Modifier.padding(20.dp))
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -301,7 +324,15 @@ class IptvActivity : ComponentActivity() {
                                         selectedFavoriteIds = if (channel.id in selectedFavoriteIds) selectedFavoriteIds - channel.id else selectedFavoriteIds + channel.id
                                     } else {
                                         IptvSession.channels = channels
-                                        startActivity(Intent(this@IptvActivity, IptvPlayerActivity::class.java).putExtra("channel-name", channel.name).putExtra("channel-url", channel.url).putExtra("channel-id", channel.id).putExtra("channel-logo", channel.logo).putExtra("group", channel.group))
+                                        startActivity(Intent(this@IptvActivity, IptvPlayerActivity::class.java)
+                                            .putExtra("channel-name", channel.name)
+                                            .putExtra("channel-url", channel.url)
+                                            .putExtra("channel-id", channel.id)
+                                            .putExtra("channel-logo", channel.logo)
+                                            .putExtra("group", channel.group)
+                                            .putExtra("channel-mime-type", channel.streamMimeType)
+                                            .putExtra("channel-has-video", channel.hasVideo?.toString())
+                                            .putExtra("channel-has-audio", channel.hasAudio?.toString()))
                                     }
                                 }, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

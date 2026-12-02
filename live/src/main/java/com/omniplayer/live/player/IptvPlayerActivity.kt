@@ -59,6 +59,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.media3.common.MediaItem
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -114,7 +116,10 @@ class IptvPlayerActivity : ComponentActivity() {
         val initial = IptvChannel(
             intent.getStringExtra("channel-name").orEmpty(), intent.getStringExtra("channel-url").orEmpty(),
             intent.getStringExtra("group").orEmpty(), intent.getStringExtra("channel-logo").orEmpty(),
-            intent.getStringExtra("channel-id").orEmpty()
+            intent.getStringExtra("channel-id").orEmpty(),
+            streamMimeType = intent.getStringExtra("channel-mime-type").orEmpty(),
+            hasVideo = intent.getStringExtra("channel-has-video")?.toBooleanStrictOrNull(),
+            hasAudio = intent.getStringExtra("channel-has-audio")?.toBooleanStrictOrNull()
         )
         setContent {
             AppTheme(colorScheme = darkColorScheme(primary = iptvTeal)) {
@@ -123,6 +128,7 @@ class IptvPlayerActivity : ComponentActivity() {
                 var favorite by remember(currentChannel.id) { mutableStateOf(currentChannel.id in IptvStore.favorites(this@IptvPlayerActivity)) }
                 var fullScreen by remember { mutableStateOf(false) }
                 var playbackError by remember { mutableStateOf("") }
+                var audioWarning by remember { mutableStateOf(false) }
                 var retry by remember { mutableIntStateOf(0) }
                 var buffering by remember { mutableStateOf(true) }
                 var liveStream by remember { mutableStateOf(false) }
@@ -160,7 +166,20 @@ class IptvPlayerActivity : ComponentActivity() {
                     }
                     val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
                     val exo = ExoPlayer.Builder(this@IptvPlayerActivity).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+                    exo.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(C.USAGE_MEDIA)
+                            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                            .build(),
+                        true
+                    )
                     val listener = object : Player.Listener {
+                        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                            val hasSelectedAudio = tracks.groups.any { group ->
+                                group.type == C.TRACK_TYPE_AUDIO && group.isSelected
+                            }
+                            audioWarning = !hasSelectedAudio && exo.playbackState == Player.STATE_READY
+                        }
                         override fun onPlayerError(error: PlaybackException) {
                             playbackError = error.localizedMessage ?: "频道流无法播放"
                             buffering = false
@@ -170,6 +189,9 @@ class IptvPlayerActivity : ComponentActivity() {
                             liveStream = exo.isCurrentMediaItemLive
                             if (state == Player.STATE_READY) {
                                 playbackError = ""
+                                audioWarning = exo.currentTracks.groups.none { group ->
+                                    group.type == C.TRACK_TYPE_AUDIO && group.isSelected
+                                }
                                 if (historyRecordedFor != currentChannel.id) {
                                     IptvStore.recordWatch(this@IptvPlayerActivity, currentChannel)
                                     historyRecordedFor = currentChannel.id
@@ -195,10 +217,13 @@ class IptvPlayerActivity : ComponentActivity() {
                     exo.addListener(listener)
                     exo.addAnalyticsListener(analyticsListener)
                     player = exo
-                    playbackError = ""; buffering = true; liveStream = false; receiveSpeedBps = 0L
+                    playbackError = ""; audioWarning = false; buffering = true; liveStream = false; receiveSpeedBps = 0L
                     val item = MediaItem.Builder().setUri(currentChannel.url).apply {
-                        if (currentChannel.url.substringBefore('?').substringBefore('#').endsWith(".m3u8", true)) {
-                            setMimeType(MimeTypes.APPLICATION_M3U8)
+                        val detectedMimeType = currentChannel.streamMimeType.ifBlank {
+                            if (currentChannel.url.substringBefore('?').substringBefore('#').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else ""
+                        }
+                        if (detectedMimeType.isNotBlank()) setMimeType(detectedMimeType)
+                        if (detectedMimeType == MimeTypes.APPLICATION_M3U8 || detectedMimeType == "application/x-mpegURL") {
                             setLiveConfiguration(androidx.media3.common.MediaItem.LiveConfiguration.Builder()
                                 .setTargetOffsetMs(3_000).setMinOffsetMs(1_000).setMaxOffsetMs(12_000).build())
                         }
@@ -292,6 +317,15 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             Button(onClick = { retry++ }) { Text("重试") }
                         }
                     } else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                    if (audioWarning && !buffering && playbackError.isBlank()) {
+                        Surface(
+                            Modifier.align(Alignment.TopCenter).padding(top = if (fullScreen) 18.dp else videoTop + 8.dp),
+                            color = Color(0xDD202124),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("此线路没有可用音轨，请切换同台线路", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        }
+                    }
                     if (showChannels) Dialog(
                         onDismissRequest = { showChannels = false },
                         properties = DialogProperties(usePlatformDefaultWidth = false)

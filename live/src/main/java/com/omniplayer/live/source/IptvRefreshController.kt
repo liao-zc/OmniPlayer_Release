@@ -17,6 +17,7 @@ data class IptvRefreshSnapshot(
     val running: Boolean = false,
     val checked: Int = 0,
     val total: Int = 0,
+    val startedAtElapsedMs: Long = 0L,
     val finished: Boolean = false,
     val channels: List<IptvChannel>? = null,
     val refreshedAt: Long = 0L,
@@ -37,7 +38,8 @@ object IptvRefreshController {
             requestId = requestId,
             sourceName = source.name,
             sourceUrl = source.url,
-            running = true
+            running = true,
+            startedAtElapsedMs = SystemClock.elapsedRealtime()
         )
         val intent = Intent(context, IptvRefreshService::class.java)
             .putExtra(IptvRefreshService.EXTRA_REQUEST_ID, requestId)
@@ -55,7 +57,8 @@ object IptvRefreshController {
                 requestId = requestId,
                 sourceName = source.name,
                 sourceUrl = source.url,
-                running = true
+                running = true,
+                startedAtElapsedMs = SystemClock.elapsedRealtime()
             )
         }
     }

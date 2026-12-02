@@ -6,7 +6,10 @@ data class IptvChannel(
     val group: String,
     val logo: String,
     val id: String,
-    val legacyId: String = ""
+    val legacyId: String = "",
+    val streamMimeType: String = "",
+    val hasVideo: Boolean? = null,
+    val hasAudio: Boolean? = null
 )
 
 data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)

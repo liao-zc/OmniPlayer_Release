@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.91</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.92</title></head>
 <body>
-<h1>OmniPlayer 0.5.91</h1>
+<h1>OmniPlayer 0.5.92</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -22,10 +22,11 @@
 </ul>
 <h3>电视直播</h3>
 <ul>
-<li>导入、保存、刷新和管理 M3U 直播源及频道列表。</li>
-<li>刷新时检测启用和注释的同名频道源，保留可用频道并优先选择响应更快的源；页面显示北京时间刷新时间和可播频道数。</li>
-<li>使用应用内播放器播放频道，并管理频道收藏与观看历史。</li>
-<li>后台刷新使用前台服务；离开页面、切换功能或锁屏时继续，返回后显示进度；手动刷新可替换当前任务。</li>
+<li>导入并管理远程或本地 M3U 直播源。</li>
+<li>刷新时并发检测启用和注释的候选源，解析 HLS/TS 媒体轨；过滤错误页和空包，按频道保留当前网络下最快的有视频可播源。</li>
+<li>显示北京时间的最后刷新时间、可播频道总数、实时进度和预计剩余时间。</li>
+<li>后台刷新在前台服务中继续；旋转、全屏切换、页面切换和锁屏时不会中断。返回后可接着查看；手动刷新才会替换任务。</li>
+<li>播放器启用系统媒体音频焦点和音轨选择；没有可用音轨时提示切换线路。</li>
 </ul>
 <h3>网络播放</h3>
 <p>全网视频搜索与详情共用有效 API 域名；搜索结果可打开剧集并交给内置播放器播放。</p>

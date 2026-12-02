@@ -237,7 +237,16 @@ object IptvStore {
 
     fun parseM3u(text: String, @Suppress("UNUSED_PARAMETER") sourceName: String): List<IptvChannel> = IptvM3uParser.parse(text)
 
-    private fun IptvChannel.toJson() = JSONObject().put("id", id).put("legacyId", legacyId).put("name", name).put("url", url).put("group", group).put("logo", logo)
+    private fun IptvChannel.toJson() = JSONObject()
+        .put("id", id)
+        .put("legacyId", legacyId)
+        .put("name", name)
+        .put("url", url)
+        .put("group", group)
+        .put("logo", logo)
+        .put("streamMimeType", streamMimeType)
+        .put("hasVideo", hasVideo?.let { it } ?: JSONObject.NULL)
+        .put("hasAudio", hasAudio?.let { it } ?: JSONObject.NULL)
 
     private fun JSONObject.toChannel(): IptvChannel {
         val name = optString("name")
@@ -248,7 +257,10 @@ object IptvStore {
             optString("group", "其他"),
             optString("logo"),
             optString("id").ifBlank { IptvChannelIdentity.stableId("", name, url) },
-            optString("legacyId")
+            optString("legacyId"),
+            optString("streamMimeType"),
+            optBoolean("hasVideo").takeIf { has("hasVideo") && !isNull("hasVideo") },
+            optBoolean("hasAudio").takeIf { has("hasAudio") && !isNull("hasAudio") }
         )
     }
 }
