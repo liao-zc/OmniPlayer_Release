@@ -172,7 +172,9 @@ class IptvActivity : ComponentActivity() {
 
                 LaunchedEffect(historyRevision) { watchHistory = withContext(Dispatchers.IO) { IptvStore.watchHistory(context) } }
                 val channelCatalog = when { showHistory -> watchHistory.map { it.channel }; favoritesOnly -> savedFavorites; else -> channels }.distinctBy { it.id }
-                val groups = remember(channelCatalog) { channelCatalog.map { it.group }.distinct().sorted() }
+                val groups = remember(channelCatalog) {
+                    listOf("全部") + channelCatalog.map { it.group }.distinct().filterNot { it == "全部" }.sorted()
+                }
                 val visible = remember(channelCatalog, group, query) {
                     channelCatalog.filter { (group == "全部" || it.group == group) && (query.isBlank() || it.name.contains(query, true)) }
                 }
@@ -288,13 +290,28 @@ class IptvActivity : ComponentActivity() {
                             val progress = if (refreshState.total > 0) {
                                 (refreshState.checked.toFloat() / refreshState.total).coerceIn(0f, 1f)
                             } else 0f
-                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - refreshState.startedAtElapsedMs).coerceAtLeast(0L)
+                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - refreshState.phaseStartedAtElapsedMs).coerceAtLeast(0L)
                             val remainingMs = if (refreshState.checked > 0 && refreshState.total > refreshState.checked) {
                                 elapsedMs * (refreshState.total - refreshState.checked) / refreshState.checked
                             } else null
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth()
+                            if (refreshState.total > 0) {
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            val refreshHint = when (refreshState.phase) {
+                                "准备刷新" -> "正在启动后台刷新服务。"
+                                "连接直播源" -> "正在连接并读取「${refreshState.sourceName}」订阅地址。首次响应可能需要一些时间。"
+                                "解析订阅" -> "订阅已读取，正在解析频道和直播地址。"
+                                "网络筛选" -> "正在逐条检测直播源的网络响应和媒体数据；暂时无法确认的来源会保留。"
+                                "播放器实播确认" -> "正在用 Media3 播放校验首帧、播放推进和音频输出；结果不确定的频道会保留待确认。"
+                                "信任源频道列表" -> "频道优化已关闭，正在按订阅中的启用频道更新列表，不执行网络或播放器筛选。"
+                                else -> "刷新仍在后台运行，离开此页面不会中断。"
+                            }
+                            Text(
+                                refreshHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (refreshState.total > 0) {
                                 val eta = remainingMs?.let { remaining ->

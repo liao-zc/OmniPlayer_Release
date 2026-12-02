@@ -35,6 +35,10 @@ class IptvRefreshService : Service() {
         val requestId = intent?.getLongExtra(EXTRA_REQUEST_ID, 0L) ?: 0L
         val sourceName = intent?.getStringExtra(EXTRA_SOURCE_NAME).orEmpty()
         val sourceUrl = intent?.getStringExtra(EXTRA_SOURCE_URL).orEmpty()
+        val optimizeChannelList = intent?.getBooleanExtra(
+            EXTRA_OPTIMIZE_CHANNEL_LIST,
+            IptvStore.optimizeChannelListOnRefresh(this)
+        ) ?: IptvStore.optimizeChannelListOnRefresh(this)
         if (requestId == 0L || sourceUrl.isBlank()) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -42,7 +46,7 @@ class IptvRefreshService : Service() {
 
         val source = IptvSource(sourceName, sourceUrl)
         IptvRefreshController.restoreRunningRequest(requestId, source)
-        startForeground(NOTIFICATION_ID, notification(sourceName, "读取订阅", 0, 0))
+        startForeground(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
         if (activeRequestId == requestId && refreshJob?.isActive == true) return START_REDELIVER_INTENT
 
         refreshJob?.cancel()
@@ -56,40 +60,49 @@ class IptvRefreshService : Service() {
 
         refreshJob = serviceScope.launch {
             try {
+                IptvRefreshController.progress(requestId, "连接直播源", 0, 0)
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
                 val body = IptvPlaylistRepository.fetch(sourceUrl)
+                IptvRefreshController.progress(requestId, "解析订阅", 0, 0)
                 val candidates = withContext(Dispatchers.Default) {
-                    IptvStore.parseM3u(body, sourceName)
+                    IptvStore.parseM3u(body, sourceName, includeDisabledAlternatives = optimizeChannelList)
                 }
                 if (candidates.isEmpty()) {
                     throw IllegalStateException("订阅中没有可识别的频道，已保留现有列表")
                 }
-                val previous = withContext(Dispatchers.IO) {
-                    IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
-                        .filter(IptvStore::isValidChannel)
-                }
-                var lastNotificationUpdate = 0
-                val ranked = IptvPlaylistRepository.rankCandidatesForPlayback(candidates) { checked, total ->
-                    IptvRefreshController.progress(requestId, "网络筛选", checked, total)
-                    if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
-                        lastNotificationUpdate = checked
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification(sourceName, "网络筛选", checked, total))
+                val parsed = if (optimizeChannelList) {
+                    val previous = withContext(Dispatchers.IO) {
+                        IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
+                            .filter(IptvStore::isValidChannel)
                     }
-                }
-                lastNotificationUpdate = 0
-                val report = IptvPlaybackVerifier.verify(
-                    context = this@IptvRefreshService,
-                    groups = ranked,
-                    previous = previous
-                ) { checked, total ->
-                    IptvRefreshController.progress(requestId, "播放器实播确认", checked, total)
-                    if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
-                        lastNotificationUpdate = checked
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification(sourceName, "播放器实播确认", checked, total))
+                    var lastNotificationUpdate = 0
+                    val ranked = IptvPlaylistRepository.rankCandidatesForPlayback(candidates) { checked, total ->
+                        IptvRefreshController.progress(requestId, "网络筛选", checked, total)
+                        if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
+                            lastNotificationUpdate = checked
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification(sourceName, "网络筛选", checked, total))
+                        }
                     }
+                    lastNotificationUpdate = 0
+                    val report = IptvPlaybackVerifier.verify(
+                        context = this@IptvRefreshService,
+                        groups = ranked,
+                        previous = previous
+                    ) { checked, total ->
+                        IptvRefreshController.progress(requestId, "播放器实播确认", checked, total)
+                        if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
+                            lastNotificationUpdate = checked
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, notification(sourceName, "播放器实播确认", checked, total))
+                        }
+                    }
+                    report.confirmed + report.pending
+                } else {
+                    IptvRefreshController.progress(requestId, "信任源频道列表", candidates.size, candidates.size)
+                    candidates
                 }
-                val parsed = report.confirmed + report.pending
                 withContext(Dispatchers.IO) {
                     IptvStore.migrateKnownFavorites(this@IptvRefreshService, parsed)
                     IptvStore.savePlaylist(this@IptvRefreshService, sourceUrl, parsed)
@@ -159,6 +172,7 @@ class IptvRefreshService : Service() {
         internal const val EXTRA_REQUEST_ID = "iptv-refresh-request-id"
         internal const val EXTRA_SOURCE_NAME = "iptv-refresh-source-name"
         internal const val EXTRA_SOURCE_URL = "iptv-refresh-source-url"
+        internal const val EXTRA_OPTIMIZE_CHANNEL_LIST = "iptv-refresh-optimize-channel-list"
         private const val CHANNEL_ID = "iptv-refresh"
         private const val NOTIFICATION_ID = 4901
         private const val NOTIFICATION_UPDATE_STEP = 32

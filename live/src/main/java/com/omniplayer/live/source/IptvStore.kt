@@ -15,6 +15,7 @@ object IptvStore {
     private const val PREFS = "iptv-player"
     private const val FAVORITE_ROWS = "favorite-channels"
     private const val WATCH_ROWS = "watch-history"
+    private const val OPTIMIZE_CHANNEL_LIST_KEY = "optimize-channel-list-on-refresh"
     private const val PLAYLIST_CACHE_PREFIX = "playlist-cache-"
     private const val MAX_CHANNELS = 50_000
     @Volatile private var legacyPlaylistXmlMigrated = false
@@ -82,6 +83,13 @@ object IptvStore {
 
     fun selectedSource(context: Context): String? { ensureLegacyPlaylistCacheMigrated(context); return context.getSharedPreferences(PREFS, 0).getString("selected-source", null) }
     fun selectSource(context: Context, name: String) { ensureLegacyPlaylistCacheMigrated(context); context.getSharedPreferences(PREFS, 0).edit().putString("selected-source", name).apply() }
+
+    fun optimizeChannelListOnRefresh(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, 0).getBoolean(OPTIMIZE_CHANNEL_LIST_KEY, true)
+
+    fun setOptimizeChannelListOnRefresh(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, 0).edit().putBoolean(OPTIMIZE_CHANNEL_LIST_KEY, enabled).apply()
+    }
 
 
     private fun playlistCacheKey(url: String): String = PLAYLIST_CACHE_PREFIX + MessageDigest.getInstance("SHA-256")
@@ -235,7 +243,11 @@ object IptvStore {
         prefs.edit().putString(FAVORITE_ROWS, rows.toString()).putString("favorites", ids.toString()).apply()
     }
 
-    fun parseM3u(text: String, @Suppress("UNUSED_PARAMETER") sourceName: String): List<IptvChannel> = IptvM3uParser.parse(text)
+    fun parseM3u(
+        text: String,
+        @Suppress("UNUSED_PARAMETER") sourceName: String,
+        includeDisabledAlternatives: Boolean = true
+    ): List<IptvChannel> = IptvM3uParser.parse(text, includeDisabledAlternatives)
 
     private fun IptvChannel.toJson() = JSONObject()
         .put("id", id)

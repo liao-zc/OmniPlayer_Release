@@ -48,10 +48,12 @@ data class IptvPlaybackReport(
 object IptvPlaybackVerifier {
     private const val PLAYER_TIMEOUT_MS = 12_000L
     private const val POSITION_ADVANCE_WINDOW_MS = 2_500L
-    private const val MAX_CONCURRENT_PLAYERS = 4
+    private const val MAX_CONCURRENT_PLAYERS = 8
+    private const val MAX_CONCURRENT_PLAYERS_PER_HOST = 2
     private const val MAX_PLAYBACK_ATTEMPTS_PER_CHANNEL = 3
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private val playerSlots = Semaphore(MAX_CONCURRENT_PLAYERS)
+    private val hostPlayerSlots = ConcurrentHashMap<String, Semaphore>()
 
     private data class Attempt(
         val outcome: IptvPlaybackOutcome,
@@ -83,10 +85,7 @@ object IptvPlaybackVerifier {
             async(Dispatchers.IO) {
                 var playable: IptvChannel? = null
                 val inconclusive = ArrayList<IptvChannel>()
-                val mediaCandidates = group.candidates.filter {
-                    it.networkMediaConfirmed || it.hasVideo == true
-                }
-                val candidatesToTest = mediaCandidates.take(MAX_PLAYBACK_ATTEMPTS_PER_CHANNEL)
+                val candidatesToTest = group.candidates.take(MAX_PLAYBACK_ATTEMPTS_PER_CHANNEL)
                 val testedUrls = candidatesToTest.mapTo(HashSet()) { it.url.trim() }
                 val untested = group.candidates.filterNot { it.url.trim() in testedUrls }
                 for (candidate in candidatesToTest) {
@@ -149,7 +148,10 @@ object IptvPlaybackVerifier {
             val attempt = if (host in openHostCircuits) {
                 Attempt(IptvPlaybackOutcome.INCONCLUSIVE)
             } else {
-                playerSlots.withPermit { validateOnce(context.applicationContext, channel) }
+                playerSlots.withPermit {
+                    hostPlayerSlots.getOrPut(host) { Semaphore(MAX_CONCURRENT_PLAYERS_PER_HOST) }
+                        .withPermit { validateOnce(context.applicationContext, channel) }
+                }
             }
             when (attempt.outcome) {
                 IptvPlaybackOutcome.PLAYABLE -> {

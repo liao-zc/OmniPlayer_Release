@@ -67,6 +67,26 @@ class IptvM3uParserTest {
         assertEquals("http://cdn.example/cctv5-disabled.m3u8", channels[2].url)
     }
 
+    @Test fun sourceTrustModeKeepsEnabledEntriesAndIgnoresCommentedAlternatives() {
+        val playlist = """
+            #EXTINF:-1 tvg-id="CCTV-1",CCTV-1
+            https://cdn.example/cctv1-active.m3u8
+            # APTV-DISABLED channel="CCTV-1" reason="not selected"
+            #DISABLED-EXTINF:-1 tvg-id="CCTV-1",CCTV-1
+            #DISABLED-URL:https://cdn.example/cctv1-disabled.m3u8
+            # https://cdn.example/cctv1-commented.m3u8
+            #EXTINF:-1 tvg-id="CCTV-5",CCTV-5
+            https://cdn.example/cctv5-active.m3u8
+        """.trimIndent()
+
+        val channels = IptvM3uParser.parse(playlist, includeDisabledAlternatives = false)
+
+        assertEquals(
+            listOf("https://cdn.example/cctv1-active.m3u8", "https://cdn.example/cctv5-active.m3u8"),
+            channels.map { it.url }
+        )
+    }
+
     @Test fun cachedPlaylistRequiresRefreshOnlyWhenNoValidHttpChannelExists() {
         val valid = IptvChannel("频道", "https://example.test/live.m3u8", "其他", "", "valid")
         val invalid = IptvChannel("坏频道", "file:///private/live.m3u8", "其他", "", "bad")

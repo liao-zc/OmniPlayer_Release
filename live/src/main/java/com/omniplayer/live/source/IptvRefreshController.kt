@@ -15,10 +15,11 @@ data class IptvRefreshSnapshot(
     val sourceName: String = "",
     val sourceUrl: String = "",
     val running: Boolean = false,
-    val phase: String = "读取订阅",
+    val phase: String = "准备刷新",
     val checked: Int = 0,
     val total: Int = 0,
     val startedAtElapsedMs: Long = 0L,
+    val phaseStartedAtElapsedMs: Long = 0L,
     val finished: Boolean = false,
     val channels: List<IptvChannel>? = null,
     val refreshedAt: Long = 0L,
@@ -35,17 +36,23 @@ object IptvRefreshController {
         if (current.running && current.sourceUrl == source.url && !replaceActive) return current.requestId
 
         val requestId = SystemClock.elapsedRealtimeNanos().coerceAtLeast(1L)
+        val startedAt = SystemClock.elapsedRealtime()
         mutableState.value = IptvRefreshSnapshot(
             requestId = requestId,
             sourceName = source.name,
             sourceUrl = source.url,
             running = true,
-            startedAtElapsedMs = SystemClock.elapsedRealtime()
+            startedAtElapsedMs = startedAt,
+            phaseStartedAtElapsedMs = startedAt
         )
         val intent = Intent(context, IptvRefreshService::class.java)
             .putExtra(IptvRefreshService.EXTRA_REQUEST_ID, requestId)
             .putExtra(IptvRefreshService.EXTRA_SOURCE_NAME, source.name)
             .putExtra(IptvRefreshService.EXTRA_SOURCE_URL, source.url)
+            .putExtra(
+                IptvRefreshService.EXTRA_OPTIMIZE_CHANNEL_LIST,
+                IptvStore.optimizeChannelListOnRefresh(context)
+            )
         runCatching { ContextCompat.startForegroundService(context, intent) }
             .onFailure { fail(requestId, "无法在后台启动刷新：${it.localizedMessage ?: "服务启动失败"}") }
         return requestId
@@ -59,6 +66,7 @@ object IptvRefreshController {
                 sourceName = source.name,
                 sourceUrl = source.url,
                 running = true,
+                phaseStartedAtElapsedMs = SystemClock.elapsedRealtime(),
                 startedAtElapsedMs = SystemClock.elapsedRealtime()
             )
         }
@@ -68,9 +76,11 @@ object IptvRefreshController {
     internal fun progress(requestId: Long, phase: String, checked: Int, total: Int) {
         val current = mutableState.value
         if (current.requestId == requestId && current.running) {
+            val phaseChanged = current.phase != phase
             mutableState.value = current.copy(
                 phase = phase,
-                checked = if (current.phase == phase) maxOf(current.checked, checked) else checked,
+                checked = if (!phaseChanged) maxOf(current.checked, checked) else checked,
+                phaseStartedAtElapsedMs = if (phaseChanged) SystemClock.elapsedRealtime() else current.phaseStartedAtElapsedMs,
                 total = total
             )
         }

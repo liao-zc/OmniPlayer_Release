@@ -7,13 +7,21 @@ import com.omniplayer.live.model.IptvChannelIdentity
 internal object IptvM3uParser {
     private const val MAX_CHANNELS = 50_000
 
-    fun parse(text: String): List<IptvChannel> {
+    fun parse(text: String, includeDisabledAlternatives: Boolean = true): List<IptvChannel> {
         val channels = mutableListOf<IptvChannel>()
         var title = ""
         var group = "\u5176\u4ed6"
         var logo = ""
         var id = ""
         text.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { rawLine ->
+            if (!includeDisabledAlternatives && (
+                    rawLine.startsWith("#DISABLED-", true) ||
+                        rawLine.startsWith("#http://", true) ||
+                        rawLine.startsWith("#https://", true) ||
+                        rawLine.startsWith("# http://", true) ||
+                        rawLine.startsWith("# https://", true)
+                    )
+            ) return@forEach
             // Keep disabled alternatives in the candidate set: refresh will test all URLs,
             // then publish only the fastest working source for each channel name.
             val line = when {
