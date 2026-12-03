@@ -32,7 +32,6 @@ class IptvSettingsActivity : ComponentActivity() {
             AppTheme(colorScheme = lightColorScheme(primary = iptvTeal)) {
                 var entries by remember { mutableStateOf(mutableListOf<IptvSource>()) }
                 var entriesLoaded by remember { mutableStateOf(false) }
-                var optimizeChannelList by remember { mutableStateOf(true) }
                 var message by remember { mutableStateOf("") }
                 var showFileBrowser by remember { mutableStateOf(false) }
                 var selectedSourceIndex by remember { mutableIntStateOf(-1) }
@@ -64,9 +63,6 @@ class IptvSettingsActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     entries = withContext(Dispatchers.IO) { IptvStore.sources(this@IptvSettingsActivity).toMutableList() }
-                    optimizeChannelList = withContext(Dispatchers.IO) {
-                        IptvStore.optimizeChannelListOnRefresh(this@IptvSettingsActivity)
-                    }
                     entriesLoaded = true
                 }
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
@@ -75,29 +71,8 @@ class IptvSettingsActivity : ComponentActivity() {
                         Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     Text("配置多个 M3U / M3U8 播放列表。可编辑、删除或添加直播源。", style = MaterialTheme.typography.bodySmall)
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("刷新直播源时优化频道列表", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                if (optimizeChannelList) "检查启用和注释来源，按当前网络与 Media3 实播结果筛选。"
-                                else "保留订阅中启用的频道，不做网络或播放器筛选。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = optimizeChannelList,
-                            onCheckedChange = { enabled ->
-                                optimizeChannelList = enabled
-                                IptvStore.setOptimizeChannelListOnRefresh(this@IptvSettingsActivity, enabled)
-                            },
-                            enabled = entriesLoaded
-                        )
-                    }
-                    Column(Modifier.weight(1f).padding(top = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f).padding(top = 12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("直播源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         entries.forEachIndexed { index, source ->
                             OmniManagedEntryCard(
                                 title = source.name,
@@ -113,29 +88,36 @@ class IptvSettingsActivity : ComponentActivity() {
                                 }
                             )
                         }
+                        OmniActionButton(onClick = {
+                            entries = (entries + IptvSource("新直播源", "https://")).toMutableList()
+                            editingSourceIndex = entries.lastIndex
+                            selectedSourceIndex = entries.lastIndex
+                            creatingSource = true
+                        }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("添加直播源") }
+                        Text(message)
                     }
-                    OmniActionButton(onClick = {
-                        entries = (entries + IptvSource("新直播源", "https://")).toMutableList()
-                        editingSourceIndex = entries.lastIndex
-                        selectedSourceIndex = entries.lastIndex
-                        creatingSource = true
-                    }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("添加直播源") }
-                    Text(message, Modifier.padding(top = 8.dp))
                 }
                 if (editingSourceIndex in entries.indices) {
                     val index = editingSourceIndex
                     var sourceName by remember(index) { mutableStateOf(entries[index].name) }
                     var sourceUrl by remember(index) { mutableStateOf(entries[index].url) }
+                    var optimizeChannelList by remember(index) { mutableStateOf(entries[index].optimizeChannelList) }
                     AlertDialog(
                         onDismissRequest = { dismissEditor() },
                         title = { Text("编辑直播源") },
-                        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(sourceName, { sourceName = it }, label = { Text("直播源名称") }, singleLine = true)
                             OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("M3U / M3U8 地址") }, minLines = 2)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("刷新直播源时优化频道列表", Modifier.weight(1f))
+                                Switch(checked = optimizeChannelList, onCheckedChange = { optimizeChannelList = it })
+                            }
                             OmniActionButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
                         } },
                         confirmButton = { TextButton(onClick = {
-                            val updated = entries.toMutableList().also { it[index] = IptvSource(sourceName.trim(), sourceUrl.trim()) }
+                            val updated = entries.toMutableList().also {
+                                it[index] = IptvSource(sourceName.trim(), sourceUrl.trim(), optimizeChannelList)
+                            }
                             if (saveEntries(updated)) {
                                 editingSourceIndex = -1
                                 selectedSourceIndex = -1

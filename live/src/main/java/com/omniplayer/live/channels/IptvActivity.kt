@@ -270,11 +270,7 @@ class IptvActivity : ComponentActivity() {
                         }
                         if (!showHistory && !favoritesOnly) {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
-                            val verifiedCount = channels.count { it.playbackVerified }
-                            val pendingCount = channels.size - verifiedCount
-                            val playbackCounts = if (channels.isEmpty()) "频道总数：0" else
-                                "频道：${channels.size} · 实播确认：$verifiedCount · 待确认：$pendingCount"
-                            Text("最后刷新：$refreshLabel（北京时间） · $playbackCounts", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                            Text("最后刷新：$refreshLabel · 频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item ->
@@ -303,9 +299,8 @@ class IptvActivity : ComponentActivity() {
                                 "准备刷新" -> "正在启动后台刷新服务。"
                                 "连接直播源" -> "正在连接并读取「${refreshState.sourceName}」订阅地址。首次响应可能需要一些时间。"
                                 "解析订阅" -> "订阅已读取，正在解析频道和直播地址。"
-                                "网络筛选" -> "正在逐条检测直播源的网络响应和媒体数据；暂时无法确认的来源会保留。"
-                                "播放器实播确认" -> "正在用 Media3 播放校验首帧、播放推进和音频输出；结果不确定的频道会保留待确认。"
-                                "信任源频道列表" -> "频道优化已关闭，正在按订阅中的启用频道更新列表，不执行网络或播放器筛选。"
+                                "检测直播源" -> "正在逐条检查直播源是否可访问，并按响应速度选择线路。"
+                                "读取频道列表" -> "频道优化已关闭，正在载入订阅中启用的频道。"
                                 else -> "刷新仍在后台运行，离开此页面不会中断。"
                             }
                             Text(
@@ -362,17 +357,12 @@ class IptvActivity : ComponentActivity() {
                                             Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                                             Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                                             val historyTime = watchHistory.firstOrNull { it.channel.id == channel.id }?.watchedAt
-                                            val playbackStatus = when {
-                                                showHistory -> null
-                                                channel.playbackVerified -> "播放器已确认"
-                                                else -> "待确认 · 播放时继续检查"
-                                            }
                                             val detail = if (showHistory && historyTime != null) {
                                                 "观看于 ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(historyTime))}"
                                             } else {
-                                                listOfNotNull(playbackStatus, speeds[channel.id] ?: "连接时长：测速中").joinToString(" · ")
+                                                speeds[channel.id]?.takeIf { it.startsWith("连接响应：") }
                                             }
-                                            Text(detail, style = MaterialTheme.typography.labelSmall, color = if (!channel.playbackVerified && !showHistory || speeds[channel.id]?.contains("失败") == true) Color(0xFFB3261E) else iptvTeal)
+                                            if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = iptvTeal)
                                         }
                                         if (showHistory && managingHistory) {
                                             Checkbox(checked = channel.id in selectedHistoryIds, onCheckedChange = { checked -> selectedHistoryIds = if (checked) selectedHistoryIds + channel.id else selectedHistoryIds - channel.id })

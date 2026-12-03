@@ -61,7 +61,7 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
-    fun triesNextHlsVariantWhenFirstVariantFails() = withServer(
+    fun checksHlsManifestReachabilityWithoutFetchingVariantsOrSegments() = withServer(
         mapOf(
             "/master.m3u8" to response(
                 "#EXTM3U\n" +
@@ -85,7 +85,7 @@ class IptvPlaylistRepositoryTest {
         }
 
         assertEquals(1, channels.size)
-        assertEquals(true, channels.single().hasVideo)
+        assertNull(channels.single().hasVideo)
         assertEquals("application/x-mpegURL", channels.single().streamMimeType)
     }
 
@@ -109,7 +109,7 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
-    fun keepsReachableHlsWhenItsSegmentCannotBeCheckedDuringRefresh() = withServer(
+    fun keepsReachableHlsWithoutCheckingItsSegmentsDuringRefresh() = withServer(
         mapOf(
             "/live.m3u8" to response("#EXTM3U\n#EXTINF:4,\nsegment.ts\n"),
             "/segment.ts" to (503 to ByteArray(0))
@@ -170,12 +170,26 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
-    fun rejectsSuccessfulHttpResponseWithNoMediaEvidence() = withServer(
-        mapOf("/not-media" to (200 to byteArrayOf(1, 2, 3, 4, 5, 6)))
+    fun acceptsReachableResponseWithoutCheckingWhetherItIsMedia() = withServer(
+        mapOf("/login" to response("<html><title>Sign in</title></html>"))
     ) { baseUrl ->
         val channels = runBlocking {
             IptvPlaylistRepository.selectFastestNetworkCandidate(
-                listOf(channel("Not media", "$baseUrl/not-media"))
+                listOf(channel("Reachable endpoint", "$baseUrl/login"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertNull(channels.single().hasVideo)
+    }
+
+    @Test
+    fun removesChannelWhenEveryCandidateReturnsDefinitiveNotFound() = withServer(
+        mapOf("/missing" to (404 to ByteArray(0)))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("Missing channel", "$baseUrl/missing"))
             )
         }
 

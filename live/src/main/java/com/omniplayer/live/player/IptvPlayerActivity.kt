@@ -76,8 +76,16 @@ import androidx.media3.ui.AspectRatioFrameLayout
 fun measureConnection(url: String): String = runCatching {
     val start = System.nanoTime()
     val c = URL(url).openConnection() as HttpURLConnection
-    c.connectTimeout = 5_000; c.readTimeout = 5_000; c.requestMethod = "GET"; c.setRequestProperty("Range", "bytes=0-0")
-    c.connect(); val code = c.responseCode; c.disconnect()
+    val code = try {
+        c.connectTimeout = 5_000
+        c.readTimeout = 5_000
+        c.requestMethod = "GET"
+        c.setRequestProperty("Range", "bytes=0-0")
+        c.connect()
+        c.responseCode
+    } finally {
+        c.disconnect()
+    }
     val ms = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
     if (code in 200..399) "连接响应：${ms} ms" else "连接失败：HTTP $code"
 }.getOrElse { "连接失败：${it.localizedMessage ?: "网络不可达"}" }

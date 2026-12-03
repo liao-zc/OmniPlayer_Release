@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.omniplayer.live.model.IptvSource
-import com.omniplayer.live.source.IptvPlaybackVerifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +43,7 @@ class IptvRefreshService : Service() {
             return START_NOT_STICKY
         }
 
-        val source = IptvSource(sourceName, sourceUrl)
+        val source = IptvSource(sourceName, sourceUrl, optimizeChannelList)
         IptvRefreshController.restoreRunningRequest(requestId, source)
         startForeground(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
         if (activeRequestId == requestId && refreshJob?.isActive == true) return START_REDELIVER_INTENT
@@ -63,7 +62,14 @@ class IptvRefreshService : Service() {
                 IptvRefreshController.progress(requestId, "连接直播源", 0, 0)
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
-                val body = IptvPlaylistRepository.fetch(sourceUrl)
+                val downloadedBody = IptvPlaylistRepository.fetch(sourceUrl)
+                withContext(Dispatchers.IO) {
+                    IptvStore.cacheSubscriptionSnapshot(this@IptvRefreshService, sourceUrl, downloadedBody)
+                }
+                val body = withContext(Dispatchers.IO) {
+                    IptvStore.cachedSubscriptionSnapshot(this@IptvRefreshService, sourceUrl)
+                        ?: throw IllegalStateException("订阅缓存写入后无法读取")
+                }
                 IptvRefreshController.progress(requestId, "解析订阅", 0, 0)
                 val candidates = withContext(Dispatchers.Default) {
                     IptvStore.parseM3u(body, sourceName, includeDisabledAlternatives = optimizeChannelList)
@@ -72,35 +78,18 @@ class IptvRefreshService : Service() {
                     throw IllegalStateException("订阅中没有可识别的频道，已保留现有列表")
                 }
                 val parsed = if (optimizeChannelList) {
-                    val previous = withContext(Dispatchers.IO) {
-                        IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
-                            .filter(IptvStore::isValidChannel)
-                    }
                     var lastNotificationUpdate = 0
-                    val ranked = IptvPlaylistRepository.rankCandidatesForPlayback(candidates) { checked, total ->
-                        IptvRefreshController.progress(requestId, "网络筛选", checked, total)
+                    val ranked = IptvPlaylistRepository.rankReachableCandidates(candidates) { checked, total ->
+                        IptvRefreshController.progress(requestId, "检测直播源", checked, total)
                         if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
                             lastNotificationUpdate = checked
                             getSystemService(NotificationManager::class.java)
-                                .notify(NOTIFICATION_ID, notification(sourceName, "网络筛选", checked, total))
+                                .notify(NOTIFICATION_ID, notification(sourceName, "检测直播源", checked, total))
                         }
                     }
-                    lastNotificationUpdate = 0
-                    val report = IptvPlaybackVerifier.verify(
-                        context = this@IptvRefreshService,
-                        groups = ranked,
-                        previous = previous
-                    ) { checked, total ->
-                        IptvRefreshController.progress(requestId, "播放器实播确认", checked, total)
-                        if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
-                            lastNotificationUpdate = checked
-                            getSystemService(NotificationManager::class.java)
-                                .notify(NOTIFICATION_ID, notification(sourceName, "播放器实播确认", checked, total))
-                        }
-                    }
-                    report.confirmed + report.pending
+                    IptvPlaylistRepository.selectFastestFromRanked(ranked)
                 } else {
-                    IptvRefreshController.progress(requestId, "信任源频道列表", candidates.size, candidates.size)
+                    IptvRefreshController.progress(requestId, "读取频道列表", candidates.size, candidates.size)
                     candidates
                 }
                 withContext(Dispatchers.IO) {

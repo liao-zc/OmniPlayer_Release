@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class IptvPlaylistRepositoryNetworkTest {
     @Test
-    fun probesSharedUrlOnceAndKeepsEveryChannelOnTheEmulator() {
+    fun checksSharedUrlOnceAndKeepsEveryChannel() {
         val requests = AtomicInteger()
         val server = ServerSocket(0)
         val serverThread = Thread {
@@ -39,7 +39,7 @@ class IptvPlaylistRepositoryNetworkTest {
             }
 
             assertEquals(setOf("Channel One", "Channel Two"), channels.map { it.name }.toSet())
-            assertEquals(setOf(true), channels.map { it.networkMediaConfirmed }.toSet())
+            assertEquals(setOf(false), channels.map { it.networkMediaConfirmed }.toSet())
             assertEquals(1, requests.get())
         } finally {
             server.close()

@@ -56,29 +56,56 @@ object IptvStore {
         ensureLegacyPlaylistCacheMigrated(context)
         val prefs = context.getSharedPreferences(PREFS, 0)
         val rows = runCatching { JSONArray(prefs.getString("sources", "[]")) }.getOrDefault(JSONArray())
-        val saved = buildList { for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { add(IptvSource(it.optString("name"), it.optString("url"))) } }
+        val legacyOptimize = prefs.getBoolean(OPTIMIZE_CHANNEL_LIST_KEY, true)
+        var needsOptimizationMigration = false
+        val saved = buildList {
+            for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
+                if (!row.has(SOURCE_OPTIMIZE_CHANNEL_LIST_KEY)) needsOptimizationMigration = true
+                add(
+                    IptvSource(
+                        name = row.optString("name"),
+                        url = row.optString("url"),
+                        optimizeChannelList = row.optBoolean(SOURCE_OPTIMIZE_CHANNEL_LIST_KEY, legacyOptimize)
+                    )
+                )
+            }
+        }
         if (!prefs.getBoolean("default-sources-v2-migrated", false)) {
-            val migrated = (saved + listOf(IptvSource("IPTV_ALL", DEFAULT_URL), IptvSource("IPTV Org", IPTV_ORG_URL)))
+            val migrated = (saved + listOf(
+                IptvSource("IPTV_ALL", DEFAULT_URL, legacyOptimize),
+                IptvSource("IPTV Org", IPTV_ORG_URL, legacyOptimize)
+            ))
                 .distinctBy { it.url.trim().lowercase() }
             val editor = prefs.edit().putBoolean("default-sources-v2-migrated", true).putString("selected-source", "IPTV_ALL")
             if (saved.isNotEmpty()) {
                 val json = JSONArray()
-                migrated.forEach { json.put(JSONObject().put("name", it.name).put("url", it.url)) }
+                migrated.forEach { json.put(it.toJson()) }
                 editor.putString("sources", json.toString())
             }
             editor.apply()
             return migrated
         }
-        return saved.ifEmpty { listOf(IptvSource("IPTV_ALL", DEFAULT_URL), IptvSource("IPTV Org", IPTV_ORG_URL)) }
+        if (needsOptimizationMigration && saved.isNotEmpty()) saveSources(context, saved)
+        return saved.ifEmpty {
+            listOf(
+                IptvSource("IPTV_ALL", DEFAULT_URL, legacyOptimize),
+                IptvSource("IPTV Org", IPTV_ORG_URL, legacyOptimize)
+            )
+        }
     }
 
     fun saveSources(context: Context, sources: List<IptvSource>) {
         val rows = JSONArray()
-        sources.filter { source ->
+        val validSources = sources.filter { source ->
             val url = source.url.trim()
             source.name.isNotBlank() && (url.startsWith("https://", true) || url.startsWith("http://", true) || url.startsWith("file:", true) || (!url.contains("://") && java.io.File(url).isFile))
-        }.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("url", it.url.trim())) }
+        }.map { it.copy(name = it.name.trim(), url = it.url.trim()) }
+        validSources.forEach { rows.put(it.toJson()) }
         context.getSharedPreferences(PREFS, 0).edit().putString("sources", rows.toString()).apply()
+        val retainedSnapshots = validSources.mapTo(HashSet()) { subscriptionSnapshotFile(context, it.url).name }
+        subscriptionSnapshotDirectory(context).listFiles()
+            ?.filter { it.extension == "m3u" && it.name !in retainedSnapshots }
+            ?.forEach { it.delete() }
     }
 
     fun selectedSource(context: Context): String? { ensureLegacyPlaylistCacheMigrated(context); return context.getSharedPreferences(PREFS, 0).getString("selected-source", null) }
@@ -90,6 +117,37 @@ object IptvStore {
     fun setOptimizeChannelListOnRefresh(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, 0).edit().putBoolean(OPTIMIZE_CHANNEL_LIST_KEY, enabled).apply()
     }
+
+    private const val SOURCE_OPTIMIZE_CHANNEL_LIST_KEY = "optimizeChannelList"
+
+    private fun IptvSource.toJson() = JSONObject()
+        .put("name", name.trim())
+        .put("url", url.trim())
+        .put(SOURCE_OPTIMIZE_CHANNEL_LIST_KEY, optimizeChannelList)
+
+    private fun subscriptionSnapshotDirectory(context: Context) =
+        java.io.File(context.filesDir, "iptv-subscriptions")
+
+    private fun subscriptionSnapshotFile(context: Context, url: String): java.io.File =
+        java.io.File(subscriptionSnapshotDirectory(context), playlistCacheKey(url) + ".m3u")
+
+    /** Store the complete downloaded playlist before parsing or probing any channel. */
+    @Synchronized
+    fun cacheSubscriptionSnapshot(context: Context, url: String, body: String) {
+        require(url.isNotBlank()) { "订阅地址为空" }
+        val target = subscriptionSnapshotFile(context, url)
+        target.parentFile?.mkdirs()
+        val temporary = java.io.File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
+        try {
+            temporary.writeText(body, Charsets.UTF_8)
+            if (!temporary.renameTo(target)) temporary.copyTo(target, overwrite = true)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    fun cachedSubscriptionSnapshot(context: Context, url: String): String? =
+        subscriptionSnapshotFile(context, url).takeIf { it.isFile }?.readText(Charsets.UTF_8)
 
 
     private fun playlistCacheKey(url: String): String = PLAYLIST_CACHE_PREFIX + MessageDigest.getInstance("SHA-256")

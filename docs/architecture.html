@@ -1,10 +1,10 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.95 软件架构</title></head><body>
-<h1>OmniPlayer 0.5.95 软件架构</h1><p>App 壳只负责组合 core、magnet、live、network 四个 Gradle library modules。三个业务模块之间没有直接依赖。</p>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.96 软件架构</title></head><body>
+<h1>OmniPlayer 0.5.96 软件架构</h1><p>App 壳只负责组合 core、magnet、live、network 四个 Gradle library modules。三个业务模块之间没有直接依赖。</p>
 <pre>app ──> core + magnet + live + network
 magnet ──> core
 live ──> core
 network ──> core
 业务模块之间不互相依赖</pre>
-<p>电视直播刷新由 live 模块串联：服务读取订阅并解析 M3U；开启频道优化时，网络仓库检查每个唯一地址，Media3 再按网速顺序校验画面、播放推进和音频。每个阶段向页面报告进度；结果不确定的候选保留待确认。关闭优化时仅使用订阅中启用的频道。设置保存在 SharedPreferences，默认开启并跨版本保留。</p>
+<p>电视直播刷新由 live 模块串联：服务完整下载订阅并先写入应用私有缓存，再读取缓存解析 M3U。开启频道优化时，网络仓库用短时 HTTP 请求检查每个唯一地址并按响应速度选源；临时结果不确定时保留回退源。关闭优化时仅使用订阅中启用的频道。每个直播源的开关保存在 SharedPreferences，并迁移旧版全局设置。</p>
 <h2>模块职责</h2><ul><li>magnet：按 search、engine、player、library、settings、model 分区，处理磁力搜索、任务与播放。</li><li>live：按 source、channels、player、settings、model 分区，处理 M3U 解析、频道、直播播放和设置。</li><li>network：按 model、sites/search adapters、catalog/detail、resolver、player、downloads、settings 分区，处理站点内容与网播。</li><li>core：维护跨 feature 共用的播放器能力、媒体格式、设置、文件选择、界面组件和更新能力。</li></ul>
 <p>&#x5171;&#x7528;&#x64AD;&#x653E;&#x63A7;&#x4EF6;&#x6309;&#x5C4F;&#x5E55;&#x5BBD;&#x5EA6;&#x6362;&#x884C;&#xFF0C;&#x72ED;&#x5C4F;&#x9884;&#x7559;&#x63A7;&#x5236;&#x533A;&#x9AD8;&#x5EA6;&#xFF1B;&#x78C1;&#x64AD;&#x8D44;&#x6E90;&#x4FE1;&#x606F;&#x5361;&#x7247;&#x5728;&#x6D3B;&#x52A8;&#x4E0B;&#x8F7D;&#x65F6;&#x663E;&#x793A;&#x8FDE;&#x63A5;&#x8282;&#x70B9;&#x6570;&#x3002;</p><h2>扩展方式</h2><p>每个 feature 可在自身 library 内独立演进；跨功能共用逻辑放在 core，业务模型和数据访问留在对应 feature。未来网站视频和音乐功能可新增独立 library，由 app 壳组合。</p><p>VIP 与 DRM 内容遵循站点权限要求。</p><p><a href="report.html">点检报告</a> | <a href="requirements-checklist.html">需求清单</a></p></body></html>

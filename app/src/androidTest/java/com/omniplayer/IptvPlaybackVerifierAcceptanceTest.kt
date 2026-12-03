@@ -34,7 +34,7 @@ class IptvPlaybackVerifierAcceptanceTest {
         val candidates = IptvStore.parseM3u(file.readText(Charsets.UTF_8), "IPTV_ALL")
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val ranked = runBlocking {
-            IptvPlaylistRepository.rankCandidatesForPlayback(candidates) { checked, total ->
+            IptvPlaylistRepository.rankReachableCandidates(candidates) { checked, total ->
                 if (checked == total || checked % 250 == 0) {
                     android.util.Log.i("IPTVPlaybackAcceptance", "network $checked/$total")
                 }

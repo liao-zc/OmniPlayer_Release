@@ -14,6 +14,7 @@ data class IptvRefreshSnapshot(
     val requestId: Long = 0L,
     val sourceName: String = "",
     val sourceUrl: String = "",
+    val optimizeChannelList: Boolean = true,
     val running: Boolean = false,
     val phase: String = "准备刷新",
     val checked: Int = 0,
@@ -33,7 +34,9 @@ object IptvRefreshController {
     @Synchronized
     fun request(context: Context, source: IptvSource, replaceActive: Boolean): Long {
         val current = mutableState.value
-        if (current.running && current.sourceUrl == source.url && !replaceActive) return current.requestId
+        if (current.running && current.sourceUrl == source.url &&
+            current.optimizeChannelList == source.optimizeChannelList && !replaceActive
+        ) return current.requestId
 
         val requestId = SystemClock.elapsedRealtimeNanos().coerceAtLeast(1L)
         val startedAt = SystemClock.elapsedRealtime()
@@ -41,6 +44,7 @@ object IptvRefreshController {
             requestId = requestId,
             sourceName = source.name,
             sourceUrl = source.url,
+            optimizeChannelList = source.optimizeChannelList,
             running = true,
             startedAtElapsedMs = startedAt,
             phaseStartedAtElapsedMs = startedAt
@@ -51,7 +55,7 @@ object IptvRefreshController {
             .putExtra(IptvRefreshService.EXTRA_SOURCE_URL, source.url)
             .putExtra(
                 IptvRefreshService.EXTRA_OPTIMIZE_CHANNEL_LIST,
-                IptvStore.optimizeChannelListOnRefresh(context)
+                source.optimizeChannelList
             )
         runCatching { ContextCompat.startForegroundService(context, intent) }
             .onFailure { fail(requestId, "无法在后台启动刷新：${it.localizedMessage ?: "服务启动失败"}") }
@@ -65,6 +69,7 @@ object IptvRefreshController {
                 requestId = requestId,
                 sourceName = source.name,
                 sourceUrl = source.url,
+                optimizeChannelList = source.optimizeChannelList,
                 running = true,
                 phaseStartedAtElapsedMs = SystemClock.elapsedRealtime(),
                 startedAtElapsedMs = SystemClock.elapsedRealtime()
@@ -96,7 +101,7 @@ object IptvRefreshController {
                 finished = true,
                 channels = channels,
                 refreshedAt = refreshedAt,
-                error = if (channels.isEmpty()) "当前网络下没有可播放的频道" else ""
+                error = if (channels.isEmpty()) "当前网络下没有可访问的频道" else ""
             )
         }
     }

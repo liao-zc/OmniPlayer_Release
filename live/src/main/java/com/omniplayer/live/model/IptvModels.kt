@@ -16,7 +16,11 @@ data class IptvChannel(
 
 data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
 
-data class IptvSource(val name: String, val url: String)
+data class IptvSource(
+    val name: String,
+    val url: String,
+    val optimizeChannelList: Boolean = true
+)
 
 data class IptvRankedChannelCandidates(
     val name: String,
