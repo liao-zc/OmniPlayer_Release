@@ -6,6 +6,8 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvSource
+import com.omniplayer.live.source.IptvRefreshProgressEstimator
+import com.omniplayer.live.source.IptvRefreshProgressRate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,7 @@ data class IptvRefreshSnapshot(
     val total: Int = 0,
     val startedAtElapsedMs: Long = 0L,
     val phaseStartedAtElapsedMs: Long = 0L,
+    val progressRate: IptvRefreshProgressRate = IptvRefreshProgressRate(),
     val finished: Boolean = false,
     val channels: List<IptvChannel>? = null,
     val refreshedAt: Long = 0L,
@@ -47,7 +50,8 @@ object IptvRefreshController {
             optimizeChannelList = source.optimizeChannelList,
             running = true,
             startedAtElapsedMs = startedAt,
-            phaseStartedAtElapsedMs = startedAt
+            phaseStartedAtElapsedMs = startedAt,
+            progressRate = IptvRefreshProgressRate(sampledAtElapsedMs = startedAt)
         )
         val intent = Intent(context, IptvRefreshService::class.java)
             .putExtra(IptvRefreshService.EXTRA_REQUEST_ID, requestId)
@@ -65,14 +69,16 @@ object IptvRefreshController {
     @Synchronized
     internal fun restoreRunningRequest(requestId: Long, source: IptvSource) {
         if (mutableState.value.requestId != requestId) {
+            val now = SystemClock.elapsedRealtime()
             mutableState.value = IptvRefreshSnapshot(
                 requestId = requestId,
                 sourceName = source.name,
                 sourceUrl = source.url,
                 optimizeChannelList = source.optimizeChannelList,
                 running = true,
-                phaseStartedAtElapsedMs = SystemClock.elapsedRealtime(),
-                startedAtElapsedMs = SystemClock.elapsedRealtime()
+                phaseStartedAtElapsedMs = now,
+                startedAtElapsedMs = now,
+                progressRate = IptvRefreshProgressRate(sampledAtElapsedMs = now)
             )
         }
     }
@@ -81,11 +87,19 @@ object IptvRefreshController {
     internal fun progress(requestId: Long, phase: String, checked: Int, total: Int) {
         val current = mutableState.value
         if (current.requestId == requestId && current.running) {
+            val now = SystemClock.elapsedRealtime()
             val phaseChanged = current.phase != phase
+            val nextChecked = if (!phaseChanged) maxOf(current.checked, checked) else checked
+            val nextRate = if (phaseChanged) {
+                IptvRefreshProgressRate(sampledAtElapsedMs = now, sampledChecked = nextChecked)
+            } else {
+                IptvRefreshProgressEstimator.update(current.progressRate, nextChecked, now)
+            }
             mutableState.value = current.copy(
                 phase = phase,
-                checked = if (!phaseChanged) maxOf(current.checked, checked) else checked,
-                phaseStartedAtElapsedMs = if (phaseChanged) SystemClock.elapsedRealtime() else current.phaseStartedAtElapsedMs,
+                checked = nextChecked,
+                phaseStartedAtElapsedMs = if (phaseChanged) now else current.phaseStartedAtElapsedMs,
+                progressRate = nextRate,
                 total = total
             )
         }

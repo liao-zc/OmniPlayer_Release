@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXCLUDED = {".git", ".gradle", "build", "artifacts", ".tmp-verify", "dist", "manual-shots", "release-assets"}
+EXCLUDED = {".git", ".gradle", "build", "artifacts", ".tmp-verify", ".debug_bt", "dist", "manual-shots", "release-assets"}
 paths = sorted(p for p in ROOT.rglob("*.html") if not any(part in EXCLUDED for part in p.parts))
 paths.append(ROOT / "README.md")
 for path in paths:

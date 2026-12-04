@@ -2,11 +2,14 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.*
 import com.omniplayer.core.*
+import com.omniplayer.live.source.IptvRefreshProgressEstimator
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -272,24 +275,21 @@ class IptvActivity : ComponentActivity() {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
                             Text("最后刷新：$refreshLabel · 频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
-                        LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(groups, key = { it }) { item ->
-                                FilterChip(
-                                    selected = group == item,
-                                    onClick = { group = if (group == item) "全部" else item },
-                                    modifier = Modifier.height(32.dp),
-                                    label = { Text(item, style = MaterialTheme.typography.labelLarge) }
-                                )
-                            }
-                        }
                         if (loading) {
-                            val progress = if (refreshState.total > 0) {
+                            val targetProgress = if (refreshState.total > 0) {
                                 (refreshState.checked.toFloat() / refreshState.total).coerceIn(0f, 1f)
                             } else 0f
-                            val elapsedMs = (android.os.SystemClock.elapsedRealtime() - refreshState.phaseStartedAtElapsedMs).coerceAtLeast(0L)
-                            val remainingMs = if (refreshState.checked > 0 && refreshState.total > refreshState.checked) {
-                                elapsedMs * (refreshState.total - refreshState.checked) / refreshState.checked
-                            } else null
+                            val progress by animateFloatAsState(
+                                targetValue = targetProgress,
+                                animationSpec = tween(durationMillis = 700),
+                                label = "iptvRefreshProgress"
+                            )
+                            val remainingMs = IptvRefreshProgressEstimator.remainingMs(
+                                rate = refreshState.progressRate,
+                                checked = refreshState.checked,
+                                total = refreshState.total,
+                                nowElapsedMs = android.os.SystemClock.elapsedRealtime()
+                            )
                             if (refreshState.total > 0) {
                                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                             } else {
@@ -317,6 +317,16 @@ class IptvActivity : ComponentActivity() {
                                     "${refreshState.phase}：${refreshState.checked}/${refreshState.total}（${(progress * 100).toInt()}%）$eta",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = iptvTeal
+                                )
+                            }
+                        }
+                        LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(groups, key = { it }) { item ->
+                                FilterChip(
+                                    selected = group == item,
+                                    onClick = { group = if (group == item) "全部" else item },
+                                    modifier = Modifier.height(32.dp),
+                                    label = { Text(item, style = MaterialTheme.typography.labelLarge) }
                                 )
                             }
                         }

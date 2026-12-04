@@ -2,6 +2,7 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvRankedChannelCandidates
+import com.omniplayer.live.source.IptvMediaProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -43,7 +44,7 @@ object IptvPlaylistRepository {
 
     private data class CandidateProbe(val channel: IptvChannel, val responseTimeMs: Long)
 
-    private data class FetchResult(val contentType: String)
+    private data class FetchResult(val contentType: String, val bytes: ByteArray)
 
     private data class CandidateResult(
         val channel: IptvChannel,
@@ -208,6 +209,15 @@ object IptvPlaylistRepository {
             context = context
         )
             ?: return null
+        val bodyPrefix = first.bytes.take(64).toByteArray()
+            .toString(Charsets.UTF_8)
+            .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (IptvMediaProbe.looksLikeErrorDocument(first.bytes)) return null
+        val contentType = first.contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val isHls = bodyPrefix.startsWith("#EXTM3U", ignoreCase = true)
+        val isTextResponse = contentType.startsWith("text/") ||
+            contentType.contains("json") || contentType.contains("xml")
+        if (isTextResponse && !isHls && !IptvMediaProbe.isPlausibleMedia(first.bytes)) return null
         return CandidateProbe(
             channel = channel.copy(
                 streamMimeType = mediaMimeType(channel.url, first.contentType),
@@ -260,7 +270,8 @@ object IptvPlaylistRepository {
                     continue
                 }
                 if (status in 400..499 && status != 429) {
-                    if (status in setOf(401, 403)) context.networkUncertain = true
+                    // Once the non-Range retry also gets 401/403, this endpoint is not
+                    // usable by the player. Do not preserve it as a network-uncertain fallback.
                     return null
                 }
                 if (status !in 200..299) {
@@ -283,7 +294,8 @@ object IptvPlaylistRepository {
                 }
                 if (bytes.isNotEmpty()) {
                     return FetchResult(
-                        contentType = connection.contentType.orEmpty()
+                        contentType = connection.contentType.orEmpty(),
+                        bytes = bytes
                     )
                 }
                 context.networkUncertain = true

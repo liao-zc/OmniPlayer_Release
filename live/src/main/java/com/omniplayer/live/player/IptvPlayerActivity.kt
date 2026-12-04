@@ -2,6 +2,7 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.*
 import com.omniplayer.core.*
+import com.omniplayer.live.source.IptvConnectionProbe
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,8 +57,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 import androidx.media3.common.MediaItem
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -74,20 +73,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 
 
 fun measureConnection(url: String): String = runCatching {
-    val start = System.nanoTime()
-    val c = URL(url).openConnection() as HttpURLConnection
-    val code = try {
-        c.connectTimeout = 5_000
-        c.readTimeout = 5_000
-        c.requestMethod = "GET"
-        c.setRequestProperty("Range", "bytes=0-0")
-        c.connect()
-        c.responseCode
-    } finally {
-        c.disconnect()
-    }
-    val ms = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
-    if (code in 200..399) "连接响应：${ms} ms" else "连接失败：HTTP $code"
+    val result = IptvConnectionProbe.probe(url)
+    if (result.statusCode in 200..399) "连接响应：${result.elapsedMs} ms" else "连接失败：HTTP ${result.statusCode}"
 }.getOrElse { "连接失败：${it.localizedMessage ?: "网络不可达"}" }
 
 class IptvPlayerActivity : ComponentActivity() {

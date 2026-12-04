@@ -170,7 +170,7 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
-    fun acceptsReachableResponseWithoutCheckingWhetherItIsMedia() = withServer(
+    fun rejectsSuccessfulHttpResponseThatIsAnHtmlLoginPage() = withServer(
         mapOf("/login" to response("<html><title>Sign in</title></html>"))
     ) { baseUrl ->
         val channels = runBlocking {
@@ -179,8 +179,20 @@ class IptvPlaylistRepositoryTest {
             )
         }
 
-        assertEquals(1, channels.size)
-        assertNull(channels.single().hasVideo)
+        assertEquals(0, channels.size)
+    }
+
+    @Test
+    fun dropsForbiddenChannelAfterRetryingWithoutRange() = withServer(
+        mapOf("/forbidden" to (403 to "forbidden".toByteArray(UTF_8)))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("Forbidden", "$baseUrl/forbidden"))
+            )
+        }
+
+        assertEquals(0, channels.size)
     }
 
     @Test
