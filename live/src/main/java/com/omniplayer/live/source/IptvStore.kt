@@ -319,6 +319,11 @@ object IptvStore {
         .put("hasAudio", hasAudio?.let { it } ?: JSONObject.NULL)
         .put("playbackVerified", playbackVerified)
         .put("networkMediaConfirmed", networkMediaConfirmed)
+        .put("alternateStreams", JSONArray().also { rows ->
+            alternateStreams.forEach { alternative ->
+                rows.put(JSONObject().put("url", alternative.url).put("mimeType", alternative.mimeType))
+            }
+        })
 
     private fun JSONObject.toChannel(): IptvChannel {
         val name = optString("name")
@@ -334,7 +339,19 @@ object IptvStore {
             optBoolean("hasVideo").takeIf { has("hasVideo") && !isNull("hasVideo") },
             optBoolean("hasAudio").takeIf { has("hasAudio") && !isNull("hasAudio") },
             optBoolean("playbackVerified", false),
-            optBoolean("networkMediaConfirmed", false)
+            optBoolean("networkMediaConfirmed", false),
+            alternateStreams = optJSONArray("alternateStreams")?.let { rows ->
+                buildList {
+                    for (index in 0 until rows.length()) {
+                        rows.optJSONObject(index)?.let { alternative ->
+                            val alternateUrl = alternative.optString("url")
+                            if (alternateUrl.isNotBlank()) {
+                                add(IptvStreamAlternative(alternateUrl, alternative.optString("mimeType")))
+                            }
+                        }
+                    }
+                }
+            }.orEmpty()
         )
     }
 }

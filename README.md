@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.97</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.98</title></head>
 <body>
-<h1>OmniPlayer 0.5.97</h1>
+<h1>OmniPlayer 0.5.98</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -26,6 +26,8 @@
 <li>刷新先下载完整 M3U 到应用私有缓存，再从缓存解析，避免解析和探测期间持续读取远程订阅。</li>
 <li>每个直播源可单独开启频道优化。开启时检查启用和注释来源，用短时 HTTP 响应确认可访问性，再按响应速度为每个频道选一条线路；关闭时完全采用订阅中的启用频道。</li>
 <li>刷新只验证网络可访问性，不等待 Media3 实播。明确失效的 HTTP 地址、401/403 和登录错误页会筛除；超时、限流和临时服务器错误仍作为不确定回退源保留。网络可访问不等于一定能播放。</li>
+<li>播放时根据 HLS 清单、MPEG-TS、MP4 响应内容和可信 MIME 类型选择格式，避免服务器错误标注为 text/plain 或 application/octet-stream 时解析失败。</li>
+<li>每个频道保留按探测速度排序的备用线路；主线路播放失败、提前结束或没有音轨时，播放器会自动尝试下一条线路。</li>
 <li>按 URL 合并重复请求；全局并发探测最多 96 路，同一主机最多 12 路。网络失败会重试，同一主机连续出现不确定结果时会短路并保留候选。</li>
 <li>显示最后刷新时间、频道总数、实时进度和按近期速度平滑估算的剩余时间；进度提示位于频道分类筛选上方，后台完成量会缓动显示，检测停滞时隐藏过期 ETA。频道列表不显示实播确认或待确认状态。“全部”筛选与其他频道筛选并列。</li>
 <li>频道优化开关位于各直播源的编辑窗口，新源默认开启；已有版本的全局选项会迁移为每个源的原有设置。</li>

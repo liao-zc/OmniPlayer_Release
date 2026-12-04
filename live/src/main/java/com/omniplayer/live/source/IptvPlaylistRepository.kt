@@ -2,6 +2,8 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvRankedChannelCandidates
+import com.omniplayer.live.model.IptvStreamAlternative
+import com.omniplayer.live.source.IptvMediaMimeType
 import com.omniplayer.live.source.IptvMediaProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -138,7 +140,7 @@ object IptvPlaylistRepository {
                         add(
                             RankedCandidate(
                                 channel = original.copy(
-                                    streamMimeType = mediaMimeType(original.url, ""),
+                                    streamMimeType = IptvMediaMimeType.forPlayback(original.url, ""),
                                     hasVideo = null,
                                     hasAudio = null,
                                     playbackVerified = false,
@@ -171,7 +173,14 @@ object IptvPlaylistRepository {
     ): List<IptvChannel> = selectFastestFromRanked(rankReachableCandidates(candidates, onProgress))
 
     fun selectFastestFromRanked(ranked: List<IptvRankedChannelCandidates>): List<IptvChannel> =
-        ranked.mapNotNull { it.candidates.firstOrNull() }
+        ranked.mapNotNull { group ->
+            val ordered = group.candidates.distinctBy { it.url.trim() }
+            ordered.firstOrNull()?.copy(
+                alternateStreams = ordered.drop(1).map {
+                    IptvStreamAlternative(it.url, it.streamMimeType)
+                }
+            )
+        }
 
     private fun inspectCandidateWithTimeout(channel: IptvChannel, context: ProbeContext): CandidateResult {
         val future = try {
@@ -220,7 +229,7 @@ object IptvPlaylistRepository {
         if (isTextResponse && !isHls && !IptvMediaProbe.isPlausibleMedia(first.bytes)) return null
         return CandidateProbe(
             channel = channel.copy(
-                streamMimeType = mediaMimeType(channel.url, first.contentType),
+                streamMimeType = IptvMediaMimeType.fromResponse(channel.url, first.contentType, first.bytes),
                 hasVideo = null,
                 hasAudio = null,
                 playbackVerified = false,
@@ -233,18 +242,6 @@ object IptvPlaylistRepository {
     private fun hostState(url: String): HostProbeState {
         val host = runCatching { URL(url).host.lowercase(Locale.ROOT) }.getOrDefault(url)
         return hostStates.getOrPut(host) { HostProbeState() }
-    }
-
-    private fun mediaMimeType(url: String, contentType: String): String {
-        val type = contentType.substringBefore(';').trim()
-        if (type.startsWith("video/", ignoreCase = true)) return type
-        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-        return when {
-            path.endsWith(".m3u8") -> "application/x-mpegURL"
-            path.endsWith(".ts") -> "video/mp2t"
-            path.endsWith(".mp4") || path.endsWith(".m4s") -> "video/mp4"
-            else -> type
-        }
     }
 
     private fun fetch(url: String, range: String, limit: Int, context: ProbeContext): FetchResult? {

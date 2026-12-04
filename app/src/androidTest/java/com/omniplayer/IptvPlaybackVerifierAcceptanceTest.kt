@@ -95,6 +95,13 @@ class IptvPlaybackVerifierAcceptanceTest {
         }.apply { isDaemon = true; start() }
         val baseUrl = "http://127.0.0.1:${server.localPort}"
         val fixture = channel("Fixture", "$baseUrl/fixture.mp4")
+        val mislabeledUrl = "$baseUrl/mislabeled"
+        val mislabeled = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("Mislabeled video", mislabeledUrl))
+            ).single()
+        }
+        assertEquals("video/mp4", mislabeled.streamMimeType)
         val transient = channel("Temporary network error", "$baseUrl/transient")
         val broken = channel("Not a media stream", "$baseUrl/broken").copy(
             hasVideo = false,
@@ -107,6 +114,7 @@ class IptvPlaybackVerifierAcceptanceTest {
                     context = context,
                     groups = listOf(
                         IptvRankedChannelCandidates(fixture.name, listOf(fixture)),
+                        IptvRankedChannelCandidates(mislabeled.name, listOf(mislabeled)),
                         IptvRankedChannelCandidates(transient.name, listOf(transient)),
                         IptvRankedChannelCandidates(broken.name, listOf(broken))
                     ),
@@ -115,10 +123,10 @@ class IptvPlaybackVerifierAcceptanceTest {
                 )
             }
 
-            assertEquals(listOf(fixture.url), report.confirmed.map { it.url })
-            assertTrue(report.confirmed.single().playbackVerified)
-            assertEquals(true, report.confirmed.single().hasVideo)
-            assertEquals(true, report.confirmed.single().hasAudio)
+            assertEquals(setOf(fixture.url, mislabeledUrl), report.confirmed.map { it.url }.toSet())
+            assertTrue(report.confirmed.all { it.playbackVerified })
+            assertTrue(report.confirmed.all { it.hasVideo == true })
+            assertTrue(report.confirmed.all { it.hasAudio == true })
             assertEquals(listOf(transient.url), report.pending.map { it.url })
             assertFalse(report.pending.single().playbackVerified)
             assertFalse((report.confirmed + report.pending).any { it.url == broken.url })
@@ -186,6 +194,11 @@ class IptvPlaybackVerifierAcceptanceTest {
             request.startsWith("/fixture.mp4") || request.startsWith("/late.mp4") -> {
                 status = 200
                 contentType = "video/mp4"
+                body = video
+            }
+            request.startsWith("/mislabeled") -> {
+                status = 200
+                contentType = "text/plain"
                 body = video
             }
             request.startsWith("/transient") -> {

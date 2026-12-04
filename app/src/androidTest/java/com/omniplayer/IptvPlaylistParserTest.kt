@@ -7,6 +7,7 @@ import com.omniplayer.live.IptvActivity
 import com.omniplayer.live.IptvStore
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvSource
+import com.omniplayer.live.model.IptvStreamAlternative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,20 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class IptvPlaylistParserTest {
+    @Test fun playlistCachePersistsAlternateStreamUrlsAndMimeTypes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceUrl = "https://example.test/fallback-${System.currentTimeMillis()}.m3u"
+        val alternatives = listOf(IptvStreamAlternative("https://example.test/backup.ts", "video/mp2t"))
+        val channel = IptvChannel(
+            "Fallback channel", "https://example.test/primary", "Test", "", "fallback-channel",
+            alternateStreams = alternatives
+        )
+
+        IptvStore.savePlaylist(context, sourceUrl, listOf(channel))
+
+        assertEquals(alternatives, IptvStore.cachedPlaylist(context, sourceUrl).single().alternateStreams)
+    }
+
     @Test fun sevenPlaylistCachesPersistAsAppFilesAndReloadWithoutPreferenceBlobs() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val channel = IptvChannel("稳定频道", "https://example.test/live.m3u8", "测试组", "", "stable")

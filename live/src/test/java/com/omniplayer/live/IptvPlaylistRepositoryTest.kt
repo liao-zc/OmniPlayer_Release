@@ -1,6 +1,8 @@
 package com.omniplayer.live
 
 import com.omniplayer.live.model.IptvChannel
+import com.omniplayer.live.model.IptvRankedChannelCandidates
+import com.omniplayer.live.source.IptvMediaProbe
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -156,6 +158,37 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
+    fun infersTransportStreamMimeTypeInsteadOfTrustingPlainTextResponse() = withServer(
+        mapOf("/channel" to (200 to transportStreamPrefix()))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("Mislabeled TS", "$baseUrl/channel"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals("video/mp2t", channels.single().streamMimeType)
+    }
+
+    @Test
+    fun selectedFastestChannelKeepsRankedAlternativesForPlayerFailover() {
+        val primary = channel("Channel", "https://example.test/primary")
+            .copy(streamMimeType = "video/mp2t")
+        val backup = channel("Channel", "https://example.test/backup.m3u8")
+            .copy(streamMimeType = "application/x-mpegURL")
+
+        val selected = IptvPlaylistRepository.selectFastestFromRanked(
+            listOf(IptvRankedChannelCandidates("channel", listOf(primary, backup)))
+        ).single()
+
+        assertEquals(primary.url, selected.url)
+        assertEquals(1, selected.alternateStreams.size)
+        assertEquals(backup.url, selected.alternateStreams.single().url)
+        assertEquals("application/x-mpegURL", selected.alternateStreams.single().mimeType)
+    }
+
+    @Test
     fun keepsLongOpaqueBinaryStreamAsUnconfirmedCandidate() = withServer(
         mapOf("/opaque" to (200 to ByteArray(1024) { (it % 251).toByte() }))
     ) { baseUrl ->
@@ -233,6 +266,16 @@ class IptvPlaylistRepositoryTest {
     private fun box(type: String, payload: String): ByteArray =
         byteArrayOf(0, 0, 0, 8) + type.toByteArray(UTF_8) + payload.toByteArray(UTF_8)
 
+    private fun transportStreamPrefix() = ByteArray(188 * 4) { 0x2A }.apply {
+        repeat(4) { packet ->
+            val offset = packet * 188
+            this[offset] = 0x47
+            this[offset + 1] = 0x00
+            this[offset + 2] = (packet + 1).toByte()
+            this[offset + 3] = 0x10
+        }
+    }
+
     private fun <T> withServer(
         routes: Map<String, Pair<Int, ByteArray>>,
         onRequest: (String) -> Unit = {},
@@ -306,8 +349,9 @@ class IptvPlaylistRepositoryTest {
         while (reader.readLine()?.isNotEmpty() == true) Unit
         val (status, body) = routes[requestPath] ?: (404 to ByteArray(0))
         val reason = if (status == 200) "OK" else "Not Found"
+        val contentType = if (IptvMediaProbe.isTransportStream(body)) "text/plain" else "application/octet-stream"
         val headers = "HTTP/1.1 $status $reason\r\n" +
-            "Content-Type: application/octet-stream\r\n" +
+            "Content-Type: $contentType\r\n" +
             "Content-Length: ${body.size}\r\n" +
             "Connection: close\r\n\r\n"
         socket.getOutputStream().apply {

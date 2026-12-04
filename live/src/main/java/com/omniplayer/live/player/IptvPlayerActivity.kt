@@ -3,6 +3,8 @@ package com.omniplayer.live
 import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.live.source.IptvConnectionProbe
+import com.omniplayer.live.source.IptvMediaMimeType
+import com.omniplayer.live.source.IptvPlaybackFallbackPolicy
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -119,10 +121,14 @@ class IptvPlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = darkColorScheme(primary = iptvTeal)) {
                 var currentChannel by remember { mutableStateOf(IptvSession.channels.firstOrNull { it.id == initial.id } ?: initial) }
+                var playbackUrl by remember(currentChannel.id) { mutableStateOf(currentChannel.url) }
+                var playbackMimeType by remember(currentChannel.id) { mutableStateOf(currentChannel.streamMimeType) }
+                val attemptedPlaybackUrls = remember(currentChannel.id) { mutableStateListOf(currentChannel.url) }
                 var player by remember { mutableStateOf<ExoPlayer?>(null) }
                 var favorite by remember(currentChannel.id) { mutableStateOf(currentChannel.id in IptvStore.favorites(this@IptvPlayerActivity)) }
                 var fullScreen by remember { mutableStateOf(false) }
                 var playbackError by remember { mutableStateOf("") }
+                var fallbackStatus by remember { mutableStateOf("") }
                 var audioWarning by remember { mutableStateOf(false) }
                 var retry by remember { mutableIntStateOf(0) }
                 var buffering by remember { mutableStateOf(true) }
@@ -133,6 +139,20 @@ class IptvPlayerActivity : ComponentActivity() {
                 var receiveSpeedBps by remember { mutableLongStateOf(0L) }
                 var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
                 var historyRecordedFor by remember { mutableStateOf("") }
+                val switchToNextStream = {
+                    val next = IptvPlaybackFallbackPolicy.next(currentChannel.alternateStreams, attemptedPlaybackUrls.toSet())
+                    if (next == null) {
+                        false
+                    } else {
+                        attemptedPlaybackUrls.add(next.url)
+                        playbackUrl = next.url
+                        playbackMimeType = next.mimeType
+                        playbackError = ""
+                        fallbackStatus = "主线路无法播放，正在尝试备用源 ${attemptedPlaybackUrls.size}/${currentChannel.alternateStreams.size + 1}"
+                        buffering = true
+                        true
+                    }
+                }
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val videoTop = if (landscape) 8.dp else 90.dp
@@ -153,8 +173,8 @@ class IptvPlayerActivity : ComponentActivity() {
                 }
 
                 BackHandler { goBack() }
-                DisposableEffect(currentChannel.id, currentChannel.url, retry) {
-                    if (currentChannel.url.isBlank()) {
+                DisposableEffect(currentChannel.id, playbackUrl, retry) {
+                    if (playbackUrl.isBlank()) {
                         playbackError = "播放地址为空，请切换其他线路"
                         buffering = false
                         return@DisposableEffect onDispose { }
@@ -183,24 +203,33 @@ class IptvPlayerActivity : ComponentActivity() {
                             audioWarning = !hasSelectedAudio && exo.playbackState == Player.STATE_READY
                         }
                         override fun onPlayerError(error: PlaybackException) {
-                            playbackError = error.localizedMessage ?: "频道流无法播放"
-                            buffering = false
+                            if (!switchToNextStream()) {
+                                playbackError = error.localizedMessage ?: "频道流无法播放"
+                                fallbackStatus = ""
+                                buffering = false
+                            }
                         }
                         override fun onPlaybackStateChanged(state: Int) {
                             buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                             liveStream = exo.isCurrentMediaItemLive
                             if (state == Player.STATE_READY) {
                                 playbackError = ""
-                                audioWarning = exo.currentTracks.groups.none { group ->
+                                fallbackStatus = ""
+                                val hasAudio = exo.currentTracks.groups.any { group ->
                                     group.type == C.TRACK_TYPE_AUDIO && group.isSelected
                                 }
+                                if (!hasAudio && switchToNextStream()) return
+                                audioWarning = !hasAudio
                                 if (historyRecordedFor != currentChannel.id) {
                                     IptvStore.recordWatch(this@IptvPlayerActivity, currentChannel)
                                     historyRecordedFor = currentChannel.id
                                 }
                             }
                             if (state == Player.STATE_ENDED) {
-                                playbackError = "播放源已结束${exo.duration.takeIf { it > 0 }?.let { "（${it / 1000} 秒）" }.orEmpty()}。该地址可能是短片或失效的直播流，请重试或切换同台其他线路。"
+                                if (!switchToNextStream()) {
+                                    playbackError = "播放源已结束${exo.duration.takeIf { it > 0 }?.let { "（${it / 1000} 秒）" }.orEmpty()}。该地址可能是短片或失效的直播流，请重试或切换同台其他线路。"
+                                    buffering = false
+                                }
                             }
                         }
                     }
@@ -220,10 +249,8 @@ class IptvPlayerActivity : ComponentActivity() {
                     exo.addAnalyticsListener(analyticsListener)
                     player = exo
                     playbackError = ""; audioWarning = false; buffering = true; liveStream = false; receiveSpeedBps = 0L
-                    val item = MediaItem.Builder().setUri(currentChannel.url).apply {
-                        val detectedMimeType = currentChannel.streamMimeType.ifBlank {
-                            if (currentChannel.url.substringBefore('?').substringBefore('#').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else ""
-                        }
+                    val item = MediaItem.Builder().setUri(playbackUrl).apply {
+                        val detectedMimeType = IptvMediaMimeType.forPlayback(playbackUrl, playbackMimeType)
                         if (detectedMimeType.isNotBlank()) setMimeType(detectedMimeType)
                         if (detectedMimeType == MimeTypes.APPLICATION_M3U8 || detectedMimeType == "application/x-mpegURL") {
                             setLiveConfiguration(androidx.media3.common.MediaItem.LiveConfiguration.Builder()
@@ -316,9 +343,21 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                         Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("此频道暂时无法播放", color = Color.White, style = MaterialTheme.typography.titleMedium)
                             Text(playbackError, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = { retry++ }) { Text("重试") }
+                            Button(onClick = {
+                                attemptedPlaybackUrls.clear()
+                                attemptedPlaybackUrls.add(currentChannel.url)
+                                playbackUrl = currentChannel.url
+                                playbackMimeType = currentChannel.streamMimeType
+                                fallbackStatus = ""
+                                retry++
+                            }) { Text("重试") }
                         }
-                    } else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                    } else if (buffering) {
+                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color.White)
+                            if (fallbackStatus.isNotBlank()) Text(fallbackStatus, color = Color.White, modifier = Modifier.padding(top = 10.dp))
+                        }
+                    }
                     if (audioWarning && !buffering && playbackError.isBlank()) {
                         Surface(
                             Modifier.align(Alignment.TopCenter).padding(top = if (fullScreen) 18.dp else videoTop + 8.dp),

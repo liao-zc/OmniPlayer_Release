@@ -47,6 +47,34 @@ class IptvPlaylistRepositoryNetworkTest {
         }
     }
 
+    @Test
+    fun identifiesMislabeledTransportStreamOnAndroid() {
+        val server = ServerSocket(0)
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use(::respondWithMislabeledTransportStream)
+                } catch (_: Exception) {
+                    if (!server.isClosed) throw AssertionError("Local IPTV MIME fixture failed")
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = runBlocking {
+                IptvPlaylistRepository.selectFastestNetworkCandidate(
+                    listOf(channel("Mislabeled TS", "http://127.0.0.1:${server.localPort}/live"))
+                )
+            }
+
+            assertEquals(1, result.size)
+            assertEquals("video/mp2t", result.single().streamMimeType)
+        } finally {
+            server.close()
+            serverThread.join(1_000)
+        }
+    }
+
     private fun channel(name: String, url: String) = IptvChannel(
         name = name,
         url = url,
@@ -60,6 +88,27 @@ class IptvPlaylistRepositoryNetworkTest {
         while (input.readLine()?.isNotEmpty() == true) Unit
         val body = byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)
         val headers = "HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\n" +
+            "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+            write(headers.toByteArray(Charsets.UTF_8))
+            write(body)
+            flush()
+        }
+    }
+
+    private fun respondWithMislabeledTransportStream(socket: Socket) {
+        val input = socket.getInputStream().bufferedReader()
+        while (input.readLine()?.isNotEmpty() == true) Unit
+        val body = ByteArray(188 * 4) { 0x2A }.apply {
+            repeat(4) { packet ->
+                val offset = packet * 188
+                this[offset] = 0x47
+                this[offset + 1] = 0x00
+                this[offset + 2] = (packet + 1).toByte()
+                this[offset + 3] = 0x10
+            }
+        }
+        val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" +
             "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
         socket.getOutputStream().apply {
             write(headers.toByteArray(Charsets.UTF_8))

@@ -111,7 +111,7 @@ internal object IptvMediaProbe {
     /** Accept valid media whose track table is outside the bounded probe window. */
     fun isPlausibleMedia(bytes: ByteArray): Boolean {
         if (bytes.isEmpty() || looksLikeErrorDocument(bytes)) return false
-        return hasValidTransportPackets(bytes) || hasMp4Box(bytes) || hasAdtsFrame(bytes) ||
+        return isTransportStream(bytes) || isMp4Container(bytes) || hasAdtsFrame(bytes) ||
             hasPrefix(bytes, 0x46, 0x4C, 0x56) || // FLV
             hasPrefix(bytes, 0x1A, 0x45, 0xDF, 0xA3) || // Matroska/WebM
             hasPrefix(bytes, 0x4F, 0x67, 0x67, 0x53) || // Ogg
@@ -119,6 +119,10 @@ internal object IptvMediaProbe {
             hasPrefix(bytes, 0x00, 0x00, 0x01, 0xBA) || // MPEG program stream
             hasPrefix(bytes, 0x00, 0x00, 0x01, 0xB3)
     }
+
+    fun isTransportStream(bytes: ByteArray): Boolean = hasValidTransportPackets(bytes)
+
+    fun isMp4Container(bytes: ByteArray): Boolean = hasMp4Box(bytes)
 
     private fun hasPrefix(bytes: ByteArray, vararg expected: Int): Boolean =
         bytes.size >= expected.size && expected.indices.all { (bytes[it].toInt() and 0xFF) == expected[it] }

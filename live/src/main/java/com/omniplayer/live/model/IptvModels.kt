@@ -11,8 +11,11 @@ data class IptvChannel(
     val hasVideo: Boolean? = null,
     val hasAudio: Boolean? = null,
     val playbackVerified: Boolean = false,
-    val networkMediaConfirmed: Boolean = false
+    val networkMediaConfirmed: Boolean = false,
+    val alternateStreams: List<IptvStreamAlternative> = emptyList()
 )
+
+data class IptvStreamAlternative(val url: String, val mimeType: String = "")
 
 data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
 
