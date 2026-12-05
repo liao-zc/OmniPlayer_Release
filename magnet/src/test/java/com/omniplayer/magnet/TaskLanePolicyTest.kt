@@ -66,5 +66,6 @@ class TaskLanePolicyTest {
         assertFalse(TaskLanePolicy.shouldWarnUnplayable(true, true, false, 0, 1, threshold))
         assertFalse(TaskLanePolicy.shouldWarnUnplayable(true, true, false, 0, 0, threshold - 1))
         assertTrue(TaskLanePolicy.shouldWarnUnplayable(true, true, false, 0, 0, threshold))
+        assertFalse(TaskLanePolicy.shouldWarnUnplayable(true, true, false, 0, 0, threshold, explicitDownload = true))
     }
 }

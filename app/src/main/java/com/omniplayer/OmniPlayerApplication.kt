@@ -25,6 +25,11 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        // Load libtorrent before LibVLC. Both native engines include OpenSSL;
+        // fixing symbol resolution order avoids allocator mismatches when a
+        // torrent session starts after local video playback.
+        runCatching { System.loadLibrary("torrent4j") }
+            .onFailure { android.util.Log.e("OmniPlayer", "Could not preload libtorrent", it) }
         // SharedPreferences may be loaded and cached as soon as the first
         // Activity asks for them. Restore these small XML files before that;
         // large imported font/playlist files and directory moves stay async.

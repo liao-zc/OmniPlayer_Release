@@ -31,6 +31,8 @@ open class TorrentSession(
         // Libtorrent initializes process-wide OpenSSL tables during native session startup.
         // Tasks run on separate IO workers, so serialize native session lifecycle calls.
         private val nativeSessionStartLock = Any()
+        private const val nativeSessionRestartGapMs = 1_500L
+        private var lastNativeSessionStopAt = 0L
 
         // saveState() 包含 DHT 路由表，多个任务先后结束时会写同一个状态文件，需要串行化。
         private val stateFileLock = Any()
@@ -217,6 +219,7 @@ open class TorrentSession(
             }
         }
         restoredTrackers = torrentHandle.trackers().count { knownTrackers.containsKey(it.url()) }
+        addWebSeeds(torrentHandle)
         reconnectKnownPeers(torrentHandle)
         listener?.onAddTorrent(
                 torrentHandle
@@ -362,7 +365,7 @@ open class TorrentSession(
                 .inputStream
                 .readBytes()
 
-        rememberTrackers(data)
+        rememberMetadataSources(data)
         sessionManager.download(
                 TorrentInfo.bdecode(data)
                 , downloadLocation
@@ -382,7 +385,7 @@ open class TorrentSession(
         val bytes = context.contentResolver.openInputStream(torrentUri)?.use { it.readBytes() }
                 ?: throw java.io.IOException("Cannot open torrent URI")
 
-        rememberTrackers(bytes)
+        rememberMetadataSources(bytes)
         sessionManager.download(
                 TorrentInfo.bdecode(bytes)
                 , downloadLocation
@@ -435,16 +438,23 @@ open class TorrentSession(
 
     private fun startNativeSessionIfNeeded() {
         synchronized(nativeSessionStartLock) {
-            if (!sessionManager.isRunning) sessionManager.start(sessionParams)
+            if (!sessionManager.isRunning) {
+                val elapsedSinceStop = android.os.SystemClock.elapsedRealtime() - lastNativeSessionStopAt
+                val remainingGap = nativeSessionRestartGapMs - elapsedSinceStop
+                if (lastNativeSessionStopAt > 0L && remainingGap > 0L) android.os.SystemClock.sleep(remainingGap)
+                sessionManager.start(sessionParams)
+            }
         }
     }
 
     /**
      * Start the session using BEncoded data contained within the [bencode] [ByteArray].
      */
-    fun start(bencode: ByteArray) {
+    fun start(bencode: ByteArray, sourceTrackers: List<String> = emptyList(), sourceWebSeeds: List<String> = emptyList()) {
         setInitialStartState()
-        rememberTrackers(bencode)
+        rememberMetadataSources(bencode)
+        sourceTrackers.forEach { knownTrackers.putIfAbsent(it, 0) }
+        knownWebSeeds.addAll(sourceWebSeeds)
 
         startNativeSessionIfNeeded()
 
@@ -525,12 +535,31 @@ open class TorrentSession(
     @Volatile var metadataReplacements = 0
     @Volatile var restoredTrackers = 0
     private val knownTrackers = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    private fun rememberTrackers(bytes: ByteArray) {
-        val root = Entry.bdecode(bytes).dictionary()
+    private val knownWebSeeds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun addWebSeeds(handle: TorrentHandle?, urls: List<String> = emptyList()) {
+        knownWebSeeds.addAll(urls)
+        if (handle == null || !handle.isValid || knownWebSeeds.isEmpty()) return
+        val active = handle.urlSeeds().toSet()
+        knownWebSeeds.filterNot(active::contains).forEach(handle::addUrlSeed)
+    }
+
+    private fun rememberMetadataSources(bytes: ByteArray) {
+        val metadata = Entry.bdecode(bytes)
+        knownWebSeeds.addAll(metadata.torrentWebSeeds())
+        val root = metadata.dictionary()
         root["announce"]?.string()?.takeIf { it.isNotBlank() }?.let { knownTrackers[it] = 0 }
         root["announce-list"]?.list()?.forEachIndexed { tier, entry ->
             entry.list().forEach { tracker -> tracker.string().takeIf { it.isNotBlank() }?.let { knownTrackers[it] = tier } }
         }
+    }
+
+    fun restoreMetadataSources(handle: TorrentHandle, bytes: ByteArray) {
+        rememberMetadataSources(bytes)
+        val activeTrackers = handle.trackers().map { it.url() }.toSet()
+        knownTrackers.forEach { (url, tier) ->
+            if (url !in activeTrackers) handle.addTracker(AnnounceEntry(url).apply { this.tier(tier.toShort()) })
+        }
+        addWebSeeds(handle)
     }
     private val knownPeers = java.util.concurrent.ConcurrentHashMap<String, TcpEndpoint>()
     fun reconnectKnownPeers(handle: TorrentHandle) {
@@ -550,9 +579,9 @@ open class TorrentSession(
         // The bindings do not expose in-place metadata injection. Preserve tracker URLs/tiers
         // and connected endpoints BEFORE replacing the owning handle.
         val oldTrackers = handle.trackers()
-        rememberTrackers(bytes)
+        rememberMetadataSources(bytes)
         oldTrackers.forEach { knownTrackers[it.url()] = it.tier() }
-        val restoredInfo = TorrentInfo.bdecode(info.bencode(oldTrackers.map { it.url() }))
+        knownWebSeeds.addAll(handle.urlSeeds())
         handle.peerInfo().forEach { peer -> runCatching {
             val endpoint = peer.ip()
             val address = parsePeerAddress(endpoint) ?: return@runCatching
@@ -570,7 +599,7 @@ open class TorrentSession(
         val deadline = android.os.SystemClock.elapsedRealtime() + 3000
         while (sessionManager.find(hash)?.isValid == true && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(20)
         check(sessionManager.find(hash)?.isValid != true) { "Previous metadata task is still being removed" }
-        sessionManager.download(restoredInfo, torrentSessionOptions.downloadLocation, null, null, knownPeers.values.toList(), org.libtorrent4j.swig.torrent_flags_t())
+        sessionManager.download(info, torrentSessionOptions.downloadLocation, null, null, knownPeers.values.toList(), org.libtorrent4j.swig.torrent_flags_t())
     }
 
     /**
@@ -587,6 +616,7 @@ open class TorrentSession(
         synchronized(nativeSessionStartLock) {
             sessionManager.stop()
             sessionManager.removeListener(alertListener)
+            lastNativeSessionStopAt = android.os.SystemClock.elapsedRealtime()
         }
     }
 

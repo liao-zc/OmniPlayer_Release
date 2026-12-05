@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.98</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.99</title></head>
 <body>
-<h1>OmniPlayer 0.5.98</h1>
+<h1>OmniPlayer 0.5.99</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -19,6 +19,8 @@
 <li>磁力等待提示只显示当前状态和已下载百分比；网播解析提示使用短状态和精简操作，不再长时间遮挡视频。</li>
 <li>&#x64AD;&#x653E;&#x63A7;&#x5236;&#x6761;&#x6839;&#x636E;&#x5C4F;&#x5E45;&#x7D27;&#x51D1;&#x9002;&#x914D;&#xFF0C;&#x4E00;&#x884C;&#x5B8C;&#x6574;&#x663E;&#x793A;&#x64CD;&#x4F5C;&#x56FE;&#x6807;&#xFF1B;&#x8FDB;&#x5EA6;&#x6761;&#x767D;&#x8272;&#x4EE3;&#x8868;&#x5DF2;&#x4E0B;&#x8F7D;&#x6216;&#x7F13;&#x51B2;&#x7684;&#x533A;&#x95F4;&#xFF0C;&#x7070;&#x8272;&#x4EE3;&#x8868;&#x672A;&#x52A0;&#x8F7D;&#x533A;&#x95F4;&#xFF0C;&#x5706;&#x5F62;&#x6ED1;&#x5757;&#x4EE3;&#x8868;&#x5F53;&#x524D;&#x64AD;&#x653E;&#x4F4D;&#x7F6E;&#xFF1B;&#x4E0B;&#x8F7D;&#x65F6;&#x663E;&#x793A;&#x8FDE;&#x63A5;&#x8282;&#x70B9;&#x6570;&#x3002;</li>
 <li>磁力播放全屏使用纹理视频输出，布局切换后重新绑定解码画面；内嵌控制条持续显示；全屏控制条在最后一次操作两秒后隐藏，用户交互会重新显示并重置计时。</li>
+<li>磁力任务中的文件按索引独立管理：选择文件只指定当前操作对象，不会顺带下载其他文件；可单独开始、停止或删除当前文件。删除和回收站清理会保留同一任务中的其他文件。文件列表默认显示 10 项，更多文件可滚动查看。</li>
+<li>稀少资源会继续进行节点发现；torrent 元数据中的 HTTP(S) WebSeed 和用户提供的备用元数据地址可补充数据来源。连续创建任务时会错开已停止的原生会话，避免 OpenSSL 初始化竞争导致崩溃。</li>
 </ul>
 <h3>电视直播</h3>
 <ul>

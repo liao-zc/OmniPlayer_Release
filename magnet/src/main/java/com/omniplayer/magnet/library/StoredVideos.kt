@@ -1,6 +1,7 @@
 package com.omniplayer.magnet
 
 import com.omniplayer.magnet.model.*
+import com.omniplayer.magnet.engine.TorrentFileManagementPolicy
 import com.omniplayer.core.*
 import android.content.Context
 import org.json.JSONArray
@@ -76,6 +77,17 @@ object StoredVideos {
         val rows = trash(context)
         val row = rows.firstOrNull { it.source == source } ?: return
         val taskId = TorrentTasks.taskIdForSource(source)
+        val index = fileIndex(source)
+        val task = runCatching { TorrentTasks.obtain(context, row.source, row.title, true) }.getOrNull()
+        if (task != null && index != null && !TorrentFileManagementPolicy.shouldDeleteWholeTask(
+                fileSpecificRequest = true,
+                existingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet(),
+                requestedFileIndices = setOf(index)
+            )) {
+            TorrentTasks.deleteFiles(task, setOf(index))
+            saveTrash(context, rows.filterNot { it.source == source })
+            return
+        }
         saveTrash(context, rows.filterNot { TorrentTasks.taskIdForSource(it.source) == taskId })
         runCatching { TorrentTasks.cancel(TorrentTasks.obtain(context, row.source, row.title, true), true) }
     }
@@ -83,12 +95,25 @@ object StoredVideos {
     fun emptyTrash(context: Context) {
         val rows = trash(context)
         saveTrash(context, emptyList())
-        rows.map { TorrentTasks.taskIdForSource(it.source) }.distinct().forEach { id ->
-            val source = rows.first { TorrentTasks.taskIdForSource(it.source) == id }.source
-            val row = rows.first { TorrentTasks.taskIdForSource(it.source) == id }
-            runCatching { TorrentTasks.cancel(TorrentTasks.obtain(context, source, row.title, true), true) }
+        rows.groupBy { TorrentTasks.taskIdForSource(it.source) }.forEach { (id, entries) ->
+            val indices = entries.mapNotNull { fileIndex(it.source) }.toSet()
+            val fileSpecific = indices.isNotEmpty() && entries.all { fileIndex(it.source) != null }
+            val row = entries.first()
+            val task = runCatching { TorrentTasks.obtain(context, row.source, row.title, true) }.getOrNull()
+            if (task != null && fileSpecific && !TorrentFileManagementPolicy.shouldDeleteWholeTask(
+                    fileSpecificRequest = true,
+                    existingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet(),
+                    requestedFileIndices = indices
+                )) {
+                TorrentTasks.deleteFiles(task, indices)
+            } else {
+                runCatching { TorrentTasks.cancel(task ?: TorrentTasks.obtain(context, row.source, row.title, true), true) }
+            }
         }
     }
+
+    private fun fileIndex(source: String): Int? =
+        Regex("(?i)(?:[?&])so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()
 
     fun delete(context: Context, kind: String, sources: Set<String>, deleteData: Boolean): String? {
         val grouped = sources.groupBy { source -> Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase() }
@@ -96,17 +121,23 @@ object StoredVideos {
         if (deleteData && grouped.keys.any { (TorrentTasks.tasks[it]?.viewers ?: 0) > 0 }) return "请先退出所选视频的播放器，再删除文件"
         for ((id, links) in grouped) {
             val task = TorrentTasks.tasks[id] ?: continue
-            val indices = links.mapNotNull { Regex("[?&]so=(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
+            val indices = links.mapNotNull(::fileIndex).toSet()
+            val fileSpecificDelete = indices.isNotEmpty() && links.all { fileIndex(it) != null }
+            val remainingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet()
+            val removesWholeTask = TorrentFileManagementPolicy.shouldDeleteWholeTask(
+                fileSpecificRequest = fileSpecificDelete,
+                existingFileIndices = remainingFileIndices,
+                requestedFileIndices = indices
+            )
             val selectedFiles = task.selected
-            val removesAllSelectedFiles = indices.isEmpty() || selectedFiles.all { it in indices }
             if (deleteData) {
                 // The dialog explicitly requests disk deletion. A completed
                 // task must not be silently moved to the recoverable trash.
-                if (removesAllSelectedFiles) TorrentTasks.cancel(task, true)
+                if (removesWholeTask) TorrentTasks.cancel(task, true)
                 else TorrentTasks.deleteFiles(task, indices)
             } else {
-                if (removesAllSelectedFiles && task.complete) {
-                    val completedFiles = task.files.filter { it.video && it.index in task.selected && it.index !in task.deletedFiles }
+                if ((removesWholeTask && task.complete) || fileSpecificDelete) {
+                    val completedFiles = task.files.filter { it.video && it.index in indices && it.index !in task.deletedFiles }
                     if (completedFiles.isNotEmpty() && completedFiles.all { verifiedLocalFile(task, it) != null }) {
                         val currentTrash = trash(context).toMutableList()
                         completedFiles.forEach { file ->
@@ -118,8 +149,12 @@ object StoredVideos {
                         saveTrash(context, currentTrash.takeLast(500))
                     }
                 }
-                task.selected = selectedFiles - indices
-                if (task.selected.isEmpty() || removesAllSelectedFiles) TorrentTasks.cancel(task, false) else TorrentTasks.persist()
+                if (fileSpecificDelete && !removesWholeTask) {
+                    TorrentTasks.deselectFiles(task, indices)
+                } else {
+                    task.selected = selectedFiles - indices
+                    if (task.selected.isEmpty() || removesWholeTask) TorrentTasks.cancel(task, false) else TorrentTasks.persist()
+                }
             }
         }
         LibraryStore.removeEntries(context, kind, sources)

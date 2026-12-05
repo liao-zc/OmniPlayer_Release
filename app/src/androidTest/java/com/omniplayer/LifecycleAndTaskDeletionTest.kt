@@ -21,6 +21,7 @@ import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.MediaFacts
 import com.omniplayer.core.MediaFormats
 import com.omniplayer.magnet.LibraryStore
+import com.omniplayer.magnet.LibraryEntry
 import com.omniplayer.magnet.PlayerActivity
 import com.omniplayer.magnet.VlcTorrentPlayer
 import com.omniplayer.magnet.StoredVideos
@@ -482,6 +483,120 @@ class LifecycleAndTaskDeletionTest {
             LibraryStore.removeTaskCaches(context, hash)
             HistoryStore.removeTaskDownloads(context, hash)
             SettingsStore.prefs(context).edit().remove("peers-$hash").apply()
+            folder.deleteRecursively()
+            metadata.delete()
+        }
+    }
+
+    @Test fun deletingOneSelectedFileKeepsOtherFilesInSameTorrent() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val firstSource = "$magnet&so=0&dn=first.mp4"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val metadata = java.io.File(context.filesDir, "$hash.torrent")
+        val task = TorrentTask(hash, magnet, "delete-single-file-fixture", folder, download = true).apply {
+            files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
+            selected = setOf(0)
+            complete = true
+            total = 64
+            done = 64
+        }
+        folder.mkdirs()
+        java.io.File(folder, "first.mp4").writeBytes(ByteArray(64) { it.toByte() })
+        java.io.File(folder, "second.mp4").writeBytes(ByteArray(96) { it.toByte() })
+        metadata.writeText("fixture metadata")
+        TorrentTasks.tasks[hash] = task
+        LibraryStore.updateDownload(context, "first.mp4", firstSource, "下载完成", 64, 64)
+        try {
+            assertNull(StoredVideos.delete(context, "下载", setOf(firstSource), deleteData = true))
+            assertEventually("single-file deletion preserves the torrent task and sibling") {
+                hash in TorrentTasks.tasks && !java.io.File(folder, "first.mp4").exists() &&
+                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && 0 in task.deletedFiles
+            }
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+            LibraryStore.removeTaskCaches(context, hash)
+            HistoryStore.removeTaskDownloads(context, hash)
+            folder.deleteRecursively()
+            metadata.delete()
+        }
+    }
+
+    @Test fun removingOneFileFromLibraryPreservesSiblingAndDoesNotCancelTorrent() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val firstSource = "$magnet&so=0&dn=first.mp4"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val task = TorrentTask(hash, magnet, "remove-single-file-fixture", folder, download = true).apply {
+            retainedCache = true
+            files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
+            selected = setOf(0)
+            complete = true
+        }
+        folder.mkdirs()
+        java.io.File(folder, "first.mp4").writeBytes(ByteArray(64) { it.toByte() })
+        java.io.File(folder, "second.mp4").writeBytes(ByteArray(96) { it.toByte() })
+        TorrentTasks.tasks[hash] = task
+        LibraryStore.saveCache(context, LibraryEntry("first.mp4", firstSource, "下载完成", 64, 64))
+        try {
+            assertNull(StoredVideos.delete(context, "缓存", setOf(firstSource), deleteData = false))
+            assertTrue("removing one file from the library must keep its torrent task", hash in TorrentTasks.tasks)
+            assertTrue("remove without disk deletion must preserve the target bytes", java.io.File(folder, "first.mp4").isFile)
+            assertTrue("the sibling file must remain available", java.io.File(folder, "second.mp4").isFile)
+            assertTrue("the file is deselected without deleting the task", task.selected.isEmpty())
+            assertTrue("the whole torrent must not be marked deleted", !TorrentTasks.wasExplicitlyDeleted(context, hash))
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+            LibraryStore.removeTaskCaches(context, hash)
+            HistoryStore.removeTaskDownloads(context, hash)
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test fun deletingOneFileFromPlayerWaitsForPlayerAndPreservesSibling() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val metadata = java.io.File(context.filesDir, "$hash.torrent")
+        val task = TorrentTask(hash, magnet, "player-single-file-delete-fixture", folder, download = true).apply {
+            files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
+            selected = setOf(0, 1)
+            complete = true
+            viewers = 1
+        }
+        folder.mkdirs()
+        java.io.File(folder, "first.mp4").writeBytes(ByteArray(64) { it.toByte() })
+        java.io.File(folder, "second.mp4").writeBytes(ByteArray(96) { it.toByte() })
+        metadata.writeText("fixture metadata")
+        TorrentTasks.tasks[hash] = task
+        try {
+            TorrentTasks.deleteFileWhenDetached(task, 0)
+            SystemClock.sleep(150)
+            assertTrue("file deletion must wait until its player detaches", java.io.File(folder, "first.mp4").isFile)
+            assertTrue("sibling must remain available while player is attached", java.io.File(folder, "second.mp4").isFile)
+
+            task.viewers = 0
+            assertEventually("player file delete preserves the sibling and torrent metadata") {
+                0 in task.deletedFiles && !java.io.File(folder, "first.mp4").exists() &&
+                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && hash in TorrentTasks.tasks
+            }
+        } finally {
+            task.viewers = 0
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+            LibraryStore.removeTaskCaches(context, hash)
+            HistoryStore.removeTaskDownloads(context, hash)
             folder.deleteRecursively()
             metadata.delete()
         }

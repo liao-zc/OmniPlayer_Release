@@ -70,6 +70,7 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var download by mutableStateOf(download)
     var files by mutableStateOf<List<TaskFile>>(emptyList())
     private var selectedState by mutableStateOf<Set<Int>>(emptySet())
+    var pendingFileSelection by mutableStateOf<Set<Int>?>(null)
     private val selectionChanges = java.util.ArrayDeque<String>()
     var selected: Set<Int>
         get() = selectedState

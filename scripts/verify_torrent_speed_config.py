@@ -16,7 +16,8 @@ assert 'engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = nul
 assert 'host == "mjf2020.com"' in settings
 assert source.count('Thread.sleep(20)') == 1
 assert 'if (debugPieceAvailable) break' in source
-assert 'handle.isBlockReadSafe(piece, block)' in source
+assert 'debugPieceAvailable = handle.havePiece(piece)' in source
+assert 'Only a piece that passed libtorrent\'s SHA-1 verification is' in source
 assert 'val buffer = ByteArray(256 * 1024)' in stream
 assert 'AlertType.PIECE_FINISHED -> torrentSession.get()?.onPieceFinished' in session
 assert 'listener?.onPieceFinished(' in session

@@ -36,7 +36,7 @@ checks = {
         "height(videoHeight + 92.dp)" in local and "PlayerControlsOverlay(" in local
         and "PlayerControlsOverlay(" in magnet and "val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight()" in magnet
         and "PlayerControlsOverlay(" in network and "coerceAtLeast(190f).dp + 92.dp" in network
-        and "val channelListTop = videoTop + videoHeight + 8.dp" in live and "Row(Modifier.align(Alignment.BottomCenter)" in live,
+        and "val channelListTop = videoTop + videoHeight + videoControlsHeight + 8.dp" in live and "Row(Modifier.align(Alignment.BottomCenter)" in live,
     "embedded player controls reserve stable height and fixed-size touch targets": "fun embeddedHeight(): Dp = 128.dp" in player_ui and "CONTROL_ACTION_HEIGHT_DP = 48" in player_ui and "CONTROL_ICON_SIZE_DP = 24" in player_ui and "PlayerControlsLayoutPolicy.embeddedHeight()" in magnet,
     "buffering and ready states expose the same player action row": magnet.count("actionContent = playerActions") == 2 and "val playerActions:" in magnet and "val taskControls:" in magnet,
     "playback timeline separates loaded content from the playhead": "activeTrackColor = Color.Transparent" in player_ui and "drawRoundRect(Color(0xFF55595E)" in player_ui and "drawRoundRect(Color(0xFFF1F3F5)" in player_ui and "snapshot.bufferedMs" in player_ui and "timelineOverlay?.invoke(this)" in player_ui and "thumbColor = Color(0xFF29CEC0)" in player_ui and "resources.displayMetrics.density * 4f" in read("magnet/src/main/java/com/omniplayer/magnet/player/CacheCoverageView.kt"),
@@ -45,6 +45,7 @@ checks = {
     "magnet fullscreen keeps a stable TextureView and updates LibVLC window geometry": "PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS" in magnet and "shouldAutoHideFullscreen(fullscreen, floating)" in magnet and "onConfigurationChanged" in magnet and 'app:surface_type="texture_view"' in read("magnet/src/main/res/layout/player_surface.xml") and "observeVideoOutputSize(videoOutput)" in read("magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt") and "refreshFullscreenVideoOutput" not in magnet,
     "magnet keeps one root-mounted video surface and scroll-tracks its inline placeholder": "Box(Modifier.fillMaxSize()) {\n                if (fullscreen || floating)" in magnet and "positionInRoot()" in magnet and "inlineVideoSize = coordinates.size" in magnet and "movableContentOf" not in magnet and magnet.rfind("VideoSurface(\n                    modifier = if") > magnet.index("if (fullscreen || floating)"),
     "magnet controls use the full video width and fit one row": "stableControlCellWidth" not in magnet and "stableControlCellWidth" not in player_ui and "Modifier.horizontalScroll" not in player_ui and "Modifier.fillMaxWidth(),\n                verticalAlignment = Alignment.CenterVertically" in player_ui and magnet.count("Modifier.weight(1f)") >= 4 and "CONTROL_ACTION_HEIGHT_DP = 48" in player_ui and "CONTROL_ICON_SIZE_DP = 24" in player_ui,
+    "torrent file list shows ten 50dp rows by default": "FILE_LIST_DEFAULT_VISIBLE_ITEMS = 10" in magnet and "FILE_LIST_ROW_MIN_HEIGHT = 50.dp" in magnet and "FILE_LIST_MAX_HEIGHT = (FILE_LIST_ROW_MIN_HEIGHT.value * FILE_LIST_DEFAULT_VISIBLE_ITEMS).dp" in magnet and "heightIn(max = FILE_LIST_MAX_HEIGHT)" in magnet,
     "fullscreen back action and file chooser back action are in app": "Icon(Icons.Default.ArrowBack" in magnet and "fileDialog = false" in magnet,
     "live channel picker has an app-owned return action": "Icon(Icons.Default.ArrowBack" in live and "showChannels = false" in live,
     "home navigation provides home and global settings": "else OmniBottomNavigation" in main and "OmniNavigationIcons.Home" in main and "OmniNavigationIcons.Settings" in main and "SettingsActivity::class.java" in main,
@@ -76,3 +77,5 @@ out.write_text(json.dumps([{"check": name, "passed": passed} for name, passed in
 failed = [name for name, passed in checks.items() if not passed]
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))
+
+\n
