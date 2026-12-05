@@ -859,8 +859,11 @@ object TorrentTasks {
                 require(file.path.startsWith(task.folder.canonicalPath + File.separator))
                 require(!file.exists() || file.delete()) { "无法释放上个视频的临时缓存" }
             }
-            task.files = emptyList(); task.selected = setOf(index); task.playingIndex = index
-            task.complete = false; task.streaming = true; task.moving = false
+            // Keep the file list and every other chosen file intact: switching playback
+            // may only add this file to the wanted set, never drop the user's other files.
+            task.selected = task.selected + index; task.playingIndex = index
+            task.complete = allWantedFilesPresent(task)
+            task.streaming = true; task.moving = false
             task.paused = false; task.queued = true; task.job = null
             schedule()
             } catch (error: Exception) {
@@ -939,13 +942,19 @@ object TorrentTasks {
         if (task.download) download(task) else applyFileSelection(task, selected)
     }
 
-    /** Explicit row action: request exactly one file from this torrent. */
+    /**
+     * Explicit row action: add one file to this torrent's wanted set.
+     * Files are independent: never drop another file the user already chose.
+     */
     fun downloadFile(task: TorrentTask, index: Int) {
         if (index in task.deletedFiles || task.files.none { it.index == index }) return
         task.pendingFileSelection = null
-        task.selected = setOf(index)
+        task.selected = task.selected + index
         task.complete = allWantedFilesPresent(task)
-        download(task)
+        if (task.download && !task.paused && !task.queued && !task.stopping && !task.clearing && task.engine != null) {
+            applyPriorities(task)
+            persist()
+        } else download(task)
     }
 
     /** Explicit row action: remove one file from the active wanted set. */
@@ -1465,15 +1474,12 @@ object TorrentTasks {
 
     /** Delete one file after its player releases the torrent task. */
     fun deleteFileWhenDetached(task: TorrentTask, index: Int) {
-        val file = task.files.firstOrNull { it.index == index && it.index !in task.deletedFiles } ?: return
+        if (task.files.none { it.index == index && it.index !in task.deletedFiles }) return
         scope.launch {
             while (task.viewers > 0 && task.id in tasks) delay(50)
             if (task.id !in tasks) return@launch
-            val error = StoredVideos.delete(context, "下载", setOf(StoredVideos.fileSource(task, file)), deleteData = true)
-            if (error != null) {
-                task.status = error
-                persist()
-            }
+            // Reuse the safe single-file deletion path so only this file is removed.
+            deleteFiles(task, setOf(index))
         }
     }
 

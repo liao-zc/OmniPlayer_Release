@@ -208,7 +208,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
-                var favorite by remember { mutableStateOf(LibraryStore.readFavorites(this).any { it.source == source }) }
+                var favoriteSources by remember { mutableStateOf(LibraryStore.readFavorites(this).map { it.source }.toSet()) }
                 var torrentFavorite by remember(current) { mutableStateOf(current?.let { LibraryStore.isTorrentFavorite(this, it.source) } == true) }
                 var showTorrentFavoriteDialog by remember { mutableStateOf(false) }
                 var torrentFavoriteName by remember(current) { mutableStateOf(current?.title.orEmpty()) }
@@ -512,7 +512,7 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                         if (current.files.isNotEmpty()) {
-                            val visibleFiles = if (videoOnly) current.files.filter { it.video } else current.files
+                            val visibleFiles = current.files.filter { it.index !in current.deletedFiles }.let { if (videoOnly) it.filter { file -> file.video } else it }
                             val chosenFileIndex = current.pendingFileSelection?.singleOrNull()
                                 ?: current.selected.singleOrNull()
                                 ?: current.playingIndex.takeIf { it in current.selected }
@@ -548,18 +548,31 @@ class PlayerActivity : ComponentActivity() {
                                         items(visibleFiles, key = { it.index }) { file ->
                                             val fileName = file.path.substringAfterLast('/')
                                             val fileDownloading = downloadingTask && file.index in current.selected
+                                            val fileSource = StoredVideos.fileSource(current, file)
+                                            val fileFavorite = fileSource in favoriteSources
                                             Row(Modifier.fillMaxWidth().heightIn(min = FILE_LIST_ROW_MIN_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = file.index == chosenFileIndex, onClick = { TorrentTasks.select(current, setOf(file.index)) })
+                                                // 每行文件独立：点选只切换正在播放的文件，不改动其他文件的下载选择。
+                                                RadioButton(selected = file.index == chosenFileIndex, enabled = file.video, onClick = { switchVideo(current, file.index) })
                                                 Column(Modifier.weight(1f)) {
                                                     Text(fileName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                                                     Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
                                                 }
+                                                IconButton(onClick = {
+                                                    if (fileFavorite) {
+                                                        LibraryStore.removeFavoriteBySource(this@PlayerActivity, fileSource)
+                                                        favoriteSources = favoriteSources - fileSource
+                                                    } else {
+                                                        LibraryStore.addFavorite(this@PlayerActivity, fileName, fileSource)
+                                                        favoriteSources = favoriteSources + fileSource
+                                                    }
+                                                }, modifier = Modifier.size(36.dp)) { Icon(if (fileFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (fileFavorite) "取消收藏此文件：$fileName" else "收藏此文件：$fileName", tint = if (fileFavorite) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                                 IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                                 if (file.video) IconButton(onClick = { switchVideo(current, file.index) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "播放此文件：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
                                                 IconButton(onClick = {
                                                     if (fileDownloading) TorrentTasks.stopFileDownload(current, file.index)
                                                     else TorrentTasks.downloadFile(current, file.index)
                                                 }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Download, if (fileDownloading) "停止下载此文件：$fileName" else "仅下载此文件：$fileName", tint = if (fileDownloading) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
+                                                IconButton(onClick = { deleteFileIndex = file.index; deleteDialog = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Delete, "删除此文件：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                             }
                                         }
                                     }
@@ -666,10 +679,15 @@ class PlayerActivity : ComponentActivity() {
                                                 ?: current.selected.singleOrNull()
                                                 ?: current.playingIndex.takeIf { it in current.selected }
                                                 ?: current.selected.firstOrNull()
-                                            RadioButton(selected = file.index == chosenFileIndex, onClick = { TorrentTasks.select(current, setOf(file.index)) })
+                                            RadioButton(selected = file.index == chosenFileIndex, enabled = file.video, onClick = { if (file.video) { switchVideo(current, file.index); fileDialog = false } })
                                             Text(fileName, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                             IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                             if (file.video) IconButton(onClick = { switchVideo(current, file.index); fileDialog = false }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "切换播放：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
+                                            val fileDownloading = current.selected.contains(file.index) && TorrentTasks.isDownloading(current)
+                                            IconButton(onClick = {
+                                                if (fileDownloading) TorrentTasks.stopFileDownload(current, file.index)
+                                                else TorrentTasks.downloadFile(current, file.index)
+                                            }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Download, if (fileDownloading) "停止下载此文件：$fileName" else "仅下载此文件：$fileName", tint = if (fileDownloading) Color(0xFFE53935) else Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                         }
                                     }
                                 }

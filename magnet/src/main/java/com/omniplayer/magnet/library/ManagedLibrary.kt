@@ -71,8 +71,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             entries.filter { it.source in selected }.forEach { entry -> runCatching {
                 val t=TorrentTasks.obtain(context,entry.source,entry.title,true)
                 val index=Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
-                if(index!=null && t.files.isNotEmpty()) TorrentTasks.select(t,t.selected+index)
-                TorrentTasks.download(t);added++
+                if(index!=null && t.files.isNotEmpty()) TorrentTasks.downloadFile(t, index) else TorrentTasks.download(t)
+                added++
             }.onFailure { error=it.localizedMessage.orEmpty() } }
             if(added>0) { error="已添加 $added 个下载任务，请在下载列表查看";onRefresh() }
         },enabled=selected.isNotEmpty()) { Text("下载所选 (${selected.size})") }
@@ -87,8 +87,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             runCatching {
                 val task = TorrentTasks.obtain(context, entry.source, entry.title, true)
                 val index = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
-                if (index != null && task.files.isNotEmpty()) TorrentTasks.select(task, task.selected + index)
-                TorrentTasks.download(task)
+                if (index != null && task.files.isNotEmpty()) TorrentTasks.downloadFile(task, index) else TorrentTasks.download(task)
             }.onSuccess {
                 error = "已添加下载任务，可在下载列表查看"
                 onRefresh()
@@ -156,23 +155,31 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         }) { Text("重新尝试") }
                         if (compactTask && !showingTrash) {
                             val task = TorrentTasks.tasks[taskId]
-                            val isDownloading = task?.let { TorrentTasks.isDownloading(it) } ?: false
+                            // This list renders one row per file entry (`so=` selector), so every
+                            // row action must touch exactly that file. Task-wide resume/stop here
+                            // silently paused or restarted every sibling file of the same magnet.
+                            val fileIndex = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
+                            val file = task?.files?.firstOrNull { it.index == fileIndex }
+                            val fileDownloading = task != null && file != null && TorrentTasks.isDownloading(task) && file.index in task.selected
+                            val fileComplete = file != null && file.size > 0L && file.done >= file.size
                             IconButton(onClick = {
                                 val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, false) }.getOrNull()
                                 if (resolved != null) {
-                                    when {
-                                        resolved.complete -> Unit
+                                    if (fileIndex != null && resolved.files.any { it.index == fileIndex }) {
+                                        if (fileDownloading) TorrentTasks.stopFileDownload(resolved, fileIndex)
+                                        else TorrentTasks.downloadFile(resolved, fileIndex)
+                                    } else when {
                                         resolved.download && TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)
                                         resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)
                                         else -> TorrentTasks.download(resolved)
                                     }
                                     onRefresh()
                                 }
-                            }, modifier = Modifier.size(40.dp), enabled = task?.complete != true && task?.clearing != true) {
+                            }, modifier = Modifier.size(40.dp), enabled = task?.clearing != true && !fileComplete) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
-                                    contentDescription = if (isDownloading) "\u53d6\u6d88\u4e0b\u8f7d ${entry.title}" else "\u5f00\u59cb\u6216\u7ee7\u7eed\u4e0b\u8f7d ${entry.title}",
-                                    tint = if (isDownloading) Color(0xFFE53935) else Color.Black
+                                    contentDescription = if (fileDownloading) "\u53d6\u6d88\u4e0b\u8f7d ${entry.title}" else "\u5f00\u59cb\u6216\u7ee7\u7eed\u4e0b\u8f7d ${entry.title}",
+                                    tint = if (fileDownloading) Color(0xFFE53935) else Color.Black
                                 )
                             }
                         }

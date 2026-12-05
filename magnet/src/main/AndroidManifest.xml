@@ -2,6 +2,6 @@
     <application>
         <service android:name="com.omniplayer.magnet.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <activity android:name="com.omniplayer.magnet.SearchEngineSettingsActivity" android:exported="false" android:resizeableActivity="true" />
-        <activity android:name="com.omniplayer.magnet.PlayerActivity" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name="com.omniplayer.magnet.PlayerActivity" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:theme="@style/PlayerTheme" />
     </application>
 </manifest>
