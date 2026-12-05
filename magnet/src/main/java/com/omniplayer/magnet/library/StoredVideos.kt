@@ -79,37 +79,32 @@ object StoredVideos {
         val taskId = TorrentTasks.taskIdForSource(source)
         val index = fileIndex(source)
         val task = runCatching { TorrentTasks.obtain(context, row.source, row.title, true) }.getOrNull()
-        if (task != null && index != null && !TorrentFileManagementPolicy.shouldDeleteWholeTask(
-                fileSpecificRequest = true,
-                existingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet(),
-                requestedFileIndices = setOf(index)
-            )) {
-            TorrentTasks.deleteFiles(task, setOf(index))
-            saveTrash(context, rows.filterNot { it.source == source })
+        if (index != null) {
+            if (task != null) {
+                TorrentTasks.deleteFiles(task, setOf(index))
+                saveTrash(context, rows.filterNot { it.source == source })
+            }
             return
         }
         saveTrash(context, rows.filterNot { TorrentTasks.taskIdForSource(it.source) == taskId })
-        runCatching { TorrentTasks.cancel(TorrentTasks.obtain(context, row.source, row.title, true), true) }
+        if (task != null) TorrentTasks.cancel(task, true)
     }
 
     fun emptyTrash(context: Context) {
         val rows = trash(context)
-        saveTrash(context, emptyList())
+        val retainedRows = mutableListOf<LibraryEntry>()
         rows.groupBy { TorrentTasks.taskIdForSource(it.source) }.forEach { (id, entries) ->
             val indices = entries.mapNotNull { fileIndex(it.source) }.toSet()
             val fileSpecific = indices.isNotEmpty() && entries.all { fileIndex(it.source) != null }
             val row = entries.first()
             val task = runCatching { TorrentTasks.obtain(context, row.source, row.title, true) }.getOrNull()
-            if (task != null && fileSpecific && !TorrentFileManagementPolicy.shouldDeleteWholeTask(
-                    fileSpecificRequest = true,
-                    existingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet(),
-                    requestedFileIndices = indices
-                )) {
-                TorrentTasks.deleteFiles(task, indices)
+            if (fileSpecific) {
+                if (task != null) TorrentTasks.deleteFiles(task, indices) else retainedRows += entries
             } else {
-                runCatching { TorrentTasks.cancel(task ?: TorrentTasks.obtain(context, row.source, row.title, true), true) }
+                if (task != null) TorrentTasks.cancel(task, true) else retainedRows += entries
             }
         }
+        saveTrash(context, retainedRows)
     }
 
     private fun fileIndex(source: String): Int? =
@@ -123,11 +118,8 @@ object StoredVideos {
             val task = TorrentTasks.tasks[id] ?: continue
             val indices = links.mapNotNull(::fileIndex).toSet()
             val fileSpecificDelete = indices.isNotEmpty() && links.all { fileIndex(it) != null }
-            val remainingFileIndices = task.files.map { it.index }.filter { it !in task.deletedFiles }.toSet()
             val removesWholeTask = TorrentFileManagementPolicy.shouldDeleteWholeTask(
-                fileSpecificRequest = fileSpecificDelete,
-                existingFileIndices = remainingFileIndices,
-                requestedFileIndices = indices
+                fileSpecificRequest = fileSpecificDelete
             )
             val selectedFiles = task.selected
             if (deleteData) {

@@ -446,7 +446,36 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
-    @Test fun deletingLastSelectedFileRemovesTaskFolderTorrentMetadataPeerCacheAndDownloadHistory() {
+    @Test fun updatingAnotherTorrentFileKeepsPreviouslyDownloadedLibraryEntry() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val task = TorrentTask(hash, magnet, "independent-download-fixture", SettingsStore.taskFolder(context, true, hash), true).apply {
+            files = emptyList()
+        }
+        TorrentTasks.tasks[hash] = task
+        try {
+            LibraryStore.updateDownload(context, task.title, magnet, "旧版任务记录", 0, 160)
+            task.files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
+            task.selected = setOf(0)
+            LibraryStore.updateDownload(context, task.title, magnet, "完成", 64, 64)
+            task.selected = setOf(1)
+            LibraryStore.updateDownload(context, task.title, magnet, "完成", 96, 96)
+
+            val entries = LibraryStore.readDownloads(context).filter { TorrentTasks.taskIdForSource(it.source) == hash }
+            assertEquals(setOf(0, 1), entries.mapNotNull { Regex("[?&]so=(\\d+)").find(it.source)?.groupValues?.get(1)?.toIntOrNull() }.toSet())
+            assertTrue(entries.all { Regex("(?i)[?&]so=\\d+").containsMatchIn(it.source) })
+            assertTrue(entries.any { it.source.contains("so=0") && it.downloadedBytes == 64L })
+            assertTrue(entries.any { it.source.contains("so=1") && it.downloadedBytes == 96L })
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            LibraryStore.removeTaskDownloads(context, hash)
+        }
+    }
+
+    @Test fun deletingOnlyKnownFilePreservesUnindexedSiblingAndTorrentTask() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
         TorrentTasks.initialize(context)
@@ -464,6 +493,7 @@ class LifecycleAndTaskDeletionTest {
         }
         folder.mkdirs()
         java.io.File(folder, "fixture.mp4").writeBytes(ByteArray(64) { it.toByte() })
+        java.io.File(folder, "unindexed-sibling.mp4").writeBytes(ByteArray(96) { it.toByte() })
         metadata.writeText("fixture metadata")
         SettingsStore.prefs(context).edit().putString("peers-$hash", "[]").commit()
         TorrentTasks.tasks[hash] = task
@@ -471,20 +501,56 @@ class LifecycleAndTaskDeletionTest {
         HistoryStore.record(context, "下载", HistoryEntry("fixture.mp4", source, System.currentTimeMillis()))
         try {
             assertNull(StoredVideos.delete(context, "下载", setOf(source), deleteData = true))
-            assertEventually("full cleanup after deleting the last selected file") {
-                hash !in TorrentTasks.tasks && !folder.exists() && !metadata.exists() &&
-                    !SettingsStore.prefs(context).contains("peers-$hash") &&
-                    LibraryStore.readDownloads(context).none { TorrentTasks.taskIdForSource(it.source) == hash } &&
-                    HistoryStore.read(context, "下载").none { TorrentTasks.taskIdForSource(it.source) == hash }
+            assertEventually("single-file delete preserves sibling and task metadata") {
+                hash in TorrentTasks.tasks && !java.io.File(folder, "fixture.mp4").exists() &&
+                    java.io.File(folder, "unindexed-sibling.mp4").isFile && folder.isDirectory && metadata.isFile &&
+                    SettingsStore.prefs(context).contains("peers-$hash") && !task.stopping
             }
         } finally {
             TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
             LibraryStore.removeTaskDownloads(context, hash)
             LibraryStore.removeTaskCaches(context, hash)
             HistoryStore.removeTaskDownloads(context, hash)
             SettingsStore.prefs(context).edit().remove("peers-$hash").apply()
             folder.deleteRecursively()
             metadata.delete()
+        }
+    }
+
+    @Test fun emptyingTrashWithSingleIndexedFilePreservesSiblingAndTorrentTask() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val source = "$magnet&so=0&dn=fixture.mp4"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val task = TorrentTask(hash, magnet, "trash-single-file-fixture", folder, download = true).apply {
+            files = listOf(TaskFile(0, "fixture.mp4", 64, 64))
+            selected = setOf(0)
+            complete = true
+        }
+        folder.mkdirs()
+        java.io.File(folder, "fixture.mp4").writeBytes(ByteArray(64))
+        java.io.File(folder, "unindexed-sibling.mp4").writeBytes(ByteArray(96))
+        TorrentTasks.tasks[hash] = task
+        val trashPrefs = context.getSharedPreferences("magnet-download-trash", android.content.Context.MODE_PRIVATE)
+        trashPrefs.edit().putString("completed", JSONArray().put(JSONObject()
+            .put("title", "fixture.mp4").put("source", source).put("status", "complete")
+            .put("bytes", 64).put("total", 64).put("time", System.currentTimeMillis())).toString()).commit()
+        try {
+            StoredVideos.emptyTrash(context)
+            assertEventually("emptying trash deletes only indexed file") {
+                hash in TorrentTasks.tasks && !java.io.File(folder, "fixture.mp4").exists() &&
+                    java.io.File(folder, "unindexed-sibling.mp4").isFile && !task.stopping
+            }
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
+            LibraryStore.removeTaskDownloads(context, hash)
+            trashPrefs.edit().remove("completed").apply()
+            folder.deleteRecursively()
         }
     }
 
@@ -514,10 +580,11 @@ class LifecycleAndTaskDeletionTest {
             assertNull(StoredVideos.delete(context, "下载", setOf(firstSource), deleteData = true))
             assertEventually("single-file deletion preserves the torrent task and sibling") {
                 hash in TorrentTasks.tasks && !java.io.File(folder, "first.mp4").exists() &&
-                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && 0 in task.deletedFiles
+                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && 0 in task.deletedFiles && !task.stopping
             }
         } finally {
             TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
             LibraryStore.removeTaskDownloads(context, hash)
             LibraryStore.removeTaskCaches(context, hash)
             HistoryStore.removeTaskDownloads(context, hash)
@@ -554,6 +621,7 @@ class LifecycleAndTaskDeletionTest {
             assertTrue("the whole torrent must not be marked deleted", !TorrentTasks.wasExplicitlyDeleted(context, hash))
         } finally {
             TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
             LibraryStore.removeTaskDownloads(context, hash)
             LibraryStore.removeTaskCaches(context, hash)
             HistoryStore.removeTaskDownloads(context, hash)
@@ -589,11 +657,12 @@ class LifecycleAndTaskDeletionTest {
             task.viewers = 0
             assertEventually("player file delete preserves the sibling and torrent metadata") {
                 0 in task.deletedFiles && !java.io.File(folder, "first.mp4").exists() &&
-                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && hash in TorrentTasks.tasks
+                    java.io.File(folder, "second.mp4").isFile && metadata.isFile && hash in TorrentTasks.tasks && !task.stopping
             }
         } finally {
             task.viewers = 0
             TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
             LibraryStore.removeTaskDownloads(context, hash)
             LibraryStore.removeTaskCaches(context, hash)
             HistoryStore.removeTaskDownloads(context, hash)

@@ -164,12 +164,18 @@ object LibraryStore {
             val oldTaskRows = existingRows.filter { it.source.contains("btih:${task.id}", true) }
             val initialTime = oldTaskRows.map { it.time }.filter { it > 0L }.minOrNull()
                 ?: task.downloadCreatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-            val rows = existingRows.filterNot { it.source.contains("btih:${task.id}", true) }.toMutableList()
-            task.files.filter { it.index in task.selected && it.index !in task.deletedFiles }.forEach { file ->
+            val rows = existingRows.filterNot {
+                it.source.contains("btih:${task.id}", true) && !Regex("(?i)[?&]so=\\d+(?:&|$)").containsMatchIn(it.source)
+            }.toMutableList()
+            task.files.filter {
+                it.index in task.selected && it.index !in task.deletedFiles && it.index !in task.deletingFiles
+            }.forEach { file ->
                 val warning = task.unplayableReason
                 val source = StoredVideos.fileSource(task, file)
                 val fileTime = oldTaskRows.firstOrNull { it.source == source }?.time?.takeIf { it > 0L } ?: initialTime
-                rows.add(LibraryEntry(file.path.substringAfterLast('/'), source, warning.ifBlank { status }, file.done, file.size, time = fileTime, unplayableReason = warning))
+                val entry = LibraryEntry(file.path.substringAfterLast('/'), source, warning.ifBlank { status }, file.done, file.size, time = fileTime, unplayableReason = warning)
+                val existingIndex = rows.indexOfFirst { it.source == source }
+                if (existingIndex >= 0) rows[existingIndex] = entry else rows.add(entry)
             }
             write(context, DOWNLOADS, rows.sortedWith(compareBy<LibraryEntry> { it.time }.thenBy { it.source })); return
         }

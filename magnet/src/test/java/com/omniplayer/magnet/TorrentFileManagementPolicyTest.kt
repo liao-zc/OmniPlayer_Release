@@ -29,10 +29,8 @@ class TorrentFileManagementPolicyTest {
         assertEquals(null, changed.pending)
     }
 
-    @Test fun deletingOneFileDoesNotDeleteTorrentWithOtherFiles() {
-        assertFalse(TorrentFileManagementPolicy.shouldDeleteWholeTask(true, setOf(0, 1), setOf(0)))
-        assertTrue(TorrentFileManagementPolicy.shouldDeleteWholeTask(true, setOf(0), setOf(0)))
-        assertFalse(TorrentFileManagementPolicy.shouldDeleteWholeTask(true, emptySet(), setOf(0)))
-        assertTrue(TorrentFileManagementPolicy.shouldDeleteWholeTask(false, setOf(0, 1), setOf(0)))
+    @Test fun fileSpecificDeleteNeverDeletesWholeTorrentEvenWhenItIsTheOnlyKnownFile() {
+        assertFalse(TorrentFileManagementPolicy.shouldDeleteWholeTask(fileSpecificRequest = true))
+        assertTrue(TorrentFileManagementPolicy.shouldDeleteWholeTask(fileSpecificRequest = false))
     }
 }

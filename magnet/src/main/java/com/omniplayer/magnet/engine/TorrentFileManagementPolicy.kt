@@ -16,10 +16,8 @@ object TorrentFileManagementPolicy {
         else TorrentFileSelectionChange(requested, null)
     }
 
+    /** A file-index request always stays file-scoped, even if metadata lists no sibling files. */
     fun shouldDeleteWholeTask(
-        fileSpecificRequest: Boolean,
-        existingFileIndices: Set<Int>,
-        requestedFileIndices: Set<Int>
-    ): Boolean = !fileSpecificRequest ||
-        (existingFileIndices.isNotEmpty() && existingFileIndices.all { it in requestedFileIndices })
+        fileSpecificRequest: Boolean
+    ): Boolean = !fileSpecificRequest
 }
