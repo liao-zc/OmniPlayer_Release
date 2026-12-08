@@ -27,8 +27,10 @@ object IptvStore {
 
     fun isValidChannel(channel: IptvChannel): Boolean = IptvPlaylistPolicy.isValidChannel(channel)
 
-    fun needsInitialPlaylistRefresh(channels: List<IptvChannel>): Boolean =
-        IptvPlaylistPolicy.needsInitialRefresh(channels)
+    fun needsInitialPlaylistRefresh(
+        channels: List<IptvChannel>,
+        optimizeChannelList: Boolean = true
+    ): Boolean = IptvPlaylistPolicy.needsInitialRefresh(channels, optimizeChannelList)
 
     fun watchHistory(context: Context): List<IptvWatch> { ensureLegacyPlaylistCacheMigrated(context); return runCatching {
         val rows = JSONArray(context.getSharedPreferences(PREFS, 0).getString(WATCH_ROWS, "[]"))
@@ -319,9 +321,13 @@ object IptvStore {
         .put("hasAudio", hasAudio?.let { it } ?: JSONObject.NULL)
         .put("playbackVerified", playbackVerified)
         .put("networkMediaConfirmed", networkMediaConfirmed)
+        .put("connectionTimeMs", connectionTimeMs ?: JSONObject.NULL)
         .put("alternateStreams", JSONArray().also { rows ->
             alternateStreams.forEach { alternative ->
-                rows.put(JSONObject().put("url", alternative.url).put("mimeType", alternative.mimeType))
+                rows.put(JSONObject()
+                    .put("url", alternative.url)
+                    .put("mimeType", alternative.mimeType)
+                    .put("connectionTimeMs", alternative.connectionTimeMs ?: JSONObject.NULL))
             }
         })
 
@@ -346,12 +352,17 @@ object IptvStore {
                         rows.optJSONObject(index)?.let { alternative ->
                             val alternateUrl = alternative.optString("url")
                             if (alternateUrl.isNotBlank()) {
-                                add(IptvStreamAlternative(alternateUrl, alternative.optString("mimeType")))
+                                add(IptvStreamAlternative(
+                                    alternateUrl,
+                                    alternative.optString("mimeType"),
+                                    alternative.optLong("connectionTimeMs").takeIf { alternative.has("connectionTimeMs") && !alternative.isNull("connectionTimeMs") }
+                                ))
                             }
                         }
                     }
                 }
-            }.orEmpty()
+            }.orEmpty(),
+            connectionTimeMs = optLong("connectionTimeMs").takeIf { has("connectionTimeMs") && !isNull("connectionTimeMs") }
         )
     }
 }

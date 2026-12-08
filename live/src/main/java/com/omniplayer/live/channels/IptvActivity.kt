@@ -145,7 +145,7 @@ class IptvActivity : ComponentActivity() {
                     refreshedAt = target?.let { IptvStore.playlistRefresh(context, it.url) } ?: 0L
                     val cached = target?.let { withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, it.url).filter(IptvStore::isValidChannel) } }.orEmpty()
                     channels = cached
-                    if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(target)
+                    if (target != null && IptvStore.needsInitialPlaylistRefresh(cached, target.optimizeChannelList)) loadPlaylist(target)
                     initialized = true
                 }
 
@@ -160,7 +160,7 @@ class IptvActivity : ComponentActivity() {
                                 withContext(Dispatchers.IO) { IptvStore.selectSource(context, fallback.name) }
                                 val cached = withContext(Dispatchers.IO) { IptvStore.cachedPlaylist(context, fallback.url).filter(IptvStore::isValidChannel) }
                                 if (selectedSource == fallback.name) channels = cached
-                                if (IptvStore.needsInitialPlaylistRefresh(cached)) loadPlaylist(fallback)
+                                if (IptvStore.needsInitialPlaylistRefresh(cached, fallback.optimizeChannelList)) loadPlaylist(fallback)
                             } else channels = emptyList()
                             speeds = emptyMap()
                             group = "全部"

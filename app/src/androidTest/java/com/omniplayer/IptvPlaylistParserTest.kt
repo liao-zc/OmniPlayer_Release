@@ -15,18 +15,21 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class IptvPlaylistParserTest {
-    @Test fun playlistCachePersistsAlternateStreamUrlsAndMimeTypes() {
+    @Test fun playlistCachePersistsAlternateStreamUrlsMimeTypesAndConnectionTimes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sourceUrl = "https://example.test/fallback-${System.currentTimeMillis()}.m3u"
-        val alternatives = listOf(IptvStreamAlternative("https://example.test/backup.ts", "video/mp2t"))
+        val alternatives = listOf(IptvStreamAlternative("https://example.test/backup.ts", "video/mp2t", 84L))
         val channel = IptvChannel(
             "Fallback channel", "https://example.test/primary", "Test", "", "fallback-channel",
-            alternateStreams = alternatives
+            alternateStreams = alternatives,
+            connectionTimeMs = 41L
         )
 
         IptvStore.savePlaylist(context, sourceUrl, listOf(channel))
 
-        assertEquals(alternatives, IptvStore.cachedPlaylist(context, sourceUrl).single().alternateStreams)
+        val cached = IptvStore.cachedPlaylist(context, sourceUrl).single()
+        assertEquals(alternatives, cached.alternateStreams)
+        assertEquals(41L, cached.connectionTimeMs)
     }
 
     @Test fun sevenPlaylistCachesPersistAsAppFilesAndReloadWithoutPreferenceBlobs() {

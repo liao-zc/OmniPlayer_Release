@@ -7,6 +7,15 @@ object IptvPlaylistPolicy {
     fun isValidChannel(channel: IptvChannel): Boolean = channel.name.isNotBlank() &&
         (channel.url.startsWith("https://", true) || channel.url.startsWith("http://", true))
 
-    fun needsInitialRefresh(channels: List<IptvChannel>): Boolean = channels.none(::isValidChannel)
+    fun needsInitialRefresh(
+        channels: List<IptvChannel>,
+        requireConnectionTimes: Boolean = false
+    ): Boolean {
+        val validChannels = channels.filter(::isValidChannel)
+        if (validChannels.isEmpty()) return true
+        return requireConnectionTimes && validChannels.any { channel ->
+            channel.connectionTimeMs == null || channel.alternateStreams.any { it.connectionTimeMs == null }
+        }
+    }
 
 }

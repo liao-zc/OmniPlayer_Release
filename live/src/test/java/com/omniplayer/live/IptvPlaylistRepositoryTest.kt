@@ -129,7 +129,7 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
-    fun retainsChannelWhenEverySourceProbeGetsATransientServerFailure() = withServer(
+    fun dropsChannelWhenEverySourceProbeGetsATransientServerFailure() = withServer(
         mapOf("/temporary" to (503 to ByteArray(0)))
     ) { baseUrl ->
         val channels = runBlocking {
@@ -138,9 +138,7 @@ class IptvPlaylistRepositoryTest {
             )
         }
 
-        assertEquals(1, channels.size)
-        assertEquals("Temporary server error", channels.single().name)
-        assertNull(channels.single().hasVideo)
+        assertEquals(0, channels.size)
     }
 
     @Test
@@ -174,9 +172,9 @@ class IptvPlaylistRepositoryTest {
     @Test
     fun selectedFastestChannelKeepsRankedAlternativesForPlayerFailover() {
         val primary = channel("Channel", "https://example.test/primary")
-            .copy(streamMimeType = "video/mp2t")
+            .copy(streamMimeType = "video/mp2t", connectionTimeMs = 12)
         val backup = channel("Channel", "https://example.test/backup.m3u8")
-            .copy(streamMimeType = "application/x-mpegURL")
+            .copy(streamMimeType = "application/x-mpegURL", connectionTimeMs = 28)
 
         val selected = IptvPlaylistRepository.selectFastestFromRanked(
             listOf(IptvRankedChannelCandidates("channel", listOf(primary, backup)))
@@ -186,6 +184,36 @@ class IptvPlaylistRepositoryTest {
         assertEquals(1, selected.alternateStreams.size)
         assertEquals(backup.url, selected.alternateStreams.single().url)
         assertEquals("application/x-mpegURL", selected.alternateStreams.single().mimeType)
+        assertEquals(12L, selected.connectionTimeMs)
+        assertEquals(28L, selected.alternateStreams.single().connectionTimeMs)
+    }
+
+    @Test
+    fun outputsUniqueChannelWithOnlyReachableLinesAndConnectionTimes() = withServer(
+        mapOf(
+            "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/line-b" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6)),
+            "/offline" to (404 to ByteArray(0))
+        )
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV1", "$baseUrl/line-a"),
+                    channel("CCTV1", "$baseUrl/line-b"),
+                    channel("CCTV1", "$baseUrl/offline")
+                )
+            )
+        }
+
+        assertEquals(1, channels.size)
+        val channel = channels.single()
+        val lineTimes = listOf(channel.connectionTimeMs) + channel.alternateStreams.map { it.connectionTimeMs }
+        assertEquals(2, lineTimes.size)
+        assertEquals(true, lineTimes.all { it != null })
+        assertEquals(true, lineTimes.filterNotNull().zipWithNext().all { (first, second) -> first <= second })
+        assertEquals(2, (listOf(channel.url) + channel.alternateStreams.map { it.url }).distinct().size)
+        assertEquals("CCTV1", channel.name)
     }
 
     @Test

@@ -12,10 +12,15 @@ data class IptvChannel(
     val hasAudio: Boolean? = null,
     val playbackVerified: Boolean = false,
     val networkMediaConfirmed: Boolean = false,
-    val alternateStreams: List<IptvStreamAlternative> = emptyList()
+    val alternateStreams: List<IptvStreamAlternative> = emptyList(),
+    val connectionTimeMs: Long? = null
 )
 
-data class IptvStreamAlternative(val url: String, val mimeType: String = "")
+data class IptvStreamAlternative(
+    val url: String,
+    val mimeType: String = "",
+    val connectionTimeMs: Long? = null
+)
 
 data class IptvWatch(val channel: IptvChannel, val watchedAt: Long)
 
@@ -32,6 +37,7 @@ data class IptvRankedChannelCandidates(
 
 object IptvSession {
     @Volatile var channels: List<IptvChannel> = emptyList()
+    val selectedStreamByChannel: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 }
 
 object IptvChannelIdentity {

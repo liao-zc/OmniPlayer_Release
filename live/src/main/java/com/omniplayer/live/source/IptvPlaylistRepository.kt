@@ -56,8 +56,7 @@ object IptvPlaylistRepository {
 
     private data class RankedCandidate(
         val channel: IptvChannel,
-        val responseTimeMs: Long?,
-        val uncertain: Boolean
+        val responseTimeMs: Long
     )
 
     private class ProbeContext(@Volatile var networkUncertain: Boolean = false)
@@ -128,26 +127,10 @@ object IptvPlaylistRepository {
                                     hasVideo = probe.channel.hasVideo,
                                     hasAudio = probe.channel.hasAudio,
                                     playbackVerified = false,
-                                    networkMediaConfirmed = false
+                                    networkMediaConfirmed = false,
+                                    connectionTimeMs = probe.responseTimeMs
                                 ),
-                                responseTimeMs = probe.responseTimeMs,
-                                uncertain = false
-                            )
-                        )
-                    }
-                } else if (result.networkUncertain) {
-                    originals.forEach { original ->
-                        add(
-                            RankedCandidate(
-                                channel = original.copy(
-                                    streamMimeType = IptvMediaMimeType.forPlayback(original.url, ""),
-                                    hasVideo = null,
-                                    hasAudio = null,
-                                    playbackVerified = false,
-                                    networkMediaConfirmed = false
-                                ),
-                                responseTimeMs = null,
-                                uncertain = true
+                                responseTimeMs = probe.responseTimeMs
                             )
                         )
                     }
@@ -159,8 +142,8 @@ object IptvPlaylistRepository {
                 IptvRankedChannelCandidates(
                     name = name,
                     candidates = alternatives
-                        .sortedWith(compareBy<RankedCandidate> { it.uncertain }
-                            .thenBy { it.responseTimeMs ?: Long.MAX_VALUE })
+                        .sortedWith(compareBy<RankedCandidate> { it.responseTimeMs }
+                            .thenBy { it.channel.url })
                         .distinctBy { it.channel.url.trim() }
                         .map { it.channel }
                 )
@@ -176,8 +159,9 @@ object IptvPlaylistRepository {
         ranked.mapNotNull { group ->
             val ordered = group.candidates.distinctBy { it.url.trim() }
             ordered.firstOrNull()?.copy(
+                connectionTimeMs = ordered.first().connectionTimeMs,
                 alternateStreams = ordered.drop(1).map {
-                    IptvStreamAlternative(it.url, it.streamMimeType)
+                    IptvStreamAlternative(it.url, it.streamMimeType, it.connectionTimeMs)
                 }
             )
         }

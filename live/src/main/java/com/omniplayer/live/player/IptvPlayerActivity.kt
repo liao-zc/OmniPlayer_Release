@@ -4,7 +4,6 @@ import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.live.source.IptvConnectionProbe
 import com.omniplayer.live.source.IptvMediaMimeType
-import com.omniplayer.live.source.IptvPlaybackFallbackPolicy
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -121,9 +120,20 @@ class IptvPlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = darkColorScheme(primary = iptvTeal)) {
                 var currentChannel by remember { mutableStateOf(IptvSession.channels.firstOrNull { it.id == initial.id } ?: initial) }
-                var playbackUrl by remember(currentChannel.id) { mutableStateOf(currentChannel.url) }
-                var playbackMimeType by remember(currentChannel.id) { mutableStateOf(currentChannel.streamMimeType) }
-                val attemptedPlaybackUrls = remember(currentChannel.id) { mutableStateListOf(currentChannel.url) }
+                val channelStreams = listOf(
+                    IptvStreamAlternative(
+                        currentChannel.url,
+                        currentChannel.streamMimeType,
+                        currentChannel.connectionTimeMs
+                    )
+                ) + currentChannel.alternateStreams
+                val rememberedStreamUrl = IptvSession.selectedStreamByChannel[currentChannel.id]
+                    ?.takeIf { saved -> channelStreams.any { it.url == saved } }
+                    ?: currentChannel.url
+                val initialStream = channelStreams.firstOrNull { it.url == rememberedStreamUrl } ?: channelStreams.first()
+                var playbackUrl by remember(currentChannel.id) { mutableStateOf(initialStream.url) }
+                var playbackMimeType by remember(currentChannel.id) { mutableStateOf(initialStream.mimeType) }
+                val attemptedPlaybackUrls = remember(currentChannel.id) { mutableStateListOf(initialStream.url) }
                 var player by remember { mutableStateOf<ExoPlayer?>(null) }
                 var favorite by remember(currentChannel.id) { mutableStateOf(currentChannel.id in IptvStore.favorites(this@IptvPlayerActivity)) }
                 var fullScreen by remember { mutableStateOf(false) }
@@ -134,13 +144,14 @@ class IptvPlayerActivity : ComponentActivity() {
                 var buffering by remember { mutableStateOf(true) }
                 var liveStream by remember { mutableStateOf(false) }
                 var showChannels by remember { mutableStateOf(false) }
+                var showLines by remember { mutableStateOf(false) }
                 var fullScreenControls by remember { mutableStateOf(false) }
                 var channelGroup by remember { mutableStateOf("全部") }
                 var receiveSpeedBps by remember { mutableLongStateOf(0L) }
                 var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
                 var historyRecordedFor by remember { mutableStateOf("") }
                 val switchToNextStream = {
-                    val next = IptvPlaybackFallbackPolicy.next(currentChannel.alternateStreams, attemptedPlaybackUrls.toSet())
+                    val next = channelStreams.firstOrNull { it.url !in attemptedPlaybackUrls }
                     if (next == null) {
                         false
                     } else {
@@ -148,7 +159,7 @@ class IptvPlayerActivity : ComponentActivity() {
                         playbackUrl = next.url
                         playbackMimeType = next.mimeType
                         playbackError = ""
-                        fallbackStatus = "主线路无法播放，正在尝试备用源 ${attemptedPlaybackUrls.size}/${currentChannel.alternateStreams.size + 1}"
+                        fallbackStatus = "当前线路无法播放，正在尝试线路 ${channelStreams.indexOfFirst { it.url == next.url } + 1}/${channelStreams.size}"
                         buffering = true
                         true
                     }
@@ -289,14 +300,25 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             IconButton(onClick = ::goBack, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                             Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                                 Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                if (liveStream) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    Text("·", color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelSmall)
-                                    Text("${formatNetworkSpeed(receiveSpeedBps)}", color = when {
-                                        receiveSpeedBps >= 1_000_000L -> Color(0xFF69E38C)
-                                        receiveSpeedBps >= 250_000L -> Color(0xFFFFC857)
-                                        else -> Color(0xFFFF6B6B)
-                                    }, style = MaterialTheme.typography.labelSmall)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    if (liveStream) {
+                                        Text("直播", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                        Text("·", color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelSmall)
+                                        Text("${formatNetworkSpeed(receiveSpeedBps)}", color = when {
+                                            receiveSpeedBps >= 1_000_000L -> Color(0xFF69E38C)
+                                            receiveSpeedBps >= 250_000L -> Color(0xFFFFC857)
+                                            else -> Color(0xFFFF6B6B)
+                                        }, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    val lineIndex = channelStreams.indexOfFirst { it.url == playbackUrl }.coerceAtLeast(0)
+                                    val lineLabel = "线路${lineIndex + 1} · ${playbackTimeLabel(channelStreams[lineIndex].connectionTimeMs)}"
+                                    if (channelStreams.size > 1) TextButton(
+                                        onClick = { showLines = true },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("$lineLabel ▾", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                    } else Text(lineLabel, color = Color.White, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             IconButton(onClick = { showChannels = true }, modifier = Modifier.size(40.dp), enabled = channelChoices.size > 1) {
@@ -345,9 +367,9 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             Text(playbackError, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                             Button(onClick = {
                                 attemptedPlaybackUrls.clear()
-                                attemptedPlaybackUrls.add(currentChannel.url)
-                                playbackUrl = currentChannel.url
-                                playbackMimeType = currentChannel.streamMimeType
+                                attemptedPlaybackUrls.add(rememberedStreamUrl)
+                                playbackUrl = rememberedStreamUrl
+                                playbackMimeType = channelStreams.firstOrNull { it.url == rememberedStreamUrl }?.mimeType.orEmpty()
                                 fallbackStatus = ""
                                 retry++
                             }) { Text("重试") }
@@ -399,6 +421,39 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             }
                         }
                     }
+                    if (showLines) AlertDialog(
+                        onDismissRequest = { showLines = false },
+                        containerColor = Color(0xFFF4F7F6),
+                        titleContentColor = Color(0xFF14202B),
+                        textContentColor = Color(0xFF14202B),
+                        title = { Text("${currentChannel.name} · 选择线路") },
+                        text = {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                                channelStreams.forEachIndexed { index, stream ->
+                                    TextButton(
+                                        onClick = {
+                                            IptvSession.selectedStreamByChannel[currentChannel.id] = stream.url
+                                            attemptedPlaybackUrls.clear()
+                                            attemptedPlaybackUrls.add(stream.url)
+                                            playbackUrl = stream.url
+                                            playbackMimeType = stream.mimeType
+                                            playbackError = ""
+                                            fallbackStatus = ""
+                                            buffering = true
+                                            showLines = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(if (stream.url == playbackUrl) "✓ 线路${index + 1}" else "线路${index + 1}", modifier = Modifier.weight(1f), color = Color(0xFF14202B))
+                                            Text(playbackTimeLabel(stream.connectionTimeMs), color = iptvTeal, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { showLines = false }) { Text("完成") } }
+                    )
                 }
             }
         }
@@ -411,6 +466,9 @@ private fun formatNetworkSpeed(bytesPerSecond: Long): String = when {
     bytesPerSecond > 0L -> "$bytesPerSecond B/s"
     else -> "测速中"
 }
+
+private fun playbackTimeLabel(connectionTimeMs: Long?): String =
+    connectionTimeMs?.let { "${it} ms" } ?: "时间未知"
 
 data class LiveVideoBounds(val width: Float, val height: Float)
 
