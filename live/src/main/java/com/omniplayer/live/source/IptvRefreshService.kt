@@ -58,25 +58,67 @@ class IptvRefreshService : Service() {
             }
 
         refreshJob = serviceScope.launch {
+            val cachedChannels = withContext(Dispatchers.IO) {
+                IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
+                    .filter(IptvStore::isValidChannel)
+            }
+            val cachedRefreshTime = IptvStore.playlistRefresh(this@IptvRefreshService, sourceUrl)
+            var fallbackNotice = ""
+            var remoteDownloadFailed = false
             try {
                 IptvRefreshController.progress(requestId, "连接直播源", 0, 0)
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
-                val downloadedBody = IptvPlaylistRepository.fetch(sourceUrl)
-                withContext(Dispatchers.IO) {
-                    IptvStore.cacheSubscriptionSnapshot(this@IptvRefreshService, sourceUrl, downloadedBody)
+
+                val downloadedBody = try {
+                    IptvPlaylistRepository.fetch(sourceUrl)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
                 }
-                val body = withContext(Dispatchers.IO) {
+                remoteDownloadFailed = downloadedBody == null
+                val cachedBody = withContext(Dispatchers.IO) {
                     IptvStore.cachedSubscriptionSnapshot(this@IptvRefreshService, sourceUrl)
-                        ?: throw IllegalStateException("订阅缓存写入后无法读取")
                 }
                 IptvRefreshController.progress(requestId, "解析订阅", 0, 0)
-                val candidates = withContext(Dispatchers.Default) {
-                    IptvStore.parseM3u(body, sourceName, includeDisabledAlternatives = optimizeChannelList)
+
+                var body = downloadedBody
+                var candidates = try {
+                    downloadedBody?.let { content ->
+                        withContext(Dispatchers.Default) {
+                            IptvStore.parseM3u(content, sourceName, includeDisabledAlternatives = optimizeChannelList)
+                        }
+                    }.orEmpty()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (candidates.isEmpty() && cachedBody != null) {
+                    val cachedCandidates = withContext(Dispatchers.Default) {
+                        IptvStore.parseM3u(cachedBody, sourceName, includeDisabledAlternatives = optimizeChannelList)
+                    }
+                    if (cachedCandidates.isNotEmpty()) {
+                        body = cachedBody
+                        candidates = cachedCandidates
+                        fallbackNotice = if (downloadedBody == null) {
+                            "远程订阅获取失败，已使用上次成功下载的订阅文件重新刷新频道。"
+                        } else {
+                            "远程订阅内容无法解析，已改用上次成功下载的订阅文件刷新频道。"
+                        }
+                        IptvRefreshController.notice(requestId, fallbackNotice)
+                    }
                 }
                 if (candidates.isEmpty()) {
-                    throw IllegalStateException("订阅中没有可识别的频道，已保留现有列表")
+                    throw IllegalStateException("订阅中没有可识别的频道")
                 }
+                if (downloadedBody != null && body == downloadedBody) {
+                    withContext(Dispatchers.IO) {
+                        IptvStore.cacheSubscriptionSnapshot(this@IptvRefreshService, sourceUrl, downloadedBody)
+                    }
+                }
+
                 val parsed = if (optimizeChannelList) {
                     var lastNotificationUpdate = 0
                     val ranked = IptvPlaylistRepository.rankReachableCandidates(candidates) { checked, total ->
@@ -92,20 +134,36 @@ class IptvRefreshService : Service() {
                     IptvRefreshController.progress(requestId, "读取频道列表", candidates.size, candidates.size)
                     candidates
                 }
+                if (parsed.isEmpty()) {
+                    throw IllegalStateException("本次刷新没有找到可连接的频道")
+                }
+                if (optimizeChannelList && cachedChannels.isNotEmpty()) {
+                    val expectedChannels = IptvPlaylistRepository.uniqueChannelGroupCount(candidates)
+                    if (expectedChannels > 0 && parsed.size * 10 < expectedChannels) {
+                        throw IllegalStateException("本次仅校验出 ${parsed.size}/$expectedChannels 个频道，结果过少")
+                    }
+                }
+
                 withContext(Dispatchers.IO) {
                     IptvStore.migrateKnownFavorites(this@IptvRefreshService, parsed)
                     IptvStore.savePlaylist(this@IptvRefreshService, sourceUrl, parsed)
                 }
                 val refreshedAt = System.currentTimeMillis()
                 IptvStore.savePlaylistRefresh(this@IptvRefreshService, sourceUrl, refreshedAt)
-                IptvRefreshController.complete(requestId, parsed, refreshedAt)
+                IptvRefreshController.complete(requestId, parsed, refreshedAt, fallbackNotice)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                IptvRefreshController.fail(
-                    requestId,
-                    "直播源加载失败：${failure.localizedMessage ?: "网络错误"}"
-                )
+                if (cachedChannels.isNotEmpty()) {
+                    val sourceMessage = if (remoteDownloadFailed) "远程订阅获取失败；" else ""
+                    val message = "${sourceMessage}本次频道刷新失败（${failure.localizedMessage ?: "网络或数据错误"}），已显示上次成功刷新的频道和分类；旧列表未覆盖。"
+                    IptvRefreshController.complete(requestId, cachedChannels, cachedRefreshTime, message)
+                } else {
+                    IptvRefreshController.fail(
+                        requestId,
+                        "直播源加载失败：${failure.localizedMessage ?: "网络错误"}"
+                    )
+                }
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 if (activeRequestId == requestId) {

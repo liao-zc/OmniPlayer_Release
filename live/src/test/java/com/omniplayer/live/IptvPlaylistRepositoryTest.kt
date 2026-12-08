@@ -217,6 +217,48 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
+    fun checksHealthySourcesAfterSeveralTransientFailuresFromSameHost() {
+        val routes = buildMap {
+            repeat(8) { put("/temporary-$it", 503 to ByteArray(0)) }
+            repeat(4) { put("/working-$it", 200 to byteArrayOf(0x46, 0x4C, 0x56, it.toByte(), 1)) }
+        }
+        val requestedPaths = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        withServer(routes, onRequest = requestedPaths::add) { baseUrl ->
+            val candidates = (0 until 8).map { channel("Shared channel", "$baseUrl/temporary-$it") } +
+                (0 until 4).map { channel("Shared channel", "$baseUrl/working-$it") }
+
+            val selected = runBlocking {
+                IptvPlaylistRepository.selectFastestNetworkCandidate(candidates)
+            }
+
+            assertEquals(1, selected.size)
+            assertEquals(4, selected.single().alternateStreams.size + 1)
+            assertEquals((0 until 8).map { "/temporary-$it" }.toSet() + (0 until 4).map { "/working-$it" }.toSet(), requestedPaths)
+        }
+    }
+
+    @Test
+    fun mergesNamesThatDifferOnlyByCommonSeparatorsIntoOneChannel() = withServer(
+        mapOf(
+            "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/line-b" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6))
+        )
+    ) { baseUrl ->
+        val selected = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV-1", "$baseUrl/line-a"),
+                    channel("CCTV 1", "$baseUrl/line-b")
+                )
+            )
+        }
+
+        assertEquals(1, selected.size)
+        assertEquals(1, selected.single().alternateStreams.size)
+        assertEquals("CCTV-1", selected.single().name)
+    }
+
+    @Test
     fun keepsLongOpaqueBinaryStreamAsUnconfirmedCandidate() = withServer(
         mapOf("/opaque" to (200 to ByteArray(1024) { (it % 251).toByte() }))
     ) { baseUrl ->
@@ -314,8 +356,7 @@ class IptvPlaylistRepositoryTest {
             while (!server.isClosed) {
                 try {
                     server.accept().use { socket ->
-                        onRequest(socket.inetAddress.hostAddress.orEmpty())
-                        respond(socket, routes)
+                        respond(socket, routes, onRequest)
                     }
                 } catch (failure: SocketException) {
                     if (!server.isClosed) throw failure
@@ -371,12 +412,21 @@ class IptvPlaylistRepositoryTest {
         }
     }
 
-    private fun respond(socket: Socket, routes: Map<String, Pair<Int, ByteArray>>) {
+    private fun respond(
+        socket: Socket,
+        routes: Map<String, Pair<Int, ByteArray>>,
+        onRequest: (String) -> Unit
+    ) {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream(), UTF_8))
         val requestPath = reader.readLine()?.split(' ')?.getOrNull(1)?.substringBefore('?')
+        requestPath?.let(onRequest)
         while (reader.readLine()?.isNotEmpty() == true) Unit
         val (status, body) = routes[requestPath] ?: (404 to ByteArray(0))
-        val reason = if (status == 200) "OK" else "Not Found"
+        val reason = when (status) {
+            200 -> "OK"
+            503 -> "Service Unavailable"
+            else -> "Not Found"
+        }
         val contentType = if (IptvMediaProbe.isTransportStream(body)) "text/plain" else "application/octet-stream"
         val headers = "HTTP/1.1 $status $reason\r\n" +
             "Content-Type: $contentType\r\n" +

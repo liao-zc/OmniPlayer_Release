@@ -26,8 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object IptvPlaylistRepository {
-    private const val PROBE_CONCURRENCY = 96
-    private const val PER_HOST_CONCURRENCY = 12
+    private const val PROBE_CONCURRENCY = 48
+    private const val PER_HOST_CONCURRENCY = 4
     private const val ACCESSIBILITY_PROBE_MAX_BYTES = 4 * 1024
     private const val PROBE_CONNECT_TIMEOUT_MS = 5_000
     private const val PROBE_READ_TIMEOUT_MS = 5_000
@@ -39,9 +39,9 @@ object IptvPlaylistRepository {
         0L,
         TimeUnit.MILLISECONDS,
         SynchronousQueue(),
-        ThreadFactory { task -> Thread(task, "iptv-source-probe").apply { isDaemon = true } }
+        ThreadFactory { task -> Thread(task, "iptv-source-probe").apply { isDaemon = true } },
+        ThreadPoolExecutor.CallerRunsPolicy()
     )
-    private val hostStates = ConcurrentHashMap<String, HostProbeState>()
     private const val HOST_PROBE_TIMEOUT_MS = 15_000L
 
     private data class CandidateProbe(val channel: IptvChannel, val responseTimeMs: Long)
@@ -61,20 +61,8 @@ object IptvPlaylistRepository {
 
     private class ProbeContext(@Volatile var networkUncertain: Boolean = false)
 
-    private class HostProbeState {
-        val semaphore = Semaphore(PER_HOST_CONCURRENCY)
-        private val consecutiveFailures = AtomicInteger()
-        @Volatile var circuitOpen = false
-            private set
-
-        fun record(result: CandidateResult) {
-            if (result.probe != null) {
-                consecutiveFailures.set(0)
-            } else if (result.networkUncertain && consecutiveFailures.incrementAndGet() >= 3) {
-                circuitOpen = true
-            }
-        }
-    }
+    fun uniqueChannelGroupCount(candidates: List<IptvChannel>): Int =
+        candidates.asSequence().map(::channelGroupKey).distinct().count()
 
     suspend fun rankReachableCandidates(
         candidates: List<IptvChannel>,
@@ -89,26 +77,16 @@ object IptvPlaylistRepository {
         val uniqueCandidates = candidatesByUrl.values.map { it.first() }
         val totalWork = uniqueCandidates.size
         val completed = AtomicInteger()
+        val hostSemaphores = ConcurrentHashMap<String, Semaphore>()
         onProgress(0, totalWork)
 
         val results = uniqueCandidates.map { channel ->
             async(probeDispatcher) {
                 val context = ProbeContext()
                 try {
-                    val hostState = hostState(channel.url)
-                    val result = if (hostState.circuitOpen) {
-                        CandidateResult(channel, null, networkUncertain = true)
-                    } else {
-                        hostState.semaphore.withPermit {
-                            if (hostState.circuitOpen) {
-                                CandidateResult(channel, null, networkUncertain = true)
-                            } else {
-                                inspectCandidateWithTimeout(channel, context)
-                            }
-                        }
+                    hostSemaphores.getOrPut(hostKey(channel.url)) { Semaphore(PER_HOST_CONCURRENCY) }.withPermit {
+                        probeCandidateWithRetry(channel)
                     }
-                    hostState.record(result)
-                    result
                 } finally {
                     onProgress(completed.incrementAndGet(), totalWork)
                 }
@@ -137,15 +115,16 @@ object IptvPlaylistRepository {
                 }
             }
         }
-        ranked.groupBy { it.channel.name.trim().lowercase(Locale.ROOT) }
-            .map { (name, alternatives) ->
+        ranked.groupBy { channelGroupKey(it.channel) }
+            .map { (_, alternatives) ->
+                val displayName = alternatives.first().channel.name
                 IptvRankedChannelCandidates(
-                    name = name,
+                    name = displayName,
                     candidates = alternatives
                         .sortedWith(compareBy<RankedCandidate> { it.responseTimeMs }
                             .thenBy { it.channel.url })
                         .distinctBy { it.channel.url.trim() }
-                        .map { it.channel }
+                        .map { it.channel.copy(name = displayName) }
                 )
             }
     }
@@ -223,9 +202,36 @@ object IptvPlaylistRepository {
         )
     }
 
-    private fun hostState(url: String): HostProbeState {
+    private fun hostKey(url: String): String {
         val host = runCatching { URL(url).host.lowercase(Locale.ROOT) }.getOrDefault(url)
-        return hostStates.getOrPut(host) { HostProbeState() }
+        return host
+    }
+
+    private fun channelGroupKey(channel: IptvChannel): String {
+        val normalizedName = channel.name.lowercase(Locale.ROOT)
+            .replace(Regex("[\\s_\\-—–:：.·]+"), "")
+        if (normalizedName.isNotEmpty()) return "name:$normalizedName"
+        return "id:${channel.legacyId.trim().lowercase(Locale.ROOT)}"
+    }
+
+    private fun probeCandidateWithRetry(channel: IptvChannel): CandidateResult {
+        val firstContext = ProbeContext()
+        val first = inspectCandidateWithTimeout(channel, firstContext)
+        if (first.probe != null || !first.networkUncertain) return first
+
+        try {
+            Thread.sleep(300L)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw kotlinx.coroutines.CancellationException("IPTV probe interrupted")
+        }
+        val retryContext = ProbeContext()
+        val retry = inspectCandidateWithTimeout(channel, retryContext)
+        return CandidateResult(
+            channel = channel,
+            probe = retry.probe,
+            networkUncertain = first.networkUncertain || retry.networkUncertain
+        )
     }
 
     private fun fetch(url: String, range: String, limit: Int, context: ProbeContext): FetchResult? {

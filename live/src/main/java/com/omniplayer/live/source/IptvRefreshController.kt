@@ -27,6 +27,7 @@ data class IptvRefreshSnapshot(
     val finished: Boolean = false,
     val channels: List<IptvChannel>? = null,
     val refreshedAt: Long = 0L,
+    val notice: String = "",
     val error: String = ""
 )
 
@@ -106,7 +107,20 @@ object IptvRefreshController {
     }
 
     @Synchronized
-    internal fun complete(requestId: Long, channels: List<IptvChannel>, refreshedAt: Long) {
+    internal fun notice(requestId: Long, message: String) {
+        val current = mutableState.value
+        if (current.requestId == requestId && current.running) {
+            mutableState.value = current.copy(notice = message)
+        }
+    }
+
+    @Synchronized
+    internal fun complete(
+        requestId: Long,
+        channels: List<IptvChannel>,
+        refreshedAt: Long,
+        notice: String = ""
+    ) {
         val current = mutableState.value
         if (current.requestId == requestId) {
             mutableState.value = current.copy(
@@ -115,6 +129,7 @@ object IptvRefreshController {
                 finished = true,
                 channels = channels,
                 refreshedAt = refreshedAt,
+                notice = notice,
                 error = if (channels.isEmpty()) "当前网络下没有可访问的频道" else ""
             )
         }

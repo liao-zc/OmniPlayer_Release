@@ -320,6 +320,16 @@ class IptvActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        if (refreshState.sourceUrl == sources.firstOrNull { it.name == selectedSource }?.url &&
+                            refreshState.notice.isNotBlank()
+                        ) {
+                            Text(
+                                refreshState.notice,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF8A5A00),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
                         LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(groups, key = { it }) { item ->
                                 FilterChip(
