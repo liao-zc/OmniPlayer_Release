@@ -1,40 +1,75 @@
 package com.omniplayer.magnet
-import com.omniplayer.core.*
+
 import android.content.Context
-import org.libtorrent4j.TcpEndpoint
-import org.libtorrent4j.TorrentHandle
+import android.os.SystemClock
+import com.masterwok.simpletorrentandroid.extensions.parsePeerAddress
+import com.omniplayer.core.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
-import com.masterwok.simpletorrentandroid.extensions.parsePeerAddress
+import org.libtorrent4j.TcpEndpoint
+import org.libtorrent4j.TorrentHandle
 
 /** Peers are resource-specific; arbitrary BT peers cannot serve unrelated hashes. */
 object PeerPool {
-    private val lastAttempt=mutableMapOf<String,Long>()
-    private const val TTL=7L*24*60*60*1000
-    @Synchronized fun capture(c: Context,id: String,handle: TorrentHandle) {
-        val now=System.currentTimeMillis()
-        val a=JSONArray();handle.peerInfo().take(128).forEach { peer ->
-            val endpoint=peer.ip();val port=endpoint.substringAfterLast(':').toIntOrNull()
-            if(port!=null && port in 1..65535) a.put(JSONObject().put("endpoint",endpoint).put("time",now))
+    private val lastAttempt = mutableMapOf<String, Long>()
+    private const val TTL = 7L * 24 * 60 * 60 * 1000
+    private const val MAX_CACHED_PEERS = 128
+    private const val RECONNECT_INTERVAL_MS = 15_000L
+
+    private data class CachedPeer(val endpoint: String, val seenAt: Long, val contributedAt: Long)
+
+    private val reconnectOrder = compareByDescending<CachedPeer> { it.contributedAt }
+        .thenByDescending { it.seenAt }
+
+    @Synchronized
+    fun capture(context: Context, id: String, handle: TorrentHandle) {
+        val now = System.currentTimeMillis()
+        val cached = readCache(context, id, now).associateBy { parsePeerAddress(it.endpoint) }.toMutableMap()
+        handle.peerInfo().forEach { peer ->
+            val endpoint = peer.ip()
+            val address = parsePeerAddress(endpoint) ?: return@forEach
+            val contributedAt = if (peer.totalDownload() > 0L) now else cached[address]?.contributedAt ?: 0L
+            cached[address] = CachedPeer(endpoint, now, contributedAt)
         }
-        if(a.length()>0) SettingsStore.prefs(c).edit().putString("peers-$id",a.toString()).apply()
-    }
-    @Synchronized fun reconnect(c: Context,id: String,handle: TorrentHandle): Int {
-        val now=System.currentTimeMillis();if(now-(lastAttempt[id] ?: 0)<15000)return 0
-        lastAttempt[id]=now
-        val a=runCatching { JSONArray(SettingsStore.prefs(c).getString("peers-$id","[]")) }.getOrDefault(JSONArray());var added=0
-        for(i in 0 until a.length()) runCatching {
-            val row=a.getJSONObject(i);if(now-row.getLong("time")>TTL)return@runCatching
-            // peer.ip() may be "host:port" or "tcp://host:port" (bracketed for
-            // IPv6). Reuse the same parser as TorrentSession, otherwise every
-            // restored peer silently fails to parse after an app restart.
-            val (host,port)=parsePeerAddress(row.getString("endpoint")) ?: return@runCatching
-            handle.swig().connect_peer(TcpEndpoint(host,port).swig());added++
+        val rows = JSONArray()
+        cached.values.sortedWith(reconnectOrder).take(MAX_CACHED_PEERS).forEach { peer ->
+            rows.put(JSONObject().put("endpoint", peer.endpoint).put("time", peer.seenAt)
+                .put("contributedAt", peer.contributedAt))
         }
-        return added
+        SettingsStore.prefs(context).edit().putString("peers-$id", rows.toString()).apply()
     }
-    @Synchronized fun remove(c: Context, id: String) {
+
+    @Synchronized
+    fun reconnect(context: Context, id: String, handle: TorrentHandle): Int {
+        val now = SystemClock.elapsedRealtime()
+        if (lastAttempt[id]?.let { now - it < RECONNECT_INTERVAL_MS } == true) return 0
+        lastAttempt[id] = now
+        val active = runCatching { handle.peerInfo().mapNotNull { parsePeerAddress(it.ip()) } }
+            .getOrDefault(emptyList()).toMutableSet()
+        return readCache(context, id, System.currentTimeMillis()).sortedWith(reconnectOrder).count { peer ->
+            val address = parsePeerAddress(peer.endpoint) ?: return@count false
+            if (!active.add(address)) return@count false
+            val (host, port) = address
+            runCatching { handle.swig().connect_peer(TcpEndpoint(host, port).swig()) }.isSuccess
+        }
+    }
+
+    private fun readCache(context: Context, id: String, now: Long): List<CachedPeer> {
+        val stored = SettingsStore.prefs(context).getString("peers-$id", "[]")
+        val rows = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val endpoint = row.optString("endpoint")
+            val seenAt = row.optLong("time")
+            if (seenAt <= 0L || now - seenAt > TTL || parsePeerAddress(endpoint) == null) return@mapNotNull null
+            val contributedAt = row.optLong("contributedAt").takeIf { it in (now - TTL)..now } ?: 0L
+            CachedPeer(endpoint, seenAt, contributedAt)
+        }
+    }
+
+    @Synchronized
+    fun remove(context: Context, id: String) {
         lastAttempt.remove(id)
-        SettingsStore.prefs(c).edit().remove("peers-$id").apply()
+        SettingsStore.prefs(context).edit().remove("peers-$id").apply()
     }
 }

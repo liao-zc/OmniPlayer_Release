@@ -21,14 +21,17 @@ class TrackerDirectoryTest {
             listOf("udp://tracker.example:1337/announce", "https://185.225.17.100/announce"),
             trackers
         )
-        assertTrue(TrackerDirectory.ENDPOINTS.any { it.endsWith("trackers_best_ip.txt") })
     }
 
-    @Test fun reusesLastSuccessfulMirrorBeforeTryingOtherTrackerSources() {
-        val successful = TrackerDirectory.ENDPOINTS[2]
+    @Test fun retainsSupportedEntriesBeyondThePreviousLimit() {
+        val entries = (1..128).map { "udp://tracker$it.example:1337/announce" }
+        assertEquals(entries, TrackerDirectory.parse(entries.joinToString("\n")))
+    }
 
-        assertEquals(successful, TrackerDirectory.orderedEndpoints(successful).first())
-        assertEquals(TrackerDirectory.ENDPOINTS.toSet(), TrackerDirectory.orderedEndpoints(successful).toSet())
-        assertEquals(TrackerDirectory.ENDPOINTS, TrackerDirectory.orderedEndpoints("https://unknown.example/list.txt"))
+    @Test fun configuresThreeSeparateSourcesWithBundledSnapshots() {
+        val sources = TrackerDirectory.sources
+        assertEquals(setOf("trackerslist", "ngosang", "adysec"), sources.map { it.id }.toSet())
+        assertEquals(3, sources.map { it.asset }.distinct().size)
+        assertTrue(sources.all { it.endpoints.isNotEmpty() })
     }
 }

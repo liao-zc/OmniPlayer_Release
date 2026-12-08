@@ -23,6 +23,7 @@ class CachePlaybackPolicyTest {
         assertEquals(1, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 1_000_000))
         assertEquals(2, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 4_000_000))
         assertEquals(4, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 20_000_000))
+        assertEquals(0, CachePlaybackPolicy.startupReadAheadCount(4_000_000, 20_000_000, blockedReadMs = 2_500))
         assertEquals(listOf(11, 12), CachePlaybackPolicy.startupReadAheadPieces(10, 12, 10, 4))
         assertEquals(listOf(12), CachePlaybackPolicy.startupReadAheadPieces(10, 12, 11, 4))
     }
@@ -60,6 +61,13 @@ class CachePlaybackPolicyTest {
         assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, false, false, true))
         assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, true, true))
         assertFalse(CachePlaybackPolicy.handoffCompletedStream(true, true, false, false))
+    }
+
+    @Test fun outerPiecesRoundsUpAndDoesNotDuplicateOverlappingEdges() {
+        assertEquals(listOf(10, 11, 109, 110), CachePlaybackPolicy.outerPieces(10, 110, 100_001, 1_000).toList())
+        assertEquals(listOf(4, 5), CachePlaybackPolicy.outerPieces(4, 5, 1_500, 1_000).toList())
+        assertEquals(listOf(4), CachePlaybackPolicy.outerPieces(4, 4, 50, 1_000).toList())
+        assertEquals(emptyList<Int>(), CachePlaybackPolicy.outerPieces(4, 4, 0, 1_000).toList())
     }
 
     @Test fun tailIndexPiecesTargetsTheFinalWindowAndClampsToFileStart() {

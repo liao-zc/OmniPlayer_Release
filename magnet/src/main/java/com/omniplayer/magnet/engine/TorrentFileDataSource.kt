@@ -217,6 +217,7 @@ class TorrentFileDataSource(
         // A jump far beyond everything read so far is a random-access probe
         // (the AVI tail index), not sequential payload.
         val jumpedFar = absolute > maxReadOffset + fileSize / 4
+        val readStartedAt = android.os.SystemClock.elapsedRealtime()
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
             pieceWaitStartedAt = System.currentTimeMillis()
@@ -233,6 +234,7 @@ class TorrentFileDataSource(
                 lastAvailabilityRefreshAt = 0L
             }
             val peerAvailability = synchronized(nativeLock) {
+                if (superseded()) throw IOException("read cancelled or superseded")
                 val handle = handleProvider() ?: throw IOException("磁力任务已关闭")
                 if (!handle.isValid) throw IOException("读取已取消")
                 handle.torrentFile() ?: throw IOException("元数据不可用")
@@ -240,13 +242,14 @@ class TorrentFileDataSource(
                 if (lastPrefetched != piece || now - lastPriorityRefreshAt >= PIECE_PRIORITY_REFRESH_MS) {
                     val aheadPieces = CachePlaybackPolicy.startupReadAheadPieces(
                         startupRangeStart(), startupRangeEnd(), piece,
-                        CachePlaybackPolicy.startupReadAheadCount(pieceLength, startupPayloadRate())
+                        CachePlaybackPolicy.startupReadAheadCount(
+                            pieceLength, startupPayloadRate(),
+                            blockedReadMs = if (handle.havePiece(piece)) 0L else android.os.SystemClock.elapsedRealtime() - readStartedAt
+                        )
                     ).toSet()
-                    (lastReadAheadPieces - aheadPieces - piece).forEach { stalePiece ->
+                    ((lastReadAheadPieces + lastPrefetched) - aheadPieces - piece).filter { it >= 0 }.forEach { stalePiece ->
+                        handle.resetPieceDeadline(stalePiece)
                         if (!handle.havePiece(stalePiece)) handle.piecePriority(stalePiece, Priority.DEFAULT)
-                    }
-                    if (lastPrefetched >= 0 && !handle.havePiece(lastPrefetched)) {
-                        handle.piecePriority(lastPrefetched, Priority.DEFAULT)
                     }
                     // Prioritize the exact piece requested by the demuxer, including
                     // tail indexes. Keep sequential mode enabled for all other pieces.

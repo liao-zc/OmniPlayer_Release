@@ -1,5 +1,7 @@
 package com.omniplayer.live.source
 
+import kotlin.math.roundToLong
+
 data class IptvRefreshProgressRate(
     val checksPerSecond: Double = 0.0,
     val sampledAtElapsedMs: Long = 0L,
@@ -8,8 +10,8 @@ data class IptvRefreshProgressRate(
 
 /** Smooths ETA from recent progress so background time does not distort its rate. */
 object IptvRefreshProgressEstimator {
-    private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
-    private const val MAX_SAMPLE_AGE_MS = 5_000L
+    private const val MIN_SAMPLE_INTERVAL_MS = 8_000L
+    private const val MAX_SAMPLE_AGE_MS = 15_000L
     private const val NEW_SAMPLE_WEIGHT = 0.25
 
     fun update(
@@ -40,7 +42,7 @@ object IptvRefreshProgressEstimator {
         if (total <= checked || rate.checksPerSecond <= 0.0) return null
         if (nowElapsedMs - rate.sampledAtElapsedMs > MAX_SAMPLE_AGE_MS) return null
         return ((total - checked) / rate.checksPerSecond * 1_000.0)
-            .toLong()
+            .roundToLong()
             .coerceAtLeast(1L)
     }
 }

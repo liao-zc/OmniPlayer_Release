@@ -1109,7 +1109,8 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun copyTaskMagnet(current: TorrentTask) {
         val extras = current.source.substringAfter('?', "").split('&').filter {
-            it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) || it.startsWith("xs=", true)
+            it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) ||
+                it.startsWith("xs=", true) || it.startsWith("as=", true)
         }.distinct().joinToString("") { "&$it" }
         val name = current.title.ifBlank { current.id }
         val link = "magnet:?xt=urn:btih:${current.id}&dn=${java.net.URLEncoder.encode(name, "UTF-8")}$extras"
@@ -1119,7 +1120,8 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun copyFileMagnet(current: TorrentTask, file: TaskFile) {
         val extras = current.source.substringAfter('?', "").split('&').filter {
-            it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) || it.startsWith("xs=", true)
+            it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) ||
+                it.startsWith("xs=", true) || it.startsWith("as=", true)
         }.distinct().joinToString("") { "&$it" }
         val link = "magnet:?xt=urn:btih:${current.id}&dn=${java.net.URLEncoder.encode(file.path.substringAfterLast('/'), "UTF-8")}&so=${file.index}$extras"
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

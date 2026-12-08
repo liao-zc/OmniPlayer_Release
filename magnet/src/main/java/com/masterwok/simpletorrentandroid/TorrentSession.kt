@@ -42,6 +42,7 @@ open class TorrentSession(
      * The provided [listener] will receive status updates during the torrent download.
      */
     var listener: TorrentSessionListener? = null
+    var onFilePrioritiesApplied: (() -> Unit)? = null
 
     // Android shared storage may be backed by FUSE. mmap I/O triggered a verified
     // MediaProvider abort and killed clients accessing /storage/emulated/0.
@@ -125,6 +126,7 @@ open class TorrentSession(
                     AlertType.METADATA_RECEIVED -> torrentSession.get()?.onMetadataReceived(alert as MetadataReceivedAlert)
                     AlertType.METADATA_FAILED -> torrentSession.get()?.onMetadataFailed(alert as MetadataFailedAlert)
                     AlertType.PIECE_FINISHED -> torrentSession.get()?.onPieceFinished(alert as PieceFinishedAlert)
+                    AlertType.FILE_PRIO -> torrentSession.get()?.onFilePrioritiesApplied?.invoke()
                     AlertType.TORRENT_DELETE_FAILED -> torrentSession.get()?.onTorrentDeleteFailed(alert as TorrentDeleteFailedAlert)
                     AlertType.TORRENT_DELETED -> torrentSession.get()?.onTorrentDeleted(alert as TorrentDeletedAlert)
                     AlertType.TORRENT_REMOVED -> torrentSession.get()?.onTorrentRemoved(alert as TorrentRemovedAlert)
@@ -213,8 +215,9 @@ open class TorrentSession(
 
         setInitialTorrentState(torrentHandle)
 
+        val existingTrackers = torrentHandle.trackers().map { it.url() }.toHashSet()
         knownTrackers.forEach { (url, tier) ->
-            if (torrentHandle.trackers().none { it.url() == url }) {
+            if (existingTrackers.add(url)) {
                 torrentHandle.addTracker(AnnounceEntry(url).apply { this.tier(tier.toShort()) })
             }
         }
@@ -468,7 +471,7 @@ open class TorrentSession(
      * Attempt to start a torrent download. The provided [Context] is used to resolve
      * an input stream from the content resolver when the URI is a file or content scheme.
      */
-    fun start(context: Context, torrentUri: Uri) {
+    fun start(context: Context, torrentUri: Uri, sourceTrackers: List<String> = emptyList()) {
         setInitialStartState()
 
         if (!isValidTorrentUri(torrentUri)) {
@@ -476,6 +479,7 @@ open class TorrentSession(
         }
 
         val path = torrentUri.toString()
+        sourceTrackers.forEach { knownTrackers.putIfAbsent(it, 0) }
 
         startNativeSessionIfNeeded()
 

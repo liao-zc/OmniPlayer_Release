@@ -39,6 +39,93 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
+    fun rejectsHlsHeaderWithoutAnyMediaOrVariantEntries() = withServer(
+        mapOf("/empty.m3u8" to response("#EXTM3U\n#EXT-X-VERSION:3\n"))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("Empty HLS", "$baseUrl/empty.m3u8"))
+            )
+        }
+
+        assertEquals(0, channels.size)
+    }
+
+    @Test
+    fun acceptsHlsManifestWithUtf8Bom() = withServer(
+        mapOf("/bom.m3u8" to response("\uFEFF#EXTM3U\n#EXTINF:4,\nsegment.ts\n"))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("BOM HLS", "$baseUrl/bom.m3u8"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+    }
+
+    @Test
+    fun acceptsDashManifestWithXmlDeclaration() = withServer(
+        mapOf("/live.mpd" to response("<?xml version=\"1.0\"?><MPD type=\"dynamic\"><Period id=\"live\"/></MPD>"))
+    ) { baseUrl ->
+        val channels = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(channel("DASH", "$baseUrl/live.mpd"))
+            )
+        }
+
+        assertEquals(1, channels.size)
+        assertEquals("application/dash+xml", channels.single().streamMimeType)
+    }
+
+    @Test
+    fun retryAllowsSlowButReachableStreamAfterTransientFailure() {
+        val requests = AtomicInteger()
+        val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), UTF_8))
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val attempt = requests.incrementAndGet()
+                        if (attempt == 1) {
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(UTF_8))
+                                flush()
+                            }
+                        } else {
+                            Thread.sleep(3_500L)
+                            val body = byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray(UTF_8))
+                                write(body)
+                                flush()
+                            }
+                        }
+                    }
+                } catch (_: SocketException) {
+                    if (!server.isClosed) throw AssertionError("Slow IPTV retry server failed")
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val channels = runBlocking {
+                IptvPlaylistRepository.selectFastestNetworkCandidate(
+                    listOf(channel("Slow but reachable", "http://127.0.0.1:${server.localPort}/live"))
+                )
+            }
+
+            assertEquals(1, channels.size)
+            assertEquals(2, requests.get())
+        } finally {
+            server.close()
+            serverThread.join(1_000L)
+        }
+    }
+
+    @Test
     fun keepsReachableHlsWithAnUnrecognizedButValidPlaylistLayout() = withServer(
         mapOf(
             "/vendor.m3u8" to response(
@@ -139,6 +226,24 @@ class IptvPlaylistRepositoryTest {
         }
 
         assertEquals(0, channels.size)
+    }
+
+    @Test
+    fun retriesTransientNetworkFailureOnlyOnce() {
+        val requests = AtomicInteger()
+        withServer(
+            mapOf("/flaky" to (503 to ByteArray(0))),
+            onRequest = { requests.incrementAndGet() }
+        ) { baseUrl ->
+            val channels = runBlocking {
+                IptvPlaylistRepository.selectFastestNetworkCandidate(
+                    listOf(channel("Temporary failure", "$baseUrl/flaky"))
+                )
+            }
+
+            assertEquals(0, channels.size)
+            assertEquals(2, requests.get())
+        }
     }
 
     @Test
@@ -259,6 +364,88 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
+    fun mergesLineNamesByTvgIdBeforeDisplayName() = withServer(
+        mapOf(
+            "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/line-b" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6))
+        )
+    ) { baseUrl ->
+        val selected = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV1", "$baseUrl/line-a", "CCTV-1"),
+                    channel("\u4e2d\u592e\u4e00\u5957", "$baseUrl/line-b", "CCTV-1")
+                )
+            )
+        }
+
+        assertEquals(1, selected.size)
+        assertEquals(1, selected.single().alternateStreams.size)
+        assertEquals("CCTV1", selected.single().id)
+    }
+
+    @Test
+    fun mergesSameDisplayNameWhenDifferentTvgIdsAreUsed() = withServer(
+        mapOf(
+            "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/line-b" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6))
+        )
+    ) { baseUrl ->
+        val selected = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV-1", "$baseUrl/line-a", legacyId = "cctv-one", id = "candidate-a"),
+                    channel("CCTV-1", "$baseUrl/line-b", legacyId = "CCTV_1", id = "candidate-b")
+                )
+            )
+        }
+
+        assertEquals(1, selected.size)
+        assertEquals(1, selected.single().alternateStreams.size)
+        assertEquals("candidate-a", selected.single().id)
+    }
+
+    @Test
+    fun normalizesUnicodePunctuationWhenTvgIdIsMissing() = withServer(
+        mapOf(
+            "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/line-b" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6))
+        )
+    ) { baseUrl ->
+        val selected = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV-1", "$baseUrl/line-a"),
+                    channel("CCTV\uff1a1", "$baseUrl/line-b")
+                )
+            )
+        }
+
+        assertEquals(1, selected.size)
+        assertEquals(1, selected.single().alternateStreams.size)
+    }
+
+    @Test
+    fun keepsCctvPlusSeparateFromCctvFive() = withServer(
+        mapOf(
+            "/cctv5" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),
+            "/cctv5plus" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 4, 5, 6))
+        )
+    ) { baseUrl ->
+        val selected = runBlocking {
+            IptvPlaylistRepository.selectFastestNetworkCandidate(
+                listOf(
+                    channel("CCTV-5", "$baseUrl/cctv5"),
+                    channel("CCTV5+", "$baseUrl/cctv5plus")
+                )
+            )
+        }
+
+        assertEquals(setOf("CCTV-5", "CCTV5+"), selected.map { it.name }.toSet())
+        assertEquals(0, selected.sumOf { it.alternateStreams.size })
+    }
+
+    @Test
     fun keepsLongOpaqueBinaryStreamAsUnconfirmedCandidate() = withServer(
         mapOf("/opaque" to (200 to ByteArray(1024) { (it % 251).toByte() }))
     ) { baseUrl ->
@@ -323,12 +510,13 @@ class IptvPlaylistRepositoryTest {
         assertNull(channels.single().hasVideo)
     }
 
-    private fun channel(name: String, url: String) = IptvChannel(
+    private fun channel(name: String, url: String, legacyId: String = "", id: String = name) = IptvChannel(
         name = name,
         url = url,
         group = "Test",
         logo = "",
-        id = name
+        id = id,
+        legacyId = legacyId
     )
 
     private fun response(text: String): Pair<Int, ByteArray> = 200 to text.toByteArray(UTF_8)

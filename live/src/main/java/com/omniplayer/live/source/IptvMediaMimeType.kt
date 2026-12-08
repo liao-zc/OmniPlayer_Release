@@ -15,10 +15,12 @@ internal object IptvMediaMimeType {
         "audio/mpeg",
         "audio/mp4",
         "audio/ogg",
-        "audio/webm"
+        "audio/webm",
+        "application/dash+xml"
     )
 
     fun fromResponse(url: String, contentType: String, bytes: ByteArray): String {
+        if (IptvMediaProbe.isPlausibleDashManifest(bytes)) return "application/dash+xml"
         if (IptvMediaProbe.looksLikeErrorDocument(bytes)) return ""
         val textPrefix = bytes.take(64).toByteArray()
             .toString(Charsets.UTF_8)
@@ -52,6 +54,7 @@ internal object IptvMediaMimeType {
         "flv" -> "video/x-flv"
         "aac" -> "audio/aac"
         "mp3" -> "audio/mpeg"
+        "mpd" -> "application/dash+xml"
         "ogg", "opus" -> "audio/ogg"
         else -> null
     }

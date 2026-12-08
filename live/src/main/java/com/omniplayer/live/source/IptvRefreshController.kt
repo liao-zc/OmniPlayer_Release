@@ -33,6 +33,7 @@ data class IptvRefreshSnapshot(
 
 object IptvRefreshController {
     private val mutableState = MutableStateFlow(IptvRefreshSnapshot())
+    private var lastProgressPublishElapsedMs = 0L
     val state: StateFlow<IptvRefreshSnapshot> = mutableState.asStateFlow()
 
     @Synchronized
@@ -44,6 +45,7 @@ object IptvRefreshController {
 
         val requestId = SystemClock.elapsedRealtimeNanos().coerceAtLeast(1L)
         val startedAt = SystemClock.elapsedRealtime()
+        lastProgressPublishElapsedMs = 0L
         mutableState.value = IptvRefreshSnapshot(
             requestId = requestId,
             sourceName = source.name,
@@ -71,6 +73,7 @@ object IptvRefreshController {
     internal fun restoreRunningRequest(requestId: Long, source: IptvSource) {
         if (mutableState.value.requestId != requestId) {
             val now = SystemClock.elapsedRealtime()
+            lastProgressPublishElapsedMs = 0L
             mutableState.value = IptvRefreshSnapshot(
                 requestId = requestId,
                 sourceName = source.name,
@@ -91,6 +94,10 @@ object IptvRefreshController {
             val now = SystemClock.elapsedRealtime()
             val phaseChanged = current.phase != phase
             val nextChecked = if (!phaseChanged) maxOf(current.checked, checked) else checked
+            if (!phaseChanged && total > 0 && nextChecked < total &&
+                now - lastProgressPublishElapsedMs < PROGRESS_PUBLISH_INTERVAL_MS
+            ) return
+            lastProgressPublishElapsedMs = now
             val nextRate = if (phaseChanged) {
                 IptvRefreshProgressRate(sampledAtElapsedMs = now, sampledChecked = nextChecked)
             } else {
@@ -142,4 +149,6 @@ object IptvRefreshController {
             mutableState.value = current.copy(running = false, finished = true, channels = null, error = message)
         }
     }
+
+    private const val PROGRESS_PUBLISH_INTERVAL_MS = 200L
 }

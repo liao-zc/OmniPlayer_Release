@@ -6,6 +6,7 @@ import android.os.Bundle
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
+import com.omniplayer.magnet.TorrentTasks
 import com.omniplayer.network.NetworkScriptLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     }.asCoroutineDispatcher()
     private val backgroundScope = CoroutineScope(SupervisorJob() + storageDispatcher)
     private val storageBootstrap = CompletableDeferred<Unit>()
+    private var startedActivities = 0
 
     suspend fun awaitStorageBootstrap() = storageBootstrap.await()
 
@@ -55,6 +57,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     }
 
     override fun onActivityStopped(activity: Activity) {
+        startedActivities--
         backgroundScope.launch {
             runCatching { UserDataBackup.snapshot(this@OmniPlayerApplication) }
                 .onFailure { android.util.Log.e("OmniPlayer", "User data snapshot failed", it) }
@@ -62,7 +65,9 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     }
 
     override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-    override fun onActivityStarted(activity: Activity) = Unit
+    override fun onActivityStarted(activity: Activity) {
+        if (startedActivities++ == 0) TorrentTasks.refreshPublicTrackers(this)
+    }
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit

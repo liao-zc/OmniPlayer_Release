@@ -30,10 +30,12 @@ class UserMagnetAcceptanceTest {
         assertTrue("acceptance peer must be an IPv4 address and port", explicitPeer.isBlank() || explicitPeer.matches(Regex("[0-9.]+:[0-9]{1,5}")))
         val exactSource = InstrumentationRegistry.getArguments().getString("exactSource").orEmpty()
         val fallbackSource = InstrumentationRegistry.getArguments().getString("fallbackSource").orEmpty()
+        val acceptableSource = InstrumentationRegistry.getArguments().getString("acceptableSource").orEmpty()
         val magnet = "magnet:?xt=urn:btih:$hash" +
             explicitPeer.takeIf(String::isNotBlank)?.let { "&x.pe=$it" }.orEmpty() +
             listOf(exactSource, fallbackSource).filter(String::isNotBlank)
-                .joinToString("") { "&xs=" + android.net.Uri.encode(it) }
+                .joinToString("") { "&xs=" + android.net.Uri.encode(it) } +
+            acceptableSource.takeIf(String::isNotBlank)?.let { "&as=" + android.net.Uri.encode(it) }.orEmpty()
         val stateFile = File(context.filesDir, "torrent-check.json")
         val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
             .putExtra("source", magnet).putExtra("title", "user magnet acceptance").putExtra("mode", "play"))

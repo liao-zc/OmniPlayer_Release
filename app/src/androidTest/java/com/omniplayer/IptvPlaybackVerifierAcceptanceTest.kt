@@ -26,12 +26,25 @@ class IptvPlaybackVerifierAcceptanceTest {
     @Test
     fun fullIptvPlaylistUsesNetworkRankingThenActualMedia3Playback() {
         val args = InstrumentationRegistry.getArguments()
-        val playlistPath = args.getString("iptvPlaylistPath").orEmpty()
-        assumeTrue("Pass iptvPlaylistPath to run the full IPTV_ALL playback diagnostic", playlistPath.isNotBlank())
-        val file = File(playlistPath)
-        assertTrue("IPTV_ALL snapshot not found: $playlistPath", file.isFile && file.length() > 0L)
+        val playlistLocation = args.getString("iptvPlaylistPath").orEmpty()
+        assumeTrue("Pass iptvPlaylistPath to run the full IPTV_ALL playback diagnostic", playlistLocation.isNotBlank())
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val playlistText = when {
+            playlistLocation.startsWith("http://", true) || playlistLocation.startsWith("https://", true) ->
+                IptvPlaylistRepository.fetch(playlistLocation)
+            playlistLocation.startsWith("asset:", true) -> instrumentation.context.assets
+                .open(playlistLocation.substringAfter(':'))
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            else -> {
+                val file = File(playlistLocation)
+                assertTrue("IPTV_ALL snapshot not found: $playlistLocation", file.isFile && file.length() > 0L)
+                file.readText(Charsets.UTF_8)
+            }
+        }
+        assertTrue("IPTV_ALL subscription returned an empty playlist: $playlistLocation", playlistText.isNotBlank())
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val candidates = IptvStore.parseM3u(file.readText(Charsets.UTF_8), "IPTV_ALL")
+        val candidates = IptvStore.parseM3u(playlistText, "IPTV_ALL")
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val ranked = runBlocking {
             IptvPlaylistRepository.rankReachableCandidates(candidates) { checked, total ->
@@ -53,12 +66,40 @@ class IptvPlaybackVerifierAcceptanceTest {
         }
         val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt
         val audioConfirmed = report.confirmed.count { it.hasAudio == true }
+        val multiRouteChannels = ranked.count { it.candidates.size > 1 }
+        val candidateRoutes = ranked.sumOf { it.candidates.size }
+        val maxRoutes = ranked.maxOfOrNull { it.candidates.size } ?: 0
         val summary = "sourceCandidates=${candidates.size};networkChannels=${ranked.size};" +
+            "multiRouteChannels=$multiRouteChannels;candidateRoutes=$candidateRoutes;maxRoutes=$maxRoutes;" +
             "playerSampleStart=$sampleStart;playerChannels=${playerGroups.size};" +
             "networkSeconds=${networkElapsedMs / 1000};playerConfirmed=${report.confirmed.size};" +
             "audioOutputStarted=$audioConfirmed;pending=${report.pending.size};" +
             "totalSeconds=${elapsedMs / 1000}"
         android.util.Log.i("IPTVPlaybackAcceptance", summary)
+        assertEquals(
+            "A reachable route is missing its measured response time",
+            candidateRoutes,
+            ranked.sumOf { group -> group.candidates.count { it.connectionTimeMs != null } }
+        )
+        assertTrue(
+            "A channel group contains duplicate URLs",
+            ranked.all { group -> group.candidates.map { it.url.trim() }.distinct().size == group.candidates.size }
+        )
+        assertTrue(
+            "Reachable routes are not sorted by measured response time",
+            ranked.all { group ->
+                val responseTimes = group.candidates.mapNotNull { it.connectionTimeMs }
+                responseTimes == responseTimes.sorted()
+            }
+        )
+        val normalizedChannelNames = ranked.map { group ->
+            group.name.lowercase().filter { it.isLetterOrDigit() || it == '+' }
+        }
+        assertEquals(
+            "A single channel was published as duplicate station rows",
+            normalizedChannelNames.size,
+            normalizedChannelNames.distinct().size
+        )
         if (sampleLimit > 0) {
             val confirmedNames = report.confirmed.map { it.name.lowercase() }.toSet()
             val pendingNames = report.pending.map { it.name.lowercase() }.toSet()
@@ -72,6 +113,7 @@ class IptvPlaybackVerifierAcceptanceTest {
 
         if (sampleLimit == 0) {
             assertTrue("No source rendered a real video frame: $summary", report.confirmed.isNotEmpty())
+            assertTrue("No channel retained an alternative route: $summary", multiRouteChannels > 0)
         }
         assertTrue("Duplicate channel entries survived playback validation", report.confirmed.map { it.name.lowercase() }.distinct().size == report.confirmed.size)
         assertTrue("Playback validation exceeded its selected channel sample", report.confirmed.size + report.pending.size <= playerGroups.size)
@@ -230,4 +272,5 @@ class IptvPlaybackVerifierAcceptanceTest {
         id = "$name-$url",
         hasVideo = true
     )
+
 }

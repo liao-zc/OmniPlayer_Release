@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.103</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.104</title></head>
 <body>
-<h1>OmniPlayer 0.5.103</h1>
+<h1>OmniPlayer 0.5.104</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -36,6 +36,7 @@
 <li>频道优化开关位于各直播源的编辑窗口，新源默认开启；已有版本的全局选项会迁移为每个源的原有设置。</li>
 <li>后台刷新在前台服务中继续；旋转、全屏切换、页面切换和锁屏时不会中断。返回后可接着查看；手动刷新才会替换任务。</li>
 <li>播放器启用系统媒体音频焦点和音轨选择；没有可用音轨时提示切换线路。</li>
+<li>电视直播同时按 tvg-id 和规范化频道名称归并线路，兼容同名不同 ID 与同 ID 异名；名称归一化忽略空格和标点。刷新 ETA 用较长采样窗口估算，不确定网络错误最多重试一次。</li>
 </ul>
 <h3>网络播放</h3>
 <p>全网视频搜索与详情共用有效 API 域名；搜索结果可打开剧集并交给内置播放器播放。</p>

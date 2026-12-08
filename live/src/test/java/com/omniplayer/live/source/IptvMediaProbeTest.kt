@@ -65,6 +65,7 @@ class IptvMediaProbeTest {
     fun rejectsHttpErrorPagesThatHaveSuccessfulHttpStatus() {
         assertNull(IptvMediaProbe.inspectMedia("<html>expired token</html>".toByteArray(), "text/html"))
         assertNull(IptvMediaProbe.inspectMedia("{\"error\":\"not found\"}".toByteArray(), "application/json"))
+        assertTrue(IptvMediaProbe.looksLikeErrorDocument("{ \"message\" : \"upstream unavailable\" }".toByteArray()))
     }
 
     @Test
@@ -72,6 +73,21 @@ class IptvMediaProbeTest {
         assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x46, 0x4C, 0x56, 1)))
         assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())))
         assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x4F, 0x67, 0x67, 0x53)))
+        assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64)))
+        assertTrue(IptvMediaProbe.isPlausibleMedia(byteArrayOf(0x49, 0x44, 0x33, 4)))
+    }
+
+    @Test
+    fun recognizesUtf8BomBeforeHlsHeader() {
+        assertTrue(IptvMediaProbe.isPlausibleHlsPlaylist("\uFEFF#EXTM3U\n#EXTINF:4,\npart.ts".toByteArray()))
+    }
+
+    @Test
+    fun recognizesDashManifestDespiteXmlDeclaration() {
+        val manifest = """<?xml version="1.0"?><MPD type="dynamic"><Period id="live"/></MPD>""".toByteArray()
+
+        assertTrue(IptvMediaProbe.isPlausibleDashManifest(manifest))
+        assertEquals("application/dash+xml", IptvMediaMimeType.fromResponse("https://tv.example/live.mpd", "application/dash+xml", manifest))
     }
 
     @Test

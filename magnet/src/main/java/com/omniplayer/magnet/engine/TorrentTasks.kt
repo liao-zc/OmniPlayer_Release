@@ -17,6 +17,7 @@ import org.libtorrent4j.*
 import org.libtorrent4j.swig.settings_pack
 import com.masterwok.simpletorrentandroid.*
 import com.masterwok.simpletorrentandroid.extensions.bencode
+import com.masterwok.simpletorrentandroid.extensions.torrentWebSeeds
 import com.masterwok.simpletorrentandroid.contracts.TorrentSessionListener
 import com.masterwok.simpletorrentandroid.models.TorrentSessionStatus
 import kotlinx.coroutines.*
@@ -77,34 +78,52 @@ object TorrentTasks {
         val ids = deletedTaskIds(context).toMutableSet()
         if (ids.add(taskId)) SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
     }
-    @Volatile private var trackers = listOf(
+    private val bootstrapTrackers = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce", "udp://tracker.torrent.eu.org:451/announce",
         "udp://exodus.desync.com:6969/announce", "udp://open.demonii.com:1337/announce",
-        "http://tracker.opentrackr.org:1337/announce")
+        "http://tracker.opentrackr.org:1337/announce",
+        "http://open.acgtracker.com:1096/announce")
+    @Volatile private var trackers = bootstrapTrackers
+    private var trackerRefreshJob: Job? = null
 
     fun initialize(c: Context) {
         context = c.applicationContext
         acquireMulticastLock()
-        if (initialized) {
-            restorePersistedTasks(c)
-            return
-        }
         initialized = true
-        trackers = (trackers + TrackerDirectory.cached(context)).distinct()
-        scope.launch {
-            val refreshed = withContext(Dispatchers.IO) { TrackerDirectory.refresh(context) }
-            trackers = (trackers + refreshed).distinct().take(56)
-            tasks.values.toList().forEach { task -> synchronized(task.nativeLock) {
-                val handle = task.handle
-                if (handle != null && handle.isValid && !task.cancelled) {
-                    val existing = handle.trackers().map { it.url() }.toSet()
-                    trackers.filterNot { it in existing }.forEach { handle.addTracker(AnnounceEntry(it)) }
-                    if (!task.paused) handle.forceReannounce()
-                }
-            } }
-        }
         restorePersistedTasks(c)
+    }
+
+    fun refreshPublicTrackers(c: Context) {
+        if (trackerRefreshJob?.isActive == true) return
+        val appContext = c.applicationContext
+        trackerRefreshJob = scope.launch {
+            val local = withContext(Dispatchers.IO) { TrackerDirectory.localList(appContext) }
+            applyPublicTrackers(local)
+            val refreshed = TrackerDirectory.refresh(appContext)
+            if (refreshed.isNotEmpty()) applyPublicTrackers(refreshed)
+        }
+    }
+
+    private suspend fun applyPublicTrackers(values: List<String>) {
+        val updated = (bootstrapTrackers + values).distinct()
+        val added = updated - trackers.toSet()
+        trackers = updated
+        if (added.isEmpty()) return
+        val activeTasks = tasks.values.toList()
+        withContext(Dispatchers.IO) {
+            activeTasks.forEach { task ->
+                synchronized(task.nativeLock) {
+                    val handle = task.handle ?: return@synchronized
+                    if (!handle.isValid || task.cancelled || task.complete ||
+                        handle.torrentFile()?.isPrivate == true) return@synchronized
+                    val existing = handle.trackers().map { it.url() }.toSet()
+                    val missing = added.filterNot(existing::contains)
+                    missing.forEach { handle.addTracker(AnnounceEntry(it)) }
+                    if (missing.isNotEmpty() && !task.paused && !task.queued) handle.forceReannounce()
+                }
+            }
+        }
     }
 
     /**
@@ -471,6 +490,13 @@ object TorrentTasks {
                     task.outgoingUtp = true; task.lastPayloadAt = System.currentTimeMillis()
                     val engine = TorrentSession(options)
                     task.engine = engine
+                    engine.onFilePrioritiesApplied = {
+                        scope.launch {
+                            if (task.engine === engine && !task.cancelled && !task.complete) {
+                                applyPriorities(task, refreshFilePriorities = false)
+                            }
+                        }
+                    }
                     engine.listener = object : QuietTorrentListener() {
                         override fun onPieceFinished(handle: TorrentHandle, state: TorrentSessionStatus) {
                             synchronized(task.pieceAvailabilitySignal) { task.pieceAvailabilitySignal.notifyAll() }
@@ -515,9 +541,8 @@ object TorrentTasks {
                         } else emptyList()
                         engine.start(bytes, sourceTrackers + trackers, sourceWebSeeds)
                     } else {
-                        val source = if (task.source.startsWith("magnet:", true)) task.source + trackers.filter { !task.source.contains(java.net.URLEncoder.encode(it, "UTF-8")) }
-                            .joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") } else task.source
-                        engine.start(context, Uri.parse(source))
+                        val publicTrackers = if (task.source.startsWith("magnet:", true)) trackers else emptyList()
+                        engine.start(context, Uri.parse(task.source), publicTrackers)
                     }
                 }
                 // Start DHT/trackers immediately. A blocked HTTP site must not delay them.
@@ -526,8 +551,16 @@ object TorrentTasks {
                     delay(3000)
                     if (task.source.startsWith("magnet:", true) && task.id.length == 40 &&
                         !task.cancelled && !task.complete && task.payloadBytes == 0L) {
-                        val bytes = fetchMetadata(task)
-                        if (bytes != null && task.engine === currentEngine && !task.cancelled) {
+                        for (source in metadataSources(task)) {
+                            if (!isActive || task.engine !== currentEngine || task.cancelled ||
+                                task.complete || task.payloadBytes > 0L) break
+                            val bytes = fetchMetadataFrom(source, task.id) ?: continue
+                            val hasWebSeeds = Entry.bdecode(bytes).torrentWebSeeds().isNotEmpty()
+                            // A previous match can be replacing the magnet handle. Wait
+                            // briefly for its add-torrent notification before merging sources.
+                            repeat(10) {
+                                if (task.handle == null && task.engine === currentEngine && !task.cancelled) delay(100)
+                            }
                             val handle = task.handle
                             if (handle != null) {
                                 synchronized(task.nativeLock) {
@@ -545,6 +578,7 @@ object TorrentTasks {
                                     }
                                 }
                             }
+                            if (hasWebSeeds) break
                         }
                     }
                 }
@@ -750,11 +784,17 @@ object TorrentTasks {
                     val waitingInBackground = task.download && task.viewers == 0 &&
                         noDataAge >= TaskLanePolicy.NO_DATA_WARNING_AFTER_MS
                     val discoveryInterval = if (waitingInBackground) 60_000L else 15_000L
-                    if (!task.paused && !task.queued && !task.complete && task.peers == 0 &&
-                        System.currentTimeMillis() - task.lastDiscovery > discoveryInterval) {
-                        task.lastDiscovery = System.currentTimeMillis()
-                        handle.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL); handle.forceDHTAnnounce()
-                        connectExplicitPeers(task, handle); task.engine?.reconnectKnownPeers(handle)
+                    if (!task.paused && !task.queued && !task.complete && task.peers == 0) {
+                        synchronized(task.nativeLock) {
+                            val now = System.currentTimeMillis()
+                            if (task.handle === handle && handle.isValid && now - task.lastDiscovery >= discoveryInterval) {
+                                task.lastDiscovery = now
+                                handle.forceReannounce()
+                                handle.forceDHTAnnounce()
+                                connectExplicitPeers(task, handle)
+                                task.engine?.reconnectKnownPeers(handle)
+                            }
+                        }
                     }
                     task.status = when {
                         task.unplayableReason.isNotBlank() -> task.unplayableReason
@@ -1067,7 +1107,6 @@ object TorrentTasks {
             // until the demuxer reports the exact byte offset.
             CachePlaybackPolicy.seekCandidatePieces(wantedPiece, first, last).forEach { candidate ->
                 if (!handle.havePiece(candidate)) {
-                    handle.piecePriority(candidate, Priority.TOP_PRIORITY)
                     val distance = kotlin.math.abs(candidate - wantedPiece)
                     handle.setPieceDeadline(candidate, if (distance == 0) 0 else 750 * distance)
                 }
@@ -1164,10 +1203,11 @@ object TorrentTasks {
                 task.status = "\u5206\u7247 $piece \u5df2\u6709 $peersWithPiece \u4e2a\u8282\u70b9\u63d0\u4f9b\uff0c\u7b49\u5f85 block $block \u4e0b\u8f7d\u4e0e\u6821\u9a8c"
                 return
             }
-            if (!task.shouldRediscoverReadSource(piece, block, now)) {
+            if (now - task.lastDiscovery < 15_000L || !task.shouldRediscoverReadSource(piece, block, now)) {
                 task.status = "\u5206\u7247 $piece \u6682\u65e0\u53ef\u7528\u8282\u70b9\uff0c\u5df2\u6309\u9000\u907f\u65f6\u95f4\u7b49\u5f85\u4e0b\u6b21\u53d1\u73b0"
                 return
             }
+            task.lastDiscovery = now
             handle.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
             handle.forceDHTAnnounce()
             runCatching { PeerPool.reconnect(context, task.id, handle) }
@@ -1288,33 +1328,52 @@ object TorrentTasks {
         }
     }
 
-    private fun applyPriorities(task: TorrentTask) {
+    private fun applyPriorities(task: TorrentTask, refreshFilePriorities: Boolean = true) {
         val handle = task.handle ?: return
         synchronized(task.nativeLock) {
             if (!handle.isValid || task.files.isEmpty() || (task.selected.isEmpty() && !task.streaming)) return
-            handle.prioritizeFiles(Array((task.files.maxOfOrNull { it.index } ?: -1) + 1) { if (it !in task.deletedFiles && (it in task.selected || (task.streaming && it == task.playingIndex))) Priority.DEFAULT else Priority.IGNORE })
+            if (refreshFilePriorities) {
+                val priorities = Array((task.files.maxOfOrNull { it.index } ?: -1) + 1) { index ->
+                    val wanted = index in task.selected || (task.streaming && index == task.playingIndex)
+                    if (index !in task.deletedFiles && wanted) Priority.DEFAULT else Priority.IGNORE
+                }
+                if (!handle.filePriorities().contentEquals(priorities)) handle.prioritizeFiles(priorities)
+            }
             val info = handle.torrentFile() ?: return
             val playingFile = task.files.firstOrNull { it.index == task.playingIndex }
             if (!task.streaming) {
-                if (task.download && playingFile != null) {
+                if (task.download) {
                     // Explicit downloads advance as one contiguous head-to-tail pass
                     // instead of rarest-first. That is what lets a partially
                     // downloaded file be opened and played without waiting for the
                     // whole torrent, and keeps the tail container index arriving
                     // early. Playback later reuses the same sequential layout.
-                    val selectedFiles = task.files.filter { it.index in task.selected && it.index !in task.deletedFiles }
-                    val bounds = selectedFiles.ifEmpty { listOf(playingFile) }
+                    val selectedFiles = task.files.filter {
+                        it.index in task.selected && it.index !in task.deletedFiles && it.size > 0L
+                    }
                     val pieceLength = info.pieceLength().toLong()
-                    if (pieceLength > 0L) {
+                    if (pieceLength > 0L && selectedFiles.isNotEmpty()) {
                         val files = info.files()
-                        val startBytes = bounds.minOf { files.fileOffset(it.index) }
-                        val endBytes = bounds.maxOf { files.fileOffset(it.index) + it.size }
+                        val startBytes = selectedFiles.minOf { files.fileOffset(it.index) }
+                        val endBytes = selectedFiles.maxOf { files.fileOffset(it.index) + it.size }
                         val first = (startBytes / pieceLength).toInt()
                         val last = ((endBytes - 1L) / pieceLength).toInt().coerceAtLeast(first)
                         handle.setSequentialRange(first, last)
                         handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                        for (file in selectedFiles) {
+                            if (!file.video) continue
+                            val offset = files.fileOffset(file.index)
+                            val fileFirst = (offset / pieceLength).toInt()
+                            val fileLast = ((offset + file.size - 1) / pieceLength).toInt()
+                            CachePlaybackPolicy.outerPieces(fileFirst, fileLast, file.size, pieceLength)
+                                .forEach { piece ->
+                                    if (!handle.havePiece(piece)) handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                                }
+                        }
                     }
-                    promoteTailIndex(task, handle, info, playingFile)
+                    if (playingFile != null && playingFile in selectedFiles) {
+                        promoteTailIndex(task, handle, info, playingFile)
+                    }
                 }
                 return
             }
@@ -1581,19 +1640,19 @@ object TorrentTasks {
         }.onFailure { android.util.Log.w("TorrentTasks", "Could not cache torrent metadata", it) }
     }
 
-    private fun fetchMetadata(task: TorrentTask): ByteArray? {
+    private fun metadataSources(task: TorrentTask): List<String> {
         val hash = task.id
-        val exactSources = Regex("(?i)[?&]xs=([^&]+)").findAll(task.source)
+        val sources = Regex("(?i)[?&](xs|as)=([^&]+)").findAll(task.source)
             .mapNotNull { match ->
-                runCatching { java.net.URLDecoder.decode(match.groupValues[1], "UTF-8") }.getOrNull()
+                val source = runCatching { java.net.URLDecoder.decode(match.groupValues[2], "UTF-8") }
+                    .getOrNull() ?: return@mapNotNull null
+                if (!source.startsWith("https://", true) && !source.startsWith("http://", true)) return@mapNotNull null
+                val exact = match.groupValues[1].equals("xs", true)
+                if (exact || Uri.parse(source).path?.endsWith(".torrent", true) == true) exact to source else null
             }
-            .filter { it.startsWith("https://", true) || it.startsWith("http://", true) }
-            .distinct().take(4).toList()
+            .toList().sortedByDescending { it.first }.map { it.second }.distinct().take(4)
         val cacheSource = "https://itorrents.net/torrent/${hash.uppercase()}.torrent"
-        return (exactSources + cacheSource).distinct().firstNotNullOfOrNull { source ->
-            if (task.cancelled) return null
-            fetchMetadataFrom(source, hash)
-        }
+        return (sources + cacheSource).distinct()
     }
 
     private fun fetchMetadataFrom(source: String, hash: String): ByteArray? = runCatching {

@@ -9,6 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
@@ -16,33 +20,37 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object IptvPlaylistRepository {
-    private const val PROBE_CONCURRENCY = 48
-    private const val PER_HOST_CONCURRENCY = 4
+    private const val PROBE_CONCURRENCY = 64
+    private const val PER_HOST_CONCURRENCY = 8
     private const val ACCESSIBILITY_PROBE_MAX_BYTES = 4 * 1024
-    private const val PROBE_CONNECT_TIMEOUT_MS = 5_000
-    private const val PROBE_READ_TIMEOUT_MS = 5_000
-    private const val PROBE_ATTEMPTS = 2
+    private const val INITIAL_CONNECT_TIMEOUT_MS = 3_000
+    private const val INITIAL_READ_TIMEOUT_MS = 3_000
+    private const val RETRY_CONNECT_TIMEOUT_MS = 5_000
+    private const val RETRY_READ_TIMEOUT_MS = 5_000
+    private const val PROBE_ATTEMPTS = 1
     private val probeDispatcher = Dispatchers.IO.limitedParallelism(PROBE_CONCURRENCY)
     private val blockingProbeExecutor = ThreadPoolExecutor(
         PROBE_CONCURRENCY,
         PROBE_CONCURRENCY,
         0L,
         TimeUnit.MILLISECONDS,
-        SynchronousQueue(),
+        LinkedBlockingQueue(),
         ThreadFactory { task -> Thread(task, "iptv-source-probe").apply { isDaemon = true } },
-        ThreadPoolExecutor.CallerRunsPolicy()
+        ThreadPoolExecutor.AbortPolicy()
     )
-    private const val HOST_PROBE_TIMEOUT_MS = 15_000L
+    private const val HOST_PROBE_TIMEOUT_MS = 11_000L
+    private val globalProbeSemaphore = Semaphore(PROBE_CONCURRENCY)
 
     private data class CandidateProbe(val channel: IptvChannel, val responseTimeMs: Long)
 
@@ -56,13 +64,22 @@ object IptvPlaylistRepository {
 
     private data class RankedCandidate(
         val channel: IptvChannel,
+        val groupKey: String,
         val responseTimeMs: Long
     )
 
-    private class ProbeContext(@Volatile var networkUncertain: Boolean = false)
+    private class ProbeContext(@Volatile var networkUncertain: Boolean = false) {
+        @Volatile var cancelled = false
+        @Volatile var activeConnection: HttpURLConnection? = null
+
+        fun abort() {
+            cancelled = true
+            activeConnection?.disconnect()
+        }
+    }
 
     fun uniqueChannelGroupCount(candidates: List<IptvChannel>): Int =
-        candidates.asSequence().map(::channelGroupKey).distinct().count()
+        buildChannelGroupKeys(candidates).values.distinct().size
 
     suspend fun rankReachableCandidates(
         candidates: List<IptvChannel>,
@@ -74,6 +91,7 @@ object IptvPlaylistRepository {
         }
 
         val candidatesByUrl = candidates.groupBy { it.url.trim() }
+        val groupKeyById = buildChannelGroupKeys(candidates)
         val uniqueCandidates = candidatesByUrl.values.map { it.first() }
         val totalWork = uniqueCandidates.size
         val completed = AtomicInteger()
@@ -82,11 +100,11 @@ object IptvPlaylistRepository {
 
         val results = uniqueCandidates.map { channel ->
             async(probeDispatcher) {
-                val context = ProbeContext()
                 try {
-                    hostSemaphores.getOrPut(hostKey(channel.url)) { Semaphore(PER_HOST_CONCURRENCY) }.withPermit {
-                        probeCandidateWithRetry(channel)
+                    val hostSemaphore = hostSemaphores.getOrPut(hostKey(channel.url)) {
+                        Semaphore(PER_HOST_CONCURRENCY)
                     }
+                    probeCandidateWithRetry(channel, hostSemaphore)
                 } finally {
                     onProgress(completed.incrementAndGet(), totalWork)
                 }
@@ -98,6 +116,7 @@ object IptvPlaylistRepository {
                 val probe = result.probe
                 if (probe != null) {
                     originals.forEach { original ->
+                        val groupKey = groupKeyById[original.id] ?: channelGroupKey(original)
                         add(
                             RankedCandidate(
                                 channel = original.copy(
@@ -108,6 +127,7 @@ object IptvPlaylistRepository {
                                     networkMediaConfirmed = false,
                                     connectionTimeMs = probe.responseTimeMs
                                 ),
+                                groupKey = groupKey,
                                 responseTimeMs = probe.responseTimeMs
                             )
                         )
@@ -115,16 +135,27 @@ object IptvPlaylistRepository {
                 }
             }
         }
-        ranked.groupBy { channelGroupKey(it.channel) }
-            .map { (_, alternatives) ->
-                val displayName = alternatives.first().channel.name
+        val canonicalChannelsByGroup = candidates
+            .groupBy { groupKeyById[it.id] ?: channelGroupKey(it) }
+            .mapValues { (_, channels) -> channels.first() }
+        ranked.groupBy { it.groupKey }
+            .map { (groupKey, alternatives) ->
+                val canonical = canonicalChannelsByGroup[groupKey] ?: alternatives.first().channel
                 IptvRankedChannelCandidates(
-                    name = displayName,
+                    name = canonical.name,
                     candidates = alternatives
                         .sortedWith(compareBy<RankedCandidate> { it.responseTimeMs }
                             .thenBy { it.channel.url })
                         .distinctBy { it.channel.url.trim() }
-                        .map { it.channel.copy(name = displayName) }
+                        .map {
+                            it.channel.copy(
+                                name = canonical.name,
+                                group = canonical.group,
+                                logo = canonical.logo,
+                                legacyId = canonical.legacyId,
+                                id = canonical.id
+                            )
+                        }
                 )
             }
     }
@@ -145,51 +176,77 @@ object IptvPlaylistRepository {
             )
         }
 
-    private fun inspectCandidateWithTimeout(channel: IptvChannel, context: ProbeContext): CandidateResult {
-        val future = try {
-            blockingProbeExecutor.submit<CandidateProbe?> { inspectCandidate(channel, context) }
-        } catch (_: RejectedExecutionException) {
-            context.networkUncertain = true
-            return CandidateResult(channel, null, networkUncertain = true)
+    private suspend fun inspectCandidateWithTimeout(
+        channel: IptvChannel,
+        context: ProbeContext,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): CandidateResult = try {
+        val probe = withTimeout(HOST_PROBE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                val futureRef = AtomicReference<Future<*>?>()
+                continuation.invokeOnCancellation {
+                    context.abort()
+                    futureRef.get()?.let { future ->
+                        blockingProbeExecutor.remove(future as? Runnable ?: return@let)
+                        future.cancel(true)
+                    }
+                }
+                try {
+                    val future = blockingProbeExecutor.submit {
+                        try {
+                            val result = inspectCandidate(channel, context, connectTimeoutMs, readTimeoutMs)
+                            if (continuation.isActive) continuation.resumeWith(Result.success(result))
+                        } catch (failure: Exception) {
+                            if (continuation.isActive) continuation.resumeWith(Result.failure(failure))
+                        }
+                    }
+                    futureRef.set(future)
+                    if (!continuation.isActive) {
+                        (future as? Runnable)?.let(blockingProbeExecutor::remove)
+                        future.cancel(true)
+                    }
+                } catch (_: RejectedExecutionException) {
+                    context.networkUncertain = true
+                    continuation.resumeWith(Result.success(null))
+                }
+            }
         }
-
-        return try {
-            CandidateResult(
-                channel = channel,
-                probe = future.get(HOST_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS),
-                networkUncertain = context.networkUncertain
-            )
-        } catch (_: TimeoutException) {
-            future.cancel(true)
-            context.networkUncertain = true
-            CandidateResult(channel, null, networkUncertain = true)
-        } catch (failure: java.util.concurrent.ExecutionException) {
-            throw (failure.cause as? RuntimeException ?: IllegalStateException(failure.cause))
-        } catch (_: InterruptedException) {
-            future.cancel(true)
-            Thread.currentThread().interrupt()
-            throw kotlinx.coroutines.CancellationException("IPTV probe interrupted")
-        }
+        CandidateResult(channel, probe, networkUncertain = context.networkUncertain)
+    } catch (_: TimeoutCancellationException) {
+        context.abort()
+        context.networkUncertain = true
+        CandidateResult(channel, null, networkUncertain = true)
     }
 
-    private fun inspectCandidate(channel: IptvChannel, context: ProbeContext): CandidateProbe? {
+    private fun inspectCandidate(
+        channel: IptvChannel,
+        context: ProbeContext,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): CandidateProbe? {
         val startedAt = System.nanoTime()
         val first = fetch(
             channel.url,
             range = "bytes=0-${ACCESSIBILITY_PROBE_MAX_BYTES - 1}",
             limit = ACCESSIBILITY_PROBE_MAX_BYTES,
-            context = context
+            context = context,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs
         )
             ?: return null
         val bodyPrefix = first.bytes.take(64).toByteArray()
             .toString(Charsets.UTF_8)
             .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
-        if (IptvMediaProbe.looksLikeErrorDocument(first.bytes)) return null
         val contentType = first.contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
         val isHls = bodyPrefix.startsWith("#EXTM3U", ignoreCase = true)
+        val isDash = contentType.contains("dash+xml") || IptvMediaProbe.isPlausibleDashManifest(first.bytes)
+        if (!isDash && IptvMediaProbe.looksLikeErrorDocument(first.bytes)) return null
+        if (isHls && !IptvMediaProbe.isPlausibleHlsPlaylist(first.bytes)) return null
+        if (isDash && !IptvMediaProbe.isPlausibleDashManifest(first.bytes)) return null
         val isTextResponse = contentType.startsWith("text/") ||
             contentType.contains("json") || contentType.contains("xml")
-        if (isTextResponse && !isHls && !IptvMediaProbe.isPlausibleMedia(first.bytes)) return null
+        if (isTextResponse && !isHls && !isDash && !IptvMediaProbe.isPlausibleMedia(first.bytes)) return null
         return CandidateProbe(
             channel = channel.copy(
                 streamMimeType = IptvMediaMimeType.fromResponse(channel.url, first.contentType, first.bytes),
@@ -208,25 +265,84 @@ object IptvPlaylistRepository {
     }
 
     private fun channelGroupKey(channel: IptvChannel): String {
-        val normalizedName = channel.name.lowercase(Locale.ROOT)
-            .replace(Regex("[\\s_\\-—–:：.·]+"), "")
-        if (normalizedName.isNotEmpty()) return "name:$normalizedName"
-        return "id:${channel.legacyId.trim().lowercase(Locale.ROOT)}"
+        return channelAliases(channel).minOrNull() ?: "fallback:${channel.id}"
     }
 
-    private fun probeCandidateWithRetry(channel: IptvChannel): CandidateResult {
+    private fun normalizeChannelIdentity(value: String): String =
+        value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() || it == '+' }
+
+    private fun channelAliases(channel: IptvChannel): List<String> = buildList {
+        normalizeChannelIdentity(channel.legacyId).takeIf(String::isNotEmpty)?.let { add("id:$it") }
+        normalizeChannelIdentity(channel.name).takeIf(String::isNotEmpty)?.let { add("name:$it") }
+    }
+
+    private fun buildChannelGroupKeys(candidates: List<IptvChannel>): Map<String, String> {
+        if (candidates.isEmpty()) return emptyMap()
+        val parents = IntArray(candidates.size) { it }
+        fun root(index: Int): Int {
+            var current = index
+            while (parents[current] != current) {
+                parents[current] = parents[parents[current]]
+                current = parents[current]
+            }
+            return current
+        }
+        fun union(first: Int, second: Int) {
+            val firstRoot = root(first)
+            val secondRoot = root(second)
+            if (firstRoot != secondRoot) parents[secondRoot] = firstRoot
+        }
+
+        val aliasOwners = HashMap<String, Int>(candidates.size * 2)
+        val aliasesByIndex = ArrayList<List<String>>(candidates.size)
+        candidates.forEachIndexed { index, channel ->
+            val aliases = channelAliases(channel).ifEmpty { listOf("fallback:${channel.id}") }
+            aliasesByIndex += aliases
+            aliases.forEach { alias -> aliasOwners.putIfAbsent(alias, index)?.let { union(index, it) } }
+        }
+
+        val canonicalAliasByRoot = HashMap<Int, String>()
+        candidates.indices.forEach { index ->
+            val component = root(index)
+            aliasesByIndex[index].forEach { alias ->
+                val current = canonicalAliasByRoot[component]
+                if (current == null || alias < current) canonicalAliasByRoot[component] = alias
+            }
+        }
+        return buildMap(candidates.size) {
+            candidates.forEachIndexed { index, channel -> put(channel.id, canonicalAliasByRoot.getValue(root(index))) }
+        }
+    }
+
+    private suspend fun probeCandidateWithRetry(
+        channel: IptvChannel,
+        hostSemaphore: Semaphore
+    ): CandidateResult {
         val firstContext = ProbeContext()
-        val first = inspectCandidateWithTimeout(channel, firstContext)
+        val first = hostSemaphore.withPermit {
+            globalProbeSemaphore.withPermit {
+                inspectCandidateWithTimeout(
+                    channel,
+                    firstContext,
+                    INITIAL_CONNECT_TIMEOUT_MS,
+                    INITIAL_READ_TIMEOUT_MS
+                )
+            }
+        }
         if (first.probe != null || !first.networkUncertain) return first
 
-        try {
-            Thread.sleep(300L)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw kotlinx.coroutines.CancellationException("IPTV probe interrupted")
-        }
+        delay(300L)
         val retryContext = ProbeContext()
-        val retry = inspectCandidateWithTimeout(channel, retryContext)
+        val retry = hostSemaphore.withPermit {
+            globalProbeSemaphore.withPermit {
+                inspectCandidateWithTimeout(
+                    channel,
+                    retryContext,
+                    RETRY_CONNECT_TIMEOUT_MS,
+                    RETRY_READ_TIMEOUT_MS
+                )
+            }
+        }
         return CandidateResult(
             channel = channel,
             probe = retry.probe,
@@ -234,20 +350,33 @@ object IptvPlaylistRepository {
         )
     }
 
-    private fun fetch(url: String, range: String, limit: Int, context: ProbeContext): FetchResult? {
+    private fun fetch(
+        url: String,
+        range: String,
+        limit: Int,
+        context: ProbeContext,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): FetchResult? {
         var attempt = 0
         var rangeHeader: String? = range
         while (attempt < PROBE_ATTEMPTS) {
+            if (context.cancelled) return null
             val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull()
             if (connection == null) {
                 context.networkUncertain = true
                 attempt++
-                if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
                 continue
             }
+            context.activeConnection = connection
+            if (context.cancelled) {
+                connection.disconnect()
+                context.activeConnection = null
+                return null
+            }
             try {
-                connection.connectTimeout = PROBE_CONNECT_TIMEOUT_MS
-                connection.readTimeout = PROBE_READ_TIMEOUT_MS
+                connection.connectTimeout = connectTimeoutMs
+                connection.readTimeout = readTimeoutMs
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty("User-Agent", PLAYLIST_USER_AGENT)
                 rangeHeader?.let { connection.setRequestProperty("Range", it) }
@@ -264,7 +393,6 @@ object IptvPlaylistRepository {
                 if (status !in 200..299) {
                     context.networkUncertain = true
                     attempt++
-                    if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
                     continue
                 }
                 val bytes = connection.inputStream.use { input ->
@@ -295,9 +423,9 @@ object IptvPlaylistRepository {
             } catch (_: Exception) {
                 context.networkUncertain = true
                 attempt++
-                if (attempt < PROBE_ATTEMPTS) Thread.sleep(250L)
             } finally {
                 connection.disconnect()
+                if (context.activeConnection === connection) context.activeConnection = null
             }
         }
         return null
@@ -335,4 +463,5 @@ object IptvPlaylistRepository {
 
     private const val PLAYLIST_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
 }

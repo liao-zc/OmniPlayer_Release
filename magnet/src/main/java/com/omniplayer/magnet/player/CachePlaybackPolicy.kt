@@ -30,7 +30,13 @@ object CachePlaybackPolicy {
         if (preserveCurrent && currentStart in firstPiece..lastPiece) currentStart else firstPiece
 
     /** Bound speculative reads to a short window sized by recent swarm throughput. */
-    fun startupReadAheadCount(pieceLength: Long, payloadRateBytesPerSecond: Int, maxPieces: Int = 4): Int {
+    fun startupReadAheadCount(
+        pieceLength: Long,
+        payloadRateBytesPerSecond: Int,
+        maxPieces: Int = 4,
+        blockedReadMs: Long = 0L
+    ): Int {
+        if (blockedReadMs >= 2_500L) return 0
         if (pieceLength <= 0L || maxPieces <= 1 || payloadRateBytesPerSecond <= 0) return 1
         val targetBytes = payloadRateBytesPerSecond.toLong().coerceAtMost(Long.MAX_VALUE / 2) * 2L
         return ((targetBytes + pieceLength - 1L) / pieceLength).coerceIn(1L, maxPieces.toLong()).toInt()
@@ -44,6 +50,17 @@ object CachePlaybackPolicy {
     /** Seek time is only a byte estimate; prioritize nearby candidates until the demuxer gives its exact offset. */
     fun seekCandidatePieces(estimatedPiece: Int, firstPiece: Int, lastPiece: Int): List<Int> =
         (estimatedPiece - 1..estimatedPiece + 1).filter { it in firstPiece..lastPiece }
+
+    /** Select the outer one percent at each end, rounded up to whole pieces. */
+    fun outerPieces(firstPiece: Int, lastPiece: Int, fileSize: Long, pieceLength: Long): Sequence<Int> {
+        if (firstPiece < 0 || lastPiece < firstPiece || fileSize <= 0 || pieceLength <= 0) return emptySequence()
+        val windowBytes = (fileSize - 1) / 100 + 1
+        val pieceCount = (windowBytes - 1) / pieceLength + 1
+        val headEnd = (firstPiece + pieceCount - 1).coerceAtMost(lastPiece.toLong())
+        val tailStart = maxOf(headEnd + 1, lastPiece - pieceCount + 1)
+        return ((firstPiece.toLong()..headEnd).asSequence() +
+            (tailStart..lastPiece.toLong()).asSequence()).map(Long::toInt)
+    }
 
     /**
      * Pieces holding a container index stored at the end of the file

@@ -30,6 +30,28 @@ internal data class IptvMediaInspection(
 internal object IptvMediaProbe {
     private val audioCodec = Regex("(?i)(?:mp4a|aac|ac-3|ec-3|eac3|ac-4|opus|vorbis|mp3|mp2|dts)")
     private val videoCodec = Regex("(?i)(?:avc[13]|h264|hev1|hvc1|hevc|vp09|vp9|av01|dvh1|dvhe|mp4v|theora|avs3?)")
+    private val jsonErrorDocument = Regex("^\\{\\s*\"(?:error|message)\"\\s*:")
+    private val dashManifestRoot = Regex("(?is)^(?:<\\?xml[^>]*>\\s*)?<MPD(?:\\s|>)")
+    private val dashPeriod = Regex("(?is)<Period(?:\\s|>)")
+
+    fun isPlausibleHlsPlaylist(bytes: ByteArray): Boolean {
+        val lines = bytes.toString(Charsets.UTF_8).lineSequence()
+            .map { it.trim().trimStart('\uFEFF') }
+            .filter(String::isNotEmpty)
+        if (lines.firstOrNull()?.startsWith("#EXTM3U", ignoreCase = true) != true) return false
+        return lines.drop(1).any { line ->
+            line.startsWith("#EXTINF:", true) ||
+                line.startsWith("#EXT-X-STREAM-INF:", true) ||
+                line.startsWith("#EXT-X-PART:", true) ||
+                line.startsWith("#EXT-X-PRELOAD-HINT:", true)
+        }
+    }
+
+    fun isPlausibleDashManifest(bytes: ByteArray): Boolean {
+        val text = bytes.toString(Charsets.UTF_8)
+            .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return dashManifestRoot.containsMatchIn(text) && dashPeriod.containsMatchIn(text)
+    }
 
     fun parseHlsPlaylist(text: String, baseUrl: String): IptvHlsProbePlan? {
         val lines = text.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
@@ -117,7 +139,10 @@ internal object IptvMediaProbe {
             hasPrefix(bytes, 0x4F, 0x67, 0x67, 0x53) || // Ogg
             hasPrefix(bytes, 0x52, 0x49, 0x46, 0x46) || // WAV/AVI
             hasPrefix(bytes, 0x00, 0x00, 0x01, 0xBA) || // MPEG program stream
-            hasPrefix(bytes, 0x00, 0x00, 0x01, 0xB3)
+            hasPrefix(bytes, 0x00, 0x00, 0x01, 0xB3) ||
+            hasPrefix(bytes, 0x49, 0x44, 0x33) || // ID3-tagged MP3
+            hasPrefix(bytes, 0x23, 0x21, 0x41, 0x4D, 0x52) || // AMR
+            hasMp3Frame(bytes) || hasPrefix(bytes, 0x0B, 0x77) // MP3/AC-3
     }
 
     fun isTransportStream(bytes: ByteArray): Boolean = hasValidTransportPackets(bytes)
@@ -126,6 +151,17 @@ internal object IptvMediaProbe {
 
     private fun hasPrefix(bytes: ByteArray, vararg expected: Int): Boolean =
         bytes.size >= expected.size && expected.indices.all { (bytes[it].toInt() and 0xFF) == expected[it] }
+
+    private fun hasMp3Frame(bytes: ByteArray): Boolean {
+        if (bytes.size < 4 || (bytes[0].toInt() and 0xFF) != 0xFF) return false
+        val second = bytes[1].toInt() and 0xFF
+        val third = bytes[2].toInt() and 0xFF
+        return second and 0xE0 == 0xE0 &&
+            second and 0x18 != 0x08 &&
+            second and 0x06 != 0 &&
+            third and 0xF0 != 0 && third and 0xF0 != 0xF0 &&
+            third and 0x0C != 0x0C
+    }
 
     private fun parseByteRange(value: String): String? {
         val match = Regex("(\\d+)(?:@(\\d+))?").find(value.trim()) ?: return null
@@ -141,7 +177,7 @@ internal object IptvMediaProbe {
         val prefix = bytes.take(512).toByteArray().toString(Charset.forName("UTF-8"))
             .trimStart('\uFEFF', ' ', '\t', '\r', '\n').lowercase()
         return prefix.startsWith("<!doctype html") || prefix.startsWith("<html") ||
-            prefix.startsWith("{\"error") || prefix.startsWith("{\"message") ||
+            jsonErrorDocument.containsMatchIn(prefix) ||
             prefix.startsWith("<?xml")
     }
 
