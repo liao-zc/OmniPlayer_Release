@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object IptvPlaylistRepository {
     private const val PROBE_CONCURRENCY = 64
-    private const val PER_HOST_CONCURRENCY = 8
+    private const val PER_HOST_CONCURRENCY = 12
     private const val ACCESSIBILITY_PROBE_MAX_BYTES = 4 * 1024
     private const val INITIAL_CONNECT_TIMEOUT_MS = 3_000
     private const val INITIAL_READ_TIMEOUT_MS = 3_000
