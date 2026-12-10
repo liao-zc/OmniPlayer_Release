@@ -1,4 +1,4 @@
-package com.omniplayer.network
+package com.omniplayer.movie
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

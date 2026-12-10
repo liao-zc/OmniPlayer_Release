@@ -1,0 +1,177 @@
+package com.omniplayer
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.omniplayer.movie.MovieHomeActivity
+import com.omniplayer.movie.MovieSource
+import com.omniplayer.movie.MovieSources
+import com.omniplayer.network.NetworkPlayerActivity
+import org.junit.AfterClass
+import org.junit.Assert.assertNotNull
+import org.junit.BeforeClass
+import org.junit.ClassRule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+
+@RunWith(AndroidJUnit4::class)
+class MovieFeatureUiTest {
+    @Test fun sourceMenuAndLibraryTabsUseDedicatedMovieControls() {
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            checkNode(ui, "影视播放")
+            clickNode(ui, "选择影视接口源")
+            checkNode(ui, "本地影视源")
+            clickNode(ui, "本地影视源")
+
+            listOf("任务", "收藏", "历史").forEach { tab ->
+                clickNode(ui, tab)
+                checkNode(ui, "暂无记录")
+            }
+            clickNode(ui, "播放")
+            checkNode(ui, "搜索影视，如：蜘蛛侠")
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val title = "蜘蛛侠：本地搜索结果"
+        try {
+            awaitNode(ui, "影视播放") ?: throw AssertionError("Movie home did not render")
+            checkNode(ui, "返回")
+            checkNode(ui, "影播设置")
+            setText(ui, "搜索影视，如：蜘蛛侠", "蜘蛛侠")
+            clickNode(ui, "搜索")
+            awaitNode(ui, title, 15_000) ?: throw AssertionError("Movie search result did not render")
+            clickNode(ui, title)
+            clickNode(ui, "本地线路 · 正片")
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            var player: NetworkPlayerActivity? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                player = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+            }
+            assertNotNull("Movie episode uses the host app's existing network player", player)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    private fun checkNode(ui: android.app.UiAutomation, label: String) {
+        if (awaitNode(ui, label) == null) throw AssertionError("Missing UI item: $label")
+    }
+
+    private fun setText(ui: android.app.UiAutomation, label: String, value: String) {
+        awaitNode(ui, label) ?: throw AssertionError("Missing text field: $label")
+        val node = awaitEditableNode(ui) ?: throw AssertionError("Missing editable search field")
+        val arguments = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+            throw AssertionError("Could not enter search query")
+        }
+    }
+
+    private fun awaitEditableNode(ui: android.app.UiAutomation, timeoutMs: Long = 8_000): AccessibilityNodeInfo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            findEditableNode(ui.rootInActiveWindow)?.let { return it }
+            Thread.sleep(150)
+        }
+        return null
+    }
+
+    private fun findEditableNode(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (root == null) return null
+        if (root.isEditable) return root
+        for (index in 0 until root.childCount) findEditableNode(root.getChild(index))?.let { return it }
+        return null
+    }
+
+    private fun clickNode(ui: android.app.UiAutomation, label: String) {
+        val node = awaitNode(ui, label) ?: throw AssertionError("Missing UI item: $label")
+        var candidate: AccessibilityNodeInfo? = node
+        while (candidate != null && !candidate.isClickable) candidate = candidate.parent
+        if (candidate?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) {
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            ui.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
+        }
+        ui.waitForIdle(300, 5_000)
+    }
+
+    private fun awaitNode(ui: android.app.UiAutomation, label: String, timeoutMs: Long = 8_000): AccessibilityNodeInfo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            findNode(ui.rootInActiveWindow, label)?.let { return it }
+            Thread.sleep(150)
+        }
+        return null
+    }
+
+    private fun findNode(root: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+        if (root == null) return null
+        if (root.text?.toString() == label || root.contentDescription?.toString() == label) return root
+        for (index in 0 until root.childCount) findNode(root.getChild(index), label)?.let { return it }
+        return null
+    }
+
+    companion object {
+        private lateinit var server: ServerSocket
+        private lateinit var worker: Thread
+        private lateinit var running: AtomicBoolean
+        private lateinit var context: Context
+        private lateinit var previousSources: List<MovieSource>
+
+        @ClassRule @JvmField val initialized = object : org.junit.rules.ExternalResource() {
+            override fun before() {
+                context = ApplicationProvider.getApplicationContext()
+                previousSources = MovieSources.load(context)
+                server = ServerSocket(0)
+                running = AtomicBoolean(true)
+                val port = server.localPort
+                worker = Thread {
+                    while (running.get()) runCatching {
+                        server.accept().use { socket ->
+                            val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
+                            val request = input.readLine().orEmpty()
+                            while (input.readLine()?.isNotEmpty() == true) Unit
+                            val body = if (request.contains("/config")) {
+                                """{"sites":[{"name":"Fixture CMS","api":"http://127.0.0.1:$port/provide/vod","type":1}]}"""
+                            } else {
+                                """{"list":[{"vod_id":"spider-fixture","vod_name":"蜘蛛侠：本地搜索结果","vod_play_from":"本地线路","vod_play_url":"正片${'$'}http://127.0.0.1:$port/unavailable.mp4"}]}"""
+                            }
+                            val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                            socket.getOutputStream().apply {
+                                write("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                                write(bytes)
+                                flush()
+                            }
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+                MovieSources.save(context, listOf(MovieSource("ui-fixture", "本地影视源", "http://127.0.0.1:$port/config")))
+            }
+
+            override fun after() {
+                running.set(false)
+                server.close()
+                worker.join(1_000)
+                MovieSources.save(context, previousSources)
+            }
+        }
+    }
+}

@@ -8,7 +8,7 @@ import com.omniplayer.core.*
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.network.NetworkSettingsActivity
-import com.omniplayer.network.MovieSettingsActivity
+import com.omniplayer.movie.MovieSettingsActivity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle

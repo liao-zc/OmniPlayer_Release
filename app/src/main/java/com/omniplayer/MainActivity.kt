@@ -6,7 +6,7 @@ import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.network.NetworkHomeActivity
-import com.omniplayer.network.MovieHomeActivity
+import com.omniplayer.movie.MovieHomeActivity
 import com.omniplayer.settings.*
 
 import android.content.Intent

@@ -6,8 +6,12 @@ import android.os.Bundle
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
+import com.omniplayer.core.media.PlaybackGateway
+import com.omniplayer.core.media.PlaybackGatewayRegistry
 import com.omniplayer.magnet.TorrentTasks
 import com.omniplayer.network.NetworkScriptLoader
+import com.omniplayer.network.NetworkPlayerActivity
+import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CompletableDeferred
@@ -27,6 +31,16 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        PlaybackGatewayRegistry.register(PlaybackGateway { context, request ->
+            context.startActivity(Intent(context, NetworkPlayerActivity::class.java)
+                .putExtra(NetworkPlayerActivity.EXTRA_URL, request.url)
+                .putExtra(NetworkPlayerActivity.EXTRA_TITLE, request.title)
+                .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, request.seriesTitle)
+                .putExtra(NetworkPlayerActivity.EXTRA_SITE, request.sourceName)
+                .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, request.sourceId)
+                .putExtra(NetworkPlayerActivity.EXTRA_POSTER, request.poster)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        })
         // Load libtorrent before LibVLC. Both native engines include OpenSSL;
         // fixing symbol resolution order avoids allocator mismatches when a
         // torrent session starts after local video playback.

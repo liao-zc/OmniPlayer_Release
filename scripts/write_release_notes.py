@@ -4,6 +4,12 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.5.106": (
+        "新增独立影视播放模块，预置用户提供的影视单仓和多仓接口，支持影播设置中管理接口源，并从搜索框右侧菜单切换当前源。"
+        "影视首页加载所选接口的实时推荐，提供任务片单、收藏、历史和选集搜索；播放交给宿主配置的现有网络播放器。"
+        "影视模块只依赖 core，通过播放网关连接宿主；加入四源蜘蛛侠在线搜索验收与模拟器首帧/进度验收。"
+        "当前支持标准 JSON CMS 与 TVBox type=1 API；依赖 TVBox spider/JS 的接口暂不支持。"
+    ),
     "0.5.105": (
         "\u63d0\u9ad8\u6bcf\u4e2a\u4e3b\u673a\u7684\u76f4\u64ad\u6e90\u5e76\u53d1\u68c0\u6d4b\u6570\u91cf\uff0c\u51cf\u5c11\u540c\u4e00\u4e3b\u673a\u591a\u6761\u7ebf\u8def\u6392\u961f\u65f6\u95f4\uff1b\u4fdd\u7559\u5168\u90e8 URL \u63a2\u6d4b\u548c\u4e0d\u786e\u5b9a\u7ed3\u679c\u91cd\u8bd5\uff0c\u4e0d\u964d\u4f4e\u6821\u9a8c\u8303\u56f4\u3002"
         "\u540c\u4e00 IPTV_ALL \u5feb\u7167\u7684 3,308 \u4e2a\u552f\u4e00 URL \u5728\u672c\u673a\u6a21\u62df\u5668\u63a2\u6d4b\u7528\u65f6 618 \u79d2\uff0c\u4e0a\u4e00\u5e76\u53d1\u914d\u7f6e\u4e3a 720 \u79d2\uff1b\u5b9e\u64ad\u62bd\u6d4b 5/5 \u51fa\u753b\u9762\u5e76\u542f\u52a8\u97f3\u9891\u3002"

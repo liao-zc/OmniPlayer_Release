@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.104</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.106</title></head>
 <body>
-<h1>OmniPlayer 0.5.104</h1>
-<p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播和网络播放三项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
+<h1>OmniPlayer 0.5.106</h1>
+<p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播、网络播放和影视播放四项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
 <ul>
@@ -57,9 +57,18 @@
 <li>VIP、登录或 DRM 限制内容按站点权限提示，不绕过访问限制。</li>
 <li>解析线路根据主页面或内嵌播放器的视频帧状态判断播放；解析媒体请求遇到拒绝时可用官方剧集页来源重试一次，再尝试其他线路；VIP、登录或 DRM 限制按站点权限提示。</li>
 </ul>
+<h3>影视播放</h3>
+<ul>
+<li>影视播放独立在 <code>:movie</code> 模块，管理影视接口源、推荐和搜索结果、播放详情、任务片单、收藏与历史。</li>
+<li>预置用户提供的单仓和多仓地址；可在影播设置中启用、停用、添加、编辑和删除接口，也可从搜索框右侧菜单快速选择当前接口。</li>
+<li>打开首页或切换接口后，从当前接口实时加载推荐；搜索关键词后显示影视结果、播放线路和选集。</li>
+<li>影视播放只调用共享播放器入口，由当前宿主复用网络播放器；独立应用可注册自己的播放器适配器。</li>
+<li>首页提供返回入口，以及与磁力播放一致位置的任务、收藏和历史导航；影播设置也可从应用首页设置菜单打开。</li>
+<li>当前解析标准 JSON CMS 与 TVBox <code>type=1</code> 接口，不执行 TVBox spider/JS 脚本。</li>
+</ul>
 <h3>通用功能</h3>
 <ul>
-<li>独立的磁播、直播、网播设置以及统一的通用设置。</li>
+<li>独立的磁播、直播、网播、影播设置以及统一的通用设置。</li>
 <li>应用内文件和文件夹选择、主题与字体设置、软件更新（支持断点续传，进度轻量刷新）。</li>
 <li>下载、收藏、设置和历史保存在应用数据目录；同一应用身份升级时保留用户数据。</li>
 <li>下载任务和应用更新包共用 <code>Downloads</code> 目录；升级后自动迁移旧更新目录与任务路径。</li>

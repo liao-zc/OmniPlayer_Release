@@ -1,4 +1,4 @@
-package com.omniplayer.network
+package com.omniplayer.movie
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,5 +34,10 @@ class MovieCatalogTest {
             "https://api.test/vod?token=abc&ac=videolist&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
             MovieCatalog.withQuery("https://api.test/vod?ac=list&token=abc", "videolist", mapOf("wd" to "蜘蛛侠"))
         )
+    }
+
+    @Test fun stripsBomAndHashCommentLinesFromProviderConfig() {
+        val json = MovieCatalog.normalizeConfig("\uFEFF{\n  \"sites\": [],\n  # provider comment\n  // legacy comment\n  \"lives\": []\n}")
+        assertEquals("{\n  \"sites\": [],\n  \"lives\": []\n}", json)
     }
 }

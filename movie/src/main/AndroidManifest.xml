@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.omniplayer.movie.MovieHomeActivity" android:exported="false" android:resizeableActivity="true" />
+        <activity android:name="com.omniplayer.movie.MovieSettingsActivity" android:exported="false" android:resizeableActivity="true" />
+    </application>
+</manifest>

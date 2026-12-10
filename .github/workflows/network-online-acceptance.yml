@@ -17,7 +17,9 @@ jobs:
       - name: Run opt-in online parsing acceptance without app or emulator
         shell: powershell
         run: |
+          $failed = $false
           .\gradlew.bat --no-daemon :network:testDebugUnitTest --tests com.omniplayer.network.NetworkOnlineAcceptanceTest -PnetworkOnlineAcceptance=true
-          if ($LASTEXITCODE -ne 0) { throw 'Online provider search and episode parsing acceptance failed.' }
-          .\gradlew.bat --no-daemon :network:testDebugUnitTest --tests com.omniplayer.network.MovieCatalogOnlineAcceptanceTest -PnetworkOnlineAcceptance=true
-          if ($LASTEXITCODE -ne 0) { throw 'Live movie source search and episode acceptance failed.' }
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          .\gradlew.bat --no-daemon :movie:testDebugUnitTest --tests com.omniplayer.movie.MovieCatalogOnlineAcceptanceTest -PnetworkOnlineAcceptance=true
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { throw 'One or more live provider acceptance tests failed; inspect both test results above.' }

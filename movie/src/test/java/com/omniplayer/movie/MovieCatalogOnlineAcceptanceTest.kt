@@ -1,4 +1,4 @@
-package com.omniplayer.network
+package com.omniplayer.movie
 
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -9,7 +9,7 @@ class MovieCatalogOnlineAcceptanceTest {
     @Test fun spiderManSearchReturnsEpisodesFromTwoSingleAndTwoMultiSources() {
         assumeTrue(System.getProperty("omni.network.onlineAcceptance") == "true")
         val sources = MovieSources.defaults.associateBy { it.id }
-        val cases = listOf("dxawi", "dongli", "xhztv-dc", "xhztv-backup")
+        val cases = listOf("dongli", "apple-cms", "xhztv-dc", "shiguang")
         val failures = mutableListOf<String>()
 
         cases.forEach { id ->
