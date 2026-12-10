@@ -6,6 +6,7 @@ import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.network.NetworkHomeActivity
+import com.omniplayer.network.MovieHomeActivity
 import com.omniplayer.settings.*
 
 import android.content.Intent
@@ -542,6 +543,12 @@ class MainActivity : ComponentActivity() {
                                             Column { Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodyMedium) }
                                         }
                                     }
+                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text("\u5f71", fontSize = 34.sp)
+                                            Column { Text("\u5f71\u89c6\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("\u641c\u7d22 \u00b7 \u63a8\u8350 \u00b7 \u6536\u85cf \u00b7 \u5386\u53f2", style = MaterialTheme.typography.bodyMedium) }
+                                        }
+                                    }
                                 }
                                 else {
                                     Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -560,6 +567,12 @@ class MainActivity : ComponentActivity() {
                                         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                             Text("🌐", fontSize = 32.sp)
                                             Column { Text("网络播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodySmall) }
+                                        }
+                                    }
+                                    Card(Modifier.fillMaxWidth().height(94.dp).clickable { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            Text("\u5f71", fontSize = 32.sp)
+                                            Column { Text("\u5f71\u89c6\u64ad\u653e", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("\u641c\u7d22 \u00b7 \u63a8\u8350 \u00b7 \u6536\u85cf \u00b7 \u5386\u53f2", style = MaterialTheme.typography.bodySmall) }
                                         }
                                     }
                                 }
