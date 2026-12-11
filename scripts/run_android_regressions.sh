@@ -9,12 +9,12 @@ if [ -z "${OMNI_CI_ANDROID_TESTS:-}" ]; then
   printf 'apk_install\t0\ninstrumentation\t0\nui_regressions\t0\n' > manual-shots/android-stage-status.tsv
   exit 0
 fi
-gradle_cmd=gradle
-if ! command -v "$gradle_cmd" >/dev/null 2>&1 && [ -f ./gradlew.bat ]; then
+gradle_cmd=./gradlew
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
   gradle_cmd=./gradlew.bat
 fi
-if ! command -v "$gradle_cmd" >/dev/null 2>&1 && [ ! -f "$gradle_cmd" ]; then
-  echo 'Gradle and the repository Gradle wrapper are unavailable.' >&2
+if [ ! -f "$gradle_cmd" ]; then
+  echo "Repository Gradle wrapper is unavailable: $gradle_cmd" >&2
   exit 1
 fi
 # The local AVD is reused between CI runs. Reset app-private state so stale

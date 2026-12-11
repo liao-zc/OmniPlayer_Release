@@ -9,6 +9,7 @@ refactor_workflow = (ROOT / ".github/workflows/refactor-regression.yml").read_te
 docs_workflow = (ROOT / ".github/workflows/docs.yml").read_text(encoding="utf-8")
 mirror = (ROOT / "scripts/mirror_release.ps1").read_text(encoding="utf-8")
 runner = (ROOT / "scripts/run_local_full_ci.ps1").read_text(encoding="utf-8")
+android_runner = (ROOT / "scripts/run_android_regressions.sh").read_text(encoding="utf-8")
 local_runner = (ROOT / "scripts/ensure_local_release_runner.ps1").read_text(encoding="utf-8")
 local_release = (ROOT / ".github/workflows/local-release.yml").read_text(encoding="utf-8")
 tag_release = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
@@ -66,6 +67,7 @@ checks = {
     "self-hosted Windows CI boots its configured emulator and runs the scoped local suite": "Start local Android 15 emulator on Windows runner" in workflow and "$avdName = $avds[0].Trim()" in workflow and "scripts/run_local_full_ci.ps1" in workflow and "scripts/run_android_regressions.sh" in runner,
     "hosted fixtures are feature-scoped and hosted emulator setup is skipped on the Windows runner": "steps.ci_plan.outputs.video_format_check == 'true'" in workflow and "contains(steps.ci_plan.outputs.ui_checks, 'scripts/verify_search_pages.py')" in workflow and "reactivecircus/android-emulator-runner@v2" in workflow and "steps.ci_plan.outputs.run_android == 'true'" in workflow,
     "hosted emulator action keeps directory switch and regression command in one shell": 'cd "$GITHUB_WORKSPACE/release-work" && bash scripts/run_android_regressions.sh && if [[' in workflow,
+    "Android emulator regression invokes the repository Gradle wrapper instead of a host Gradle": 'gradle_cmd=./gradlew' in android_runner and 'gradle_cmd=./gradlew.bat' in android_runner and 'command -v "$gradle_cmd"' not in android_runner,
     "hosted Gradle jobs parse CI groups without Bash readonly GROUPS": "read -ra CI_GROUPS" in workflow and '"${CI_GROUPS[@]}"' in workflow and "read -ra GROUPS" not in workflow,
     "library CI stops its emulator before finishing its job": "Stop local Android emulator after Windows regression tests" in workflow,
     "full CI cleanup ignores an already-removed adb reverse rule without returning failure": "try { & adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }" in runner and "$LASTEXITCODE = 0" in runner,
