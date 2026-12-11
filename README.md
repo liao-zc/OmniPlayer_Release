@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.106</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.107</title></head>
 <body>
-<h1>OmniPlayer 0.5.106</h1>
+<h1>OmniPlayer 0.5.107</h1>
 <p>OmniPlayer 是一款 Android 视频应用，提供磁力播放、电视直播、网络播放和影视播放四项独立功能，并通过共享播放器、文件选择和设置能力保持一致体验。</p>
 <h2>主要功能</h2>
 <h3>磁力播放</h3>
@@ -64,7 +64,7 @@
 <li>打开首页或切换接口后，从当前接口实时加载推荐；搜索关键词后显示影视结果、播放线路和选集。</li>
 <li>影视播放只调用共享播放器入口，由当前宿主复用网络播放器；独立应用可注册自己的播放器适配器。</li>
 <li>首页提供返回入口，以及与磁力播放一致位置的任务、收藏和历史导航；影播设置也可从应用首页设置菜单打开。</li>
-<li>当前解析标准 JSON CMS 与 TVBox <code>type=1</code> 接口，不执行 TVBox spider/JS 脚本。</li>
+<li>支持标准 JSON CMS、TVBox Java spider JAR 和 JS/Drpy 规则；spider 与 JS 解析器隔离在 <code>:movie-runtime</code>，播放仍交给宿主播放器。</li>
 </ul>
 <h3>通用功能</h3>
 <ul>

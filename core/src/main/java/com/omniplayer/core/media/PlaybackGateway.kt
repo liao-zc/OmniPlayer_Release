@@ -9,7 +9,8 @@ data class PlaybackRequest(
     val seriesTitle: String = "",
     val sourceName: String = "",
     val sourceId: String = "",
-    val poster: String = ""
+    val poster: String = "",
+    val headers: Map<String, String> = emptyMap()
 )
 
 fun interface PlaybackGateway {

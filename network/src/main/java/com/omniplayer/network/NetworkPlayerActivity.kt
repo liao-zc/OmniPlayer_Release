@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import org.json.JSONObject
 import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.WindowManager
@@ -170,8 +171,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         val uri = if (local && !rawUrl.startsWith("content://")) Uri.fromFile(File(rawUrl)) else Uri.parse(rawUrl)
         val headers = buildMap {
             put("User-Agent", intent.getStringExtra(EXTRA_USER_AGENT).orEmpty().ifBlank { "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36" })
-            put("Accept", "*/*")
-            put("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            put("Accept", intent.getStringExtra(EXTRA_ACCEPT).orEmpty().ifBlank { "*/*" })
+            put("Accept-Language", intent.getStringExtra(EXTRA_ACCEPT_LANGUAGE).orEmpty().ifBlank { "zh-CN,zh;q=0.9,en;q=0.8" })
             intent.getStringExtra(EXTRA_COOKIE)?.takeIf(String::isNotBlank)?.let { put("Cookie", it) }
             val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
             val playbackReferer = if (siteId == "bilibili") "https://www.bilibili.com/" else referer
@@ -184,6 +185,11 @@ class NetworkPlayerActivity : ComponentActivity() {
             intent.getStringExtra(EXTRA_HTTP_HOST)?.takeIf(String::isNotBlank)?.let { put("Host", it) }
         }
         val requestHeaders = headers.toMutableMap()
+        runCatching {
+            JSONObject(intent.getStringExtra(EXTRA_HEADERS).orEmpty()).let { supplied ->
+                supplied.keys().forEach { key -> supplied.optString(key).takeIf(String::isNotBlank)?.let { requestHeaders[key] = it } }
+            }
+        }.onFailure { error -> Log.w("NetworkPlayer", "Ignoring invalid request headers", error) }
         val defaultHttpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
@@ -944,6 +950,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_REFERER = "network-media-referer"
         const val EXTRA_POSTER = "network-media-poster"
         const val EXTRA_POSITION = "network-media-position"
+        const val EXTRA_HEADERS = "network-media-headers"
         const val EXTRA_LOCAL = "network-media-local"
         const val EXTRA_TEST_HOLD = "network-media-test-hold"
         const val EXTRA_PARSER_PENDING = "network-player-parser-pending"

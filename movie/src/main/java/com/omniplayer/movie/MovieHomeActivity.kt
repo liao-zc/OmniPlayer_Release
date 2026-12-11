@@ -19,6 +19,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,8 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.omniplayer.core.media.PlaybackGatewayRegistry
 import com.omniplayer.core.media.PlaybackRequest
+import com.omniplayer.core.media.MediaDownloadGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadTask
+import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.core.ui.OmniNavigationItem
@@ -51,9 +60,19 @@ class MovieHomeActivity : ComponentActivity() {
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(MovieTab.Browse) }
                 var showSources by remember { mutableStateOf(false) }
+                var showSearchHistory by remember { mutableStateOf(false) }
+                var searchHistory by remember { mutableStateOf(MovieLibrary.searchHistory(this@MovieHomeActivity)) }
+                var downloadTasks by remember { mutableStateOf(emptyList<MediaDownloadTask>()) }
+                var downloadTrash by remember { mutableStateOf(emptyList<MediaDownloadTask>()) }
+                var showTrash by remember { mutableStateOf(false) }
+                var selectedIds by remember { mutableStateOf(emptySet<String>()) }
                 val scope = rememberCoroutineScope()
 
                 fun load(keyword: String = "") {
+                    if (keyword.isNotBlank()) {
+                        MovieLibrary.recordSearch(this@MovieHomeActivity, keyword)
+                        searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity)
+                    }
                     val source = selected ?: run {
                         rows = emptyList()
                         error = "请先在影播设置中添加并启用接口源"
@@ -63,7 +82,7 @@ class MovieHomeActivity : ComponentActivity() {
                     error = ""
                     tab = MovieTab.Browse
                     scope.launch {
-                        val result = runCatching { withContext(Dispatchers.IO) { MovieCatalog.fetch(source, keyword) } }
+                        val result = runCatching { withContext(Dispatchers.IO) { MovieCatalog.fetch(source, keyword, this@MovieHomeActivity) } }
                         result.onSuccess { found ->
                             rows = found
                             if (found.isEmpty()) error = "${source.name} 暂无推荐内容，试试搜索或切换接口源"
@@ -77,9 +96,14 @@ class MovieHomeActivity : ComponentActivity() {
 
                 fun showLibrary(target: MovieTab) {
                     tab = target
+                    selectedIds = emptySet()
                     error = ""
+                    if (target == MovieTab.Tasks) {
+                        downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
+                        downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
+                    }
                     rows = when (target) {
-                        MovieTab.Tasks -> MovieLibrary.playlist(this@MovieHomeActivity).map { it.asMovie() }
+                        MovieTab.Tasks -> emptyList()
                         MovieTab.Favorites -> MovieLibrary.favorites(this@MovieHomeActivity).map { it.asMovie() }
                         MovieTab.History -> MovieLibrary.history(this@MovieHomeActivity).map { it.asMovie() }
                         MovieTab.Browse -> rows
@@ -92,7 +116,16 @@ class MovieHomeActivity : ComponentActivity() {
                 }
                 BackHandler(enabled = tab != MovieTab.Browse) { showLibrary(MovieTab.Browse) }
 
+                LaunchedEffect(tab, showTrash) {
+                    if (tab == MovieTab.Tasks) while (true) {
+                        downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
+                        downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+
                 Scaffold(
+                    modifier = Modifier.safeDrawingPadding(),
                     containerColor = Color(0xFFF3F7F8),
                     topBar = {
                         Column {
@@ -109,9 +142,9 @@ class MovieHomeActivity : ComponentActivity() {
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 8.dp, vertical = 8.dp),
+                                Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedTextField(
                                     value = query,
@@ -129,6 +162,16 @@ class MovieHomeActivity : ComponentActivity() {
                                 )
                                 IconButton(onClick = { load(query.trim()) }, modifier = Modifier.size(48.dp)) {
                                     Icon(Icons.Default.Search, "搜索", tint = Color.White)
+                                }
+                                Box {
+                                    IconButton(onClick = { searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity); showSearchHistory = true }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Default.History, "搜索历史", tint = Color.White)
+                                    }
+                                    DropdownMenu(expanded = showSearchHistory, onDismissRequest = { showSearchHistory = false }) {
+                                        searchHistory.forEach { value -> DropdownMenuItem(text = { Text(value, maxLines = 1) }, onClick = { query = value; showSearchHistory = false; load(value) }) }
+                                        if (searchHistory.isNotEmpty()) DropdownMenuItem(text = { Text("清空搜索历史") }, onClick = { MovieLibrary.clearSearchHistory(this@MovieHomeActivity); searchHistory = emptyList() })
+                                        if (searchHistory.isEmpty()) DropdownMenuItem(text = { Text("暂无搜索历史") }, onClick = { showSearchHistory = false })
+                                    }
                                 }
                                 Box {
                                     IconButton(
@@ -190,6 +233,58 @@ class MovieHomeActivity : ComponentActivity() {
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                            if (tab == MovieTab.Tasks) {
+                                item(key = "movie-task-actions") {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { showTrash = !showTrash }) { Text(if (showTrash) "下载任务" else "回收站 (${downloadTrash.size})") }
+                                        if (showTrash && downloadTrash.isNotEmpty()) TextButton(onClick = {
+                                            MediaDownloadGatewayRegistry.emptyTrash(this@MovieHomeActivity, "movie")
+                                            downloadTrash = emptyList()
+                                        }) { Text("清空回收站") }
+                                    }
+                                }
+                                val visibleTasks = if (showTrash) downloadTrash else downloadTasks
+                                item(key = "movie-task-bulk-actions") {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { selectedIds = visibleTasks.map { it.id }.toSet() }, enabled = visibleTasks.isNotEmpty()) { Text("全选 (${selectedIds.size})") }
+                                        TextButton(onClick = { selectedIds = emptySet() }, enabled = selectedIds.isNotEmpty()) { Text("取消选择") }
+                                        TextButton(onClick = {
+                                            visibleTasks.filter { it.id in selectedIds }.forEach { task ->
+                                                if (showTrash) MediaDownloadGatewayRegistry.purge(this@MovieHomeActivity, task.id)
+                                                else MediaDownloadGatewayRegistry.delete(this@MovieHomeActivity, task.id, false)
+                                            }
+                                            selectedIds = emptySet()
+                                        }, enabled = selectedIds.isNotEmpty()) { Text(if (showTrash) "彻底删除所选" else "移除所选") }
+                                    }
+                                }
+                                items(visibleTasks, key = { "task-${it.id}" }) { task ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(checked = task.id in selectedIds, onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + task.id else selectedIds - task.id })
+                                                Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            LinearProgressIndicator(progress = { task.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                                            Text("${task.status.movieTaskStatus()} · ${task.progress}% · ${task.bytes / 1024 / 1024} MB${if (task.total > 0) " / ${task.total / 1024 / 1024} MB" else ""}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF78909C))
+                                            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                                if (showTrash) {
+                                                    TextButton(onClick = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, task.id) }) { Icon(Icons.Default.Restore, null); Text("恢复") }
+                                                    TextButton(onClick = { MediaDownloadGatewayRegistry.purge(this@MovieHomeActivity, task.id) }) { Icon(Icons.Default.DeleteForever, null); Text("彻底删除") }
+                                                } else {
+                                                    TextButton(onClick = { if (task.status == "downloading" || task.status == "queued") MediaDownloadGatewayRegistry.pause(this@MovieHomeActivity, task.id) else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, task.id) }) {
+                                                        Icon(if (task.status == "downloading" || task.status == "queued") Icons.Default.Pause else Icons.Default.PlayArrow, null)
+                                                        Text(if (task.status == "downloading" || task.status == "queued") "暂停" else "继续")
+                                                    }
+                                                    TextButton(onClick = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, task.id) }) { Text("播放") }
+                                                    TextButton(onClick = { MediaDownloadGatewayRegistry.delete(this@MovieHomeActivity, task.id, false) }) { Icon(Icons.Default.Delete, null); Text("移除") }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (visibleTasks.isEmpty()) item { Text(if (showTrash) "回收站为空" else "暂无下载任务", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
+                            }
                             if (tab == MovieTab.Browse) item(key = "movie-feed-label") {
                                 Text(
                                     if (query.isBlank()) "${selected?.name ?: "接口源"} · 实时推荐" else "搜索结果 · ${selected?.name ?: "接口源"}",
@@ -198,15 +293,38 @@ class MovieHomeActivity : ComponentActivity() {
                                     color = Color(0xFF607D8B)
                                 )
                             }
+                            if (tab == MovieTab.Favorites || tab == MovieTab.History) item(key = "movie-library-actions") {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { selectedIds = rows.map { it.recordKey }.toSet() }, enabled = rows.isNotEmpty()) { Text("全选 (${selectedIds.size})") }
+                                    TextButton(onClick = { selectedIds = emptySet() }, enabled = selectedIds.isNotEmpty()) { Text("取消选择") }
+                                    TextButton(onClick = {
+                                        val listKey = if (tab == MovieTab.Favorites) MovieLibrary.FAVORITES_KEY else MovieLibrary.HISTORY_KEY
+                                        selectedIds.forEach { MovieLibrary.remove(this@MovieHomeActivity, listKey, it) }
+                                        selectedIds = emptySet()
+                                        showLibrary(tab)
+                                    }, enabled = selectedIds.isNotEmpty()) { Text("删除所选 (${selectedIds.size})") }
+                                    TextButton(onClick = {
+                                        val key = if (tab == MovieTab.Favorites) MovieLibrary.FAVORITES_KEY else MovieLibrary.HISTORY_KEY
+                                        val label = if (tab == MovieTab.Favorites) "收藏" else "播放历史"
+                                        android.app.AlertDialog.Builder(this@MovieHomeActivity)
+                                            .setTitle("清空$label？")
+                                            .setMessage("此操作会删除当前列表中的全部记录。")
+                                            .setPositiveButton("清空") { _, _ -> MovieLibrary.clear(this@MovieHomeActivity, key); showLibrary(tab) }
+                                            .setNegativeButton("取消", null)
+                                            .show()
+                                    }) { Text(if (tab == MovieTab.Favorites) "清空收藏" else "清空历史") }
+                                }
+                            }
                             items(rows, key = { "${it.sourceUrl}-${it.id}" }) { movie ->
                                 Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (tab != MovieTab.Browse) Checkbox(checked = movie.recordKey in selectedIds, onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + movie.recordKey else selectedIds - movie.recordKey })
                                         Column(
                                             Modifier.weight(1f).clickable {
-                                                if (tab == MovieTab.History) play(movie.sourceUrl, movie.title, movie.sourceName, movie.poster)
+                                                if (tab == MovieTab.History) play(movie.sourceUrl, movie.title, movie.sourceName, movie.poster, headers = movie.provider?.headers.orEmpty())
                                                 else scope.launch {
                                                     val detailed = withContext(Dispatchers.IO) {
-                                                        runCatching { MovieCatalog.details(movie) }.getOrDefault(movie)
+                                                        runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
                                                     }
                                                     open(detailed)
                                                 }
@@ -227,7 +345,7 @@ class MovieHomeActivity : ComponentActivity() {
                                                 MovieTab.History -> MovieLibrary.HISTORY_KEY
                                                 MovieTab.Browse -> return@IconButton
                                             }
-                                            MovieLibrary.remove(this@MovieHomeActivity, key, movie.id)
+                                            MovieLibrary.remove(this@MovieHomeActivity, key, movie.recordKey)
                                             showLibrary(tab)
                                         }) { Icon(Icons.Default.Delete, "删除记录") }
                                     }
@@ -253,19 +371,58 @@ class MovieHomeActivity : ComponentActivity() {
                 val episode = episodes[index].second
                 val title = episode.substringBefore('|')
                 val media = episode.substringAfter('|')
-                MovieLibrary.addHistory(this, MovieRecord(movie.id, movie.title, media, movie.sourceName, movie.poster))
-                play(media, "$title · ${movie.title}", movie.sourceName, movie.poster, movie.title)
+                lifecycleScope.launch {
+                    val resolved = withContext(Dispatchers.IO) { MovieCatalog.resolveEpisode(movie, episodes[index].first, media, this@MovieHomeActivity) }
+                    MovieLibrary.addHistory(this@MovieHomeActivity, MovieRecord(movie.id, movie.title, resolved.url, movie.sourceName, movie.poster, provider = movie.provider, headers = resolved.headers))
+                    play(resolved.url, "$title · ${movie.title}", movie.sourceName, movie.poster, movie.title, resolved.headers)
+                }
             }
-            .setNeutralButton("收藏") { _, _ -> MovieLibrary.addFavorite(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster)) }
-            .setNegativeButton("加入片单") { _, _ -> MovieLibrary.addToPlaylist(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster)) }
+            .setPositiveButton("下载第一集") { _, _ ->
+                val first = episodes.first().second
+                val episodeTitle = first.substringBefore('|')
+                val mediaUrl = first.substringAfter('|')
+                lifecycleScope.launch {
+                    val resolved = withContext(Dispatchers.IO) {
+                        MovieCatalog.resolveEpisode(movie, episodes.first().first, mediaUrl, this@MovieHomeActivity)
+                    }
+                    val queued = MediaDownloadGatewayRegistry.enqueue(
+                        this@MovieHomeActivity,
+                        MediaDownloadRequest(
+                            id = "${movie.id}:${episodeTitle}",
+                            title = "$episodeTitle · ${movie.title}",
+                            url = resolved.url,
+                            sourceName = movie.sourceName,
+                            group = "movie",
+                            headers = resolved.headers
+                        )
+                    )
+                    android.widget.Toast.makeText(this@MovieHomeActivity, if (queued) "已加入影视下载任务" else "当前 App 未配置下载服务", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("收藏") { _, _ -> MovieLibrary.addFavorite(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)) }
+            .setNegativeButton("加入片单") { _, _ -> MovieLibrary.addToPlaylist(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)) }
             .show()
     }
 
-    private fun play(url: String, title: String, source: String, poster: String, seriesTitle: String = "") {
-        if (!PlaybackGatewayRegistry.play(this, PlaybackRequest(url, title, seriesTitle, source, "movie-cms", poster))) {
+    private fun play(url: String, title: String, source: String, poster: String, seriesTitle: String = "", headers: Map<String, String> = emptyMap()) {
+        if (!PlaybackGatewayRegistry.play(this, PlaybackRequest(url, title, seriesTitle, source, "movie-cms", poster, headers))) {
             android.widget.Toast.makeText(this, "当前 App 未配置播放器", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 }
 
-private fun MovieRecord.asMovie() = MovieItem(id, title, poster, sourceName, url)
+private fun MovieRecord.asMovie() = MovieItem(
+    id, title, poster, sourceName, url,
+    provider = provider?.copy(headers = headers.ifEmpty { provider.headers })
+)
+
+private fun String.movieTaskStatus(): String = when {
+    startsWith("failed:") -> "失败：${substringAfter(':').trim()}"
+    startsWith("delete-failed:") -> "删除失败：${substringAfter(':').trim()}"
+    this == "downloading" -> "下载中"
+    this == "queued" -> "排队中"
+    this == "paused" -> "已暂停"
+    this == "completed" -> "已完成"
+    this == "deleting" -> "正在删除"
+    else -> this
+}

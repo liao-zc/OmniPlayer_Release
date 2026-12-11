@@ -14,6 +14,7 @@ import com.omniplayer.movie.MovieSource
 import com.omniplayer.movie.MovieSources
 import com.omniplayer.network.NetworkPlayerActivity
 import org.junit.AfterClass
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.BeforeClass
 import org.junit.ClassRule
@@ -65,7 +66,13 @@ class MovieFeatureUiTest {
                     .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
             }
             assertNotNull("Movie episode uses the host app's existing network player", player)
+            val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
+            assertEquals("movie-token", headers.optString("X-Fixture-Token"))
         } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+            }
             scenario.close()
         }
     }
@@ -148,9 +155,17 @@ class MovieFeatureUiTest {
                         server.accept().use { socket ->
                             val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
                             val request = input.readLine().orEmpty()
-                            while (input.readLine()?.isNotEmpty() == true) Unit
+                            val headers = mutableMapOf<String, String>()
+                            while (true) {
+                                val line = input.readLine().orEmpty()
+                                if (line.isEmpty()) break
+                                val separator = line.indexOf(':')
+                                if (separator > 0) headers[line.substring(0, separator).lowercase()] = line.substring(separator + 1).trim()
+                            }
                             val body = if (request.contains("/config")) {
-                                """{"sites":[{"name":"Fixture CMS","api":"http://127.0.0.1:$port/provide/vod","type":1}]}"""
+                                """{"sites":[{"name":"Fixture CMS","api":"http://127.0.0.1:$port/provide/vod","type":1,"headers":{"X-Fixture-Token":"movie-token"}}]}"""
+                            } else if (headers["x-fixture-token"] != "movie-token") {
+                                """{"code":403,"list":[]}"""
                             } else {
                                 """{"list":[{"vod_id":"spider-fixture","vod_name":"蜘蛛侠：本地搜索结果","vod_play_from":"本地线路","vod_play_url":"正片${'$'}http://127.0.0.1:$port/unavailable.mp4"}]}"""
                             }

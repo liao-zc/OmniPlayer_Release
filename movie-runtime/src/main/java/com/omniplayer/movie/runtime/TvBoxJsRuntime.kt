@@ -1,0 +1,504 @@
+package com.omniplayer.movie.runtime
+
+import com.quickjs.JSArray
+import com.quickjs.JSContext
+import com.quickjs.JSObject
+import com.quickjs.JavaCallback
+import com.quickjs.QuickJS
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Runs legacy TVBox type=3 JavaScript providers and the common Drpy rule format. */
+object TvBoxJsRuntime {
+    private const val MAX_SCRIPT_BYTES = 4 * 1024 * 1024
+    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+    fun search(provider: TvBoxScriptProvider, keyword: String): String = withSession(provider) { runtime ->
+        runtime.runCatalog("search", keyword)
+    }
+
+    fun recommendations(provider: TvBoxScriptProvider): String = withSession(provider) { runtime ->
+        runtime.runCatalog("home", "")
+    }
+
+    fun detail(provider: TvBoxScriptProvider, id: String): String = withSession(provider) { runtime ->
+        runtime.runCatalog("detail", id)
+    }
+
+    fun player(provider: TvBoxScriptProvider, flag: String, id: String): String = withSession(provider) { runtime ->
+        runtime.runPlayer(flag, id)
+    }
+
+    private inline fun <T> withSession(provider: TvBoxScriptProvider, block: (Session) -> T): T {
+        val session = Session(provider)
+        return try {
+            block(session)
+        } finally {
+            session.close()
+        }
+    }
+
+    private class Session(private val provider: TvBoxScriptProvider) {
+        private val runtime = QuickJS.createRuntime()
+        private val context = runtime.createContext()
+        private val requestHeaders = linkedMapOf<String, String>().apply { putAll(provider.headers) }
+        private val apiUrl = resolve(provider.configUrl, provider.api)
+        private var currentUrl = apiUrl
+        private var lastRequestError: String? = null
+
+        init {
+            installBridge()
+            val extensionUrl = resolve(provider.configUrl, provider.extension)
+            if (provider.extension.isBlank()) {
+                evaluateProviderScript(apiUrl)
+            } else {
+                // Drpy configurations keep shared parser functions in api and site rules in ext.
+                evaluateProviderScript(apiUrl)
+                evaluateProviderScript(extensionUrl)
+            }
+            evaluate(HELPERS, "omniplayer-tvbox-bridge.js")
+            val rule = readRule()
+            rule?.optJSONObject("headers")?.let { headers ->
+                headers.keys().forEach { key -> headers.optString(key).takeIf(String::isNotBlank)?.let { requestHeaders[key] = it } }
+            }
+            val host = rule?.optString("host").orEmpty()
+            context.set("HOST", host.ifBlank { URL(apiUrl).let { "${it.protocol}://${it.authority}" } })
+            context.set("MY_HOST", context.get("HOST") as? String ?: "")
+            context.set("MY_URL", apiUrl)
+        }
+
+        fun close() {
+            runCatching { context.close() }
+            runCatching { runtime.close() }
+        }
+
+        fun runCatalog(operation: String, value: String): String {
+            val direct = when (operation) {
+                "search" -> listOf("searchContent", "search")
+                "home" -> listOf("homeVideoContent", "homeContent", "home")
+                "detail" -> listOf("detailContent", "detail")
+                else -> emptyList()
+            }.firstOrNull { existsFunction(it) }
+            if (direct != null) {
+                val args = when (operation) {
+                    "search" -> JSONArray().put(value).put(false).put("1")
+                    "detail" -> JSONArray().put(JSONArray().put(value))
+                    else -> JSONArray().put(false)
+                }
+                return invoke(direct, args.toString())
+            }
+            return when (operation) {
+                "search" -> runRule("搜索", value)
+                "home" -> runRule("推荐", value)
+                "detail" -> runRule("二级", value)
+                else -> "{}"
+            }
+        }
+
+        fun runPlayer(flag: String, id: String): String {
+            if (existsFunction("playerContent")) {
+                return invoke("playerContent", JSONArray().put(flag).put(id).put(JSONArray()).toString())
+            }
+            val rule = readRule() ?: return JSONObject().put("url", id).toString()
+            val lazy = rule.optString("lazy")
+            if (lazy.isBlank()) return JSONObject().put("url", id).toString()
+            if (lazy.startsWith("js:")) {
+                context.set("input", id)
+                context.set("MY_URL", id)
+                context.set("MY_FLAG", flag)
+                evaluate(lazy.removePrefix("js:").trim(), "tvbox-player-rule.js")
+                val output = evaluateString("JSON.stringify(typeof result === 'undefined' ? input : result)", "tvbox-player-result.js")
+                return if (output.startsWith('"')) JSONObject().put("url", JSONTokener(output).nextValue().toString()).toString()
+                else output.ifBlank { JSONObject().put("url", id).toString() }
+            }
+            return JSONObject().put("url", id).toString()
+        }
+
+        fun invoke(method: String, argsJson: String): String {
+            val safeMethod = JSONObject.quote(method)
+            val safeArgs = JSONArray(argsJson).toString()
+            lastRequestError = null
+            return evaluateString("""
+                (function(){
+                  var f = globalThis[$safeMethod];
+                  if (typeof f !== 'function') throw new Error('TVBox JS method unavailable: ' + $safeMethod);
+                  var r = f.apply(globalThis, $safeArgs);
+                  if (r && typeof r.then === 'function') throw new Error('TVBox async result was not converted to synchronous bridge calls');
+                  return typeof r === 'string' ? r : JSON.stringify(r == null ? {} : r);
+                })()
+            """.trimIndent(), "omniplayer-tvbox-call.js")
+                .also { output ->
+                    if (output.isBlank() && lastRequestError != null) error("TVBox JS $method request failed: $lastRequestError")
+                }
+        }
+
+        private fun runRule(fieldName: String, value: String): String {
+            val rule = readRule() ?: error("TVBox JS did not define a rule object")
+            val rawExpression = rule.opt(fieldName).takeUnless { it == JSONObject.NULL }
+                ?: if (fieldName == "搜索") rule.opt("search") else ""
+            val expression = rawExpression.toString()
+            require(expression.isNotBlank()) { "TVBox JS rule has no $fieldName parser" }
+            val target = when (fieldName) {
+                "搜索" -> buildSearchUrl(rule, value)
+                "推荐" -> resolve(apiUrl, rule.optString("homeUrl").ifBlank { rule.optString("home_url") })
+                "二级" -> buildDetailUrl(rule, value)
+                else -> ""
+            }
+            if (fieldName == "二级" && rawExpression is JSONObject) {
+                return parseDetailObject(rule, rawExpression, target)
+            }
+            val html = fetch(target)
+            context.set("input", target)
+            context.set("MY_URL", target)
+            context.set("MY_PAGE", 1)
+            context.set("MY_KEY", value)
+            context.set("MY_CATE", value)
+            context.set("cateObj", JSObject(context).set("tid", value))
+            context.set("VOD", JSObject(context))
+            if (expression.trimStart().startsWith("js:")) {
+                evaluate(expression.trimStart().removePrefix("js:").trim(), "tvbox-rule-$fieldName.js")
+                val resultName = if (fieldName == "二级") "VOD" else "__tvResult"
+                return evaluateString("JSON.stringify(typeof $resultName === 'undefined' || $resultName == null ? [] : $resultName)", "tvbox-result.js")
+            }
+            return parseSelectorRule(expression, html, target)
+        }
+
+        private fun parseDetailObject(rule: JSONObject, detailRule: JSONObject, target: String): String {
+            val body = fetch(target)
+            val item = JSONObject()
+            item.put("vod_id", target)
+            item.put("vod_name", selectorValue(body, detailRule.optString("title"), target))
+            item.put("vod_pic", selectorValue(body, detailRule.optString("img"), target))
+            item.put("vod_remarks", selectorValue(body, detailRule.optString("desc"), target))
+            val tabsRule = detailRule.optString("tabs")
+            val listsRule = detailRule.optString("lists")
+            val tabs: List<String>
+            val lists: List<List<String>>
+            if (tabsRule.trimStart().startsWith("js:") || listsRule.trimStart().startsWith("js:")) {
+                context.set("html", body)
+                context.set("input", target)
+                context.set("TABS", JSArray(context))
+                context.set("LISTS", JSArray(context))
+                if (tabsRule.trimStart().startsWith("js:")) evaluate(tabsRule.trimStart().removePrefix("js:").trim(), "tvbox-detail-tabs.js")
+                if (listsRule.trimStart().startsWith("js:")) evaluate(listsRule.trimStart().removePrefix("js:").trim(), "tvbox-detail-lists.js")
+                tabs = runCatching { JSONArray(evaluateString("JSON.stringify(TABS || [])", "tvbox-detail-tabs-result.js")).let { array -> (0 until array.length()).map { array.optString(it) } } }.getOrDefault(emptyList())
+                lists = runCatching { JSONArray(evaluateString("JSON.stringify(LISTS || [])", "tvbox-detail-lists-result.js")).let { array ->
+                    (0 until array.length()).map { index -> array.optJSONArray(index)?.let { line -> (0 until line.length()).map { line.optString(it) } }.orEmpty() }
+                } }.getOrDefault(emptyList())
+            } else {
+                val listSelector = listsRule.substringAfter("&&", listsRule)
+                val titleSelector = detailRule.optString("list_text").ifBlank { "a&&Text" }
+                val urlSelector = detailRule.optString("list_url").ifBlank { "a&&href" }
+                val line = Jsoup.parse(body, target).select(listSelector).mapNotNull { element ->
+                    val title = selectorValue(element.outerHtml(), titleSelector, target)
+                    val url = selectorValue(element.outerHtml(), urlSelector, target)
+                    if (title.isBlank() || url.isBlank()) null else "$title\$${resolve(target, url)}"
+                }
+                tabs = listOf("播放")
+                lists = listOf(line)
+            }
+            item.put("vod_play_from", tabs.ifEmpty { listOf("播放") }.joinToString("$$$"))
+            item.put("vod_play_url", lists.joinToString("$$$") { it.joinToString("#") })
+            return JSONObject().put("list", JSONArray().put(item)).toString()
+        }
+
+        private fun parseSelectorRule(expression: String, html: String, base: String): String {
+            val parts = expression.split(';')
+            val query = parts.first().substringAfter("&&", parts.first()).trim()
+            val elements = Jsoup.parse(html, base).select(query)
+            val result = JSONArray()
+            elements.forEach { element ->
+                val row = JSONObject()
+                val values = parts.drop(1).map { selectorValue(element.outerHtml(), it, base) }
+                val hasNameIdShape = parts.size >= 5
+                if (hasNameIdShape) {
+                    row.put("vod_name", values.getOrElse(0) { "" })
+                    row.put("vod_pic", values.getOrElse(1) { "" })
+                    row.put("vod_remarks", values.getOrElse(2) { "" })
+                    row.put("vod_id", values.getOrElse(3) { "" })
+                } else {
+                    val links = element.select("a[href]")
+                    row.put("vod_name", values.firstOrNull { it.isNotBlank() } ?: element.text())
+                    row.put("vod_pic", element.selectFirst("img")?.let { attr(it, "src") }.orEmpty())
+                    row.put("vod_remarks", "")
+                    row.put("vod_id", links.firstOrNull()?.absUrl("href").orEmpty())
+                }
+                if (row.optString("vod_name").isNotBlank() && row.optString("vod_id").isNotBlank()) result.put(row)
+            }
+            return JSONObject().put("list", result).toString()
+        }
+
+        private fun selectorValue(html: String, selector: String, base: String): String {
+            val query = selector.trim().removePrefix("js:")
+            if (query.isBlank()) return ""
+            val doc = Jsoup.parse(html, base)
+            val fragments = query.split(';').filter(String::isNotBlank)
+            if (fragments.size > 1) return fragments.joinToString("#") { selectorValue(html, it, base) }
+            val token = fragments.first().substringAfter("&&", fragments.first()).trim()
+            val split = token.split("&&", limit = 2)
+            val element = doc.selectFirst(split.first()) ?: return ""
+            return split.getOrNull(1)?.let { extract(element, it) } ?: element.text()
+        }
+
+        private fun buildSearchUrl(rule: JSONObject, keyword: String): String {
+            val template = rule.optString("searchUrl").ifBlank { rule.optString("search_url") }
+            require(template.isNotBlank()) { "TVBox JS rule has no searchUrl" }
+            val urlTemplate = template.substringBefore(";post", template).substringBefore(";POST", template)
+            val encoded = URLEncoder.encode(keyword, Charsets.UTF_8.name())
+            val path = urlTemplate.replace("**", encoded).replace("{wd}", encoded).replace("fypage", "1")
+            return resolve(apiUrl, path)
+        }
+
+        private fun buildDetailUrl(rule: JSONObject, id: String): String {
+            val template = rule.optString("detailUrl").ifBlank { rule.optString("detail_url") }
+            return if (template.isBlank()) resolve(apiUrl, id)
+            else resolve(apiUrl, template.replace("fyid", id))
+        }
+
+        private fun readRule(): JSONObject? = runCatching {
+            JSONObject(evaluateString("JSON.stringify(typeof rule === 'undefined' ? null : rule)", "tvbox-rule-info.js"))
+        }.getOrNull()
+
+        private fun existsFunction(name: String) = runCatching {
+            context.executeBooleanScript("typeof globalThis[${JSONObject.quote(name)}] === 'function'", "tvbox-probe.js")
+        }.getOrDefault(false)
+
+        private fun evaluate(source: String, fileName: String) {
+            val synchronous = source
+                .replace(Regex("\\basync\\s+(?=(?:function\\b|[A-Za-z_$][\\w$]*\\s*\\(|\\())"), "")
+                .replace(Regex("\\bawait\\s+(?=[\\w$({])"), "")
+            context.executeScript(synchronous, fileName)
+        }
+
+    private data class ImportedModule(
+        val url: String,
+        val source: String,
+        val imports: List<Pair<String, String>>,
+        val bindings: List<String>
+    )
+
+        private fun evaluateProviderScript(address: String) {
+            val source = fetch(address)
+            if (!MODULE_IMPORT.containsMatchIn(source) && !MODULE_EXPORT.containsMatchIn(source)) {
+                evaluate(source, address)
+                return
+            }
+
+            val modules = linkedMapOf<String, ImportedModule>()
+            val order = mutableListOf<String>()
+            fun collect(url: String) {
+                if (url in modules) return
+                val body = if (url == address) source else fetch(url)
+                var offset = 0
+                val imports = mutableListOf<Pair<String, String>>()
+                val bindings = mutableListOf<String>()
+                while (true) {
+                    val leading = LEADING_IMPORT.find(body.substring(offset)) ?: break
+                    val statementStart = offset + leading.range.first
+                    val statementEnd = body.indexOf(';', statementStart)
+                    if (statementEnd < 0) error("Unterminated JavaScript module import in $url")
+                    val statement = body.substring(statementStart + leading.value.indexOf("import"), statementEnd)
+                    val specifier = IMPORT_PATH.find(statement)?.groupValues?.get(1)
+                        ?: error("Invalid JavaScript module import in $url")
+                    val dependency = resolve(url, specifier)
+                    val clause = statement.substringBeforeLast(specifier).trim().removeSuffix("from").trim()
+                    imports += specifier to dependency
+                    bindings += importBindings(clause, dependency)
+                    offset = statementEnd + 1
+                }
+                modules[url] = ImportedModule(url, body.substring(offset), imports, bindings)
+                imports.forEach { (_, dependency) -> collect(dependency) }
+                order += url
+            }
+            collect(address)
+
+            val script = buildString {
+                appendLine("globalThis.__tvModules = globalThis.__tvModules || {};")
+                for (url in order) {
+                    val module = modules.getValue(url)
+                    var body = module.source
+                    val exports = mutableListOf<String>()
+                    body = body.replace(EXPORT_DECLARATION) { match ->
+                        val declaration = match.groupValues[1]
+                        val name = match.groupValues[2]
+                        exports += name
+                        "$declaration $name"
+                    }
+                    body = body.replace(EXPORT_DEFAULT, "__exports.default = ")
+                    body = body.replace(EXPORT_LIST) { match ->
+                        match.groupValues[1].split(',').mapNotNull { entry ->
+                            val parts = entry.trim().split(Regex("\\s+as\\s+"))
+                            parts.firstOrNull()?.takeIf(String::isNotBlank)?.let { local ->
+                                val exported = parts.getOrElse(1) { local }
+                                "__exports[${JSONObject.quote(exported)}] = $local;"
+                            }
+                        }.joinToString("\n")
+                    }
+                    appendLine("globalThis.__tvModules[${JSONObject.quote(url)}] = (function(){")
+                    appendLine("var __exports = {};")
+                    module.bindings.forEach(::appendLine)
+                    appendLine(body)
+                    exports.forEach { name -> appendLine("__exports[${JSONObject.quote(name)}] = $name;") }
+                    appendLine("if (__exports.default && typeof __exports.default === 'object') Object.keys(__exports.default).forEach(function(k){ if (!(k in globalThis)) globalThis[k] = __exports.default[k]; });")
+                    appendLine("Object.keys(__exports).forEach(function(k){ if (!(k in globalThis)) globalThis[k] = __exports[k]; });")
+                    appendLine("return __exports; })();")
+                }
+            }
+            evaluate(script, address)
+        }
+
+        private fun importBindings(clause: String, dependency: String): String {
+            val module = "globalThis.__tvModules[${JSONObject.quote(dependency)}] || {}"
+            if (clause.isBlank()) return ""
+            if (clause.startsWith("{")) {
+                val names = clause.removePrefix("{").removeSuffix("}").split(',').mapNotNull { entry ->
+                    val parts = entry.trim().split(Regex("\\s+as\\s+"))
+                    parts.firstOrNull()?.takeIf(String::isNotBlank)?.let { imported ->
+                        "var ${parts.getOrElse(1) { imported }} = $module[${JSONObject.quote(imported)}];"
+                    }
+                }
+                return names.joinToString("\n")
+            }
+            val defaultName = clause.substringBefore(',').trim()
+            return "var $defaultName = $module.default;"
+        }
+
+        private fun evaluateString(source: String, fileName: String): String =
+            context.executeStringScript(source, fileName).orEmpty()
+
+        private fun installBridge() {
+            context.registerJavaMethod(JavaCallback { _, args ->
+                val address = args.getString(0).orEmpty()
+                val optionsJson = args.getString(1).orEmpty()
+                runCatching { fetch(address, optionsJson) }
+                    .onSuccess { lastRequestError = null }
+                    .getOrElse { failure ->
+                        lastRequestError = failure.message ?: failure.javaClass.simpleName
+                        ""
+                    }
+            }, "__tvRequest")
+            context.registerJavaMethod(JavaCallback { _, args ->
+                val html = args.getString(0).orEmpty()
+                val selector = args.getString(1).orEmpty()
+                JSONArray().apply {
+                    Jsoup.parse(html).select(selector.substringAfter("&&", selector)).forEach { put(it.outerHtml()) }
+                }.toString()
+            }, "__tvPdfa")
+            context.registerJavaMethod(JavaCallback { _, args ->
+                selectorValue(args.getString(0).orEmpty(), args.getString(1).orEmpty(), provider.api)
+            }, "__tvPdfh")
+            context.registerJavaMethod(JavaCallback { _, args ->
+                val digest = java.security.MessageDigest.getInstance("MD5")
+                    .digest(args.getString(0).orEmpty().toByteArray(Charsets.UTF_8))
+                digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+            }, "__tvMd5")
+            context.executeVoidScript(HELPERS, "omniplayer-tvbox-bridge.js")
+        }
+
+        private fun fetch(address: String, optionsJson: String? = null): String {
+            val base = URL(currentUrl)
+            val absolute = resolve(base.toExternalForm(), address)
+            val connection = URL(absolute).openConnection() as HttpURLConnection
+            val options = runCatching { JSONObject(optionsJson ?: "{}") }.getOrDefault(JSONObject())
+            val method = options.optString("method").uppercase().ifBlank { "GET" }
+            connection.requestMethod = method
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 15_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 OmniPlayer TVBoxJS")
+            requestHeaders.forEach(connection::setRequestProperty)
+            options.optJSONObject("headers")?.let { headerObject ->
+                headerObject.keys().forEach { key -> headerObject.optString(key).takeIf(String::isNotBlank)?.let { connection.setRequestProperty(key, it) } }
+            }
+            val body = options.opt("body")?.toString()?.takeIf(String::isNotBlank)
+            if (body != null && method !in setOf("GET", "HEAD")) {
+                connection.doOutput = true
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            currentUrl = absolute
+            return try {
+                val status = connection.responseCode
+                require(status in 200..299) { "TVBox JS request failed: HTTP $status ($absolute)" }
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val output = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (output.length < MAX_RESPONSE_BYTES) {
+                        val count = reader.read(buffer, 0, minOf(buffer.size, MAX_RESPONSE_BYTES - output.length))
+                        if (count < 0) break
+                        output.append(buffer, 0, count)
+                    }
+                    output.toString()
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        private fun fetch(address: String): String {
+            val result = fetch(address, null)
+            require(result.toByteArray(Charsets.UTF_8).size <= MAX_SCRIPT_BYTES || !address.endsWith(".js", true)) {
+                "TVBox JavaScript file exceeds 4 MB"
+            }
+            return result
+        }
+    }
+
+    private fun resolve(base: String, path: String): String {
+        if (path.isBlank()) return base
+        if (path.startsWith("http://", true) || path.startsWith("https://", true)) return path
+        return URL(URL(base), path).toExternalForm()
+    }
+
+    private fun extract(element: Element, field: String): String {
+        val key = field.trim()
+        return when {
+            key.equals("Text", true) -> element.text()
+            key.equals("Html", true) -> element.html()
+            key.equals("OwnText", true) -> element.ownText()
+            key.equals("TextNodes", true) -> element.textNodes().joinToString("") { it.text() }
+            key.startsWith("style:", true) -> element.attr("style").substringAfter(key.substringAfter(':') + ":", "").substringBefore(';').trim()
+            key.startsWith("data-", true) || key in setOf("src", "href", "data-src", "title", "content", "value", "alt", "id") -> attr(element, key)
+            else -> element.selectFirst(key)?.text() ?: element.attr(key)
+        }
+    }
+
+    private fun attr(element: Element, key: String): String = when {
+        key.equals("src", true) -> listOf("data-src", "data-original", "src").firstNotNullOfOrNull { element.absUrl(it).takeIf(String::isNotBlank) }
+            ?: element.attr("src")
+        key.equals("href", true) -> element.absUrl("href").ifBlank { element.attr("href") }
+        else -> element.attr(key)
+    }
+
+    private val MODULE_IMPORT = Regex("^\\s*import\\b")
+    private val MODULE_EXPORT = Regex("(?m)^\\s*export\\b")
+    private val LEADING_IMPORT = Regex("^\\s*import\\b")
+    private val IMPORT_PATH = Regex("['\"]([^'\"]+)['\"]\\s*$")
+    private val EXPORT_DECLARATION = Regex("\\bexport\\s+(function|class|const|let|var)\\s+([\\p{L}_$][\\w$]*)")
+    private val EXPORT_DEFAULT = Regex("\\bexport\\s+default\\s+")
+    private val EXPORT_LIST = Regex("\\bexport\\s*\\{([^}]+)\\}\\s*;?")
+
+    private val HELPERS = """
+        var __tvResult = [];
+        Array.prototype.append = function(value) { return this.push(value); };
+        String.prototype.strip = function() { return this.trim(); };
+        function request(url, options) { return __tvRequest(String(url), JSON.stringify(options || {})); }
+        function req(url, options) { return request(url, options); }
+        function pdfa(html, selector) { return JSON.parse(__tvPdfa(String(html), String(selector))); }
+        function pdfh(html, selector) { return __tvPdfh(String(html), String(selector)); }
+        function pd(html, selector) { return pdfh(html, selector); }
+        function md5X(value) { return __tvMd5(String(value)); }
+        function md5(value) { return md5X(value); }
+        var jsp = {pdfa:pdfa, pdfh:pdfh, pd:pd};
+        function setResult(value) { __tvResult = value || []; }
+        function log(value) { console.log(String(value)); }
+        var console = {log: function(value) { __tvLog(String(value)); }};
+        function __tvLog(value) { return value; }
+        var MY_PAGE = 1, MY_CATE = '', MY_KEY = '', MY_URL = '', HOST = '', input = '';
+    """.trimIndent()
+}

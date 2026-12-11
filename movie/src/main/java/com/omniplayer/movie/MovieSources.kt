@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** User managed TVBox/CMS source endpoints. Only standard JSON CMS APIs are queried; spider scripts are never executed. */
+/** User managed TVBox/CMS source endpoints. Java and JavaScript spiders run in the isolated movie runtime module. */
 data class MovieSource(val id: String, val name: String, val url: String, val enabled: Boolean = true)
 
 object MovieSources {

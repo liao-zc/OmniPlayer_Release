@@ -18,49 +18,78 @@ import org.junit.runner.RunWith
 class MoviePlaybackOnlineAcceptanceTest {
     @Test fun spiderManEpisodeRendersAndAdvancesInHostPlayer() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("movieOnlineAcceptance") == "true")
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val source = MovieSources.defaults.first { it.id == "dongli" }
-        val matches = MovieCatalog.fetch(source, "蜘蛛侠").filter { it.title.contains("蜘蛛侠") }
-        val media = matches.asSequence()
-            .mapNotNull { runCatching { MovieCatalog.details(it) }.getOrNull() }
-            .flatMap { MovieCatalog.episodes(it).asSequence() }
-            .map { it.second.substringAfter('|') }
-            .firstOrNull { url ->
+        val keyword = "\u8718\u86db\u4fa0"
+        val matches = MovieCatalog.fetch(source, keyword, context).filter { it.title.contains(keyword) }
+        val candidates = matches.asSequence()
+            .mapNotNull { runCatching { MovieCatalog.details(it, context) }.getOrNull() }
+            .flatMap { movie -> MovieCatalog.episodes(movie).asSequence().map { movie to it } }
+            .mapNotNull { (movie, episode) ->
+                runCatching {
+                    val media = MovieCatalog.resolveEpisode(movie, episode.first, episode.second.substringAfter('|'), context)
+                    movie to (episode to media)
+                }.getOrNull()
+            }
+            .filter { (_, pair) ->
+                val url = pair.second.url
                 val path = url.substringBefore('?').lowercase()
                 (path.endsWith(".m3u8") || path.endsWith(".mp4") || path.endsWith(".mkv") || path.endsWith(".mpd")) &&
                     (url.startsWith("http://") || url.startsWith("https://"))
             }
-        requireNotNull(media) { "No direct Spider-Man media URL found in ${source.name}" }
-
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        assertTrue("App host did not register its existing player", PlaybackGatewayRegistry.play(
-            context,
-            PlaybackRequest(media, "蜘蛛侠", "蜘蛛侠", source.name, "movie-cms")
-        ))
+            .distinctBy { it.second.second.url }
+            .take(10)
+            .toList()
+        require(candidates.isNotEmpty()) { "No direct Spider-Man media URLs found in ${source.name}" }
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        var activity: NetworkPlayerActivity? = null
-        val deadline = System.currentTimeMillis() + 15_000
-        while (System.currentTimeMillis() < deadline && activity == null) {
-            instrumentation.runOnMainSync {
-                activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+        val failures = mutableListOf<String>()
+        for ((movie, episodeAndMedia) in candidates) {
+            val (episode, media) = episodeAndMedia
+            val url = media.url
+            val opened = PlaybackGatewayRegistry.play(
+                context,
+                PlaybackRequest(url, movie.title, movie.title, movie.sourceName, "movie-cms", headers = media.headers)
+            )
+            if (!opened) {
+                failures += "${android.net.Uri.parse(url).host}: host player unavailable"
+                continue
             }
-            Thread.sleep(150)
-        }
-        requireNotNull(activity) { "Movie playback did not open the existing network player" }
-        val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-        val player = playerField.get(activity) as ExoPlayer
-        val frameDeadline = System.currentTimeMillis() + 45_000
-        var rendered = false
-        while (System.currentTimeMillis() < frameDeadline) {
-            instrumentation.runOnMainSync {
-                rendered = player.videoSize.width > 0 && player.videoSize.height > 0 &&
-                    player.isPlaying && player.currentPosition > 1_000
+
+            var activity: NetworkPlayerActivity? = null
+            val activityDeadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < activityDeadline && activity == null) {
+                instrumentation.runOnMainSync {
+                    activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                        .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                }
+                Thread.sleep(150)
             }
-            if (rendered) break
-            Thread.sleep(300)
+            if (activity == null) {
+                failures += "${android.net.Uri.parse(url).host}: player activity did not open"
+                continue
+            }
+            val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+            val player = playerField.get(activity) as ExoPlayer
+            val frameDeadline = System.currentTimeMillis() + 15_000
+            var rendered = false
+            var playbackDiagnostics = ""
+            while (System.currentTimeMillis() < frameDeadline) {
+                instrumentation.runOnMainSync {
+                    rendered = player.videoSize.width > 0 && player.videoSize.height > 0 &&
+                        player.isPlaying && player.currentPosition > 1_000
+                    playbackDiagnostics = "host=${android.net.Uri.parse(url).host}, state=${player.playbackState}, " +
+                        "playing=${player.isPlaying}, loading=${player.isLoading}, position=${player.currentPosition}, " +
+                        "size=${player.videoSize.width}x${player.videoSize.height}, error=${player.playerError?.message}"
+                }
+                if (rendered) break
+                Thread.sleep(300)
+            }
+            if (rendered) return
+            failures += "$playbackDiagnostics, episode=${episode.second.substringBefore('|')}"
+            instrumentation.runOnMainSync { activity?.finish() }
         }
-        assertTrue("Spider-Man stream did not render a frame and advance in the host player", rendered)
+        assertTrue("Spider-Man candidates did not render in the host player: ${failures.joinToString("; ")}", failures.isEmpty())
     }
 }

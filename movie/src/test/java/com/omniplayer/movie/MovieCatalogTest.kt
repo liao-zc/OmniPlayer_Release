@@ -1,10 +1,17 @@
 package com.omniplayer.movie
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovieCatalogTest {
+    @Test fun libraryIdentityIncludesProviderWhenDifferentSourcesReuseAnId() {
+        val first = MovieItem("42", "蜘蛛侠", "", "源一", "api-one", provider = MovieApiProvider("one", "源一", "api-one", "config", 1))
+        val second = MovieItem("42", "蜘蛛侠", "", "源二", "api-two", provider = MovieApiProvider("two", "源二", "api-two", "config", 1))
+        assertNotEquals(first.recordKey, second.recordKey)
+    }
+
     @Test fun parsesStandardCmsRowsAndVodPlayLines() {
         val items = MovieCatalog.parseRows(
             """{"code":1,"list":[{"vod_id":"42","vod_name":"蜘蛛侠","vod_pic":"https://img.test/poster.jpg","vod_play_from":"线路一\u0024\u0024\u0024线路二","vod_play_url":"正片\u0024https://media.test/a.m3u8#第2集\u0024https://media.test/b.m3u8\u0024\u0024\u0024备用\u0024https://media.test/c.mp4"}]}""",

@@ -33,7 +33,8 @@ data class NetworkDownloadTask(
     val rootPath: String = "",
     val headers: Map<String, String> = emptyMap(),
     val refreshContext: NetworkDownloadRefreshContext? = null,
-    val refreshAttemptCount: Int = 0
+    val refreshAttemptCount: Int = 0,
+    val category: String = ""
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
 }
@@ -111,9 +112,10 @@ object NetworkDownloads {
         video: NetworkVideo,
         siteName: String,
         headers: Map<String, String> = emptyMap(),
-        refreshContext: NetworkDownloadRefreshContext? = null
+        refreshContext: NetworkDownloadRefreshContext? = null,
+        category: String = ""
     ): String {
-        val old = list(context).firstOrNull { it.url == video.mediaUrl }
+        val old = list(context).firstOrNull { it.url == video.mediaUrl && it.category == category }
         if (old != null) {
             if (old.status != "completed") resume(context, old.id)
             return old.id
@@ -138,7 +140,7 @@ object NetworkDownloads {
             check(root.isDirectory || root.mkdirs()) { "下载目录不可用" }
             File(root, filename).absolutePath
         }
-        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath, headers = safeHeaders, refreshContext = refreshContext)
+        val row = NetworkDownloadTask(id, video.title, video.mediaUrl, outputPath, siteName, System.currentTimeMillis(), rootPath = contextPath, headers = safeHeaders, refreshContext = refreshContext, category = category)
         mutateRows(context, KEY) { it + row }
         resume(context, row.id)
         return row.id
@@ -376,6 +378,7 @@ object NetworkDownloads {
             .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)
             .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })
             .put("refreshAttemptCount", it.refreshAttemptCount)
+            .put("category", it.category)
             .put("refreshContext", it.refreshContext?.let { refresh -> JSONObject()
                 .put("siteId", refresh.siteId).put("episodeId", refresh.episodeId)
                 .put("episodeTitle", refresh.episodeTitle).put("episodePageUrl", refresh.episodePageUrl)
@@ -399,7 +402,7 @@ object NetworkDownloads {
             optJSONObject("refreshContext")?.let { refresh -> NetworkDownloadRefreshContext(
                 refresh.optString("siteId"), refresh.optString("episodeId"), refresh.optString("episodeTitle"),
                 refresh.optString("episodePageUrl"), refresh.optString("seriesTitle")
-            ) }, optInt("refreshAttemptCount")
+            ) }, optInt("refreshAttemptCount"), optString("category")
         )
     }
 

@@ -8,9 +8,16 @@ import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
 import com.omniplayer.core.media.PlaybackGateway
 import com.omniplayer.core.media.PlaybackGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadGateway
+import com.omniplayer.core.media.MediaDownloadGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadRequest
+import com.omniplayer.core.media.MediaDownloadTask
 import com.omniplayer.magnet.TorrentTasks
 import com.omniplayer.network.NetworkScriptLoader
 import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkDownloads
+import com.omniplayer.network.model.NetworkVideo
+import org.json.JSONObject
 import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +46,62 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 .putExtra(NetworkPlayerActivity.EXTRA_SITE, request.sourceName)
                 .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, request.sourceId)
                 .putExtra(NetworkPlayerActivity.EXTRA_POSTER, request.poster)
+                .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, request.headers["Origin"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_ACCEPT, request.headers["Accept"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_ACCEPT_LANGUAGE, request.headers["Accept-Language"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, request.headers["User-Agent"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, request.headers["Cookie"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_REFERER, request.headers["Referer"].orEmpty())
+                .putExtra(NetworkPlayerActivity.EXTRA_HEADERS, JSONObject(request.headers).toString())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        })
+        MediaDownloadGatewayRegistry.register(object : MediaDownloadGateway {
+            override fun enqueue(context: android.content.Context, request: MediaDownloadRequest): String =
+                NetworkDownloads.enqueue(
+                    context,
+                    NetworkVideo(request.id, request.title, request.url, mediaUrl = request.url, siteId = "movie-cms"),
+                    request.sourceName,
+                    headers = request.headers,
+                    category = request.group
+                )
+
+            override fun tasks(context: android.content.Context, group: String): List<MediaDownloadTask> =
+                NetworkDownloads.list(context).filter { it.category == group }.map { it.toMediaDownloadTask() }
+
+            override fun trash(context: android.content.Context, group: String): List<MediaDownloadTask> =
+                NetworkDownloads.trash(context).filter { it.category == group }.map { it.toMediaDownloadTask() }
+
+            override fun pause(context: android.content.Context, id: String) = NetworkDownloads.pause(context, id)
+            override fun resume(context: android.content.Context, id: String) = NetworkDownloads.resume(context, id)
+            override fun delete(context: android.content.Context, id: String, removeFile: Boolean) = NetworkDownloads.delete(context, id, removeFile)
+            override fun restore(context: android.content.Context, id: String) = NetworkDownloads.restore(context, id)
+            override fun purge(context: android.content.Context, id: String) = NetworkDownloads.purgeTrash(context, id)
+
+            override fun emptyTrash(context: android.content.Context, group: String) {
+                NetworkDownloads.trash(context).filter { it.category == group }.forEach { NetworkDownloads.purgeTrash(context, it.id) }
+            }
+
+            override fun open(context: android.content.Context, id: String): Boolean {
+                val task = NetworkDownloads.list(context).firstOrNull { it.id == id && it.category == "movie" } ?: return false
+                val intent = Intent(context, NetworkPlayerActivity::class.java)
+                    .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
+                    .putExtra(NetworkPlayerActivity.EXTRA_SITE, task.siteName)
+                    .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "movie-cms")
+                    .putExtra(NetworkPlayerActivity.EXTRA_HEADERS, JSONObject(task.headers).toString())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (task.status == "completed" && task.path.startsWith("network-cache://")) {
+                    intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
+                        .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_TASK_ID, task.id)
+                        .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_ROOT, task.rootPath)
+                } else if (task.status == "completed") {
+                    intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.path)
+                        .putExtra(NetworkPlayerActivity.EXTRA_LOCAL, true)
+                } else {
+                    intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
+                }
+                context.startActivity(intent)
+                return true
+            }
         })
         // Load libtorrent before LibVLC. Both native engines include OpenSSL;
         // fixing symbol resolution order avoids allocator mismatches when a
@@ -87,3 +149,15 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
 }
+
+private fun com.omniplayer.network.NetworkDownloadTask.toMediaDownloadTask() = MediaDownloadTask(
+    id = id,
+    title = title,
+    url = url,
+    bytes = bytes,
+    total = total,
+    speed = speed,
+    status = status,
+    progress = progress,
+    createdAt = createdAt
+)
