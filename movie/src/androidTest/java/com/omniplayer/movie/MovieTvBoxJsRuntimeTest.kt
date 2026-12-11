@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.omniplayer.movie.MovieCatalog
 import com.omniplayer.movie.MovieSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,49 @@ class MovieTvBoxJsRuntimeTest {
             val detail = MovieCatalog.details(result)
             assertEquals("正片", MovieCatalog.episodes(detail).single().second.substringBefore('|'))
             assertEquals("https://media.fixture.test/movie.m3u8", MovieCatalog.episodes(detail).single().second.substringAfter('|'))
+        }
+    }
+
+    @Test fun failedProviderShowsReadableSourceDiagnosis() {
+        val serverSocket = ServerSocket(0)
+        val accepting = AtomicBoolean(true)
+        val configUrl = "http://127.0.0.1:${serverSocket.localPort}/config.json"
+        val server = Thread {
+            while (accepting.get()) {
+                val client = runCatching { serverSocket.accept() }.getOrNull() ?: return@Thread
+                client.use { connection ->
+                    val reader = connection.getInputStream().bufferedReader()
+                    val request = reader.readLine().orEmpty()
+                    while (reader.readLine()?.isNotEmpty() == true) Unit
+                    val path = request.split(' ').getOrNull(1).orEmpty()
+                    val isConfig = path.startsWith("/config.json")
+                    val body = if (isConfig) {
+                        """{"sites":[{"key":"broken","name":"本地失败源","type":1,"api":"/api.php"}]}"""
+                    } else "{}"
+                    val status = if (isConfig) "200 OK" else "503 Service Unavailable"
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    connection.getOutputStream().apply {
+                        write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val error = runCatching {
+                MovieCatalog.fetch(MovieSource("broken-fixture", "本地配置", configUrl), "蜘蛛侠")
+            }.exceptionOrNull()
+            assertNotNull("The failing provider must return an error", error)
+            val message = error!!.message.orEmpty()
+            assertTrue(message, message.contains("本地失败源"))
+            assertTrue(message, message.contains("HTTP 503"))
+            assertFalse(message, message.contains("ProviderFailure"))
+        } finally {
+            accepting.set(false)
+            serverSocket.close()
+            server.join(1_000)
         }
     }
 

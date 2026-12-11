@@ -163,7 +163,7 @@ object MovieCatalog {
         }
         val rows = outcomes.mapNotNull { it.getOrNull() }.flatten().distinctBy { "${it.provider?.key ?: it.sourceUrl}|${it.id}" }
         if (rows.isEmpty() && outcomes.isNotEmpty() && outcomes.all { it.isFailure }) {
-            val reasons = outcomes.mapNotNull { it.exceptionOrNull()?.localizedMessage }.distinct().take(4)
+            val reasons = outcomes.mapNotNull { it.exceptionOrNull()?.let(::describeFailure) }.distinct().take(4)
             throw IllegalStateException(reasons.joinToString("；").ifBlank { "影视接口暂时无法访问" })
         }
         return rows.take(maxRows)
