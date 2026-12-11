@@ -321,7 +321,10 @@ class MovieHomeActivity : ComponentActivity() {
                                         if (tab != MovieTab.Browse) Checkbox(checked = movie.recordKey in selectedIds, onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + movie.recordKey else selectedIds - movie.recordKey })
                                         Column(
                                             Modifier.weight(1f).clickable {
-                                                if (tab == MovieTab.History) play(movie.sourceUrl, movie.title, movie.sourceName, movie.poster, headers = movie.provider?.headers.orEmpty())
+                                                if (tab == MovieTab.History) play(
+                                                    movie.sourceUrl, movie.title, movie.sourceName, movie.poster,
+                                                    headers = movie.headers.ifEmpty { movie.provider?.headers.orEmpty() }, positionMs = movie.positionMs
+                                                )
                                                 else scope.launch {
                                                     val detailed = withContext(Dispatchers.IO) {
                                                         runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
@@ -333,7 +336,7 @@ class MovieHomeActivity : ComponentActivity() {
                                             Text(movie.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                             Spacer(Modifier.height(4.dp))
                                             Text(
-                                                "${movie.sourceName}${if (movie.playUrls.isNotEmpty()) " · ${movie.playUrls.size} 条线路" else ""}",
+                                                "${movie.sourceName}${if (movie.playUrls.isNotEmpty()) " · ${movie.playUrls.size} 条线路" else if (tab == MovieTab.History && movie.durationMs > 0) " · ${movie.positionMs.formatMovieTime()} / ${movie.durationMs.formatMovieTime()}" else ""}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = Color(0xFF78909C)
                                             )
@@ -404,8 +407,8 @@ class MovieHomeActivity : ComponentActivity() {
             .show()
     }
 
-    private fun play(url: String, title: String, source: String, poster: String, seriesTitle: String = "", headers: Map<String, String> = emptyMap()) {
-        if (!PlaybackGatewayRegistry.play(this, PlaybackRequest(url, title, seriesTitle, source, "movie-cms", poster, headers))) {
+    private fun play(url: String, title: String, source: String, poster: String, seriesTitle: String = "", headers: Map<String, String> = emptyMap(), positionMs: Long = 0L) {
+        if (!PlaybackGatewayRegistry.play(this, PlaybackRequest(url, title, seriesTitle, source, "movie-cms", poster, headers, positionMs))) {
             android.widget.Toast.makeText(this, "当前 App 未配置播放器", android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -413,8 +416,16 @@ class MovieHomeActivity : ComponentActivity() {
 
 private fun MovieRecord.asMovie() = MovieItem(
     id, title, poster, sourceName, url,
-    provider = provider?.copy(headers = headers.ifEmpty { provider.headers })
+    provider = provider?.copy(headers = headers.ifEmpty { provider.headers }),
+    positionMs = positionMs,
+    durationMs = durationMs,
+    headers = headers
 )
+
+private fun Long.formatMovieTime(): String {
+    val seconds = (this / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}
 
 private fun String.movieTaskStatus(): String = when {
     startsWith("failed:") -> "失败：${substringAfter(':').trim()}"

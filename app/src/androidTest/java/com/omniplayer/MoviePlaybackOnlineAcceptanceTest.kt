@@ -7,6 +7,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.core.media.PlaybackGatewayRegistry
 import com.omniplayer.core.media.PlaybackRequest
 import com.omniplayer.movie.MovieCatalog
+import com.omniplayer.movie.MovieLibrary
+import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSources
 import com.omniplayer.network.NetworkPlayerActivity
 import org.junit.Assert.assertTrue
@@ -44,52 +46,75 @@ class MoviePlaybackOnlineAcceptanceTest {
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val failures = mutableListOf<String>()
-        for ((movie, episodeAndMedia) in candidates) {
-            val (episode, media) = episodeAndMedia
-            val url = media.url
-            val opened = PlaybackGatewayRegistry.play(
-                context,
-                PlaybackRequest(url, movie.title, movie.title, movie.sourceName, "movie-cms", headers = media.headers)
-            )
-            if (!opened) {
-                failures += "${android.net.Uri.parse(url).host}: host player unavailable"
-                continue
-            }
+        val previousHistory = MovieLibrary.history(context)
+        try {
+            for ((movie, episodeAndMedia) in candidates) {
+                val (episode, media) = episodeAndMedia
+                val url = media.url
+                MovieLibrary.addHistory(
+                    context,
+                    MovieRecord(movie.id, movie.title, url, movie.sourceName, movie.poster, provider = movie.provider, headers = media.headers)
+                )
+                val opened = PlaybackGatewayRegistry.play(
+                    context,
+                    PlaybackRequest(url, movie.title, movie.title, movie.sourceName, "movie-cms", headers = media.headers)
+                )
+                if (!opened) {
+                    failures += "${android.net.Uri.parse(url).host}: host player unavailable"
+                    continue
+                }
 
-            var activity: NetworkPlayerActivity? = null
-            val activityDeadline = System.currentTimeMillis() + 15_000
-            while (System.currentTimeMillis() < activityDeadline && activity == null) {
-                instrumentation.runOnMainSync {
-                    activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                        .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                var activity: NetworkPlayerActivity? = null
+                val activityDeadline = System.currentTimeMillis() + 15_000
+                while (System.currentTimeMillis() < activityDeadline && activity == null) {
+                    instrumentation.runOnMainSync {
+                        activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                            .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                    }
+                    Thread.sleep(150)
                 }
-                Thread.sleep(150)
-            }
-            if (activity == null) {
-                failures += "${android.net.Uri.parse(url).host}: player activity did not open"
-                continue
-            }
-            val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
-            val player = playerField.get(activity) as ExoPlayer
-            val frameDeadline = System.currentTimeMillis() + 15_000
-            var rendered = false
-            var playbackDiagnostics = ""
-            while (System.currentTimeMillis() < frameDeadline) {
-                instrumentation.runOnMainSync {
-                    rendered = player.videoSize.width > 0 && player.videoSize.height > 0 &&
-                        player.isPlaying && player.currentPosition > 1_000
-                    playbackDiagnostics = "host=${android.net.Uri.parse(url).host}, state=${player.playbackState}, " +
-                        "playing=${player.isPlaying}, loading=${player.isLoading}, position=${player.currentPosition}, " +
-                        "size=${player.videoSize.width}x${player.videoSize.height}, error=${player.playerError?.message}"
+                if (activity == null) {
+                    failures += "${android.net.Uri.parse(url).host}: player activity did not open"
+                    continue
                 }
-                if (rendered) break
-                Thread.sleep(300)
+                val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                val player = playerField.get(activity) as ExoPlayer
+                val frameDeadline = System.currentTimeMillis() + 15_000
+                var rendered = false
+                var playbackDiagnostics = ""
+                while (System.currentTimeMillis() < frameDeadline) {
+                    instrumentation.runOnMainSync {
+                        rendered = player.videoSize.width > 0 && player.videoSize.height > 0 &&
+                            player.isPlaying && player.currentPosition > 1_000
+                        playbackDiagnostics = "host=${android.net.Uri.parse(url).host}, state=${player.playbackState}, " +
+                            "playing=${player.isPlaying}, loading=${player.isLoading}, position=${player.currentPosition}, " +
+                            "size=${player.videoSize.width}x${player.videoSize.height}, error=${player.playerError?.message}"
+                    }
+                    if (rendered) break
+                    Thread.sleep(300)
+                }
+                if (rendered) {
+                    val progressDeadline = System.currentTimeMillis() + 2_000
+                    while (System.currentTimeMillis() < progressDeadline && MovieLibrary.history(context).firstOrNull { it.url == url }?.positionMs == 0L) {
+                        Thread.sleep(100)
+                    }
+                    assertTrue("Host player persists movie playback progress", MovieLibrary.history(context).first { it.url == url }.positionMs > 0)
+                    instrumentation.runOnMainSync { activity?.finish() }
+                    return
+                }
+                failures += "$playbackDiagnostics, episode=${episode.second.substringBefore('|')}"
+                instrumentation.runOnMainSync { activity?.finish() }
             }
-            if (rendered) return
-            failures += "$playbackDiagnostics, episode=${episode.second.substringBefore('|')}"
-            instrumentation.runOnMainSync { activity?.finish() }
+            assertTrue("Spider-Man candidates did not render in the host player: ${failures.joinToString("; ")}", failures.isEmpty())
+        } finally {
+            instrumentation.runOnMainSync {
+                androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                    .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+            }
+            MovieLibrary.clear(context, MovieLibrary.HISTORY_KEY)
+            previousHistory.asReversed().forEach { MovieLibrary.addHistory(context, it) }
         }
-        assertTrue("Spider-Man candidates did not render in the host player: ${failures.joinToString("; ")}", failures.isEmpty())
     }
 }

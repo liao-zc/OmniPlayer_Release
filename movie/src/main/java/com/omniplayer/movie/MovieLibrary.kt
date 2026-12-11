@@ -50,6 +50,13 @@ object MovieLibrary {
     fun addToPlaylist(context: Context, row: MovieRecord) = add(context, PLAYLIST_KEY, row)
     fun addFavorite(context: Context, row: MovieRecord) = add(context, FAVORITES_KEY, row)
     fun addHistory(context: Context, row: MovieRecord) = add(context, HISTORY_KEY, row)
+    fun updateProgress(context: Context, url: String, positionMs: Long, durationMs: Long) {
+        val records = history(context)
+        val record = records.firstOrNull { it.url == url } ?: return
+        write(context, HISTORY_KEY, records.map {
+            if (it.recordKey == record.recordKey) it.copy(positionMs = positionMs, durationMs = durationMs, updatedAt = System.currentTimeMillis()) else it
+        })
+    }
     fun remove(context: Context, key: String, id: String) = write(context, key, read(context, key).filterNot { it.recordKey == id })
     fun clear(context: Context, key: String) = write(context, key, emptyList())
 

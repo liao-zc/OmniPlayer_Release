@@ -35,7 +35,10 @@ data class MovieItem(
     val sourceUrl: String,
     val playFrom: List<String> = emptyList(),
     val playUrls: List<String> = emptyList(),
-    val provider: MovieApiProvider? = null
+    val provider: MovieApiProvider? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val headers: Map<String, String> = emptyMap()
 ) {
     val recordKey: String get() = "${provider?.key ?: sourceName}|$id"
 }

@@ -10,8 +10,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.omniplayer.movie.MovieHomeActivity
+import com.omniplayer.movie.MovieLibrary
+import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSource
 import com.omniplayer.movie.MovieSources
+import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
 import com.omniplayer.network.NetworkPlayerActivity
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -74,6 +77,44 @@ class MovieFeatureUiTest {
                     .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
             }
             scenario.close()
+        }
+    }
+
+    @Test fun movieHistoryResumesAndPersistsPlaybackProgress() {
+        val record = MovieRecord(
+            id = "resume-fixture",
+            title = "蜘蛛侠：历史续播",
+            url = "http://127.0.0.1:1/history.mp4",
+            sourceName = "本地影视源",
+            positionMs = 12_345,
+            durationMs = 90_000,
+            headers = mapOf("X-Fixture-Token" to "movie-token")
+        )
+        MovieLibrary.addHistory(context, record)
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        var player: NetworkPlayerActivity? = null
+        try {
+            clickNode(ui, "历史")
+            clickNode(ui, record.title)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                player = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+            }
+            assertNotNull("Movie history opens the shared network player", player)
+            assertEquals(record.positionMs, player!!.intent.getLongExtra(NetworkPlayerActivity.EXTRA_POSITION, 0L))
+            val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
+            assertEquals("movie-token", headers.optString("X-Fixture-Token"))
+
+            PlaybackProgressGatewayRegistry.update(context, "movie-cms", record.url, 23_000, 90_000)
+            val updated = MovieLibrary.history(context).first { it.recordKey == record.recordKey }
+            assertEquals(23_000L, updated.positionMs)
+            assertEquals(90_000L, updated.durationMs)
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { player?.finish() }
+            scenario.close()
+            MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
         }
     }
 

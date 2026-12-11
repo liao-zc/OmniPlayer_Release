@@ -8,6 +8,7 @@ import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.AppUpdater
 import com.omniplayer.core.media.PlaybackGateway
 import com.omniplayer.core.media.PlaybackGatewayRegistry
+import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadGateway
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
@@ -17,6 +18,7 @@ import com.omniplayer.network.NetworkScriptLoader
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkDownloads
 import com.omniplayer.network.model.NetworkVideo
+import com.omniplayer.movie.MovieLibrary
 import org.json.JSONObject
 import android.content.Intent
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +48,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 .putExtra(NetworkPlayerActivity.EXTRA_SITE, request.sourceName)
                 .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, request.sourceId)
                 .putExtra(NetworkPlayerActivity.EXTRA_POSTER, request.poster)
+                .putExtra(NetworkPlayerActivity.EXTRA_POSITION, request.positionMs)
                 .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, request.headers["Origin"].orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_ACCEPT, request.headers["Accept"].orEmpty())
                 .putExtra(NetworkPlayerActivity.EXTRA_ACCEPT_LANGUAGE, request.headers["Accept-Language"].orEmpty())
@@ -55,6 +58,9 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 .putExtra(NetworkPlayerActivity.EXTRA_HEADERS, JSONObject(request.headers).toString())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })
+        PlaybackProgressGatewayRegistry.register { context, sourceId, url, positionMs, durationMs ->
+            if (sourceId == "movie-cms") MovieLibrary.updateProgress(context, url, positionMs, durationMs)
+        }
         MediaDownloadGatewayRegistry.register(object : MediaDownloadGateway {
             override fun enqueue(context: android.content.Context, request: MediaDownloadRequest): String =
                 NetworkDownloads.enqueue(

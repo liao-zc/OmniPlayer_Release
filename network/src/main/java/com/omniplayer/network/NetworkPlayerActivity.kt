@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.omniplayer.core.media.FloatingPlayback
 import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
@@ -562,6 +563,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         position = active.currentPosition.coerceAtLeast(0)
                         if (!parserPending && activeMediaUrl.isNotBlank()) {
                             NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, activeMediaUrl, position, duration)
                         }
                     }
                 }
