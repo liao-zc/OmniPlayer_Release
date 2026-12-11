@@ -41,6 +41,46 @@ private fun requiresEpisodeCollection(query: String): Boolean =
 class NetworkSearchParityAcceptanceTest {
     private val queries = listOf("\u5c11\u5e74\u5305\u9752\u5929", "\u6211\u662f\u6b4c\u624b", "\u4e2d\u56fd\u597d\u58f0\u97f3")
 
+    @Test fun spiderManCatalogResultPlaysInTheSharedNativePlayer() = runBlocking {
+        configureAcceptanceProxy()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val site = NetworkSites.defaults.first { it.id == "wsyzy" }
+        NetworkParseSources.setAutomatic(context)
+
+        val result = NetworkCloudLibrary.searchVideos("\u8718\u86db\u4fa0")
+            .firstOrNull { it.title.contains("\u7eb5\u6a2a\u5b87\u5b99") }
+            ?: error("The shared catalog returned no Spider-Man: Across the Spider-Verse result")
+        val detail = NetworkCatalog.fetchDetail(site, result)
+        val routeEpisodes = detail.groups.mapNotNull { group ->
+            group.episodes.singleOrNull()?.let { group.title to it }
+        }.sortedBy { (_, episode) ->
+            when {
+                episode.pageUrl.contains("/line2.m3u8", ignoreCase = true) -> 0
+                episode.pageUrl.contains("/line3.m3u8", ignoreCase = true) -> 1
+                else -> 2
+            }
+        }
+        assertTrue("Spider-Man result retains every catalog playback source", routeEpisodes.size >= 2)
+        assertTrue("The first catalog source is a public HLS URL", NetworkCloudLibrary.isDirectMedia(routeEpisodes.first().second.pageUrl))
+
+        val routeFailures = mutableListOf<String>()
+        var renderedRoute = ""
+        for ((route, episode) in routeEpisodes) {
+            val result = runCatching { assertBuiltInPlayback(instrumentation, context, site, detail.video, episode) }
+            if (result.isSuccess) {
+                renderedRoute = route
+                android.util.Log.i("NetworkCatalogRoutePlayback", "$route|${episode.pageUrl.substringBefore('?')}|PASS")
+                break
+            } else {
+                val reason = result.exceptionOrNull()?.message.orEmpty()
+                routeFailures += "$route: $reason"
+                android.util.Log.w("NetworkCatalogRoutePlayback", "$route|FAIL|$reason")
+            }
+        }
+        assertTrue("At least one catalog playback source must render and advance; failures=$routeFailures", renderedRoute.isNotBlank())
+    }
+
     @Test fun wsyzySeasonFourEpisodesKeepTheSelectedSeriesTitle() = runBlocking {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue(
@@ -147,32 +187,7 @@ class NetworkSearchParityAcceptanceTest {
 
     @Test fun selectedProviderPublicEpisodeRendersAndAdvances() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        // Local CI forwards this port with `adb reverse` when the AVD has no external NAT route.
-        System.clearProperty("omni.search.testProxyPort")
-        InstrumentationRegistry.getArguments().getString("networkProxyPort")
-            ?.toIntOrNull()
-            ?.takeIf { it in 1..65535 }
-            ?.let { port ->
-                val proxyAddress = java.net.InetSocketAddress("127.0.0.1", port)
-                val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, proxyAddress)
-                val previousSelector = java.net.ProxySelector.getDefault()
-                val selector = object : java.net.ProxySelector() {
-                    override fun select(uri: java.net.URI): List<java.net.Proxy> =
-                        if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
-                            uri.host !in setOf("localhost", "127.0.0.1", "::1")
-                        ) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
-
-                    override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) {
-                        previousSelector?.connectFailed(uri, address, error)
-                    }
-                }
-                java.net.ProxySelector.setDefault(selector)
-                check(selector.select(java.net.URI("https://www.youku.com")).single() == proxy) {
-                    "Live-site acceptance must send HTTPS traffic through the self-hosted runner proxy"
-                }
-                System.setProperty("omni.search.testProxyPort", port.toString())
-                android.util.Log.i("NetworkSearchProxy", "HTTP and HTTPS requests route through the self-hosted runner proxy")
-            }
+        configureAcceptanceProxy()
         val context = instrumentation.targetContext
         val selectedParserId = InstrumentationRegistry.getArguments().getString("networkParserSource").orEmpty()
         if (selectedParserId.isBlank()) {
@@ -465,6 +480,33 @@ class NetworkSearchParityAcceptanceTest {
         } finally {
             scenario.close()
         }
+    }
+
+    private fun configureAcceptanceProxy() {
+        System.clearProperty("omni.search.testProxyPort")
+        val port = InstrumentationRegistry.getArguments().getString("networkProxyPort")
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..65535 }
+            ?: return
+        val proxyAddress = java.net.InetSocketAddress("127.0.0.1", port)
+        val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, proxyAddress)
+        val previousSelector = java.net.ProxySelector.getDefault()
+        val selector = object : java.net.ProxySelector() {
+            override fun select(uri: java.net.URI): List<java.net.Proxy> =
+                if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
+                    uri.host !in setOf("localhost", "127.0.0.1", "::1")
+                ) listOf(proxy) else listOf(java.net.Proxy.NO_PROXY)
+
+            override fun connectFailed(uri: java.net.URI, address: java.net.SocketAddress, error: java.io.IOException) {
+                previousSelector?.connectFailed(uri, address, error)
+            }
+        }
+        java.net.ProxySelector.setDefault(selector)
+        check(selector.select(java.net.URI("https://api.juliang.live")).single() == proxy) {
+            "Live-site acceptance must send HTTPS traffic through the self-hosted runner proxy"
+        }
+        System.setProperty("omni.search.testProxyPort", port.toString())
+        android.util.Log.i("NetworkSearchProxy", "HTTP and HTTPS requests route through the self-hosted runner proxy")
     }
 
     private data class PlaybackCase(

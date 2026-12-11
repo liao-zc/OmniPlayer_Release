@@ -154,7 +154,7 @@ fun SearchEngineManagementPanel(
                 else { addingEngine = true; message = "" }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce（${engines.size}/10）") }
+        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
 
         engines.forEach { engine ->
             OmniManagedEntryCard(

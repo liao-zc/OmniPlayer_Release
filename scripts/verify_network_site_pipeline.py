@@ -28,7 +28,7 @@ assert "fun resolveEpisodeMedia" in catalog and "extractPublicMedia" in catalog
 assert "NetworkDetailActivity::class.java" in home and "openDetail(video, resultSite, false)" in home
 assert "NetworkCatalog.fetchDetail(site, video)" in detail and "NetworkMediaResolver.resolve(" in detail
 assert "fun resolveEpisodeMediaResult(site: NetworkSite, episode: NetworkEpisode)" in catalog
-assert "policy.filterEpisodes(video, allEpisodes)" in catalog
+assert "policy.filterEpisodes(hydrationVideo, allEpisodes)" in catalog
 assert "isBilibiliTransportChunkTitle(episode.title)" in site_sources
 assert "NetworkCatalog.resolveEpisodeMediaResult(site, episode)" in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 assert "NetworkPlayerActivity.EXTRA_URL" in detail and "ExoPlayer" in player
@@ -68,7 +68,7 @@ assert "youkuPlaybackResolverRejectsProviderDenialsAndMultiPartGuesses" in tests
 assert "youkuExpandedSeriesHydrationFiltersNavigationAndOtherShows" in tests
 assert "youkuInitialDataAssignmentIsParsedBeforeFollowingPageScripts" in tests
 assert "parseIqiyiEpisodes" in search_adapters and "pcw-api.iqiyi.com/albums/album/avlistinfo" in search_adapters
-assert "siteIdForSearchUrl" in search_adapters and "val provider = NetworkSites.defaults.firstOrNull" in catalog
+assert "siteIdForSearchUrl" in search_adapters and "val resultProvider = NetworkSites.defaults.firstOrNull" in catalog
 assert "mergeEpisodes" in catalog and "isNavigationText(title)" in catalog
 assert "iqiyiEpisodeEndpointExpandsAllEpisodesAndDropsMoreControlRows" in tests
 assert "bilibiliMultipartViewMetadataReturnsEveryPartLink" in tests

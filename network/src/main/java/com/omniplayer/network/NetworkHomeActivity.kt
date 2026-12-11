@@ -135,10 +135,7 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
                 // 切换视频源时，搜索栏有内容就直接搜索；没有内容才加载新站点首页。
                 LaunchedEffect(site.id) {
-                    if (query.isBlank() && site.id == "wsyzy") {
-                        videos = emptyList()
-                        error = "输入关键词搜索全网视频"
-                    } else if (query.isBlank()) loadPage(site.homepage)
+                    if (query.isBlank()) loadPage(site.homepage)
                 }
                 BackHandler(enabled = showHistoryPicker || tab != NetworkTab.Browse) {
                     if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
@@ -191,6 +188,11 @@ class NetworkHomeActivity : ComponentActivity() {
                             loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                if (query.isBlank()) {
+                                    item(key = "homepage-recommendations-title") {
+                                        Text("${site.name} 推荐", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF263238), modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                                    }
+                                }
                                 item(key = "search-result-sort") {
                                     Row(
                                         Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),

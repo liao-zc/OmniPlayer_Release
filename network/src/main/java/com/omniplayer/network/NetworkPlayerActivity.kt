@@ -194,10 +194,18 @@ class NetworkPlayerActivity : ComponentActivity() {
         val defaultHttpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
-        val okHttpDataSourceFactory = if (requestHeaders.containsKey("Host")) {
-            // Keep TLS verification on the DNS alias while routing HTTP through
-            // Tencent's signed CDN hostname.
-            OkHttpDataSource.Factory(OkHttpClient.Builder().build())
+        val acceptanceProxyPort = System.getProperty("omni.search.testProxyPort")
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..65535 }
+        val okHttpDataSourceFactory = if (requestHeaders.containsKey("Host") || acceptanceProxyPort != null) {
+            // Keep TLS verification on the DNS alias for signed CDN hosts.
+            // The explicit proxy is acceptance-test-only for emulator egress.
+            val client = OkHttpClient.Builder().apply {
+                acceptanceProxyPort?.let { port ->
+                    proxy(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", port)))
+                }
+            }.build()
+            OkHttpDataSource.Factory(client)
                 .setDefaultRequestProperties(requestHeaders)
         } else {
             null

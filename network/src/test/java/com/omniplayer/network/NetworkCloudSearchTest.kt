@@ -12,7 +12,7 @@ class NetworkCloudSearchTest {
     fun clearCache() = NetworkCloudLibrary.clearSearchCache()
 
     @Test
-    fun searchesThePortalSuggestionEndpointAndKeepsStableVideoIdentity() {
+    fun searchesTheSharedPublicVodCatalogAndKeepsStableVideoIdentity() {
         val query = "\u73b0\u5728\u5c31\u51fa\u53d1"
         val body = """{"list":[
             {"id":"show-1","name":"\u73b0\u5728\u5c31\u51fa\u53d1 \u7b2c\u4e00\u5b63","pic":"//img.example/1.jpg"},
@@ -29,8 +29,8 @@ class NetworkCloudSearchTest {
             body
         }
 
-        assertTrue(requestedUrl.contains("/index.php/ajax/suggest?mid=1&wd=%E7%8E%B0%E5%9C%A8%E5%B0%B1%E5%87%BA%E5%8F%91"))
-        assertFalse(requestedUrl.contains("ac=list"))
+        assertTrue(requestedUrl.startsWith(NetworkCloudLibrary.API))
+        assertTrue(requestedUrl.contains("ac=list&pg=1&wd=%E7%8E%B0%E5%9C%A8%E5%B0%B1%E5%87%BA%E5%8F%91&limit=100"))
         assertEquals(4, results.size)
         assertEquals("show-4", results.last().id)
         assertEquals("wsyzy", results.last().siteId)
@@ -39,7 +39,7 @@ class NetworkCloudSearchTest {
     }
 
     @Test
-    fun journeyToTheWestUsesTheSameWorkingSuggestionRoute() {
+    fun journeyToTheWestUsesTheSamePublicCatalogRoute() {
         val query = "\u897f\u6e38\u8bb0"
         var requestedUrl = ""
 
@@ -49,7 +49,7 @@ class NetworkCloudSearchTest {
         }
 
         assertEquals(
-            "https://wsyzy.cc/index.php/ajax/suggest?mid=1&wd=%E8%A5%BF%E6%B8%B8%E8%AE%B0",
+            "${NetworkCloudLibrary.API}?ac=list&pg=1&wd=%E8%A5%BF%E6%B8%B8%E8%AE%B0&limit=100",
             requestedUrl
         )
         assertEquals("journey-1", results.single().id)
@@ -57,8 +57,55 @@ class NetworkCloudSearchTest {
     }
 
     @Test
-    fun detailLookupUsesTheSameWorkingPortalHostAsSearch() {
-        assertEquals("https://wsyzy.cc/api.php/provide/vod/", NetworkCloudLibrary.API)
+    fun detailLookupUsesTheSamePublicCatalogAsSearch() {
+        assertEquals("https://api.juliang.live/api/provide/vod/", NetworkCloudLibrary.API)
+    }
+
+    @Test
+    fun homepageRecommendationsUseTheCatalogBrowseEndpoint() {
+        var requestedUrl = ""
+        val page = NetworkCloudLibrary.recommendationPage(2) { url ->
+            requestedUrl = url
+            """{"pagecount":3,"list":[{"vod_id":"recommend-1","vod_name":"Recommended film","vod_pic":"https://img.example/poster.jpg"}]}"""
+        }
+
+        assertEquals("${NetworkCloudLibrary.API}?ac=list&pg=2&limit=100", requestedUrl)
+        assertEquals(2, page.page)
+        assertTrue(page.hasNext)
+        assertEquals("Recommended film", page.videos.single().title)
+        assertEquals("wsyzy", page.videos.single().siteId)
+    }
+
+    @Test
+    fun parsesPublicCatalogEpisodeRowsAsDirectPlayableMedia() {
+        val episodes = NetworkCloudLibrary.parseEpisodes(
+            "第 1 集\$https://media.example/one.m3u8#第 2 集\$https://media.example/two.m3u8"
+        )
+
+        assertEquals(listOf("第 1 集", "第 2 集"), episodes.map { it.name })
+        assertEquals("https://media.example/one.m3u8", episodes.first().url)
+    }
+
+    @Test
+    fun keepsEveryCatalogPlaybackSourceAsASeparateEpisodeGroup() {
+        val groups = NetworkCloudLibrary.parseEpisodeGroups(
+            "jlm3u8\$\$\$jlplayer",
+            "播放\$https://media.example/episode.m3u8\$\$\$播放\$https://player.example/episode"
+        )
+
+        assertEquals(listOf("jlm3u8", "jlplayer"), groups.map { it.name })
+        assertEquals("https://media.example/episode.m3u8", groups[0].episodes.single().url)
+        assertEquals("https://player.example/episode", groups[1].episodes.single().url)
+    }
+
+    @Test
+    fun extractsEveryDirectManifestFromTheCatalogPlayerPage() {
+        val sources = NetworkCloudLibrary.parsePlaybackPageSources(
+            """{"sources":[{"id":"smart","url":"https://media.example/smart.m3u8","label":"自动"},{"id":"line2","url":"https://media.example/line2.m3u8","label":"线路2"}],"rules":[{"sourceId":"smart","srcId":"https://media.example/smart.m3u8"}]}"""
+        )
+
+        assertEquals(listOf("自动", "线路2"), sources.map { it.name })
+        assertEquals(listOf("https://media.example/smart.m3u8", "https://media.example/line2.m3u8"), sources.map { it.url })
     }
 
     @Test

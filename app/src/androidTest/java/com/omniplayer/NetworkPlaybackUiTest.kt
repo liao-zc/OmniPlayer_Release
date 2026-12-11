@@ -139,7 +139,8 @@ class NetworkPlaybackUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = "network-detail-favorite-ui-test"
         val url = "https://www.youku.com/show_page/id_favorite-ui-test.html"
-        NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, id)
+        NetworkLibrary.favorites(context).filter { it.id == id || it.url == url }
+            .forEach { NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, it.id) }
         val intent = Intent(context, NetworkDetailActivity::class.java)
             .putExtra(NetworkDetailActivity.EXTRA_VIDEO_ID, id)
             .putExtra(NetworkDetailActivity.EXTRA_TITLE, "收藏界面验收")
@@ -153,7 +154,8 @@ class NetworkPlaybackUiTest {
             assertNotNull("Favorite action changes to remove state", awaitNode(ui, "取消收藏"))
         } finally {
             scenario.close()
-            NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, id)
+            NetworkLibrary.favorites(context).filter { it.id == id || it.url == url }
+                .forEach { NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, it.id) }
         }
     }
 
@@ -424,13 +426,13 @@ class NetworkPlaybackUiTest {
             assertNotNull("Favorites navigation is visible", awaitNode(ui, "收藏"))
             assertNotNull("History navigation is visible", awaitNode(ui, "历史"))
 
-            clickNode(ui, "历史")
+            clickBottomNavigation(ui, "历史")
             assertNotNull("History list opens", awaitNode(ui, "播放历史"))
-            clickNode(ui, "任务")
+            clickBottomNavigation(ui, "任务")
             assertNotNull("Task list opens without leaving the network feature", awaitNode(ui, "下载任务"))
-            clickNode(ui, "播放")
+            clickBottomNavigation(ui, "播放")
             assertNotNull("Playlist list opens even when retained records exist", awaitNode(ui, "\u64ad\u653e\u5217\u8868"))
-            clickNode(ui, "收藏")
+            clickBottomNavigation(ui, "收藏")
             assertNotNull("Favorites list opens", awaitNode(ui, "我的收藏"))
 
         } finally {
@@ -440,6 +442,29 @@ class NetworkPlaybackUiTest {
 
     private fun clickNode(ui: android.app.UiAutomation, label: String) {
         val node = awaitNode(ui, label) ?: throw AssertionError("Missing accessible UI element: $label")
+        clickNode(ui, node)
+    }
+
+    private fun clickBottomNavigation(ui: android.app.UiAutomation, label: String) {
+        val screenHeight = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.heightPixels
+        val root = ui.rootInActiveWindow
+        val node = findBottomNavigationNode(root, label, screenHeight - 300)
+            ?: throw AssertionError("Missing bottom navigation item: $label")
+        clickNode(ui, node)
+    }
+
+    private fun findBottomNavigationNode(node: AccessibilityNodeInfo?, label: String, minimumTop: Int): AccessibilityNodeInfo? {
+        if (node == null) return null
+        val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+        val textMatches = node.text?.toString()?.trim() == label || node.contentDescription?.toString()?.trim() == label
+        if (textMatches && bounds.top >= minimumTop && node.isEnabled) return node
+        for (index in 0 until node.childCount) {
+            findBottomNavigationNode(node.getChild(index), label, minimumTop)?.let { return it }
+        }
+        return null
+    }
+
+    private fun clickNode(ui: android.app.UiAutomation, node: AccessibilityNodeInfo) {
         var candidate: AccessibilityNodeInfo? = node
         while (candidate != null && !candidate.isClickable) candidate = candidate.parent
         val accessibilityClick = candidate?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true

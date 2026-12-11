@@ -27,8 +27,16 @@ object NetworkCatalog {
         val query = extractSearchQuery(pageUrl)
         val page = extractSearchPage(pageUrl)
         if (site.id == "wsyzy") {
-            val cloudPage = NetworkCloudLibrary.searchPage(query, page)
-            val nextUrl = site.searchUrl(query, page + 1).takeIf { cloudPage.hasNext }.orEmpty()
+            val cloudPage = if (query.isBlank()) {
+                NetworkCloudLibrary.recommendationPage(page)
+            } else {
+                NetworkCloudLibrary.searchPage(query, page)
+            }
+            val nextUrl = if (query.isBlank()) {
+                "${NetworkCloudLibrary.API}?ac=list&pg=${page + 1}&limit=100".takeIf { cloudPage.hasNext }
+            } else {
+                site.searchUrl(query, page + 1).takeIf { cloudPage.hasNext }
+            }.orEmpty()
             return NetworkSearchPage(cloudPage.videos, cloudPage.page, cloudPage.page > 1, cloudPage.hasNext, nextUrl)
         }
         if (site.id in NetworkSiteSearchAdapters.providerSiteIds() && query.isNotBlank()) {

@@ -12,8 +12,8 @@ import java.net.URLEncoder
 /** Native port of the userscript "无损云解析" chain: suggest -> detail -> episode match. */
 object NetworkCloudLibrary {
     const val ENTRY = "https://go.88lin.eu.org/vip/"
-    const val SITE = "https://wsyzy.cc"
-    const val API = "$SITE/api.php/provide/vod/"
+    const val SITE = "https://api.juliang.live"
+    const val API = "$SITE/api/provide/vod/"
     const val PLAYER = "https://wsyzy.vip/m3u8/?url="
     private const val REFERER = "https://wsyzy.vip/"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
@@ -87,11 +87,10 @@ object NetworkCloudLibrary {
         val cached = cachedEntry?.videos
         val cacheAge = cachedEntry?.let { nowMillis() - it.fetchedAt } ?: Long.MAX_VALUE
         if (!cached.isNullOrEmpty() && cacheAge <= SEARCH_CACHE_TTL_MS) return pageOf(cached, currentPage)
-        // Match v0.5.53: this portal's working search endpoint is suggest.
-        // Its vod list endpoint rejects keyword search and adds a wasted timeout.
-        val searchUrl = "$SITE/index.php/ajax/suggest?mid=1&wd=${encodeQuery(keyword)}"
+        // Keep the API page large enough to serve the app's eight-card pages from cache.
+        val searchUrl = "$API?ac=list&pg=$currentPage&wd=${encodeQuery(keyword)}&limit=100"
         val fresh = runCatching { fetchResults(searchUrl).distinctBy(NetworkVideo::id).take(120) }
-            .onFailure { NetworkDiagnostics.warn("NetworkSearch", "all-network suggestion search failed", it) }
+            .onFailure { NetworkDiagnostics.warn("NetworkSearch", "shared VOD catalog search failed", it) }
             .getOrDefault(emptyList())
         if (fresh.isNotEmpty()) {
             synchronized(searchCache) { searchCache[cacheKey] = CachedSearch(fresh, nowMillis()) }
@@ -113,6 +112,16 @@ object NetworkCloudLibrary {
 
     internal fun parseSearchPageResponse(body: String, requestedPage: Int): SearchPage =
         pageOf(parseSearchResults(body), requestedPage)
+
+    internal fun recommendationPage(page: Int = 1): SearchPage = recommendationPage(page) { url -> getSearchResponse(url) }
+
+    internal fun recommendationPage(page: Int, fetchBody: (String) -> String): SearchPage {
+        val currentPage = page.coerceAtLeast(1)
+        val url = "$API?ac=list&pg=$currentPage&limit=100"
+        val payload = JSONObject(fetchBody(url))
+        val videos = parseSearchResults(payload.toString())
+        return SearchPage(videos, currentPage, currentPage < payload.optInt("pagecount", currentPage))
+    }
 
     private fun parseSearchResults(body: String): List<NetworkVideo> {
         val payload = JSONObject(body)
@@ -149,21 +158,47 @@ object NetworkCloudLibrary {
     fun fetchDetail(video: NetworkVideo): NetworkDetail {
         val record = fetchDetails(listOf(video.id))[video.id]
             ?: return NetworkDetail(video, video.description, emptyList())
-        val episodes = record.episodes.mapIndexed { index, episode ->
-            val playableUrl = episode.url.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
-            NetworkEpisode(
-                id = "${record.id}:$index",
-                title = episode.name.ifBlank { "第${index + 1}集" },
-                pageUrl = playableUrl
-            )
+        val seenPlaybackUrls = mutableSetOf<String>()
+        val groups = record.playbackGroups.flatMapIndexed { groupIndex, group ->
+            group.episodes.flatMapIndexed { episodeIndex, episode ->
+                val playableUrl = episode.url.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+                val title = episode.name.ifBlank { "第${episodeIndex + 1}集" }
+                val alternatives = if (isDirectMedia(playableUrl)) emptyList() else runCatching {
+                    val page = NetworkHttp.connect(playableUrl)
+                        .ignoreContentType(true)
+                        .maxBodySize(1_000_000)
+                        .timeout(12_000)
+                        .get()
+                        .outerHtml()
+                    parsePlaybackPageSources(page)
+                }.onFailure { NetworkDiagnostics.warn("NetworkPlayback", "catalog playback page source extraction failed", it) }
+                    .getOrDefault(emptyList())
+                    .filter { seenPlaybackUrls.add(it.url) }
+                if (alternatives.isEmpty()) {
+                    seenPlaybackUrls.add(playableUrl)
+                    listOf(NetworkEpisodeGroup(group.name, listOf(NetworkEpisode(
+                        id = "${record.id}:$groupIndex:$episodeIndex",
+                        title = title,
+                        pageUrl = playableUrl
+                    ))))
+                } else {
+                    alternatives.mapIndexed { alternativeIndex, source ->
+                        NetworkEpisodeGroup("${group.name} · ${source.name}", listOf(NetworkEpisode(
+                            id = "${record.id}:$groupIndex:$episodeIndex:$alternativeIndex",
+                            title = title,
+                            pageUrl = source.url
+                        )))
+                    }
+                }
+            }
         }
+        val primaryEpisodes = groups.firstOrNull()?.episodes.orEmpty()
         val enriched = video.copy(
             title = video.title.ifBlank { record.id },
             description = listOf(record.typeName, record.year, record.remarks).filter(String::isNotBlank).joinToString(" · "),
-            episodeCount = episodes.size,
-            episodes = episodes
+            episodeCount = primaryEpisodes.size,
+            episodes = primaryEpisodes
         )
-        val groups = if (episodes.isEmpty()) emptyList() else listOf(NetworkEpisodeGroup("剧集", episodes))
         return NetworkDetail(enriched, enriched.description, groups)
     }
 
@@ -318,13 +353,36 @@ object NetworkCloudLibrary {
 
     internal fun parseEpisodes(playUrl: String): List<CloudEpisode> {
         if (playUrl.isBlank()) return emptyList()
-        return playUrl.substringBefore("$$$").split('#').mapNotNull { part ->
+        return parseEpisodeLine(playUrl)
+    }
+
+    internal fun parseEpisodeGroups(playFrom: String, playUrl: String): List<CloudPlaybackGroup> {
+        if (playUrl.isBlank()) return emptyList()
+        val names = playFrom.split("\$\$\$")
+        return playUrl.split("\$\$\$").mapIndexedNotNull { index, line ->
+            val episodes = parseEpisodeLine(line)
+            if (episodes.isEmpty()) return@mapIndexedNotNull null
+            CloudPlaybackGroup(names.getOrNull(index)?.takeIf(String::isNotBlank) ?: "线路${index + 1}", episodes)
+        }
+    }
+
+    internal data class PlaybackPageSource(val name: String, val url: String)
+
+    internal fun parsePlaybackPageSources(body: String): List<PlaybackPageSource> {
+        val sourcePattern = Regex("""\"id\":\"([^\"]+)\",\"url\":\"(https?://[^\"]+)\",\"label\":\"([^\"]*)\"""")
+        return sourcePattern.findAll(body).mapNotNull { match ->
+            val name = match.groupValues[3].ifBlank { match.groupValues[1] }
+            val url = match.groupValues[2].replace("\\u0026", "&").replace("\\/", "/")
+            url.takeIf(::isDirectMedia)?.let { PlaybackPageSource(name, it) }
+        }.distinctBy(PlaybackPageSource::url).toList()
+    }
+
+    private fun parseEpisodeLine(playUrl: String): List<CloudEpisode> = playUrl.split('#').mapNotNull { part ->
             val split = part.indexOf('$')
             val name = if (split > 0) part.substring(0, split) else ""
             val url = if (split > 0) part.substring(split + 1) else part
             if (url.startsWith("http://", true) || url.startsWith("https://", true)) CloudEpisode(name, url) else null
         }
-    }
     private fun httpsImage(value: String): String = value.trim().let { image ->
         when {
             image.startsWith("//") -> "https:$image"
@@ -347,7 +405,7 @@ object NetworkCloudLibrary {
                 row.optString("vod_year"),
                 row.optString("type_name"),
                 row.optString("vod_remarks"),
-                parseEpisodes(row.optString("vod_play_url"))
+                parseEpisodeGroups(row.optString("vod_play_from"), row.optString("vod_play_url"))
             )
         }
         return result

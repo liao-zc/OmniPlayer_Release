@@ -58,7 +58,7 @@ class NetworkCloudSeriesFallbackTest {
     }
 
     @Test
-    fun keepsUnhydratedMainSeriesWithoutAddingCloudDuplicate() {
+    fun hydratesUnhydratedMainSeriesFromTheSharedCatalog() {
         val official = NetworkSiteSearchAdapters.SearchPage(
             videos = listOf(video("official-series", "中国好声音 第一季", "tencent").copy(
                 episodeCollectionId = "collection-1",
@@ -75,7 +75,7 @@ class NetworkCloudSeriesFallbackTest {
             "tencent", "中国好声音", official, cloud
         )
 
-        assertEquals(listOf("official-series"), result.videos.map(NetworkVideo::id))
+        assertEquals(listOf("cloud-series", "official-series"), result.videos.map(NetworkVideo::id))
     }
 
     @Test
@@ -123,7 +123,7 @@ class NetworkCloudSeriesFallbackTest {
     }
 
     @Test
-    fun doesNotAddCloudResultsToOtherProvidersOrForShortQueries() {
+    fun supplementsEveryBuiltInProviderAndRejectsShortQueries() {
         val official = NetworkSiteSearchAdapters.SearchPage()
         val cloud = NetworkCloudLibrary.SearchPage(
             videos = listOf(video("cloud", "中国好声音", "wsyzy")),
@@ -131,9 +131,9 @@ class NetworkCloudSeriesFallbackTest {
             hasNext = false
         )
 
-        assertTrue(NetworkSiteSearchAdapters.supplementWithCloudSeries(
+        assertEquals("cloud", NetworkSiteSearchAdapters.supplementWithCloudSeries(
             "youku", "中国好声音", official, cloud
-        ).videos.isEmpty())
+        ).videos.single().id)
         assertTrue(NetworkSiteSearchAdapters.supplementWithCloudSeries(
             "tencent", "中", official, cloud
         ).videos.isEmpty())

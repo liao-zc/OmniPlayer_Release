@@ -215,7 +215,10 @@ internal object NetworkSiteSearchAdapters {
      * 避免爱奇艺这类只返回衍生内容的站点缺少正片季卡。
      */
     private fun hasCompleteOfficialCollection(page: SearchPage, query: String): Boolean =
-        page.videos.any { video -> isMainSeriesCard(query, video.title) }
+        page.videos.any { video ->
+            isMainSeriesCard(query, video.title) && video.episodeCount > 0 &&
+                video.episodes.size >= video.episodeCount
+        }
 
     /** 只有精确标题或正片季卡才算官方已覆盖；衍生特辑（如“我是歌手之天后归来”）不应阻止云目录补齐正片。 */
     private fun isMainSeriesCard(query: String, title: String): Boolean {
@@ -225,7 +228,7 @@ internal object NetworkSiteSearchAdapters {
     }
 
     // 爱奇艺原生搜索经常只返回花絮/单集卡片，缺少官方季卡时用聚合目录补齐正片季卡。
-    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("iqiyi", "tencent", "mango", "bilibili")
+    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("youku", "iqiyi", "tencent", "mango", "bilibili")
 
     private fun fetchOfficialHtmlSearchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         val searchUrl = site.searchUrl(query, page)
