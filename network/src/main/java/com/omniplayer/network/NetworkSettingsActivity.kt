@@ -7,6 +7,7 @@ import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniManagedEntryCard
+import com.omniplayer.core.AppTheme
 
 import android.content.Intent
 import android.net.Uri
@@ -37,7 +38,7 @@ class NetworkSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
+            AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
                 var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkSettingsActivity).map { it.copy(enabled = true) }) }
                 var editing by remember { mutableStateOf<NetworkSite?>(null) }
                 var adding by remember { mutableStateOf(false) }

@@ -22,6 +22,17 @@ object SettingsStore {
         }
     }
 
+    /** Move former shared download contents into magnet while preserving sibling feature folders. */
+    private fun relocateDownloadChildrenOnce(source: File, target: File): Boolean {
+        val excluded = setOf("magnet", "movie", "network")
+        return runCatching {
+            if (!target.isDirectory && !target.mkdirs()) return false
+            source.listFiles().orEmpty()
+                .filterNot { it.name.lowercase() in excluded }
+                .all { child -> relocateDirectory(child, File(target, child.name)) }
+        }.getOrDefault(false)
+    }
+
     fun isLegacyDownloadFolderName(name: String): Boolean = name.lowercase() in setOf(
         "freemagnetplayer", "freemangnetplayer", "freemangetplayer"
     )
@@ -41,11 +52,36 @@ object SettingsStore {
         val legacy = legacyRoot(c, download)
         val configured = prefs(c).getString(key, null)?.let(::File)
         if (download && configured != null) {
+            val featureDefault = File(FeatureDownloadDirectories.path(c, "magnet"))
+            if (runCatching { configured.canonicalFile == featureDefault.canonicalFile }.getOrDefault(false)) {
+                return featureDefault
+            }
+            val publicDownloadDefault = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "magnet"
+            )
+            val oldSharedDefault = durableRoot(c, true)
+            val isOldFeatureDefault = listOf(publicDownloadDefault, oldSharedDefault).any { previous ->
+                runCatching { configured.canonicalFile == previous.canonicalFile }.getOrDefault(false)
+            }
+            if (isOldFeatureDefault) {
+                val migrated = if (configured.canonicalFile == oldSharedDefault.canonicalFile) {
+                    relocateDownloadChildrenOnce(configured, featureDefault)
+                } else {
+                    relocateRootOnce(configured, featureDefault)
+                }
+                if (migrated) {
+                    prefs(c).edit().putString("$key-legacy", configured.absolutePath)
+                        .putString(key, featureDefault.absolutePath).commit()
+                    return featureDefault
+                }
+                return configured
+            }
             // Recognize previous spellings so existing user data is migrated.
             val hasLegacyAppName = generateSequence(configured.canonicalFile as File?) { it.parentFile }
                 .any { isLegacyDownloadFolderName(it.name) }
             if (hasLegacyAppName) {
-                val target = durableRoot(c, true)
+                val target = featureDefault
                 if (configured.canonicalFile != target.canonicalFile && relocateRootOnce(configured, target)) {
                     prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, target.absolutePath).commit()
                     return target
@@ -60,17 +96,12 @@ object SettingsStore {
                 selected == it || selected.path.startsWith(it.path + File.separator)
             }
             if (!isAppScoped) return configured
-            val durable = durableRoot(c, download)
-            if (relocateRootOnce(configured, durable)) {
-                prefs(c).edit().putString("$key-legacy", configured.absolutePath).putString(key, durable.absolutePath).commit()
-                return durable
-            }
-            return durable
+            return configured
         }
 
         // New installs keep their data in Android/data/<applicationId>/files;
         // Android preserves this app-owned directory across in-place upgrades.
-        val durable = durableRoot(c, download)
+        val durable = if (download) File(FeatureDownloadDirectories.path(c, "magnet")) else durableRoot(c, false)
         if (download && configured == null) {
             return File(FeatureDownloadDirectories.path(c, "magnet"))
         }

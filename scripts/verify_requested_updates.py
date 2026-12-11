@@ -20,9 +20,13 @@ network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackU
 network_sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 network_episode_display = read("network/src/main/java/com/omniplayer/network/NetworkEpisodeDisplay.kt")
 network_episode_test = read("network/src/test/java/com/omniplayer/network/NetworkEpisodeDisplayTest.kt")
+movie_settings = read("movie/src/main/java/com/omniplayer/movie/MovieSettingsActivity.kt")
+download_directories = read("core/src/main/java/com/omniplayer/core/preferences/FeatureDownloadDirectories.kt")
+network_settings = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
+iptv_settings = read("live/src/main/java/com/omniplayer/live/settings/IptvSettingsActivity.kt")
 
 checks = {
-    "download-folder action uses the exact requested wording": 'Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939")' in magnet_settings and '\u9009\u62e9\u4e0b\u8f7d\u76ee\u5f55\u2026' not in magnet_settings,
+    "download-folder action uses the exact requested wording": 'Text("\\u9009\\u62e9\\u4e0b\\u8f7d\\u6587\\u4ef6\\u5939")' in magnet_settings and '\\u9009\\u62e9\\u4e0b\\u8f7d\\u76ee\\u5f55\\u2026' not in magnet_settings,
     "IPTV source cards use the shared editable and deletable management card": "OmniManagedEntryCard" in live_settings and "onEdit =" in live_settings and "onDelete =" in live_settings,
     "website selector, settings entry, selection, and persistence are covered": "DropdownMenuItem" in network_home and "SettingCategory(" in global_settings and "".join(map(chr, (0x7f51,0x64ad,0x8bbe,0x7f6e))) in global_settings and "Network settings gear is available" in network_ui_test and "selectedSiteLabel" in network_ui_test and "Selected website is persisted" in network_ui_test,
     "magnet parse title matches the bold large settings title": 'Text(title, modifier = Modifier.weight(1f)' in player and 'style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold' in player,
@@ -33,6 +37,10 @@ checks = {
     "all-network video is first and migrates to the initial default": 'sortedBy { if (it.id == "wsyzy") 0 else 1 }' in network_sites and 'KEY_DEFAULT_WSYZY_MIGRATED' in network_sites,
     "network task list supports download controls, playback, and partial preview": 'Icons.Default.Download' in network_home and 'Icons.Default.PlayArrow' in network_home and 'onOpenTask = { task -> openNetworkTask(task) }' in network_home and 'task.url' in network_home,
     "selected all-network result title survives incorrect episode metadata": 'preferSelectedSeries = site.id == "wsyzy"' in read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt") and 'selectedCloudSearchResultRemainsCanonicalWhenEpisodeMetadataContainsDatePrefixes' in network_episode_test and 'preferSelectedSeries = siteId == "wsyzy"' in read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt"),
+    "all feature downloads use app-scoped per-feature Downloads folders": 'context.getExternalFilesDir(null)' in download_directories and 'File(File(appFiles, "Downloads"), feature)' in download_directories and 'migrateLegacyDefault(context, "network", saved)' in network_sites and 'FeatureDownloadDirectories.path(context, "movie")' in movie_settings and 'FeatureDownloadDirectories.path(c, "magnet")' in read("core/src/main/java/com/omniplayer/core/preferences/SettingsStore.kt"),
+    "movie source management is compact and its add action follows the source cards": movie_settings.find('item(key = "movie-add-source")') > movie_settings.find('items(sources, key = { it.id })') and movie_settings.find('item(key = "movie-add-source")') < movie_settings.find('Text("\\u4e0b\\u8f7d\\u4f4d\\u7f6e"') and movie_settings.count('OmniActionButton(') >= 2,
+    "magnet exposes editable engine cards and follows the most recent selection": 'SearchEngineManagementPanel(' in magnet_settings and 'DropdownMenu(menu' not in magnet_settings and 'Text("默认搜索引擎' not in magnet_settings and 'SearchEngineStore.select(context, engine)' in read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt"),
+    "all feature settings share the app font family, scale, and typography": all('AppTheme(' in source for source in (global_settings, movie_settings, network_settings, iptv_settings, read("magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt"))),
 }
 
 for name, passed in checks.items():

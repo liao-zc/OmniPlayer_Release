@@ -65,19 +65,6 @@ class SettingsActivity : ComponentActivity() {
         return result.isSuccess
     }
 
-    private fun chooseStorageDirectory(onSelected: (String) -> Unit, confirmPicker: () -> Unit) {
-        directorySelected = onSelected
-        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            android.widget.Toast.makeText(this, "为让 BT 引擎写入所选目录，请在系统页面允许 OmniPlayer 管理文件；返回后再点一次选择目录。", android.widget.Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-            runCatching { startActivity(intent) }.onFailure {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
-            return
-        }
-        confirmPicker()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
@@ -97,8 +84,6 @@ class SettingsActivity : ComponentActivity() {
                 var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
                 var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }
                 var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
-                var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
-                var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
                 var engine by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
                 var message by remember { mutableStateOf("") }
                 var directoryMessage by remember { mutableStateOf("") }
@@ -106,7 +91,7 @@ class SettingsActivity : ComponentActivity() {
                 var showFolderChooser by remember { mutableStateOf(false) }
                 var folderTarget by remember { mutableStateOf("下载") }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
-                var folderPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+                var folderPath by remember { mutableStateOf(download) }
                 var showFontChooser by remember { mutableStateOf(false) }
                 var fontRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var fontPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
@@ -114,7 +99,6 @@ class SettingsActivity : ComponentActivity() {
                 var updateDownloadPercent by remember { mutableStateOf<Int?>(null) }
                 var updateDownloadDetail by remember { mutableStateOf("") }
                 var deferInstallPrompt by remember { mutableStateOf(false) }
-                var menu by remember { mutableStateOf(false) }
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
@@ -241,54 +225,80 @@ class SettingsActivity : ComponentActivity() {
                             )
                             Text("版本：${pkg.versionName}")
                         }
-                        "magnet" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("存储位置", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(download, { download = it }, label = { Text("下载目录（绝对路径）") }, singleLine = true, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "下载目录输入框" })
-                            OmniActionButton(onClick = { folderTarget = "下载"; folderPath = download; chooseStorageDirectory({ download = it; directoryMessage = "已选择下载目录" }) { showDirectoryPickerPrompt = true } }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
+                        "magnet" -> Column(
+                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("\u6700\u5927\u4efb\u52a1\u6570", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(
+                                downloads,
+                                { downloads = it },
+                                label = { Text("\u6700\u5927\u540c\u65f6\u4e0b\u8f7d\u6570\u91cf\uff081\u201320\uff09") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleMedium)
+                            SearchEngineManagementPanel(
+                                context = this@SettingsActivity,
+                                engines = providers,
+                                selectedName = engine,
+                                onEnginesChanged = { providers = it },
+                                onSelectionChanged = { selected ->
+                                    engine = selected.name
+                                    prefs.edit().putString("search-name", selected.name)
+                                        .putString("search-url", selected.homepage).apply()
+                                }
+                            )
+                            Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
+                            Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                            OmniActionButton(onClick = {
+                                directorySelected = { path ->
+                                    val selected = SettingsStore.validateRoot(path)
+                                    download = selected.absolutePath
+                                    prefs.edit().putString("download-path", selected.absolutePath).apply()
+                                    FeatureDownloadDirectories.setPath(this@SettingsActivity, "magnet", selected.absolutePath)
+                                    TorrentTasks.schedule()
+                                    directoryMessage = "\u5df2\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939"
+                                }
+                                folderTarget = "\u4e0b\u8f7d"
+                                folderPath = download
+                                folderRoot = Environment.getExternalStorageDirectory().canonicalPath
+                                val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }
+                                folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot
+                                showDirectoryPickerPrompt = true
+                            }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
                             if (showDirectoryPickerPrompt) AlertDialog(
                                 onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
-                                title = { Text("选择存储文件夹") },
-                                text = { Text("使用应用内文件夹选择器。可按“返回上级”浏览，也可随时取消，不会修改当前路径。") },
-                                confirmButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; folderRoot = Environment.getExternalStorageDirectory().canonicalPath; val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }; folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot; showFolderChooser = true }) { Text("开始浏览") } },
-                                dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directorySelected = null }) { Text("取消并返回") } }
+                                title = { Text("\u9009\u62e9\u5b58\u50a8\u6587\u4ef6\u5939") },
+                                text = { Text("\u4f7f\u7528\u5e94\u7528\u5185\u6587\u4ef6\u5939\u9009\u62e9\u5668\u3002\u53ef\u6309\u201c\u8fd4\u56de\u4e0a\u7ea7\u201d\u6d4f\u89c8\uff0c\u4e5f\u53ef\u968f\u65f6\u53d6\u6d88\uff0c\u4e0d\u4f1a\u4fee\u6539\u5f53\u524d\u4e0b\u8f7d\u4f4d\u7f6e\u3002") },
+                                confirmButton = { TextButton(onClick = {
+                                    showDirectoryPickerPrompt = false
+                                    showFolderChooser = true
+                                }) { Text("\u5f00\u59cb\u6d4f\u89c8") } },
+                                dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directorySelected = null }) { Text("\u53d6\u6d88\u5e76\u8fd4\u56de") } }
                             )
                             if (showFolderChooser) DeviceDirectoryBrowserDialog(
-                                title = "选择${folderTarget}文件夹",
+                                title = "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939",
                                 initialDirectory = java.io.File(folderPath),
                                 navigationRoot = java.io.File(folderRoot),
                                 onDismiss = { showFolderChooser = false; directorySelected = null },
                                 onSelected = { selected ->
                                     runCatching { SettingsStore.validateRoot(selected.absolutePath) }
                                         .onSuccess { directorySelected?.invoke(it.absolutePath); directorySelected = null; showFolderChooser = false }
-                                        .onFailure { directoryMessage = "目录不可用：${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
+                                        .onFailure { directoryMessage = "\u76ee\u5f55\u4e0d\u53ef\u7528\uff1a${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
                                 }
                             )
-
-                            Text("最大任务数", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(downloads, { downloads = it }, label = { Text("最大同时下载数量（1–20）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Text("默认搜索引擎", style = MaterialTheme.typography.titleMedium)
-                            Box {
-                                OmniActionButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("默认搜索引擎：$engine") }
-                                DropdownMenu(menu, { menu = false }) {
-                                    providers.forEach { provider -> DropdownMenuItem(text = { Text(provider.name) }, onClick = { engine = provider.name; menu = false }) }
-                                }
-                            }
-                            OmniActionButton(onClick = { startActivity(Intent(this@SettingsActivity, SearchEngineSettingsActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text("编辑 / 删除搜索引擎（${providers.size}/10）") }
                             OmniActionButton(onClick = {
                                 runCatching {
-                                    val d = SettingsStore.validateRoot(download)
                                     val md = downloads.toInt()
-                                    require(md in 1..20) { "任务数量超出允许范围" }
-                                    val provider = providers.firstOrNull { it.name == engine } ?: error("请选择有效的搜索引擎")
-                                    prefs.edit().putString("download-path", d.absolutePath)
-                                        .putInt("max-downloads", md)
-                                        .putString("search-name", provider.name).putString("search-url", provider.homepage).apply()
+                                    require(md in 1..20) { "\u4efb\u52a1\u6570\u91cf\u8d85\u51fa\u5141\u8bb8\u8303\u56f4" }
+                                    prefs.edit().putInt("max-downloads", md).apply()
                                     TorrentTasks.schedule()
-                                    message = "磁播设置已保存"
-                                }.onFailure { message = "保存失败：${it.localizedMessage}" }
-                            }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("保存磁播设置") }
-                            Text(message)
+                                    message = "\u78c1\u64ad\u8bbe\u7f6e\u5df2\u4fdd\u5b58"
+                                }.onFailure { message = "\u4fdd\u5b58\u5931\u8d25\uff1a${it.localizedMessage}" }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("\u4fdd\u5b58\u78c1\u64ad\u8bbe\u7f6e") }
+                            Text(message, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

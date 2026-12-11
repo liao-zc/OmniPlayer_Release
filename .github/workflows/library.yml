@@ -286,17 +286,17 @@ jobs:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
         run: |
           TARGETS=(assembleDebug assembleDebugAndroidTest)
-          IFS=',' read -ra GROUPS <<< "$OMNI_CI_GROUPS"
-          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
+          IFS=',' read -ra CI_GROUPS <<< "$OMNI_CI_GROUPS"
+          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${CI_GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
           ./gradlew --no-daemon "${TARGETS[@]}"
       - name: Run only affected JVM module tests
         if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' && steps.ci_plan.outputs.run_android != 'true' }}
         env:
           OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
         run: |
-          IFS=',' read -ra GROUPS <<< "$OMNI_CI_GROUPS"
+          IFS=',' read -ra CI_GROUPS <<< "$OMNI_CI_GROUPS"
           TARGETS=()
-          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
+          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${CI_GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
           ./gradlew --no-daemon "${TARGETS[@]}"
       - name: Run affected feature CI on the local Windows runner
         id: build_local

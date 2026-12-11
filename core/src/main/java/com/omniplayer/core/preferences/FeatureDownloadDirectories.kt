@@ -11,12 +11,32 @@ object FeatureDownloadDirectories {
 
     fun path(context: Context, feature: String): String {
         require(feature in features) { "Unknown download feature: $feature" }
-        val default = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), feature)
-        val saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-            .getString(feature, null)?.takeIf(String::isNotBlank)?.let(::File)
-        val root = saved ?: default
-        if (!root.isDirectory) root.mkdirs()
-        return root.absolutePath
+        val default = defaultDirectory(context, feature)
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val saved = preferences.getString(feature, null)?.takeIf(String::isNotBlank)
+        val legacyDefault = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            feature
+        )
+        val rootPath = migrateLegacyDefault(context, feature, saved ?: legacyDefault.absolutePath)
+        if (saved != null && rootPath != saved) preferences.edit().putString(feature, rootPath).apply()
+        if (!rootPath.startsWith("content://")) File(rootPath).let { if (!it.isDirectory) it.mkdirs() }
+        return rootPath
+    }
+
+    fun migrateLegacyDefault(context: Context, feature: String, path: String): String {
+        require(feature in features) { "Unknown download feature: $feature" }
+        if (path.startsWith("content://")) return path
+        val oldDefault = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), feature)
+        val newDefault = defaultDirectory(context, feature)
+        val matchesOldDefault = runCatching { File(path).canonicalFile == oldDefault.canonicalFile }.getOrDefault(false)
+        if (!matchesOldDefault) return path
+        return if (SettingsStore.relocateDirectory(oldDefault, newDefault)) newDefault.absolutePath else path
+    }
+
+    private fun defaultDirectory(context: Context, feature: String): File {
+        val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(File(appFiles, "Downloads"), feature)
     }
 
     fun setPath(context: Context, feature: String, path: String) {

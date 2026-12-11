@@ -2,6 +2,7 @@ package com.omniplayer
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.core.FeatureDownloadDirectories
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import org.junit.Assert.assertNotNull
@@ -22,8 +23,10 @@ class UserDataRetentionTest {
         val markerKey = "ci-stable-data-marker"
         val oldMarker = prefs.getString(markerKey, null)
         val downloadRoot = SettingsStore.durableRoot(context, download = true)
+        val featureDownloadRoot = File(context.getExternalFilesDir(null), "Downloads/magnet")
         val cacheRoot = SettingsStore.durableRoot(context, download = false)
         val downloadMarker = File(downloadRoot, "OmniPlayerTasks/stable-path-probe/download.bin")
+        val migratedDownloadMarker = File(featureDownloadRoot, "OmniPlayerTasks/stable-path-probe/download.bin")
         val cacheMarker = File(cacheRoot, "OmniPlayerTasks/stable-path-probe/cache.bin")
         try {
             prefs.edit().putString("download-path", downloadRoot.absolutePath)
@@ -31,15 +34,15 @@ class UserDataRetentionTest {
             downloadMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 4, 9, 16)) }
             cacheMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(2, 8, 18, 32)) }
             repeat(3) {
-                assertEquals(downloadRoot.canonicalPath, SettingsStore.root(context, download = true).canonicalPath)
+                assertEquals(featureDownloadRoot.canonicalPath, SettingsStore.root(context, download = true).canonicalPath)
                 assertEquals(cacheRoot.canonicalPath, SettingsStore.root(context, download = false).canonicalPath)
                 assertEquals("retained", prefs.getString(markerKey, null))
-                assertEquals(listOf<Byte>(1, 4, 9, 16), downloadMarker.readBytes().toList())
+                assertEquals(listOf<Byte>(1, 4, 9, 16), migratedDownloadMarker.readBytes().toList())
                 assertEquals(listOf<Byte>(2, 8, 18, 32), cacheMarker.readBytes().toList())
             }
         } finally {
-            downloadMarker.delete(); cacheMarker.delete()
-            downloadMarker.parentFile?.delete(); cacheMarker.parentFile?.delete()
+            downloadMarker.delete(); migratedDownloadMarker.delete(); cacheMarker.delete()
+            downloadMarker.parentFile?.delete(); migratedDownloadMarker.parentFile?.delete(); cacheMarker.parentFile?.delete()
             fun restore(key: String, value: String?) {
                 if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
             }
@@ -50,11 +53,16 @@ class UserDataRetentionTest {
     @Test fun defaultBtFoldersAreInsideOmniPlayerAppDataFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val privateExternal = context.getExternalFilesDir(null)?.canonicalFile
-        val downloads = SettingsStore.durableRoot(context, download = true).canonicalFile
+        val downloads = SettingsStore.root(context, download = true).canonicalFile
+        val networkDownloads = File(FeatureDownloadDirectories.path(context, "network")).canonicalFile
+        val movieDownloads = File(FeatureDownloadDirectories.path(context, "movie")).canonicalFile
         val caches = SettingsStore.durableRoot(context, download = false).canonicalFile
 
         assertNotNull("Android/data/<applicationId>/files should be available", privateExternal)
-        assertEquals(File(privateExternal, "Downloads").canonicalPath, downloads.path)
+        val downloadsRoot = File(privateExternal, "Downloads")
+        assertEquals(File(downloadsRoot, "magnet").canonicalPath, downloads.path)
+        assertEquals(File(downloadsRoot, "network").canonicalPath, networkDownloads.path)
+        assertEquals(File(downloadsRoot, "movie").canonicalPath, movieDownloads.path)
         assertEquals(File(privateExternal, "Cache").canonicalPath, caches.path)
         assertTrue(privateExternal!!.path.replace('\\', '/').contains("/Android/data/com.OmniPlayer/files"))
     }

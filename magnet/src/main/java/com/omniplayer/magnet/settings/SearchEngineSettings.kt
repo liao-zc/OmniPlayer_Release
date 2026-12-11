@@ -90,6 +90,16 @@ object SearchEngineStore {
         require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u7f51\u7ad9\u5730\u5740" }
     }
 
+    fun select(context: Context, engine: SearchProvider) {
+        require(load(context).any { canonicalHomepage(it.homepage) == canonicalHomepage(engine.homepage) }) {
+            "\u641c\u7d22\u5f15\u64ce\u5df2\u4e0d\u5b58\u5728"
+        }
+        SettingsStore.prefs(context).edit()
+            .putString("search-name", engine.name)
+            .putString("search-url", engine.homepage)
+            .apply()
+    }
+
     private fun canonicalHomepage(url: String) = runCatching {
         val uri = Uri.parse(url)
         "${uri.scheme?.lowercase()}://${uri.host?.lowercase()}/"
@@ -118,69 +128,108 @@ object SearchEngineStore {
         (engine.queryUrl.isNullOrBlank() || engine.queryUrl.startsWith("https://", true) || engine.queryUrl.startsWith("http://", true))
 }
 
+@Composable
+fun SearchEngineManagementPanel(
+    context: Context,
+    engines: List<SearchProvider>,
+    selectedName: String,
+    onEnginesChanged: (List<SearchProvider>) -> Unit,
+    onSelectionChanged: (SearchProvider) -> Unit
+) {
+    var addingEngine by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SearchProvider?>(null) }
+    var message by remember { mutableStateOf("") }
+
+    fun saveChanges(updated: List<SearchProvider>, requestedSelection: String = selectedName) {
+        val selected = updated.firstOrNull { it.name == requestedSelection } ?: updated.first()
+        SearchEngineStore.save(context, updated, selected.name)
+        onEnginesChanged(updated)
+        onSelectionChanged(selected)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OmniActionButton(
+            onClick = {
+                if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
+                else { addingEngine = true; message = "" }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce（${engines.size}/10）") }
+
+        engines.forEach { engine ->
+            OmniManagedEntryCard(
+                title = if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name,
+                subtitle = engine.homepage,
+                selected = engine.name == selectedName,
+                selectable = true,
+                onSelect = {
+                    SearchEngineStore.select(context, engine)
+                    onSelectionChanged(engine)
+                },
+                onEdit = { editing = engine; addingEngine = false },
+                onDelete = {
+                    if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
+                    else {
+                        val updated = engines.filterNot { it == engine }
+                        saveChanges(updated)
+                        message = ""
+                    }
+                }
+            )
+        }
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (addingEngine || editing != null) {
+        val original = editing
+        EngineEditorDialog(
+            initial = original,
+            onDismiss = { addingEngine = false; editing = null },
+            onSave = { updatedEngine ->
+                val duplicate = engines.any {
+                    it.name.equals(updatedEngine.name, ignoreCase = true) &&
+                        (original == null || it != original)
+                }
+                if (duplicate) message = "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u91cd\u590d"
+                else {
+                    val updated = if (original == null) engines + updatedEngine
+                    else engines.map { if (it == original) updatedEngine else it }
+                    val requestedSelection = if (selectedName == original?.name) updatedEngine.name else selectedName
+                    saveChanges(updated, requestedSelection)
+                    addingEngine = false
+                    editing = null
+                    message = ""
+                }
+            },
+            onError = { message = it }
+        )
+    }
+}
+
 class SearchEngineSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = SettingsStore.prefs(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
-                val engines = remember { mutableStateListOf<SearchProvider>().apply { addAll(SearchEngineStore.load(this@SearchEngineSettingsActivity)) } }
-                var defaultName by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
-                var message by remember { mutableStateOf("") }
-                var editingIndex by remember { mutableIntStateOf(-1) }
-                var addingEngine by remember { mutableStateOf(false) }
+                var engines by remember { mutableStateOf(SearchEngineStore.load(this@SearchEngineSettingsActivity)) }
+                var selectedName by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "\u8fd4\u56de\u641c\u7d22\u5f15\u64ce\u7ba1\u7406")
                         }
-                        Text("\u641c\u7d22\u5f15\u64ce\u7ba1\u7406", style = MaterialTheme.typography.titleLarge)
+                        Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleLarge)
                     }
-                    Text("\u53ef\u7f16\u8f91\u6216\u5220\u9664\u641c\u7d22\u5f15\u64ce\uff0c\u6700\u591a 10 \u4e2a\u3002\u641c\u7d22\u5730\u5740\u6a21\u677f\u53ef\u7528 %s \u8868\u793a\u5173\u952e\u8bcd\uff1b\u7559\u7a7a\u65f6\u4f1a\u5c1d\u8bd5\u586b\u5199\u7f51\u9875\u641c\u7d22\u6846\u3002", style = MaterialTheme.typography.bodySmall)
-                    OmniActionButton(onClick = {
-                        if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
-                        else addingEngine = true
-                    }, modifier = Modifier.fillMaxWidth()) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        engines.forEachIndexed { index, row ->
-                            OmniManagedEntryCard(
-                                title = if (defaultName == row.name) "\u9ed8\u8ba4\uff1a${row.name}" else row.name,
-                                subtitle = row.homepage,
-                                selected = defaultName == row.name,
-                                selectable = true,
-                                onSelect = { defaultName = row.name },
-                                onEdit = { editingIndex = index },
-                                onDelete = {
-                                    if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
-                                    else { engines.removeAt(index); if (defaultName == row.name) defaultName = engines.first().name }
-                                }
-                            )
-                        }
-                    }
-                    OmniActionButton(onClick = {
-                        runCatching { SearchEngineStore.save(this@SearchEngineSettingsActivity, engines.toList(), defaultName); message = "\u5df2\u4fdd\u5b58 ${engines.size} \u4e2a\u641c\u7d22\u5f15\u64ce\uff0c\u9ed8\u8ba4\uff1a$defaultName" }
-                            .onFailure { message = "\u4fdd\u5b58\u5931\u8d25\uff1a${it.localizedMessage}" }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("\u4fdd\u5b58\u641c\u7d22\u5f15\u64ce") }
-                    if (addingEngine || editingIndex in engines.indices) {
-                        val original = if (addingEngine) null else engines[editingIndex]
-                        EngineEditorDialog(
-                            initial = original,
-                            onDismiss = { addingEngine = false; editingIndex = -1 },
-                            onSave = { updated ->
-                                val previousName = original?.name
-                                val duplicate = engines.withIndex().any { (index, row) -> row.name.equals(updated.name, ignoreCase = true) && (original == null || index != editingIndex) }
-                                if (duplicate) message = "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u91cd\u590d"
-                                else {
-                                    if (original == null) engines.add(updated)
-                                    else engines[editingIndex] = updated
-                                    if (previousName == defaultName) defaultName = updated.name
-                                    addingEngine = false; editingIndex = -1; message = ""
-                                }
-                            },
-                            onError = { message = it }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        SearchEngineManagementPanel(
+                            context = this@SearchEngineSettingsActivity,
+                            engines = engines,
+                            selectedName = selectedName,
+                            onEnginesChanged = { engines = it },
+                            onSelectionChanged = { selectedName = it.name }
                         )
                     }
-                    Text(message, color = MaterialTheme.colorScheme.error)
                 }
             }
         }

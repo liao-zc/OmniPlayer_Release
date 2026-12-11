@@ -14,6 +14,9 @@ def state():
     except Exception:
         return {}
 
+def clear_debug_state():
+    adb("shell", "run-as", PACKAGE, "rm", "-f", "files/search-check.json", "files/search-web-error.json")
+
 def wait_for_page(page, count):
     end = time.monotonic() + 90
     while time.monotonic() < end:
@@ -41,11 +44,15 @@ def check_page(page, count, first_title=""):
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("reverse", "tcp:8899", "tcp:8899")
 adb("shell", "am", "force-stop", PACKAGE)
-prefs = '''<map><string name="search-name">PageTest</string><string name="search-url">http://127.0.0.1:8899/search?q=%s</string><string name="custom-name">PageTest</string><string name="custom-url">http://127.0.0.1:8899/search?q=%s</string></map>'''
+clear_debug_state()
+run_id = time.time_ns()
+prefs = f'''<map><string name="search-name">PageTest</string><string name="search-url">http://127.0.0.1:8899/search?q=%s&amp;run={run_id}</string><string name="custom-name">PageTest</string><string name="custom-url">http://127.0.0.1:8899/search?q=%s&amp;run={run_id}</string></map>'''
 Path("search-test-prefs.xml").write_text(prefs, encoding="utf-8")
 adb("push", "search-test-prefs.xml", "/data/local/tmp/search-test-prefs.xml")
 adb("shell", "run-as", PACKAGE, "sh", "-c", shlex.quote("mkdir -p shared_prefs; cat /data/local/tmp/search-test-prefs.xml > shared_prefs/player-settings.xml"))
-adb("shell", "am", "start", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", "nezha", "--es", "test-engine", "PageTest")
+launch_result = adb("shell", "am", "start", "-S", "-W", "-n", PACKAGE + "/com.omniplayer.MainActivity", "--es", "test-query", "nezha", "--es", "test-engine", "PageTest")
+if "has extras" not in launch_result:
+    raise AssertionError(f"Search fixture launch did not pass test extras: {launch_result}")
 checks=[]
 one=check_page(1,37,"nezha-p1-0.mkv")
 assert one.get("totalPages")==5, "Fixture should begin with stale source total five"

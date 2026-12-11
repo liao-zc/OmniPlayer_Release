@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Error
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.SettingsStore
+import com.omniplayer.core.AppTheme
 import android.os.Environment
 import java.io.File
 import androidx.compose.material3.*
@@ -34,7 +35,7 @@ class MovieSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
+            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sources by remember { mutableStateOf(MovieSources.load(this@MovieSettingsActivity)) }
                 var editing by remember { mutableStateOf<MovieSource?>(null) }
                 var adding by remember { mutableStateOf(false) }
@@ -55,11 +56,11 @@ class MovieSettingsActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("影播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(sources, key = { it.id }) { source ->
                             Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 6.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(source.enabled, { enabled ->
@@ -108,6 +109,12 @@ class MovieSettingsActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        item(key = "movie-add-source") {
+                            OmniActionButton(
+                                onClick = { adding = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("\u6dfb\u52a0\u63a5\u53e3\u6e90") }
+                        }
                     }
                     Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                     Text(downloadPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -117,11 +124,6 @@ class MovieSettingsActivity : ComponentActivity() {
                         downloadPath = if (current == folderRoot || current.startsWith(folderRoot + File.separator)) current else folderRoot
                         showDirectoryPickerPrompt = true
                     }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939") }
-                    Button(
-                        onClick = { adding = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDCEFEF), contentColor = Color(0xFF087F79))
-                    ) { Text("添加接口源") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 }
                 if (showDirectoryPickerPrompt) AlertDialog(

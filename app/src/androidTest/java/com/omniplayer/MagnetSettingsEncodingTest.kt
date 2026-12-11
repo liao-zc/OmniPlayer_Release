@@ -1,36 +1,37 @@
 package com.omniplayer
 
-import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.omniplayer.magnet.SearchEngineSettingsActivity
 import com.omniplayer.settings.SettingsActivity
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MagnetSettingsEncodingTest {
-    @Test fun magnetSettingsScreenShowsReadableChineseLabels() {
+    @Test fun magnetSettingsScreenUsesSharedCardAndFolderLayout() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, SettingsActivity::class.java).putExtra("section", "magnet")
         val scenario = androidx.test.core.app.ActivityScenario.launch<SettingsActivity>(intent)
         try {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
             listOf(
-                "磁播设置",
-                "存储位置",
-                "下载目录（绝对路径）",
-                "选择下载文件夹",
-                "最大任务数",
-                "最大同时下载数量（1–20）",
-                "默认搜索引擎",
-                "保存磁播设置"
+                "\u78c1\u64ad\u8bbe\u7f6e",
+                "\u6700\u5927\u4efb\u52a1\u6570",
+                "\u641c\u7d22\u5f15\u64ce",
+                "\u4e0b\u8f7d\u4f4d\u7f6e",
+                "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939",
+                "\u4fdd\u5b58\u78c1\u64ad\u8bbe\u7f6e"
             ).forEach { label ->
-                assertNotNull("Magnet settings label is missing or garbled: $label", awaitNode(ui, label))
+                assertNotNull("Magnet settings label is missing: $label", awaitNode(ui, label))
             }
+            assertNotNull("The engine list has a visible add action", awaitNodeContaining(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce"))
+            val expectedPath = java.io.File(context.getExternalFilesDir(null), "Downloads/magnet").absolutePath
+            assertNotNull("Magnet downloads use the app-scoped magnet folder", awaitNode(ui, expectedPath))
+            assertNull("The separate default-engine control is removed", findNode(ui.rootInActiveWindow) { it == "\u9ed8\u8ba4\u641c\u7d22\u5f15\u64ce" })
         } finally {
             scenario.close()
         }
@@ -39,19 +40,19 @@ class MagnetSettingsEncodingTest {
     @Test fun searchEngineEditorShowsReadableChineseLabels() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val scenario = androidx.test.core.app.ActivityScenario.launch<SearchEngineSettingsActivity>(Intent(context, SearchEngineSettingsActivity::class.java))
+        val scenario = androidx.test.core.app.ActivityScenario.launch<com.omniplayer.magnet.SearchEngineSettingsActivity>(Intent(context, com.omniplayer.magnet.SearchEngineSettingsActivity::class.java))
         try {
             val ui = instrumentation.uiAutomation
-            assertNotNull("Search engine settings title must be readable", awaitNode(ui, "搜索引擎管理"))
-            val addButton = awaitNodeContaining(ui, "添加搜索引擎")
+            assertNotNull("Search engine settings title must be readable", awaitNode(ui, "\u641c\u7d22\u5f15\u64ce"))
+            val addButton = awaitNodeContaining(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce")
                 ?: throw AssertionError("Missing readable add-engine button")
             click(ui, addButton)
-            assertNotNull("Editor title must be readable", awaitNode(ui, "添加搜索引擎"))
-            assertNotNull("Name field label must be readable", awaitNode(ui, "名称"))
-            assertNotNull("Website field label must be readable", awaitNode(ui, "网站地址"))
-            assertNotNull("Search template field label must be readable", awaitNode(ui, "搜索地址模板（可选，%s 代表关键词）"))
-            assertNotNull("Save action must be readable", awaitNode(ui, "保存"))
-            assertNotNull("Cancel action must be readable", awaitNode(ui, "取消"))
+            assertNotNull("Editor title must be readable", awaitNode(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce"))
+            assertNotNull("Name field label must be readable", awaitNode(ui, "\u540d\u79f0"))
+            assertNotNull("Website field label must be readable", awaitNode(ui, "\u7f51\u7ad9\u5730\u5740"))
+            assertNotNull("Search template field label must be readable", awaitNode(ui, "\u641c\u7d22\u5730\u5740\u6a21\u677f\uff08\u53ef\u9009\uff0c%s \u4ee3\u8868\u5173\u952e\u8bcd\uff09"))
+            assertNotNull("Save action must be readable", awaitNode(ui, "\u4fdd\u5b58"))
+            assertNotNull("Cancel action must be readable", awaitNode(ui, "\u53d6\u6d88"))
         } finally {
             scenario.close()
         }

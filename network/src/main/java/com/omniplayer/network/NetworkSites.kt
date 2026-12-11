@@ -77,9 +77,17 @@ object NetworkSites {
         require(load(context).any { it.id == id && it.enabled }) { "所选视频网站不存在或已停用" }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SELECTED, id).apply()
     }
-    fun downloadPath(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getString(KEY_DOWNLOAD_PATH, null)?.takeIf(String::isNotBlank)
-        ?: com.omniplayer.core.FeatureDownloadDirectories.path(context, "network")
+    fun downloadPath(context: Context): String {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = preferences.getString(KEY_DOWNLOAD_PATH, null)?.takeIf(String::isNotBlank)
+            ?: return com.omniplayer.core.FeatureDownloadDirectories.path(context, "network")
+        val migrated = com.omniplayer.core.FeatureDownloadDirectories.migrateLegacyDefault(context, "network", saved)
+        if (migrated != saved) {
+            preferences.edit().putString(KEY_DOWNLOAD_PATH, migrated).apply()
+            com.omniplayer.core.FeatureDownloadDirectories.setPath(context, "network", migrated)
+        }
+        return migrated
+    }
     fun downloadDirectory(context: Context): File = SettingsStore.validateRoot(downloadPath(context))
     fun downloadDirectoryName(context: Context): String {
         val saved = downloadPath(context)
