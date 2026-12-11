@@ -359,6 +359,7 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
+            cd "$GITHUB_WORKSPACE/release-work"
             bash scripts/run_android_regressions.sh
             if [[ "${{ steps.ci_plan.outputs.video_format_check }}" == "true" ]]; then /usr/bin/python3 scripts/verify_video_formats.py; fi
       - name: Write report to workflow summary
