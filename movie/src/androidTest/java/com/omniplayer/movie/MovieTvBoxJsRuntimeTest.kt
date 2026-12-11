@@ -50,6 +50,7 @@ class MovieTvBoxJsRuntimeTest {
             val path = requestLine.split(' ').getOrNull(1).orEmpty()
             val body = when {
                 path.startsWith("/config.json") -> """{"sites":[{"key":"local-js","name":"本地 TVBox JS","type":3,"api":"/drpy2.min.js","ext":"/site.js"}]}"""
+                path.startsWith("/side-effect.js") -> "globalThis.__sideEffectsReady = true;"
                 path.startsWith("/site.js") -> SITE_SCRIPT
                 path.startsWith("/search?") -> """{"list":[{"id":"spider-man","title":"蜘蛛侠：JS 本地验收","img":"https://img.fixture.test/poster.jpg"}]}"""
                 path.startsWith("/detail?") -> """{"list":[{"vod_id":"spider-man","vod_name":"蜘蛛侠：JS 本地验收","vod_play_from":"本地线路","vod_play_url":"正片${'$'}https://media.fixture.test/movie.m3u8"}]}"""
@@ -70,6 +71,8 @@ class MovieTvBoxJsRuntimeTest {
 
         private companion object {
             val SITE_SCRIPT = """
+                import "./side-effect.js";
+                if (!globalThis.__sideEffectsReady) throw new Error('side-effect import was skipped');
                 async function searchContent(keyword) {
                   return await request(HOST + '/search?wd=' + encodeURIComponent(keyword));
                 }

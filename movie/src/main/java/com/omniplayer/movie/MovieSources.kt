@@ -4,8 +4,15 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** User managed TVBox/CMS source endpoints. Java and JavaScript spiders run in the isolated movie runtime module. */
-data class MovieSource(val id: String, val name: String, val url: String, val enabled: Boolean = true)
+/** User-managed CMS and TVBox source endpoints. */
+data class MovieSource(
+    val id: String,
+    val name: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val available: Boolean? = null,
+    val checkMessage: String = ""
+)
 
 object MovieSources {
     val defaults = listOf(
@@ -47,7 +54,16 @@ object MovieSources {
         val raw = context.getSharedPreferences(PREFS, 0).getString(KEY, null) ?: return defaults
         return runCatching {
             val rows = JSONArray(raw)
-            (0 until rows.length()).map { i -> rows.getJSONObject(i).let { MovieSource(it.getString("id"), it.getString("name"), it.getString("url"), it.optBoolean("enabled", true)) } }
+            (0 until rows.length()).map { i -> rows.getJSONObject(i).let { row ->
+                MovieSource(
+                    id = row.getString("id"),
+                    name = row.getString("name"),
+                    url = row.getString("url"),
+                    enabled = row.optBoolean("enabled", true),
+                    available = if (row.has("available") && !row.isNull("available")) row.optBoolean("available") else null,
+                    checkMessage = row.optString("checkMessage")
+                )
+            } }
                 .filter { it.id.isNotBlank() && it.name.isNotBlank() && isHttp(it.url) }
         }.getOrDefault(defaults)
     }
@@ -57,22 +73,26 @@ object MovieSources {
         val rows = JSONArray()
         sources.forEach { source ->
             require(source.name.isNotBlank() && isHttp(source.url)) { "接口源名称或 HTTP 地址无效" }
-            rows.put(JSONObject().put("id", source.id).put("name", source.name).put("url", source.url).put("enabled", source.enabled))
+            rows.put(JSONObject().put("id", source.id).put("name", source.name).put("url", source.url).put("enabled", source.enabled)
+                .put("available", source.available ?: JSONObject.NULL).put("checkMessage", source.checkMessage))
         }
         val prefs = context.getSharedPreferences(PREFS, 0)
         prefs.edit().putString(KEY, rows.toString()).apply()
-        if (sources.none { it.id == prefs.getString(KEY_SELECTED, null) && it.enabled }) {
-            prefs.edit().putString(KEY_SELECTED, sources.firstOrNull { it.enabled }?.id.orEmpty()).apply()
+        if (sources.none { it.id == prefs.getString(KEY_SELECTED, null) && it.enabled && it.available != false }) {
+            prefs.edit().putString(KEY_SELECTED, sources.firstOrNull { it.enabled && it.available != false }?.id.orEmpty()).apply()
         }
     }
 
     fun selected(context: Context, sources: List<MovieSource> = load(context)): MovieSource? {
         val selectedId = context.getSharedPreferences(PREFS, 0).getString(KEY_SELECTED, null)
-        return sources.firstOrNull { it.enabled && it.id == selectedId } ?: sources.firstOrNull { it.enabled }
+        return sources.firstOrNull { it.enabled && it.available != false && it.id == selectedId }
+            ?: sources.firstOrNull { it.enabled && it.available == true }
+            ?: sources.firstOrNull { it.enabled && it.available == null && it.id == "dongli" }
+            ?: sources.firstOrNull { it.enabled && it.available == null }
     }
 
     fun select(context: Context, id: String) {
-        require(load(context).any { it.enabled && it.id == id }) { "所选影视接口源不存在或已停用" }
+        require(load(context).any { it.enabled && it.available != false && it.id == id }) { "所选影视接口源不存在或已停用" }
         context.getSharedPreferences(PREFS, 0).edit().putString(KEY_SELECTED, id).apply()
     }
 

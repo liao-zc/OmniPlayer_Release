@@ -70,7 +70,9 @@ public final class TvBoxJavaSpiderRuntime {
 
     private static Class<? extends Spider> loadSpider(Context context, String jarUrl, String className, String expectedMd5) throws Exception {
         File directory = new File(context.getCodeCacheDir(), "tvbox-spiders");
-        if (!directory.isDirectory() && !directory.mkdirs()) throw new IllegalStateException("Cannot create spider cache");
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IllegalStateException("Cannot create spider cache");
+        }
         File jar = new File(directory, Integer.toHexString(jarUrl.hashCode()) + ".jar");
         Object lock = JAR_LOCKS.computeIfAbsent(jar.getAbsolutePath(), ignored -> new Object());
         synchronized (lock) {

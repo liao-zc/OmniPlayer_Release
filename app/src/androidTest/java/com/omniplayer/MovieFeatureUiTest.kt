@@ -19,6 +19,7 @@ import com.omniplayer.network.NetworkPlayerActivity
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.BeforeClass
 import org.junit.ClassRule
 import org.junit.Test
@@ -43,10 +44,41 @@ class MovieFeatureUiTest {
                 checkNode(ui, "暂无记录")
             }
             clickNode(ui, "播放")
-            checkNode(ui, "搜索影视，如：蜘蛛侠")
+            org.junit.Assert.assertNull("Movie search field has no sample placeholder", findNode(ui.rootInActiveWindow, "\u641c\u7d22\u5f71\u89c6\uff0c\u5982\uff1a\u8718\u86db\u4fa0"))
         } finally {
             scenario.close()
         }
+    }
+
+    @Test fun failedSourceCheckBlocksTheHomeSourcePicker() {
+        val previous = MovieSources.load(context)
+        val offline = MovieSource("health-offline", "Offline fixture", "http://127.0.0.1:1/config")
+        MovieSources.save(context, listOf(offline))
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val settings = androidx.test.core.app.ActivityScenario.launch(com.omniplayer.movie.MovieSettingsActivity::class.java)
+        try {
+            clickNode(ui, "\u68c0\u67e5\u63a5\u53e3")
+            val deadline = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < deadline && MovieSources.load(context).single().available != false) Thread.sleep(100)
+            assertEquals(false, MovieSources.load(context).single().available)
+            assertNull("The unavailable source cannot remain selected", MovieSources.selected(context))
+            checkNode(ui, "Offline fixture")
+        } finally {
+            settings.close()
+        }
+
+        val home = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        try {
+            clickNode(ui, "\u9009\u62e9\u5f71\u89c6\u63a5\u53e3\u6e90")
+            assertNull("Unavailable sources are omitted from the picker", findNode(ui.rootInActiveWindow, "Offline fixture"))
+        } finally {
+            home.close()
+            MovieSources.save(context, previous)
+        }
+    }
+
+    @Test fun defaultMovieSourceUsesThePresetThatPassedPlaybackAcceptance() {
+        assertEquals("dongli", MovieSources.selected(context, MovieSources.defaults)?.id)
     }
 
     @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
@@ -57,7 +89,8 @@ class MovieFeatureUiTest {
             awaitNode(ui, "影视播放") ?: throw AssertionError("Movie home did not render")
             checkNode(ui, "返回")
             checkNode(ui, "影播设置")
-            setText(ui, "搜索影视，如：蜘蛛侠", "蜘蛛侠")
+            assertNull("Movie search field has no sample placeholder", findNode(ui.rootInActiveWindow, "搜索影视，如：蜘蛛侠"))
+            setText(ui, "蜘蛛侠")
             clickNode(ui, "搜索")
             awaitNode(ui, title, 15_000) ?: throw AssertionError("Movie search result did not render")
             clickNode(ui, title)
@@ -122,8 +155,7 @@ class MovieFeatureUiTest {
         if (awaitNode(ui, label) == null) throw AssertionError("Missing UI item: $label")
     }
 
-    private fun setText(ui: android.app.UiAutomation, label: String, value: String) {
-        awaitNode(ui, label) ?: throw AssertionError("Missing text field: $label")
+    private fun setText(ui: android.app.UiAutomation, value: String) {
         val node = awaitEditableNode(ui) ?: throw AssertionError("Missing editable search field")
         val arguments = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)

@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.6.1 软件架构</title></head><body>
-<h1>OmniPlayer 0.6.1 软件架构</h1><p>App 壳显式组合 core 与 magnet、live、network、movie 四个独立 feature library。TVBox Java/JS runtime 位于 movie 模块内部；四个业务模块之间没有直接依赖，可由宿主选择组合。</p>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.6.2 软件架构</title></head><body>
+<h1>OmniPlayer 0.6.2 软件架构</h1><p>App 壳显式组合 core 与 magnet、live、network、movie 四个独立 feature library。TVBox Java/JS runtime 位于 movie 模块内部；四个业务模块之间没有直接依赖，可由宿主选择组合。</p>
 <pre>app --&gt; core + magnet + live + network + movie
 movie --&gt; core（包含 TVBox Java/JS runtime）
 magnet --&gt; core

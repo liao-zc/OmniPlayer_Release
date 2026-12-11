@@ -14,6 +14,9 @@ public final class Init {
         if (application instanceof Application) context = (Application) application;
     }
 
+    /** Spider plugins use this hook before private app storage access; no runtime grant is needed. */
+    public static void checkPermission() { }
+
     public static Application context() {
         Application value = context;
         if (value == null) throw new IllegalStateException("TVBox spider application context is not initialized");

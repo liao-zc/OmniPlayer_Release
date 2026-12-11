@@ -1,6 +1,11 @@
 package com.omniplayer.movie
 
 import android.content.Intent
+import java.net.URL
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -52,7 +57,7 @@ class MovieHomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
-                var sources by remember { mutableStateOf(MovieSources.load(this@MovieHomeActivity).filter { it.enabled }) }
+                var sources by remember { mutableStateOf(MovieSources.load(this@MovieHomeActivity).filter { it.enabled && it.available != false }) }
                 var selected by remember { mutableStateOf(MovieSources.selected(this@MovieHomeActivity, sources)) }
                 var query by remember { mutableStateOf("") }
                 var rows by remember { mutableStateOf(emptyList<MovieItem>()) }
@@ -151,7 +156,7 @@ class MovieHomeActivity : ComponentActivity() {
                                     onValueChange = { query = it },
                                     modifier = Modifier.weight(1f).heightIn(min = 58.dp),
                                     singleLine = true,
-                                    placeholder = { Text("搜索影视，如：蜘蛛侠") },
+                                    placeholder = {},
                                     shape = RoundedCornerShape(18.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         unfocusedContainerColor = Color.White,
@@ -176,7 +181,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 Box {
                                     IconButton(
                                         onClick = {
-                                            sources = MovieSources.load(this@MovieHomeActivity).filter { it.enabled }
+                                            sources = MovieSources.load(this@MovieHomeActivity).filter { it.enabled && it.available != false }
                                             selected = MovieSources.selected(this@MovieHomeActivity, sources)
                                             showSources = true
                                         },
@@ -218,7 +223,7 @@ class MovieHomeActivity : ComponentActivity() {
                     }
                 ) { insets ->
                     when {
-                        busy -> Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        tab == MovieTab.Browse && busy -> Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         tab == MovieTab.Browse && error.isNotBlank() -> Column(
                             Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.Center,
@@ -315,42 +320,54 @@ class MovieHomeActivity : ComponentActivity() {
                                     }) { Text(if (tab == MovieTab.Favorites) "清空收藏" else "清空历史") }
                                 }
                             }
-                            items(rows, key = { "${it.sourceUrl}-${it.id}" }) { movie ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (tab != MovieTab.Browse) Checkbox(checked = movie.recordKey in selectedIds, onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + movie.recordKey else selectedIds - movie.recordKey })
-                                        Column(
-                                            Modifier.weight(1f).clickable {
-                                                if (tab == MovieTab.History) play(
-                                                    movie.sourceUrl, movie.title, movie.sourceName, movie.poster,
-                                                    headers = movie.headers.ifEmpty { movie.provider?.headers.orEmpty() }, positionMs = movie.positionMs
-                                                )
-                                                else scope.launch {
+                            if (tab == MovieTab.Browse) {
+                                items(rows.chunked(3), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                                        group.forEach { movie ->
+                                            MoviePosterCard(movie, Modifier.weight(1f)) {
+                                                scope.launch {
                                                     val detailed = withContext(Dispatchers.IO) {
                                                         runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
                                                     }
                                                     open(detailed)
                                                 }
-                                            }.padding(15.dp)
-                                        ) {
-                                            Text(movie.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                "${movie.sourceName}${if (movie.playUrls.isNotEmpty()) " · ${movie.playUrls.size} 条线路" else if (tab == MovieTab.History && movie.durationMs > 0) " · ${movie.positionMs.formatMovieTime()} / ${movie.durationMs.formatMovieTime()}" else ""}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFF78909C)
-                                            )
-                                        }
-                                        if (tab != MovieTab.Browse) IconButton(onClick = {
-                                            val key = when (tab) {
-                                                MovieTab.Tasks -> MovieLibrary.PLAYLIST_KEY
-                                                MovieTab.Favorites -> MovieLibrary.FAVORITES_KEY
-                                                MovieTab.History -> MovieLibrary.HISTORY_KEY
-                                                MovieTab.Browse -> return@IconButton
                                             }
-                                            MovieLibrary.remove(this@MovieHomeActivity, key, movie.recordKey)
-                                            showLibrary(tab)
-                                        }) { Icon(Icons.Default.Delete, "删除记录") }
+                                        }
+                                        repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            } else {
+                                items(rows, key = { "${it.sourceUrl}-${it.id}" }) { movie ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(checked = movie.recordKey in selectedIds, onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + movie.recordKey else selectedIds - movie.recordKey })
+                                            Column(
+                                                Modifier.weight(1f).clickable {
+                                                    if (tab == MovieTab.History) play(
+                                                        movie.sourceUrl, movie.title, movie.sourceName, movie.poster,
+                                                        headers = movie.headers.ifEmpty { movie.provider?.headers.orEmpty() }, positionMs = movie.positionMs
+                                                    ) else scope.launch {
+                                                        val detailed = withContext(Dispatchers.IO) {
+                                                            runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
+                                                        }
+                                                        open(detailed)
+                                                    }
+                                                }.padding(15.dp)
+                                            ) {
+                                                Text(movie.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    "${movie.sourceName}${if (movie.playUrls.isNotEmpty()) " ? ${movie.playUrls.size} ???" else if (tab == MovieTab.History && movie.durationMs > 0) " ? ${movie.positionMs.formatMovieTime()} / ${movie.durationMs.formatMovieTime()}" else ""}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFF78909C)
+                                                )
+                                            }
+                                            IconButton(onClick = {
+                                                val key = if (tab == MovieTab.Favorites) MovieLibrary.FAVORITES_KEY else MovieLibrary.HISTORY_KEY
+                                                MovieLibrary.remove(this@MovieHomeActivity, key, movie.recordKey)
+                                                showLibrary(tab)
+                                            }) { Icon(Icons.Default.Delete, "????") }
+                                        }
                                     }
                                 }
                             }
@@ -376,6 +393,10 @@ class MovieHomeActivity : ComponentActivity() {
                 val media = episode.substringAfter('|')
                 lifecycleScope.launch {
                     val resolved = withContext(Dispatchers.IO) { MovieCatalog.resolveEpisode(movie, episodes[index].first, media, this@MovieHomeActivity) }
+                    if (!resolved.url.startsWith("http://", true) && !resolved.url.startsWith("https://", true)) {
+                        android.widget.Toast.makeText(this@MovieHomeActivity, "当前接口没有解析出可播放地址，请切换其他接口源或线路", android.widget.Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     MovieLibrary.addHistory(this@MovieHomeActivity, MovieRecord(movie.id, movie.title, resolved.url, movie.sourceName, movie.poster, provider = movie.provider, headers = resolved.headers))
                     play(resolved.url, "$title · ${movie.title}", movie.sourceName, movie.poster, movie.title, resolved.headers)
                 }
@@ -421,6 +442,53 @@ private fun MovieRecord.asMovie() = MovieItem(
     durationMs = durationMs,
     headers = headers
 )
+
+@Composable
+private fun MoviePosterCard(movie: MovieItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = movie.poster) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                (URL(movie.poster).openConnection() as java.net.HttpURLConnection).run {
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                    setRequestProperty("User-Agent", "OmniPlayer/1.0")
+                    inputStream.use(BitmapFactory::decodeStream)
+                }
+            }.getOrNull()
+        }
+    }
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White)
+    ) {
+        Column {
+            if (bitmap != null) {
+                Image(
+                    bitmap!!.asImageBitmap(),
+                    contentDescription = movie.title,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(0.68f).background(Color(0xFFDCE8E9)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("影视海报", color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Text(
+                movie.title,
+                Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(horizontal = 8.dp, vertical = 7.dp),
+                maxLines = 2,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
 
 private fun Long.formatMovieTime(): String {
     val seconds = (this / 1000).coerceAtLeast(0)

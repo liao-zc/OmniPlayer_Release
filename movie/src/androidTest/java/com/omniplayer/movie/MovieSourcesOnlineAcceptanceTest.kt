@@ -16,7 +16,8 @@ class MovieSourcesOnlineAcceptanceTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("movieSourcesOnlineAcceptance") == "true")
         val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         val sources = MovieSources.defaults.associateBy { it.id }
-        val cases = listOf("dongli", "apple-cms", "xhztv-backup", "shiguang")
+        val requested = InstrumentationRegistry.getArguments().getString("movieSourcesOnlineSource").orEmpty()
+        val cases = requested.split(",").filter(String::isNotBlank).ifEmpty { listOf("dongli", "apple-cms", "xhztv-backup", "shiguang") }
         val failures = mutableListOf<String>()
         for (id in cases) {
             val source = sources[id]
@@ -36,13 +37,18 @@ class MovieSourcesOnlineAcceptanceTest {
                         attempts += "${movie.title} [${movie.provider?.api}]: detail lines=${detail.playFrom}; urls=${detail.playUrls.take(1)}"
                         null
                     } else {
-                        runCatching { MovieCatalog.resolveEpisode(detail, episode.first, episode.second.substringAfter('|'), appContext) }
+                        val media = runCatching { MovieCatalog.resolveEpisode(detail, episode.first, episode.second.substringAfter('|'), appContext) }
                             .onFailure { attempts += "${movie.title} [${movie.provider?.api}]: resolve ${episode.second} failed: ${it.message}" }
                             .getOrNull()
+                        if (media != null && media.url.startsWith("http", true)) movie to (episode to media)
+                        else {
+                            attempts += "${movie.title} [${movie.provider?.api}] ext=${movie.provider?.extension}: resolved non-HTTP media ${media?.url}"
+                            null
+                        }
                     }
                 }.onFailure { attempts += "${movie.title} [${movie.provider?.api}]: detail failed: ${it.stackTraceToString().lineSequence().take(10).joinToString(" | ")}" }.getOrNull()
             }
-            if (playable == null || !playable.url.startsWith("http")) {
+            if (playable == null || !playable.second.second.url.startsWith("http", true)) {
                 val samples = matches.take(6).joinToString { "${it.title} [${it.sourceName}]" }
                 val scanned = runCatching { MovieCatalog.providers(source) }
                 val providers = scanned.getOrNull()?.take(24)?.joinToString { "${it.name}:${it.api}" } ?: "provider scan failed: ${scanned.exceptionOrNull()?.message}"
@@ -51,7 +57,7 @@ class MovieSourcesOnlineAcceptanceTest {
                         val result = runCatching { MovieCatalog.searchProvider(provider, "\u8718\u86db\u4fa0", appContext) }
                         "${provider.name}: ${result.getOrNull()?.size ?: result.exceptionOrNull()?.message}"
                     }
-                failures += "$id: no playable Spider-Man episode (matches=${matches.size}; samples=$samples; attempts=${attempts.take(12)}; scripts=$scriptDiagnostics; providers=$providers)"
+                failures += "$id: no playable Spider-Man episode (matches=${matches.size}; candidate=${playable?.second?.second?.url}; samples=$samples; attempts=${attempts.take(12)}; scripts=$scriptDiagnostics; providers=$providers)"
             }
         }
         assertTrue("Live movie sources failed: ${failures.joinToString("; ")}", failures.isEmpty())

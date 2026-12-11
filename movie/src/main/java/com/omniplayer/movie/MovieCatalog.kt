@@ -3,11 +3,18 @@ package com.omniplayer.movie
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import com.omniplayer.movie.runtime.TvBoxJsRuntime
 import com.omniplayer.movie.runtime.TvBoxScriptProvider
 import com.omniplayer.movie.runtime.TvBoxJavaSpiderRuntime
@@ -44,12 +51,77 @@ data class MovieItem(
 }
 
 data class MovieMedia(val url: String, val headers: Map<String, String> = emptyMap())
+data class MovieSourceCheckResult(val available: Boolean, val message: String)
 
 object MovieCatalog {
-    fun providers(source: MovieSource): List<MovieApiProvider> =
-        collectProviders(source.url, source.name, linkedSetOf(), 0).take(64)
+    private data class ProviderCacheEntry(val checkedAtMs: Long, val providers: List<MovieApiProvider>)
+    private val providerCache = ConcurrentHashMap<String, ProviderCacheEntry>()
 
-    fun fetch(source: MovieSource, query: String = "", context: Context? = null): List<MovieItem> {
+    fun providers(source: MovieSource): List<MovieApiProvider> {
+        val cached = providerCache[source.url]
+        if (cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
+        return collectProviders(source.url, source.name, linkedSetOf(), 0).take(64).also { providers ->
+            providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), providers)
+        }
+    }
+
+    fun fetch(source: MovieSource, query: String = "", context: Context? = null): List<MovieItem> =
+        fetch(
+            source,
+            query,
+            context,
+            maxRows = if (query.isBlank()) 36 else 72,
+            timeoutMs = if (query.isBlank()) RECOMMENDATION_TIMEOUT_MS else FETCH_TIMEOUT_MS,
+            returnAfterFirstResults = query.isBlank()
+        )
+
+    fun checkSource(source: MovieSource, context: Context? = null): MovieSourceCheckResult {
+        val availableProviders = runCatching { providers(source) }.getOrElse {
+            return MovieSourceCheckResult(false, describeFailure(it))
+        }
+        if (availableProviders.none { it.searchable }) {
+            return MovieSourceCheckResult(false, "配置中没有可搜索的视频接口")
+        }
+
+        val failures = mutableListOf<String>()
+        val recommendations = runCatching { fetch(source, "", context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS) }
+            .onFailure { failures += describeFailure(it) }
+            .getOrDefault(emptyList())
+        if (hasPlayableEpisode(recommendations, context)) {
+            return MovieSourceCheckResult(true, "可用 · 推荐内容和播放线路正常")
+        }
+
+        val results = runCatching { fetch(source, CHECK_KEYWORD, context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS) }
+            .onFailure { failures += describeFailure(it) }
+            .getOrDefault(emptyList())
+        if (hasPlayableEpisode(results, context)) {
+            return MovieSourceCheckResult(true, "可用 · 搜索内容和播放线路正常")
+        }
+
+        val detail = failures.distinct().take(2).joinToString("；")
+        val hasResults = recommendations.isNotEmpty() || results.isNotEmpty()
+        return MovieSourceCheckResult(false, detail.ifBlank {
+            if (hasResults) "能搜索到内容，但没有解析出可播放线路" else "接口有响应，但没有可解析的影视数据"
+        })
+    }
+
+    private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean = items.take(4).any { item ->
+        val detail = runCatching { details(item, context) }.getOrNull() ?: return@any false
+        episodes(detail).take(3).any { (line, episode) ->
+            val address = episode.substringAfter('|')
+            runCatching { resolveEpisode(detail, line, address, context).url }
+                .getOrNull()?.startsWith("http", true) == true
+        }
+    }
+
+    private fun fetch(
+        source: MovieSource,
+        query: String,
+        context: Context?,
+        maxRows: Int,
+        timeoutMs: Long,
+        returnAfterFirstResults: Boolean = false
+    ): List<MovieItem> {
         // Multi-repository indexes often put stale Java spiders before their working CMS/JS sites.
         // Schedule the simpler, stateless providers first so slow spiders cannot starve the search.
         val providers = providers(source)
@@ -62,27 +134,30 @@ object MovieCatalog {
                 }
             }
         require(providers.isNotEmpty()) { "接口源没有可运行的 CMS 或 TVBox JavaScript 站点" }
-        val executor = Executors.newFixedThreadPool(minOf(providers.size, 16))
+        val executor = Executors.newFixedThreadPool(minOf(providers.size, FETCH_CONCURRENCY))
         val outcomes: List<Result<List<MovieItem>>> = try {
-            val requests = providers.map { provider ->
-                Callable<Result<List<MovieItem>>> {
-                    runCatching {
-                        searchProvider(provider, query, context)
-                    }.onFailure { error ->
-                        val causeSummary = generateSequence(error as Throwable?) { it.cause }
-                            .take(4)
-                            .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message ?: "no detail"}" }
-                        throw IllegalStateException("${provider.name} [${provider.api}]: $causeSummary", error)
-                    }
+            val completion = ExecutorCompletionService<Result<List<MovieItem>>>(executor)
+            val requests = providers.map { provider -> completion.submit(Callable {
+                runCatching { searchProvider(provider, query, context) }.onFailure { error ->
+                    throw ProviderFailure(provider.name, describeFailure(error), error)
                 }
+            }) }
+            val collected = mutableListOf<Result<List<MovieItem>>>()
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            var completed = 0
+            while (completed < requests.size && System.nanoTime() < deadline) {
+                val remaining = deadline - System.nanoTime()
+                val future = completion.poll(remaining, NANOSECONDS) ?: break
+                completed++
+                collected += runCatching { future.get() }.getOrElse { Result.failure(it) }
+                if (returnAfterFirstResults && collected.lastOrNull()?.getOrNull()?.isNotEmpty() == true) break
+                val foundCount = collected.asSequence().filter { it.isSuccess }.flatMap { it.getOrDefault(emptyList()).asSequence() }
+                    .distinctBy { "${it.provider?.key ?: it.sourceUrl}|${it.id}" }.take(maxRows).count()
+                if (foundCount >= maxRows) break
             }
-            executor.invokeAll(requests, 75, TimeUnit.SECONDS).map { future ->
-                try {
-                    future.get()
-                } catch (error: Exception) {
-                    Result.failure(error)
-                }
-            }
+            requests.forEach { it.cancel(true) }
+            if (completed < requests.size) collected += Result.failure(IllegalStateException("${requests.size - completed} 个接口响应超时"))
+            collected
         } finally {
             executor.shutdownNow()
         }
@@ -91,7 +166,7 @@ object MovieCatalog {
             val reasons = outcomes.mapNotNull { it.exceptionOrNull()?.localizedMessage }.distinct().take(4)
             throw IllegalStateException(reasons.joinToString("；").ifBlank { "影视接口暂时无法访问" })
         }
-        return rows
+        return rows.take(maxRows)
     }
 
     fun searchProvider(provider: MovieApiProvider, query: String, context: Context? = null): List<MovieItem> {
@@ -315,4 +390,25 @@ object MovieCatalog {
     }
 
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+
+    private fun describeFailure(error: Throwable): String {
+        val chain = generateSequence(error) { it.cause }.take(8).toList()
+        chain.filterIsInstance<ProviderFailure>().firstOrNull()?.let { return it.message.orEmpty() }
+        val root = chain.last()
+        return when (root) {
+            is UnknownHostException -> "域名解析失败"
+            is SocketTimeoutException -> "接口响应超时"
+            is ConnectException, is SocketException -> "服务器连接失败"
+            else -> root.message?.lineSequence()?.firstOrNull()?.take(100).orEmpty().ifBlank { root.javaClass.simpleName }
+        }
+    }
+
+    private class ProviderFailure(name: String, reason: String, cause: Throwable) : IllegalStateException("$name：$reason", cause)
+
+    private const val PROVIDER_CACHE_TTL_MS = 15 * 60 * 1000L
+    private const val FETCH_TIMEOUT_MS = 75_000L
+    private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
+    private const val FETCH_CONCURRENCY = 16
+    private const val CHECK_TIMEOUT_MS = 6_000L
+    private const val CHECK_KEYWORD = "\u8718\u86db\u4fa0"
 }

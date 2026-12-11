@@ -347,6 +347,9 @@ object TvBoxJsRuntime {
                     exports.forEach { name -> appendLine("__exports[${JSONObject.quote(name)}] = $name;") }
                     appendLine("if (__exports.default && typeof __exports.default === 'object') Object.keys(__exports.default).forEach(function(k){ if (!(k in globalThis)) globalThis[k] = __exports.default[k]; });")
                     appendLine("Object.keys(__exports).forEach(function(k){ if (!(k in globalThis)) globalThis[k] = __exports[k]; });")
+                    if (url == address) {
+                        appendLine("['rule','searchContent','homeContent','homeVideoContent','detailContent','playerContent','search','home','detail','lazy'].forEach(function(k){ try { var value = eval(k); if (typeof value !== 'undefined') globalThis[k] = value; } catch(e) {} });")
+                    }
                     appendLine("return __exports; })();")
                 }
             }
@@ -355,18 +358,25 @@ object TvBoxJsRuntime {
 
         private fun importBindings(clause: String, dependency: String): String {
             val module = "globalThis.__tvModules[${JSONObject.quote(dependency)}] || {}"
-            if (clause.isBlank()) return ""
-            if (clause.startsWith("{")) {
-                val names = clause.removePrefix("{").removeSuffix("}").split(',').mapNotNull { entry ->
+            if (clause.isBlank() || clause.matches(Regex("import\\s*['\"]?"))) return ""
+
+            fun namedBindings(names: String): String = names.removePrefix("{").removeSuffix("}").split(',').mapNotNull { entry ->
                     val parts = entry.trim().split(Regex("\\s+as\\s+"))
                     parts.firstOrNull()?.takeIf(String::isNotBlank)?.let { imported ->
                         "var ${parts.getOrElse(1) { imported }} = $module[${JSONObject.quote(imported)}];"
                     }
-                }
-                return names.joinToString("\n")
+                }.joinToString("\n")
+
+            val clauses = clause.split(',', limit = 2)
+            val defaultName = clauses.first().trim()
+            val bindings = mutableListOf<String>()
+            when {
+                defaultName.startsWith("{") -> bindings += namedBindings(defaultName)
+                defaultName.startsWith("*") -> bindings += "var ${defaultName.substringAfter("as").trim()} = $module;"
+                defaultName.isNotBlank() -> bindings += "var $defaultName = $module.default;"
             }
-            val defaultName = clause.substringBefore(',').trim()
-            return "var $defaultName = $module.default;"
+            clauses.getOrNull(1)?.trim()?.takeIf { it.startsWith("{") }?.let { bindings += namedBindings(it) }
+            return bindings.joinToString("\n")
         }
 
         private fun evaluateString(source: String, fileName: String): String =
