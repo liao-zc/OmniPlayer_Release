@@ -27,6 +27,7 @@ MODULES = {
                "scripts/verify_v0430.py", "scripts/verify_v0434.py", "scripts/verify_v0435.py",
                "scripts/verify_v0437.py", "scripts/verify_v0438.py"),
     "live": ("live/", "scripts/verify_current_iptv_settings.py"),
+    "movie": ("movie/", "scripts/verify_requested_updates.py"),
     "network": ("network/", "scripts/verify_current_network_playback.py",
                 "scripts/verify_network_userscript_runtime.py",
                 "scripts/verify_network_site_pipeline.py", "scripts/verify_episode_public_media.py",
@@ -56,9 +57,11 @@ ANDROID_CLASSES = {
                "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest",
                "MagnetSettingsEncodingTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest",
                "CiliduoPublisherTest", "RealCiliduoSearchTest"),
-    "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest"),
+    "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "IptvPlaybackVerifierAcceptanceTest",
+             "IptvPlaylistRepositoryNetworkTest", "IptvRefreshFallbackTest", "IptvSettingsPreferenceTest"),
     "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest",
                 "NetworkDownloadDeletionTest"),
+    "movie": ("MovieFeatureUiTest", "MoviePlaybackOnlineAcceptanceTest"),
 }
 SHARED_ANDROID_CLASSES = (
     "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",
@@ -98,7 +101,7 @@ SOURCE_ANDROID_TESTS = {
         "player_surface.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
         "TorrentFileDataSource.kt": (
             "CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
-            "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+            "LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
         ),
         "engine/": ("CachePlaybackPolicyTest", "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest"),
         "library/": ("LifecycleAndTaskDeletionTest",),
@@ -139,11 +142,13 @@ APP_ANDROID_TESTS = {
         "magnet": ("UserMagnetAcceptanceTest",),
         "live": (),
         "network": ("NetworkPlaybackUiTest",),
+        "movie": ("MovieFeatureUiTest",),
     },
     "app/src/main/java/com/omniplayer/settings/SettingsActivity.kt": {
         "magnet": ("MagnetSettingsEncodingTest",),
         "live": ("IptvPlaylistParserTest",),
         "network": ("NetworkPlaybackUiTest",),
+        "movie": ("MovieFeatureUiTest",),
     },
     # The search extraction itself is fixture-tested outside the app. Keep
     # one WebView test because its JavaScript bridge and browser DOM are Android-only.
@@ -162,6 +167,7 @@ UI_CHECKS = {
     },
     "live": {"settings/": ("scripts/verify_live_settings_ui.py",), "source/": ("scripts/verify_live_settings_ui.py",)},
     "network": {},
+    "movie": {},
 }
 RUNTIME_UI_SCRIPT_GROUPS = {
     "scripts/verify_home_rotation_and_magnet_settings.py": "magnet",
@@ -178,7 +184,7 @@ RUNTIME_UI_SCRIPT_TESTS = {
 SCRIPT_ANDROID_TESTS = {
     "scripts/verify_streaming_tracks.py": (
         "CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
-        "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+        "LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
     ),
 }
 WORKFLOW_GROUPS = {
@@ -192,7 +198,7 @@ WORKFLOW_GROUPS = {
     ".github/workflows/public-acceptance.yml": ("magnet", "live", "network"),
     ".github/workflows/comparison.yml": ("magnet",),
     ".github/workflows/same-search.yml": ("magnet",),
-    ".github/workflows/preferences.yml": ("magnet", "live", "network"),
+    ".github/workflows/preferences.yml": ("magnet", "live", "movie", "network"),
     ".github/workflows/native-public.yml": ("live",),
 }
 WORKFLOW_TESTS = {
@@ -233,7 +239,7 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
     if not paths:
         # With no source delta, evaluate each group's fingerprint independently:
         # only groups with no matching successful pass remain pending.
-        return ["magnet", "live", "network"], False
+        return ["magnet", "live", "movie", "network"], False
     # CI routing and release workflow edits validate the planner/pipeline
     # contracts directly. They do not change product behavior, so they must
     # not fan out into every Android feature suite.
@@ -246,13 +252,13 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
            or path == "scripts/check_docs.py" for path in paths):
         return [], False
     if any(path.startswith(FULL_REGRESSION_PATHS) or path.endswith((".toml", ".properties")) for path in paths):
-        return ["magnet", "live", "network"], True
+        return ["magnet", "live", "movie", "network"], True
     workflow_paths = [path for path in paths if path.startswith(".github/workflows/")]
     if any(path not in WORKFLOW_GROUPS and path not in {
         ".github/workflows/docs.yml", ".github/workflows/library.yml",
         ".github/workflows/refactor-regression.yml",
     } for path in workflow_paths):
-        return ["magnet", "live", "network"], True
+        return ["magnet", "live", "movie", "network"], True
     groups = [name for name, mapping in MODULES.items() if any(path.startswith(mapping[0]) for path in paths)]
     core_paths = [path for path in paths if path.startswith("core/")]
     if core_paths:
@@ -261,11 +267,11 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
                 # The shared controls/media UI is consumed by Magnet and
                 # Network playback. Live uses its own controls and is not
                 # invalidated by this component.
-                groups.extend(("magnet", "network"))
+                groups.extend(("magnet", "movie", "network"))
             elif path.startswith("core/src/test/"):
                 continue
             else:
-                groups.extend(("magnet", "live", "network"))
+                groups.extend(("magnet", "live", "movie", "network"))
     for path in workflow_paths:
         groups.extend(WORKFLOW_GROUPS.get(path, ()))
     # The app shell is not a blanket invalidation. Route known screen files to
@@ -274,7 +280,7 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
         if any(path in APP_ANDROID_TESTS for path in paths):
             groups.extend(name for path in paths for name in APP_ANDROID_TESTS.get(path, {}))
         else:
-            groups.extend(("magnet", "live", "network"))
+            groups.extend(("magnet", "live", "movie", "network"))
     # A verifier-only edit executes that verifier directly. The video-format
     # harness is the exception because it needs the Android playback fixture.
     if "scripts/verify_video_formats.py" in paths:
@@ -355,7 +361,7 @@ def select_android_tests(paths: list[str], groups: list[str], full: bool) -> lis
             continue
         if path.startswith("core/src/test/"):
             continue
-        if path.startswith("magnet/") or path.startswith("live/") or path.startswith("network/"):
+        if path.startswith(("magnet/", "live/", "movie/", "network/")):
             group = path.split("/", 1)[0]
             if "/src/test/" in path:
                 continue
@@ -418,7 +424,7 @@ def check_fingerprint(check: str, groups: list[str]) -> str:
             prefix = MODULES[group][0]
             candidates.update(filter(None, git("ls-files", prefix).splitlines()))
     if check == "scripts/architecture-smoke-check.py":
-        for prefix in ("app/", "core/", "live/", "magnet/", "network/", "ui-inspector/"):
+        for prefix in ("app/", "core/", "live/", "magnet/", "movie/", "network/", "ui-inspector/"):
             candidates.update(filter(None, git("ls-files", prefix).splitlines()))
     elif check == "scripts/check_repository.py":
         candidates.update(filter(None, git("ls-files").splitlines()))
@@ -691,12 +697,12 @@ def self_test() -> int:
         (["live/src/main/X.kt"], (["live"], False)),
         (["network/src/main/X.kt"], (["network"], False)),
         (["network/src/main/X.kt", "magnet/src/main/Y.kt"], (["magnet", "network"], False)),
-        (["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], (["magnet", "network"], False)),
-        (["core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"], (["magnet", "live", "network"], False)),
+        (["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], (["magnet", "movie", "network"], False)),
+        (["core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"], (["magnet", "live", "movie", "network"], False)),
         (["scripts/ci_plan.py"], ([], False)),
         ([".github/workflows/library.yml"], ([], False)),
         ([".github/workflows/refactor-regression.yml"], ([], False)),
-        (["app/src/main/java/com/omniplayer/MainActivity.kt"], (["magnet", "live", "network"], False)),
+        (["app/src/main/java/com/omniplayer/MainActivity.kt"], (["magnet", "live", "network", "movie"], False)),
         (["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], (["network"], False)),
         (["scripts/verify_network_feature.py"], ([], False)),
         (["scripts/verify_search_pages.py"], (["magnet"], False)),
@@ -791,7 +797,7 @@ def self_test() -> int:
         print("FAIL magnet search JavaScript must run only its browser bridge smoke test")
         return 1
     shared_player_tests = select_android_tests(
-        ["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], ["magnet", "network"], False
+        ["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], ["magnet", "movie", "network"], False
     )
     if set(shared_player_tests) != {"com.omniplayer.FullscreenPlaybackControlsTest", "com.omniplayer.NetworkPlaybackUiTest"}:
         print(f"FAIL shared player controls must select only their actual consumers: {shared_player_tests}")
@@ -803,7 +809,7 @@ def self_test() -> int:
         print("FAIL one Android test file must select only its own test class")
         return 1
     common_settings_tests = select_android_tests(
-        ["app/src/main/java/com/omniplayer/settings/SettingsActivity.kt"], ["magnet", "live", "network"], False
+        ["app/src/main/java/com/omniplayer/settings/SettingsActivity.kt"], ["magnet", "live", "movie", "network"], False
     )
     if not set(f"com.omniplayer.{name}" for name in SHARED_ANDROID_CLASSES).issubset(common_settings_tests):
         print("FAIL shared settings and update instrumentation tests must be selected for settings source changes")
@@ -811,7 +817,7 @@ def self_test() -> int:
     all_registered_android_tests = set(SHARED_ANDROID_CLASSES).union(
         *(set(names) for names in ANDROID_CLASSES.values())
     )
-    full_android_tests = set(select_android_tests([], ["magnet", "live", "network"], True))
+    full_android_tests = set(select_android_tests([], ["magnet", "live", "movie", "network"], True))
     if not full_android_tests >= {f"com.omniplayer.{name}" for name in all_registered_android_tests}:
         print("FAIL full regression selection must include every registered Android test")
         return 1
@@ -855,7 +861,7 @@ def self_test() -> int:
     streaming_tests = select_android_tests(["scripts/verify_streaming_tracks.py"], ["magnet"], False)
     expected_streaming_tests = {
         "com.omniplayer.CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
-        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
     }
     if set(streaming_tests) != expected_streaming_tests:
         print(f"FAIL streaming verifier must select its two workbook-linked test methods: {streaming_tests}")
@@ -865,7 +871,7 @@ def self_test() -> int:
     )
     expected_data_source_tests = [
         "com.omniplayer.CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
-        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+        "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
     ]
     if data_source_tests != expected_data_source_tests:
         print(f"FAIL torrent data-source changes must select only the two container streaming cases: {data_source_tests}")

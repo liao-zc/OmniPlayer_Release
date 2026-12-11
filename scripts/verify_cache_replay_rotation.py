@@ -35,7 +35,8 @@ checks = {
         "if (task.complete)" in tasks
         and "handle.pause()" in tasks
         and "ticks % 60 == 0 && !task.complete" in tasks
-        and "ticks % 20 == 0 && !task.complete && task.payloadRate < 1024" in tasks
+        and "ticks % reconnectTicks == 0" in tasks
+        and "!task.complete && task.payloadRate < 1024" in tasks
         and "task.peers = 0" in tasks
         and "task.connectionCount = 0" in tasks
         and '.put("complete", current.complete)' in player,
@@ -46,19 +47,20 @@ checks = {
         and "LinearProgressIndicator" not in inline_file_card
         and "Text(title, maxLines = 1, style = MaterialTheme.typography.titleLarge)" not in player,
     "resource status card is compact and uses retry/diagnostic actions without another bar":
-        "Color(0xFFF0F3F5)" in player
+        "compactStatus" in player
         and "Icons.Default.Refresh" in player
         and "Icons.Default.Wifi" in player
+        and "Modifier.size(36.dp)" in player
         and "current.total).coerceIn(0f, 1f)" not in player,
     "download state uses one control and derives color from the shared active state":
         "Icons.Default.Download" in player
-        and "TorrentTasks.isDownloading(current)" in player
-        and "tint = if (TorrentTasks.isDownloading(current)) Color(0xFFE53935) else Color(0xFF263238)" in player,
+        and "val downloadingTask = TorrentTasks.isDownloading(current)" in player
+        and "tint = if (downloadingTask && !applyingSelection) Color(0xFFE53935) else Color(0xFF263238)" in player,
     "task rows can stop, continue and explicitly start downloads with shared state color":
         "TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)" in managed
         and "resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)" in managed
         and "else -> TorrentTasks.download(resolved)" in managed
-        and "Icons.Default.Pause" not in managed and "tint = if (isDownloading) Color(0xFFE53935) else Color.Black" in managed,
+        and "Icons.Default.Pause" not in managed and "tint = if (fileDownloading) Color(0xFFE53935) else Color.Black" in managed,
     "Media3 seek discontinuities reprioritize the torrent stream from the new playback position":
         "override fun onPositionDiscontinuity(" in player
         and "reason == Player.DISCONTINUITY_REASON_SEEK" in player

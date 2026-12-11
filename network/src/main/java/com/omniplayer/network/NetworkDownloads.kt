@@ -126,7 +126,8 @@ object NetworkDownloads {
         }
         val base = video.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifBlank { "video" }
         val id = UUID.randomUUID().toString()
-        val contextPath = NetworkSites.downloadPath(context)
+        val contextPath = if (category == "movie") com.omniplayer.core.FeatureDownloadDirectories.path(context, "movie")
+        else NetworkSites.downloadPath(context)
         val filename = "$base.$ext"
         val safeHeaders = headers.filterKeys { it.lowercase() in setOf("user-agent", "referer", "origin", "cookie", "accept", "accept-language", "authorization") }
         val outputPath = if (adaptive) {

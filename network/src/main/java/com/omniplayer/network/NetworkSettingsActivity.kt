@@ -41,8 +41,6 @@ class NetworkSettingsActivity : ComponentActivity() {
                 var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkSettingsActivity).map { it.copy(enabled = true) }) }
                 var editing by remember { mutableStateOf<NetworkSite?>(null) }
                 var adding by remember { mutableStateOf(false) }
-                var showDelete by remember { mutableStateOf(false) }
-                var deleteIds by remember { mutableStateOf(setOf<String>()) }
                 var message by remember { mutableStateOf("") }
                 var folderPath by remember { mutableStateOf(NetworkSites.downloadPath(this@NetworkSettingsActivity)) }
                 var savedFolderPath by remember { mutableStateOf(NetworkSites.downloadPath(this@NetworkSettingsActivity)) }
@@ -73,7 +71,15 @@ class NetworkSettingsActivity : ComponentActivity() {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (!showScriptParseSettings) {
                         items(sites, key = { it.id }) { site ->
-                            OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site })
+                            OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site }, onDelete = {
+                                if (sites.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u89c6\u9891\u7f51\u7ad9"
+                                else {
+                                    val selectedId = NetworkSites.selected(this@NetworkSettingsActivity)
+                                    sites = sites.filterNot { it.id == site.id }
+                                    NetworkSites.save(this@NetworkSettingsActivity, sites)
+                                    if (selectedId == site.id) NetworkSites.select(this@NetworkSettingsActivity, sites.first().id)
+                                }
+                            })
                         }
                         }
                         if (showScriptParseSettings) {
@@ -187,9 +193,6 @@ class NetworkSettingsActivity : ComponentActivity() {
                         }
                     }
                     if (!showScriptParseSettings) OmniActionButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("添加视频网站") }
-                    if (!showScriptParseSettings) OmniActionButton(onClick = { deleteIds = emptySet(); showDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Delete, null); Spacer(Modifier.width(8.dp)); Text("删除视频网站")
-                    }
                     if (!showScriptParseSettings) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Text("\u811a\u672c\u914d\u7f6e", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -356,36 +359,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (showDelete) {
-                    val deletableSites = sites
-                    AlertDialog(
-                        onDismissRequest = { showDelete = false },
-                        title = { Text("删除视频网站") },
-                        text = {
-                            if (deletableSites.isEmpty()) Text("当前没有可删除的视频网站。")
-                            else Column(Modifier.heightIn(max = 420.dp)) {
-                                Text("选择要删除的网站，至少保留一个")
-                                LazyColumn { items(deletableSites, key = { it.id }) { site ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = site.id in deleteIds, onCheckedChange = { checked ->
-                                            val updated = if (checked) deleteIds + site.id else deleteIds - site.id
-                                            if (updated.size < sites.size) deleteIds = updated else message = "至少保留一个视频网站。"
-                                        })
-                                        Text(site.name)
-                                    }
-                                } }
-                            }
-                        },
-                        confirmButton = { TextButton(enabled = deleteIds.isNotEmpty() && deleteIds.size < sites.size, onClick = {
-                            val selectedId = NetworkSites.selected(this@NetworkSettingsActivity)
-                            sites = sites.filterNot { it.id in deleteIds }
-                            NetworkSites.save(this@NetworkSettingsActivity, sites)
-                            if (selectedId in deleteIds) sites.firstOrNull()?.let { NetworkSites.select(this@NetworkSettingsActivity, it.id) }
-                            showDelete = false
-                        }) { Text("删除所选") } },
-                        dismissButton = { TextButton(onClick = { showDelete = false }) { Text("取消") } }
-                    )
-                }
+
             }
         }
     }

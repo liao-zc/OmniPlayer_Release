@@ -153,14 +153,14 @@ class SettingsActivity : ComponentActivity() {
                     when (section) {
                         "menu" -> Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SettingCategory("直播设置", "直播源管理", onClick = { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) })
-                            SettingCategory("磁播设置", "存储位置 · 搜索源 · 并发任务", onClick = { section = "magnet" })
-                            SettingCategory("网播设置", "视频网站 · 解析源 · 下载目录", onClick = { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) })
-                            SettingCategory("影播设置", "影视接口源 · 推荐内容 · 影播管理", onClick = { startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java)) })
-                            SettingCategory("通用设置", "字体 · 背景颜色", onClick = { section = "general" })
-                            SettingCategory("软件说明", "版本与更新时间", onClick = { section = "about" })
+                            SettingCategory("直播设置", onClick = { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) })
+                            SettingCategory("磁播设置", onClick = { section = "magnet" })
+                            SettingCategory("网播设置", onClick = { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) })
+                            SettingCategory("影播设置", onClick = { startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java)) })
+                            SettingCategory("通用设置", onClick = { section = "general" })
+                            SettingCategory("软件说明", onClick = { section = "about" })
                         }
                         "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             FontSettings(onImport = {
@@ -240,7 +240,6 @@ class SettingsActivity : ComponentActivity() {
                                 dismissButton = { TextButton(onClick = { deferInstallPrompt = true }) { Text("稍后") } }
                             )
                             Text("版本：${pkg.versionName}")
-                            Text("电视直播与磁力播放工具", style = MaterialTheme.typography.bodyMedium)
                         }
                         "magnet" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("存储位置", style = MaterialTheme.typography.titleMedium)
@@ -337,12 +336,9 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SettingCategory(title: String, summary: String, onClick: () -> Unit) {
+private fun SettingCategory(title: String, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(summary, style = MaterialTheme.typography.bodySmall)
-        }
+        Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), style = MaterialTheme.typography.titleSmall)
     }
 }
 

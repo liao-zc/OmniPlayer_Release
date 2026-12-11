@@ -71,6 +71,9 @@ object SettingsStore {
         // New installs keep their data in Android/data/<applicationId>/files;
         // Android preserves this app-owned directory across in-place upgrades.
         val durable = durableRoot(c, download)
+        if (download && configured == null) {
+            return File(FeatureDownloadDirectories.path(c, "magnet"))
+        }
         if (relocateRootOnce(legacy, durable)) {
             prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()
             return durable

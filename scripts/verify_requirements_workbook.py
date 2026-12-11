@@ -73,14 +73,14 @@ unrouted_android_tests = sorted(
     set(android_test_files) - planner_android_classes - set(planner["MIGRATED_JVM_TEST_GROUPS"])
 )
 assert not unrouted_android_tests, f"Android tests missing from ci_plan.py: {unrouted_android_tests}"
-assert set(planner["select_android_tests"]([], ["magnet", "live", "network"], True)) == {
+assert set(planner["select_android_tests"]([], ["magnet", "live", "movie", "network"], True)) == {
     f"com.omniplayer.{name}" for name in planner_android_classes
 }, "Full CI selection must include every registered Android test"
 streaming_group = group_entries.get("CI-142", "")
 track_group = group_entries.get("CI-144", "")
 assert (
     "scripts/verify_streaming_tracks.py" in streaming_group
-    and "LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers" in streaming_group
+    and "LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers" in streaming_group
 ), "CI-142 must name the streaming verifier and container instrumentation case"
 assert (
     "verify_streaming_tracks.py" in track_group
@@ -89,14 +89,14 @@ assert (
 streaming_route = set(planner["select_android_tests"](["scripts/verify_streaming_tracks.py"], ["magnet"], False))
 assert streaming_route == {
     "com.omniplayer.CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
-    "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+    "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
 }, f"CI-142/144 instrumentation routing is out of sync: {streaming_route}"
 data_source_route = set(planner["select_android_tests"](
     ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], ["magnet"], False
 ))
 assert data_source_route == {
     "com.omniplayer.CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
-    "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers",
+    "com.omniplayer.LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
 }, f"TorrentFileDataSource routing must match the two CI-142 instrumentation cases: {data_source_route}"
 data_source_checks = set(planner["select_static_checks"](
     ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], ["magnet"], False
@@ -113,7 +113,7 @@ assert "scripts/verify_streaming_tracks.py" in track_store_checks, "TrackPrefere
 assert not planner["requires_video_format_check"](["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], False), "TorrentFileDataSource changes must not run the unrelated full codec matrix"
 assert planner["requires_video_format_check"](["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStream.kt"], False), "TorrentHttpStream changes must retain container playback coverage"
 for group_id, class_name, method_name in (
-    ("CI-142", "LifecycleAndTaskDeletionTest", "startupTailProbeIsDeferredForMkvMp4AviAndOtherContainers"),
+    ("CI-142", "LifecycleAndTaskDeletionTest", "startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers"),
     ("CI-144", "CachePlaybackPolicyTest", "audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile"),
 ):
     assert re.search(rf"\bfun\s+{re.escape(method_name)}\s*\(", android_tests), f"Missing workbook instrumentation method {group_id}: {class_name}#{method_name}"

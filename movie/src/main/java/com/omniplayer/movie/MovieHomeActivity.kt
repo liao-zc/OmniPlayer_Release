@@ -250,17 +250,18 @@ class MovieHomeActivity : ComponentActivity() {
                                 }
                                 val visibleTasks = if (showTrash) downloadTrash else downloadTasks
                                 item(key = "movie-task-bulk-actions") {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                        TextButton(onClick = { selectedIds = visibleTasks.map { it.id }.toSet() }, enabled = visibleTasks.isNotEmpty()) { Text("全选 (${selectedIds.size})") }
-                                        TextButton(onClick = { selectedIds = emptySet() }, enabled = selectedIds.isNotEmpty()) { Text("取消选择") }
-                                        TextButton(onClick = {
+                                    com.omniplayer.core.ui.ManagementSelectionActions(
+                                        selectedCount = selectedIds.size,
+                                        onSelectAll = { selectedIds = visibleTasks.map { it.id }.toSet() },
+                                        onClearSelection = { selectedIds = emptySet() },
+                                        onDeleteSelected = {
                                             visibleTasks.filter { it.id in selectedIds }.forEach { task ->
                                                 if (showTrash) MediaDownloadGatewayRegistry.purge(this@MovieHomeActivity, task.id)
                                                 else MediaDownloadGatewayRegistry.delete(this@MovieHomeActivity, task.id, false)
                                             }
                                             selectedIds = emptySet()
-                                        }, enabled = selectedIds.isNotEmpty()) { Text(if (showTrash) "彻底删除所选" else "移除所选") }
-                                    }
+                                        }
+                                    )
                                 }
                                 items(visibleTasks, key = { "task-${it.id}" }) { task ->
                                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
@@ -315,7 +316,7 @@ class MovieHomeActivity : ComponentActivity() {
                                             .setTitle("清空$label？")
                                             .setMessage("此操作会删除当前列表中的全部记录。")
                                             .setPositiveButton("清空") { _, _ -> MovieLibrary.clear(this@MovieHomeActivity, key); showLibrary(tab) }
-                                            .setNegativeButton("取消", null)
+                                            .setNegativeButton("\u53d6\u6d88", null)
                                             .show()
                                     }) { Text(if (tab == MovieTab.Favorites) "清空收藏" else "清空历史") }
                                 }
@@ -387,7 +388,11 @@ class MovieHomeActivity : ComponentActivity() {
         }
         android.app.AlertDialog.Builder(this)
             .setTitle(movie.title)
-            .setItems(episodes.map { "${it.first} · ${it.second.substringBefore('|')}" }.toTypedArray()) { _, index ->
+            .setItems((episodes.map { "${it.first} · ${it.second.substringBefore('|')}" } + "\u52a0\u5165\u7247\u5355").toTypedArray()) { _, index ->
+                if (index == episodes.size) {
+                    MovieLibrary.addToPlaylist(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider))
+                    return@setItems
+                }
                 val episode = episodes[index].second
                 val title = episode.substringBefore('|')
                 val media = episode.substringAfter('|')

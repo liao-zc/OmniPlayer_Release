@@ -79,7 +79,7 @@ object NetworkSites {
     }
     fun downloadPath(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getString(KEY_DOWNLOAD_PATH, null)?.takeIf(String::isNotBlank)
-        ?: SettingsStore.durableRoot(context, true).apply { if (!isDirectory) mkdirs() }.absolutePath
+        ?: com.omniplayer.core.FeatureDownloadDirectories.path(context, "network")
     fun downloadDirectory(context: Context): File = SettingsStore.validateRoot(downloadPath(context))
     fun downloadDirectoryName(context: Context): String {
         val saved = downloadPath(context)
@@ -87,8 +87,10 @@ object NetworkSites {
             DocumentFile.fromTreeUri(context, Uri.parse(saved))?.name
         }.getOrNull() ?: saved else runCatching { File(saved).canonicalPath }.getOrDefault(saved)
     }
-    fun setDownloadPath(context: Context, value: String?) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit().putString(KEY_DOWNLOAD_PATH, value).apply()
+    fun setDownloadPath(context: Context, value: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DOWNLOAD_PATH, value).apply()
+        if (!value.isNullOrBlank()) com.omniplayer.core.FeatureDownloadDirectories.setPath(context, "network", value)
+    }
     fun addHistory(context: Context, query: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val history = (prefs.getString(KEY_HISTORY, "") ?: "").split('\n').filter { it.isNotBlank() && it != query }
