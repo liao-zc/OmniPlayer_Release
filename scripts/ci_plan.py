@@ -492,7 +492,7 @@ def select_static_checks(paths: list[str], groups: list[str], full: bool) -> lis
             checks.add("scripts/architecture-smoke-check.py")
             relative = path.lower()
             if "/search/" in relative or "search" in Path(path).name.lower():
-                checks.update(("scripts/verify_search_adapters.py", "scripts/verify_search_pages.py"))
+                checks.add("scripts/verify_search_adapters.py")
             elif "/player/" in relative or "player" in Path(path).name.lower():
                 checks.add("scripts/verify_player_ui.py")
             elif "/engine/" in relative or "torrent" in Path(path).name.lower():
@@ -848,6 +848,12 @@ def self_test() -> int:
         return 1
     if select_ui_checks(["magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt"], ["magnet"]) != ["scripts/verify_dobt_subtitle_search.py", "scripts/verify_search_pages.py"]:
         print("FAIL magnet search UI change must not fan out to player or task UI checks")
+        return 1
+    search_ui_static_checks = select_static_checks(
+        ["magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt"], ["magnet"], False
+    )
+    if "scripts/verify_search_pages.py" in search_ui_static_checks:
+        print("FAIL device-based pagination UI verifier must not run in the static-check job")
         return 1
     if select_ui_checks(["network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt"], ["network"]):
         print("FAIL network search logic must not invoke unrelated UI scripts")
