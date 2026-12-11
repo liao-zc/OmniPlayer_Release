@@ -1,20 +1,13 @@
 # 影视播放模块
 
-`:movie` 管理影视接口源、推荐和搜索结果、详情线路、任务片单、收藏与历史。它只依赖 `:core` 和隔离的 `:movie-runtime`，不导入直播、磁力或网播包，也不读取其他 feature 的 SharedPreferences。独立 App 可只组合 `:movie` 及其传递依赖。
+`:movie` 是影视播放唯一的 feature 模块，包含接口源管理、推荐、搜索、详情、任务片单、收藏、历史，以及 TVBox Java spider 和 JavaScript/Drpy runtime。它只依赖 `:core`，不依赖磁力、直播或网络播放模块。独立 App 可组合 `:movie` 与 `:core`，并为共享播放网关注册自己的播放器适配器。
 
-播放通过 `:core` 的 `PlaybackGatewayRegistry` 发给宿主。当前 OmniPlayer 宿主把请求交给既有 `NetworkPlayerActivity`；独立 app 可注册自己的播放器适配器。功能模块不选择或持有播放器实现。
+runtime 源码位于 `movie/src/main/java/com/omniplayer/movie/runtime`；TVBox Java spider 兼容实现位于 `movie/src/main/java/tvboxcompat`。兼容类保留外部 Spider JAR 要求的 Java 包名，但文件和目录不使用上游仓库的命名路径。
 
-组合关系：
+影视 feature 的单测与 runtime 验收均归 `movie` 模块：
 
-```text
-app (组合入口)
-├── live
-├── magnet
-├── network ── core
-└── movie ──── core
-     └──────── movie-runtime (TVBox Java/JS runtime)
-```
+- 单测：`gradlew :movie:testDebugUnitTest`
+- JS runtime：`gradlew :movie:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.movie.MovieTvBoxJsRuntimeTest`
+- 双单仓/双多仓在线搜索：`gradlew :movie:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.movieSourcesOnlineAcceptance=true -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.movie.MovieSourcesOnlineAcceptanceTest`
 
-影视接口配置保存在 `movie-player-settings`，影视片单/收藏/历史保存在 `movie-player-library`。标准 JSON CMS 与 TVBox `type=1` API 可直接查询；Java spider JAR 和 JavaScript/Drpy 规则由 `:movie-runtime` 加载，JAR 按来源隔离缓存。播放请求通过 `:core` 的 gateway 交给宿主播放器。
-
-影视单测运行：`gradlew :movie:testDebugUnitTest`。TVBox runtime 模拟器验收：`gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MovieTvBoxJsRuntimeTest`。在线双单仓/双多仓播放地址验收：`gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.movieSourcesOnlineAcceptance=true -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MovieSourcesOnlineAcceptanceTest`。
+需要启动 OmniPlayer 宿主播放器的组合验收留在 `app/src/androidTest`，用于验证 app composition 和共享播放器网关，不构成额外的影视 feature 模块。

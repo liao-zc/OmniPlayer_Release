@@ -1,4 +1,4 @@
-﻿package com.omniplayer
+package com.omniplayer.movie
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4

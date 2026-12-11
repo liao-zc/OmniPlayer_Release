@@ -1,4 +1,4 @@
-package com.omniplayer
+package com.omniplayer.movie
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.omniplayer.movie.MovieCatalog
@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class MovieTvBoxJsRuntimeTest {
-    @Test fun typeThreeDrpyRuleSearchDetailAndEpisodesRunInIsolatedMovieRuntime() {
+    @Test fun typeThreeDrpyRuleSearchDetailAndEpisodesRunInsideMovieFeature() {
         FixtureServer().use { server ->
             val source = MovieSource("fixture", "本地 TVBox JS", server.configUrl)
             val providers = MovieCatalog.providers(source)
