@@ -39,6 +39,25 @@ object NetworkCatalog {
             }.orEmpty()
             return NetworkSearchPage(cloudPage.videos, cloudPage.page, cloudPage.page > 1, cloudPage.hasNext, nextUrl)
         }
+        if (query.isBlank() && site.id == "tencent" && officialSiteForUrl(site.homepage)?.id == site.id) {
+            val recommendationPage = NetworkSearchStrategy_Tencent.recommendationPage(page)
+            if (recommendationPage.videos.isNotEmpty()) {
+                val nextUrl = site.homepage.takeIf { recommendationPage.hasNext }.orEmpty()
+                return NetworkSearchPage(
+                    recommendationPage.videos,
+                    page,
+                    page > 1,
+                    recommendationPage.hasNext,
+                    nextUrl
+                )
+            }
+        }
+        if (query.isBlank() && site.id == "youku" && officialSiteForUrl(site.homepage)?.id == site.id) {
+            val recommendationPage = NetworkSearchStrategy_Youku.recommendationPage()
+            if (recommendationPage.videos.isNotEmpty()) {
+                return NetworkSearchPage(recommendationPage.videos, page, page > 1, false, "")
+            }
+        }
         if (site.id in NetworkSiteSearchAdapters.providerSiteIds() && query.isNotBlank()) {
             val providerPage = NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)
             val native = providerPage.videos
@@ -48,7 +67,9 @@ object NetworkCatalog {
             return NetworkSearchPage(native, page, page > 1, providerPage.hasNext, nextUrl)
         }
         val document = fetchDocument(pageUrl)
-        val videos = parse(site, pageUrl, document).distinctBy { it.id.ifBlank { it.url } }
+        val videos = parse(site, pageUrl, document)
+            .map { video -> if (video.siteId.isBlank()) video.copy(siteId = site.id) else video }
+            .distinctBy { it.id.ifBlank { it.url } }
         val nextUrl = nextPageUrl(document)
         return NetworkSearchPage(videos, page, page > 1, nextUrl.isNotBlank(), nextUrl)
     }

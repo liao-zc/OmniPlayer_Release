@@ -226,6 +226,14 @@ class NetworkCatalogTest {
         assertTrue(NetworkSiteSearchAdapters.mangoSearchApiUrl("少年包青天", 2).contains("&pn=2&"))
     }
 
+    @Test fun tencentHomepageRecommendationsUseTheEmptyQuerySearchFeed() {
+        val body = NetworkSearchStrategy_Tencent.searchBody("", 2)
+
+        assertEquals("", body.optString("query"))
+        assertEquals(1, body.optInt("pagenum"))
+        assertTrue(body.optJSONArray("featureList")?.toString()?.contains("RECOMMEND_AI_QUERY") == true)
+    }
+
     @Test fun htmlSearchPaginationUsesTheProvidersActualNextLink() {
         val document = Jsoup.parse(
             "<a class='next' href='/search?q=fixture&page=2'>下一页</a>",

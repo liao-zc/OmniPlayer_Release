@@ -18,6 +18,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -134,7 +137,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     }
                 }
                 // 切换视频源时，搜索栏有内容就直接搜索；没有内容才加载新站点首页。
-                LaunchedEffect(site.id) {
+                LaunchedEffect(site.id, query.isBlank()) {
                     if (query.isBlank()) loadPage(site.homepage)
                 }
                 BackHandler(enabled = showHistoryPicker || tab != NetworkTab.Browse) {
@@ -187,12 +190,29 @@ class NetworkHomeActivity : ComponentActivity() {
                         when {
                             loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                if (query.isBlank()) {
-                                    item(key = "homepage-recommendations-title") {
-                                        Text("${site.name} 推荐", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF263238), modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-                                    }
+                            query.isBlank() -> LazyVerticalGrid(
+                                columns = GridCells.Fixed(if (landscape) 5 else 3),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                gridItems(videos, key = { "${it.siteId}|${it.id}|${it.url}" }) { video ->
+                                    RecommendationCard(
+                                        video = video,
+                                        isFavorite = video.url in favorites,
+                                        onOpen = { openDetail(video, site, false) },
+                                        onFavorite = {
+                                            val saved = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
+                                            if (video.url in favorites) NetworkLibrary.remove(this@NetworkHomeActivity, NetworkLibrary.FAVORITES_KEY, saved.id)
+                                            else NetworkLibrary.addFavorite(this@NetworkHomeActivity, saved)
+                                            favorites = NetworkLibrary.favorites(this@NetworkHomeActivity).map { it.url }.toSet()
+                                            listRefresh++
+                                        }
+                                    )
                                 }
+                            }
+                            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 item(key = "search-result-sort") {
                                     Row(
                                         Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),
@@ -404,6 +424,46 @@ private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boole
             }
             IconButton(onClick = onPlay) { Icon(Icons.Default.PlayArrow, "播放${video.title}") }
             IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "下载${video.title}") }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationCard(
+    video: NetworkVideo,
+    isFavorite: Boolean,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit
+) {
+    com.omniplayer.core.ui.OmniCard(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen)
+            .semantics { contentDescription = "打开推荐：${video.title}" },
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
+                NetworkPoster(video.poster, Modifier.fillMaxSize())
+                IconButton(
+                    onClick = onFavorite,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(30.dp)
+                        .background(Color.White.copy(alpha = .9f), CircleShape)
+                ) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        "${if (isFavorite) "取消收藏" else "收藏"}${video.title}",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                video.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp)
+            )
         }
     }
 }

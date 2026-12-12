@@ -76,6 +76,67 @@ internal object NetworkSearchStrategy_Youku {
 
     fun fetchEpisodes(video: NetworkVideo): NetworkSiteSearchAdapters.EpisodeLookup = fetchYoukuEpisodeLookup(video)
 
+    /** Youku's current homepage is server rendered and links series cards through /video?s=<showId>. */
+    fun recommendationPage(): NetworkSiteSearchAdapters.SearchPage = runCatching {
+        val document = NetworkHttp.connect("https://www.youku.com/")
+            .userAgent(youkuPageAgent)
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .timeout(20_000)
+            .followRedirects(true)
+            .get()
+        NetworkSiteSearchAdapters.SearchPage(parseYoukuHomepageRecommendations(document))
+    }.onFailure {
+        NetworkDiagnostics.warn("NetworkSearchYouku", "official homepage recommendations failed", it)
+    }.getOrDefault(NetworkSiteSearchAdapters.SearchPage())
+
+    internal fun parseYoukuHomepageRecommendations(document: org.jsoup.nodes.Document): List<NetworkVideo> {
+        val seen = linkedSetOf<String>()
+        return document.select("a[href]").mapNotNull { anchor ->
+            val href = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+            val uri = runCatching { java.net.URI(if (href.startsWith("//")) "https:$href" else href) }.getOrNull()
+                ?: return@mapNotNull null
+            val host = uri.host.orEmpty().lowercase()
+            if (host != "v.youku.com" && host != "www.youku.com") return@mapNotNull null
+            if (uri.rawPath != "/video") return@mapNotNull null
+            val showId = uri.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.substringBefore('=') == "s" }
+                ?.substringAfter('=', "")
+                ?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }.getOrDefault(it) }
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,}")) }
+                ?: return@mapNotNull null
+            if (!seen.add(showId)) return@mapNotNull null
+
+            val image = anchor.selectFirst("img")
+            val card = anchor.parents().firstOrNull { parent ->
+                parent.selectFirst("img") != null && parent.text().trim().length >= 2
+            }
+            val title = clean(
+                anchor.attr("title").ifBlank {
+                    anchor.attr("aria-label").ifBlank {
+                        anchor.selectFirst("[class*=title], [class*=name]")?.text().orEmpty()
+                            .ifBlank { image?.attr("alt").orEmpty().ifBlank { card?.text().orEmpty() } }
+                    }
+                }
+            )
+            if (title.isBlank() || title.trim().lowercase() in setOf("首页", "登录", "下载", "会员", "更多", "播放") ||
+                title.matches(Regex("^(?:ad|advertisement|广告)(?:[:：\\s].*)?$", RegexOption.IGNORE_CASE))) {
+                return@mapNotNull null
+            }
+            val poster = listOf("src", "data-src", "data-original", "src2")
+                .firstNotNullOfOrNull { key -> image?.attr(key)?.takeIf(String::isNotBlank) }
+                .orEmpty()
+            NetworkVideo(
+                id = "youku:$showId",
+                title = title.take(120),
+                url = "https://www.youku.com/show_page/id_$showId.html",
+                poster = poster,
+                siteId = "youku",
+                episodeCollectionId = showId,
+                isOfficialCollection = true
+            )
+        }.take(120)
+    }
+
     fun resolvePublicMedia(
         episode: NetworkEpisode,
         document: org.jsoup.nodes.Document?

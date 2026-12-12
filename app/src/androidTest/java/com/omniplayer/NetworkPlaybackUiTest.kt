@@ -440,6 +440,30 @@ class NetworkPlaybackUiTest {
         }
     }
 
+    @Test fun eachOfficialWebsiteShowsHomepageRecommendationCardsWithoutSearchChrome() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val previousSiteId = NetworkSites.selected(context)
+        val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
+        try {
+            val ui = instrumentation.uiAutomation
+            val providers = NetworkSites.defaults.filter { it.id in setOf("tencent", "iqiyi", "bilibili", "mango", "youku") }
+            providers.forEach { site ->
+                clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
+                clickNode(ui, site.name)
+                val recommendation = awaitNodeWithPrefix(ui, "\u6253\u5f00\u63a8\u8350\uff1a", 45_000)
+                assertNotNull("${site.name} homepage loads a playable recommendation card", recommendation)
+                val root = ui.rootInActiveWindow
+                assertNull("${site.name} homepage has no recommendation heading", findNode(root, "${site.name} 推荐"))
+                assertNull("${site.name} homepage hides search-result sorting", findNode(root, "排序："))
+                assertNull("${site.name} homepage hides the relevance-sort option", findNode(root, "匹配度"))
+            }
+        } finally {
+            scenario.close()
+            NetworkSites.select(context, previousSiteId)
+        }
+    }
+
     private fun clickNode(ui: android.app.UiAutomation, label: String) {
         val node = awaitNode(ui, label) ?: throw AssertionError("Missing accessible UI element: $label")
         clickNode(ui, node)
@@ -492,6 +516,26 @@ class NetworkPlaybackUiTest {
         }
         val visible = buildList { collectLabels(root, this) }.distinct().take(80)
         android.util.Log.e("NetworkPlaybackUiTest", "Missing '$label'; visible=$visible")
+        return null
+    }
+
+    private fun awaitNodeWithPrefix(ui: android.app.UiAutomation, prefix: String, timeoutMs: Long): AccessibilityNodeInfo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var root: AccessibilityNodeInfo? = null
+        while (System.currentTimeMillis() < deadline) {
+            root = ui.rootInActiveWindow
+            findNodeWithPrefix(root, prefix)?.let { return it }
+            Thread.sleep(250)
+        }
+        val visible = buildList { collectLabels(root, this) }.distinct().take(80)
+        android.util.Log.e("NetworkPlaybackUiTest", "Missing content description starting with '$prefix'; visible=$visible")
+        return null
+    }
+
+    private fun findNodeWithPrefix(node: AccessibilityNodeInfo?, prefix: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.contentDescription?.toString()?.startsWith(prefix) == true) return node
+        for (index in 0 until node.childCount) findNodeWithPrefix(node.getChild(index), prefix)?.let { return it }
         return null
     }
 

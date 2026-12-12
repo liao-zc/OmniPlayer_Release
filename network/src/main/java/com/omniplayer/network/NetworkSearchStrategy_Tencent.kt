@@ -85,6 +85,9 @@ internal object NetworkSearchStrategy_Tencent {
         )
     }
 
+    /** Tencent's empty-query search endpoint returns the site's current recommendation feed. */
+    fun recommendationPage(page: Int = 1): NetworkSiteSearchAdapters.SearchPage = searchPage("", page)
+
     internal fun parseTencent(json: JSONObject): List<NetworkVideo> {
         val data = json.optJSONObject("data") ?: return emptyList()
         // Tencent puts the official series card in areaBoxList (often MainNeed),

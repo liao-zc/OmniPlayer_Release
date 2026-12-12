@@ -179,11 +179,12 @@ internal class NetworkOfficialSearchRenderer(
                     }.getOrDefault(JSONObject())
                     val parsed = decoded.optJSONArray("rows") ?: JSONArray()
                     val rows = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
-                    val videos = filterRelevantOfficialSearchResults(
-                        site,
-                        NetworkCatalog.extractSearchQuery(pageUrl),
-                        rows
-                    )
+                    val query = NetworkCatalog.extractSearchQuery(pageUrl)
+                    val videos = if (query.isBlank()) {
+                        filterOfficialHomepageRecommendations(site, rows)
+                    } else {
+                        filterRelevantOfficialSearchResults(site, query, rows)
+                    }
                     if (videos.isNotEmpty()) {
                         cleanup(RenderedPage(videos, decoded.optString("next")))
                     } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
@@ -328,6 +329,21 @@ internal fun filterRelevantOfficialSearchResults(
         }.distinctBy { it.url }
 }
 
+internal fun filterOfficialHomepageRecommendations(
+    site: NetworkSite,
+    videos: List<NetworkVideo>
+): List<NetworkVideo> = videos
+    .map { video -> video.copy(title = cleanOfficialSearchTitle(video.title)) }
+    .filter { video ->
+        val title = video.title.trim()
+        val isAdvertisement = title.matches(Regex("^(?:ad|advertisement|广告)(?:[:：\\s].*)?$", RegexOption.IGNORE_CASE))
+        val isSiteNavigation = title == site.name || Regex("(?:官方网站|官网|首页)$").containsMatchIn(title)
+        video.siteId == site.id && !isAdvertisement && !isSiteNavigation &&
+            NetworkCatalog.isOfficialSearchVideoPage(site, video.url)
+    }
+    .distinctBy { it.url }
+    .take(120)
+
 /** Search entry point shared by the feature UI and live acceptance tests. */
 object NetworkSearchAcceptance {
     suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> =
@@ -336,15 +352,22 @@ object NetworkSearchAcceptance {
     suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage {
         val nativePage = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
             .let { page -> page.copy(videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(page.videos)) }
-        val hasNativeProviderResults = nativePage.videos.any {
+        val isHomepage = NetworkCatalog.extractSearchQuery(pageUrl).isBlank()
+        val nativeVideos = if (isHomepage && site.id in NetworkSiteSearchAdapters.providerSiteIds()) {
+            filterOfficialHomepageRecommendations(site, nativePage.videos)
+        } else {
+            nativePage.videos
+        }
+        if (isHomepage && nativeVideos.isNotEmpty()) return nativePage.copy(videos = nativeVideos)
+        val hasNativeProviderResults = nativeVideos.any {
             it.siteId.equals(site.id, ignoreCase = true) || it.searchSiteId.equals(site.id, ignoreCase = true)
         }
-        if (hasNativeProviderResults || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
+        if ((!isHomepage && hasNativeProviderResults) || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
             return nativePage
         }
         val rendered = NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl)
         if (rendered.videos.isNotEmpty()) {
-            val mergedVideos = (nativePage.videos + rendered.videos)
+            val mergedVideos = (nativeVideos + rendered.videos)
                 .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
             return nativePage.copy(
                 videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(mergedVideos),
@@ -352,7 +375,7 @@ object NetworkSearchAcceptance {
                 nextPageUrl = rendered.nextPageUrl
             )
         }
-        return nativePage
+        return if (isHomepage) nativePage.copy(videos = emptyList(), hasNext = false, nextPageUrl = "") else nativePage
     }
 
     /** Exercises the same official-page WebView renderer even when a native adapter has results. */
