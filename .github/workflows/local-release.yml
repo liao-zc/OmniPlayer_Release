@@ -28,22 +28,23 @@ jobs:
           $remoteTree = (& gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq .commit.tree.sha).Trim()
           if ($LASTEXITCODE -ne 0 -or $sourceTree -ne $remoteTree) { throw 'The local source tree does not match the requested GitHub commit.' }
           $workspacePath = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
-          $workspaceParent = Split-Path -Parent $workspacePath
           $workspaceLeaf = Split-Path -Leaf $workspacePath
           if ($workspaceLeaf -ne 'OmniPlayer') { throw "Unexpected Actions workspace path: $workspacePath" }
-          $seedPath = Join-Path $workspaceParent ("OmniPlayer-local-source-$env:GITHUB_RUN_ID")
-          if (Test-Path -LiteralPath $seedPath) { throw "Local source seed already exists: $seedPath" }
-          & git clone --shared --branch main $sourcePath $seedPath
-          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release workspace from the verified local checkout.' }
-          $seedTree = (& git -C $seedPath rev-parse 'HEAD^{tree}').Trim()
-          if ($LASTEXITCODE -ne 0 -or $seedTree -ne $remoteTree) { throw 'Seeded release source differs from the requested GitHub commit.' }
           Set-Location $env:RUNNER_TEMP
-          if (Test-Path -LiteralPath $workspacePath) {
-            $stalePath = Join-Path $workspaceParent ("OmniPlayer-checkout-stale-$env:GITHUB_RUN_ID")
-            if (Test-Path -LiteralPath $stalePath) { throw "Stale workspace target already exists: $stalePath" }
-            Move-Item -LiteralPath $workspacePath -Destination $stalePath
-          }
-          Move-Item -LiteralPath $seedPath -Destination $workspacePath
+          if (-not (Test-Path -LiteralPath $workspacePath)) { New-Item -ItemType Directory -Path $workspacePath | Out-Null }
+          & git -C $workspacePath init -q
+          if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the local release workspace.' }
+          & git -C $workspacePath fetch --no-tags $sourcePath '+refs/heads/main:refs/remotes/omniplayer-source/main'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the verified source from this local machine.' }
+          $sourceCommit = (& git -C $sourcePath rev-parse HEAD).Trim()
+          $fetchedCommit = (& git -C $workspacePath rev-parse refs/remotes/omniplayer-source/main).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $fetchedCommit) { throw 'The local release workspace fetched a different source commit.' }
+          & git -C $workspacePath checkout --force --detach $sourceCommit
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the verified local source commit.' }
+          & git -C $workspacePath clean -ffdx
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clean stale build files from the release workspace.' }
+          $workspaceTree = (& git -C $workspacePath rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $workspaceTree -ne $remoteTree) { throw 'Release workspace tree differs from the requested GitHub commit.' }
 
       - name: Verify release tools
         shell: powershell
