@@ -14,7 +14,36 @@ jobs:
   publish:
     runs-on: [self-hosted, Windows, X64, omniplayer-release]
     steps:
-      - uses: actions/checkout@v4
+      - name: Prepare the verified local source checkout
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sourceConfig = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner\omniplayer-local-source-path.txt'
+          if (-not (Test-Path -LiteralPath $sourceConfig)) { throw 'Local source path is not configured. Run scripts/ensure_local_release_runner.ps1 from this checkout.' }
+          $sourcePath = [IO.Path]::GetFullPath((Get-Content -Raw -LiteralPath $sourceConfig).Trim())
+          if (-not (Test-Path -LiteralPath (Join-Path $sourcePath '.git'))) { throw "Configured local source is not a Git checkout: $sourcePath" }
+          $sourceTree = (& git -C $sourcePath rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the local source tree.' }
+          $remoteTree = (& gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA" --jq .commit.tree.sha).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sourceTree -ne $remoteTree) { throw 'The local source tree does not match the requested GitHub commit.' }
+          $workspacePath = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $workspaceParent = Split-Path -Parent $workspacePath
+          $workspaceLeaf = Split-Path -Leaf $workspacePath
+          if ($workspaceLeaf -ne 'OmniPlayer') { throw "Unexpected Actions workspace path: $workspacePath" }
+          $seedPath = Join-Path $workspaceParent ("OmniPlayer-local-source-$env:GITHUB_RUN_ID")
+          if (Test-Path -LiteralPath $seedPath) { throw "Local source seed already exists: $seedPath" }
+          & git clone --shared --branch main $sourcePath $seedPath
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the release workspace from the verified local checkout.' }
+          $seedTree = (& git -C $seedPath rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $seedTree -ne $remoteTree) { throw 'Seeded release source differs from the requested GitHub commit.' }
+          Set-Location $env:RUNNER_TEMP
+          if (Test-Path -LiteralPath $workspacePath) {
+            $stalePath = Join-Path $workspaceParent ("OmniPlayer-checkout-stale-$env:GITHUB_RUN_ID")
+            if (Test-Path -LiteralPath $stalePath) { throw "Stale workspace target already exists: $stalePath" }
+            Move-Item -LiteralPath $workspacePath -Destination $stalePath
+          }
+          Move-Item -LiteralPath $seedPath -Destination $workspacePath
 
       - name: Verify release tools
         shell: powershell
