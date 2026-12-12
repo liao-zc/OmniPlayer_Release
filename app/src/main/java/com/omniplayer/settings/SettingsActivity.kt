@@ -229,14 +229,6 @@ class SettingsActivity : ComponentActivity() {
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("\u6700\u5927\u4efb\u52a1\u6570", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(
-                                downloads,
-                                { downloads = it },
-                                label = { Text("\u6700\u5927\u540c\u65f6\u4e0b\u8f7d\u6570\u91cf\uff081\u201320\uff09") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                             Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleMedium)
                             SearchEngineManagementPanel(
                                 context = this@SettingsActivity,
@@ -248,6 +240,19 @@ class SettingsActivity : ComponentActivity() {
                                     prefs.edit().putString("search-name", selected.name)
                                         .putString("search-url", selected.homepage).apply()
                                 }
+                            )
+                            Text("\u6700\u5927\u4efb\u52a1\u6570\uff081\u201320\uff09", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(
+                                downloads,
+                                {
+                                    downloads = it
+                                    it.toIntOrNull()?.takeIf { count -> count in 1..20 }?.let { count ->
+                                        prefs.edit().putInt("max-downloads", count).apply()
+                                        TorrentTasks.schedule()
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
                             Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                             Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -289,16 +294,6 @@ class SettingsActivity : ComponentActivity() {
                                         .onFailure { directoryMessage = "\u76ee\u5f55\u4e0d\u53ef\u7528\uff1a${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
                                 }
                             )
-                            OmniActionButton(onClick = {
-                                runCatching {
-                                    val md = downloads.toInt()
-                                    require(md in 1..20) { "\u4efb\u52a1\u6570\u91cf\u8d85\u51fa\u5141\u8bb8\u8303\u56f4" }
-                                    prefs.edit().putInt("max-downloads", md).apply()
-                                    TorrentTasks.schedule()
-                                    message = "\u78c1\u64ad\u8bbe\u7f6e\u5df2\u4fdd\u5b58"
-                                }.onFailure { message = "\u4fdd\u5b58\u5931\u8d25\uff1a${it.localizedMessage}" }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("\u4fdd\u5b58\u78c1\u64ad\u8bbe\u7f6e") }
-                            Text(message, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

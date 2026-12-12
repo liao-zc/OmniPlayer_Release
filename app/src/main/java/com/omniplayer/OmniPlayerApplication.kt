@@ -13,6 +13,11 @@ import com.omniplayer.core.media.MediaDownloadGateway
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.core.media.MediaDownloadTask
+import com.omniplayer.core.media.PlaybackLibraryGateway
+import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
+import com.omniplayer.core.media.PlaybackLibraryEntry
+import com.omniplayer.network.NetworkLibrary
+import com.omniplayer.network.model.NetworkRecord
 import com.omniplayer.magnet.TorrentTasks
 import com.omniplayer.network.NetworkScriptLoader
 import com.omniplayer.network.NetworkPlayerActivity
@@ -61,15 +66,65 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
         PlaybackProgressGatewayRegistry.register { context, sourceId, url, positionMs, durationMs ->
             if (sourceId == "movie-cms") MovieLibrary.updateProgress(context, url, positionMs, durationMs)
         }
+        PlaybackLibraryGatewayRegistry.register(object : PlaybackLibraryGateway {
+            override fun isFavorite(context: android.content.Context, sourceId: String, entry: PlaybackLibraryEntry): Boolean =
+                if (sourceId == "movie-cms") MovieLibrary.favorites(context).any { it.url == entry.url || it.id == entry.id }
+                else NetworkLibrary.favorites(context).any { it.url == entry.url || it.id == entry.id }
+
+            override fun toggleFavorite(context: android.content.Context, sourceId: String, entry: PlaybackLibraryEntry): Boolean {
+                val exists = isFavorite(context, sourceId, entry)
+                if (sourceId == "movie-cms") {
+                    val records = MovieLibrary.favorites(context)
+                    if (exists) records.filter { it.url == entry.url || it.id == entry.id }
+                        .forEach { MovieLibrary.remove(context, MovieLibrary.FAVORITES_KEY, it.recordKey) }
+                    else MovieLibrary.addFavorite(context, com.omniplayer.movie.MovieRecord(
+                        entry.id, entry.title, entry.url, entry.sourceName, entry.poster, entry.positionMs,
+                        entry.durationMs, provider = null, headers = entry.headers
+                    ))
+                } else {
+                    val records = NetworkLibrary.favorites(context)
+                    if (exists) records.filter { it.url == entry.url || it.id == entry.id }
+                        .forEach { NetworkLibrary.remove(context, NetworkLibrary.FAVORITES_KEY, it.id) }
+                    else NetworkLibrary.addFavorite(context, NetworkRecord(
+                        entry.id, entry.title, entry.url, entry.sourceName, entry.poster, entry.positionMs, entry.durationMs
+                    ))
+                }
+                return !exists
+            }
+
+            override fun addToPlaylist(context: android.content.Context, sourceId: String, entry: PlaybackLibraryEntry) {
+                if (sourceId == "movie-cms") MovieLibrary.addToPlaylist(context, com.omniplayer.movie.MovieRecord(
+                    entry.id, entry.title, entry.url, entry.sourceName, entry.poster, entry.positionMs,
+                    entry.durationMs, provider = null, headers = entry.headers
+                )) else NetworkLibrary.addToPlaylist(context, NetworkRecord(
+                    entry.id, entry.title, entry.url, entry.sourceName, entry.poster, entry.positionMs, entry.durationMs
+                ))
+            }
+
+            override fun playlist(context: android.content.Context, sourceId: String): List<PlaybackLibraryEntry> =
+                if (sourceId == "movie-cms") MovieLibrary.playlist(context).map { row -> PlaybackLibraryEntry(
+                    row.id, row.title, row.url, row.sourceName, row.poster, row.positionMs, row.durationMs, row.headers
+                ) } else NetworkLibrary.playlist(context).map { row -> PlaybackLibraryEntry(
+                    row.id, row.title, row.url, row.siteName, row.poster, row.positionMs, row.durationMs
+                ) }
+        })
         MediaDownloadGatewayRegistry.register(object : MediaDownloadGateway {
-            override fun enqueue(context: android.content.Context, request: MediaDownloadRequest): String =
-                NetworkDownloads.enqueue(
+            override fun enqueue(context: android.content.Context, request: MediaDownloadRequest): String {
+                val taskId = NetworkDownloads.enqueue(
                     context,
                     NetworkVideo(request.id, request.title, request.url, mediaUrl = request.url, siteId = "movie-cms"),
                     request.sourceName,
                     headers = request.headers,
                     category = request.group
                 )
+                if (request.group == "movie") MovieLibrary.addDownloadHistory(context, com.omniplayer.movie.MovieRecord(
+                    request.id, request.title, request.url, request.sourceName, provider = null, headers = request.headers
+                ))
+                return taskId
+            }
+
+            override fun resumePending(context: android.content.Context, group: String) =
+                NetworkDownloads.resumePending(context, group)
 
             override fun tasks(context: android.content.Context, group: String): List<MediaDownloadTask> =
                 NetworkDownloads.list(context).filter { it.category == group }.map { it.toMediaDownloadTask() }

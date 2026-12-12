@@ -1,4 +1,4 @@
-"""Static wiring checks for the 45 live website search acceptance cases."""
+"""Static wiring checks for the 54 live website search acceptance cases."""
 from pathlib import Path
 import re
 
@@ -17,6 +17,9 @@ test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptan
 workbook = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/library.yml")
 local_ci = read("scripts/run_local_full_ci.ps1")
+android_runner = read("scripts/run_android_regressions.sh")
+network_workflow = read(".github/workflows/network-site-acceptance.yml")
+cloud_workflow = read(".github/workflows/network-cloud-parity.yml")
 ci_plan = read("scripts/ci_plan.py")
 
 ids = re.findall(r'NetworkSite\("([a-z0-9]+)"', sites.split("fun load(context", 1)[0])
@@ -42,7 +45,12 @@ assert "class NetworkOfficialSearchRenderer" in renderer and "document.querySele
 assert "alpha = 0f" in renderer and "onCreateWindow" in renderer and "isUserGesture: Boolean, resultMsg" in renderer
 assert "shouldOverrideUrlLoading" in renderer and "request?.url?.toString()?.let { !NetworkCatalog.isOfficialSitePage(site, it) } ?: false" in renderer
 assert "WebView" not in home, "Search cards must remain app-native"
-assert 'listOf("\\u5c11\\u5e74\\u5305\\u9752\\u5929", "\\u6211\\u662f\\u6b4c\\u624b", "\\u4e2d\\u56fd\\u597d\\u58f0\\u97f3")' in test
+assert 'getString("networkQueries")' in test and 'getString("networkCollectionQueries")' in test
+assert 'getString("movieCatalogQuery")' in test and 'getString("movieCatalogExpectedTitle")' in test
+assert '"少年包青天"' not in test and '"我是歌手"' not in test and '"中国好声音"' not in test and '"蜘蛛侠"' not in test
+assert all(token in android_runner for token in ("networkQueries=", "networkCollectionQueries=", "movieCatalogQuery=", "movieCatalogExpectedTitle="))
+assert all(token in network_workflow for token in ("networkQueries", "networkCollectionQueries", "configuredCatalogResultPlaysInTheSharedNativePlayer"))
+assert all(token in cloud_workflow for token in ("networkQueries", "networkCollectionQueries", "configuredCatalogResultPlaysInTheSharedNativePlayer"))
 assert "NetworkSearchAcceptance.fetch(activity!!, site, searchUrl)" in test
 assert "siteIdForSearchUrl" in search
 assert "it.siteId == site.id || it.searchSiteId == site.id" in test
@@ -58,9 +66,13 @@ assert "expectedCount == 0 || detail.episodes.size >= expectedCount" in test and
 assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == testSites.size * testQueries.size * 3" in test
-assert "expectedPairs - detailedPairs" in test and "expectedPairs - playablePairs" in test
+assert "expectedPairs - detailedPairs" in test and "filterNot(playableSites::contains)" in test
+assert "maxByOrNull { it.detail.episodes.size }" in test
+assert 'getString("networkQueries")' in test and 'getString("networkCollectionQueries")' in test
+assert 'getString("movieCatalogQuery")' in test and 'getString("movieCatalogExpectedTitle")' in test
 assert "pairFailures.isEmpty() && playbackFailures.isEmpty()" in test
 assert "Every provider/query pair must return matching results" in test
+assert "one public episode per provider" in test
 assert "officialFallback" not in test and "hasOfficialFallback" not in test
 assert "CI-113" in workbook and "Add-RequirementRow 'N38'" in workbook
 assert '"network":' in ci_plan and "scripts/verify_network_search_parity.py" in ci_plan
@@ -72,6 +84,7 @@ check_block = workbook.split("$parityChecks = @(", 1)[1].split("\n)", 1)[0]
 site_count = len(re.findall(r"Id='[a-z0-9]+'", site_block))
 query_count = len(re.findall(r"\(U ", query_block))
 check_count = len(re.findall(r"^    \(U ", check_block, re.M))
-assert (site_count, query_count, check_count) == (5, 3, 3), (site_count, query_count, check_count)
-assert site_count * query_count * check_count == 45
-print("PASS: 全网视频 is first; five native site adapters retain five sites x three phrases x three comparisons = 45 instrumented checks")
+assert (site_count, query_count, check_count) == (6, 3, 3), (site_count, query_count, check_count)
+assert site_count * query_count * check_count == 54
+assert 'val testSites = sites.filter { selectedSite.isBlank() || it.id == selectedSite }' in test
+print("PASS: six site presets cover six sites x three phrases x three comparisons = 54 instrumented checks")

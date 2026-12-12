@@ -2,12 +2,14 @@ package com.omniplayer.movie
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.charset.Charset
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
@@ -15,9 +17,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
-import com.omniplayer.movie.runtime.TvBoxJsRuntime
-import com.omniplayer.movie.runtime.TvBoxScriptProvider
-import com.omniplayer.movie.runtime.TvBoxJavaSpiderRuntime
+import com.omniplayer.movie.runtime.MovieScriptRuntime
+import com.omniplayer.movie.runtime.MovieExtensionProvider
+import com.omniplayer.movie.runtime.MovieExtensionRuntime
 import android.content.Context
 
 data class MovieApiProvider(
@@ -27,11 +29,11 @@ data class MovieApiProvider(
     val configUrl: String,
     val type: Int,
     val extension: String = "",
-    val spider: String = "",
+    val javaExtensionJar: String = "",
     val headers: Map<String, String> = emptyMap(),
     val searchable: Boolean = true
 ) {
-    fun scriptProvider() = TvBoxScriptProvider(key, name, api, configUrl, extension, spider, headers)
+    fun extensionProvider() = MovieExtensionProvider(key, name, api, configUrl, extension, javaExtensionJar, headers)
 }
 
 data class MovieItem(
@@ -56,6 +58,9 @@ data class MovieSourceCheckResult(val available: Boolean, val message: String)
 object MovieCatalog {
     private data class ProviderCacheEntry(val checkedAtMs: Long, val providers: List<MovieApiProvider>)
     private val providerCache = ConcurrentHashMap<String, ProviderCacheEntry>()
+    private val playbackCheckExecutor = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "movie-source-playback-check").apply { isDaemon = true }
+    }
 
     fun providers(source: MovieSource): List<MovieApiProvider> {
         val cached = providerCache[source.url]
@@ -76,6 +81,7 @@ object MovieCatalog {
         )
 
     fun checkSource(source: MovieSource, context: Context? = null): MovieSourceCheckResult {
+        providerCache.remove(source.url)
         val availableProviders = runCatching { providers(source) }.getOrElse {
             return MovieSourceCheckResult(false, describeFailure(it))
         }
@@ -87,19 +93,12 @@ object MovieCatalog {
         val recommendations = runCatching { fetch(source, "", context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS) }
             .onFailure { failures += describeFailure(it) }
             .getOrDefault(emptyList())
-        if (hasPlayableEpisode(recommendations, context)) {
+        if (hasPlayableEpisodeWithinLimit(recommendations, context)) {
             return MovieSourceCheckResult(true, "可用 · 推荐内容和播放线路正常")
         }
 
-        val results = runCatching { fetch(source, CHECK_KEYWORD, context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS) }
-            .onFailure { failures += describeFailure(it) }
-            .getOrDefault(emptyList())
-        if (hasPlayableEpisode(results, context)) {
-            return MovieSourceCheckResult(true, "可用 · 搜索内容和播放线路正常")
-        }
-
         val detail = failures.distinct().take(2).joinToString("；")
-        val hasResults = recommendations.isNotEmpty() || results.isNotEmpty()
+        val hasResults = recommendations.isNotEmpty()
         return MovieSourceCheckResult(false, detail.ifBlank {
             if (hasResults) "能搜索到内容，但没有解析出可播放线路" else "接口有响应，但没有可解析的影视数据"
         })
@@ -114,6 +113,21 @@ object MovieCatalog {
         }
     }
 
+    private fun hasPlayableEpisodeWithinLimit(items: List<MovieItem>, context: Context?): Boolean {
+        val probe = runCatching { playbackCheckExecutor.submit<Boolean> { hasPlayableEpisode(items, context) } }
+            .getOrElse { error ->
+                android.util.Log.w("MovieSourceCheck", "Playback probe could not start", error)
+                return false
+            }
+        return try {
+            probe.get(PLAYBACK_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (error: Exception) {
+            probe.cancel(true)
+            android.util.Log.w("MovieSourceCheck", "Playback probe timed out or failed", error)
+            false
+        }
+    }
+
     private fun fetch(
         source: MovieSource,
         query: String,
@@ -122,8 +136,8 @@ object MovieCatalog {
         timeoutMs: Long,
         returnAfterFirstResults: Boolean = false
     ): List<MovieItem> {
-        // Multi-repository indexes often put stale Java spiders before their working CMS/JS sites.
-        // Schedule the simpler, stateless providers first so slow spiders cannot starve the search.
+        // Multi-repository indexes can list slow Java extensions before lightweight CMS/JS providers.
+        // Schedule stateless providers first so slow extensions cannot starve the search.
         val providers = providers(source)
             .filter { query.isBlank() || it.searchable }
             .sortedBy { provider ->
@@ -139,6 +153,9 @@ object MovieCatalog {
             val completion = ExecutorCompletionService<Result<List<MovieItem>>>(executor)
             val requests = providers.map { provider -> completion.submit(Callable {
                 runCatching { searchProvider(provider, query, context) }.onFailure { error ->
+                    if (generateSequence(error) { it.cause }.any { it.message?.contains("getSpider") == true }) {
+                        android.util.Log.w("MovieExtensionCompatibility", "Java provider ${provider.key} could not initialize", error)
+                    }
                     throw ProviderFailure(provider.name, describeFailure(error), error)
                 }
             }) }
@@ -170,15 +187,15 @@ object MovieCatalog {
     }
 
     fun searchProvider(provider: MovieApiProvider, query: String, context: Context? = null): List<MovieItem> {
-        if (provider.api.startsWith("csp_")) {
-            val host = context ?: error("TVBox Java spider requires Android context")
-            val body = if (query.isBlank()) TvBoxJavaSpiderRuntime.recommendations(host, provider.scriptProvider())
-            else TvBoxJavaSpiderRuntime.search(host, provider.scriptProvider(), query)
+        if (provider.api.startsWith("csp_") || provider.javaExtensionJar.isNotBlank()) {
+            val host = context ?: error("Java provider requires Android context")
+            val body = if (query.isBlank()) MovieExtensionRuntime.recommendations(host, provider.extensionProvider())
+            else MovieExtensionRuntime.search(host, provider.extensionProvider(), query)
             return parseRows(body, provider)
         }
         if (provider.type == 3 && provider.api.substringBefore('?').endsWith(".js", true)) {
-            val body = if (query.isBlank()) TvBoxJsRuntime.recommendations(provider.scriptProvider())
-            else TvBoxJsRuntime.search(provider.scriptProvider(), query)
+            val body = if (query.isBlank()) MovieScriptRuntime.recommendations(provider.extensionProvider())
+            else MovieScriptRuntime.search(provider.extensionProvider(), query)
             return parseRows(body, provider)
         }
         val body = request(
@@ -190,13 +207,14 @@ object MovieCatalog {
 
     fun details(item: MovieItem, context: Context? = null): MovieItem {
         if (item.playUrls.any { it.isNotBlank() }) return item
-        if (item.provider?.api?.startsWith("csp_") == true) {
-            val host = context ?: error("TVBox Java spider requires Android context")
-            val detailed = parseRows(TvBoxJavaSpiderRuntime.detail(host, item.provider.scriptProvider(), item.id), item.provider).firstOrNull()
+        if (item.provider?.let { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() } == true) {
+            val provider = item.provider ?: return item
+            val host = context ?: error("Java provider requires Android context")
+            val detailed = parseRows(MovieExtensionRuntime.detail(host, provider.extensionProvider(), item.id), provider).firstOrNull()
             return detailed ?: item
         }
         if (item.provider?.type == 3 && item.provider.api.substringBefore('?').endsWith(".js", true)) {
-            val detailed = parseRows(TvBoxJsRuntime.detail(item.provider.scriptProvider(), item.id), item.provider)
+            val detailed = parseRows(MovieScriptRuntime.detail(item.provider.extensionProvider(), item.id), item.provider)
                 .firstOrNull()
             return detailed ?: item
         }
@@ -209,21 +227,16 @@ object MovieCatalog {
     }
 
     fun resolveEpisode(item: MovieItem, line: String, url: String, context: Context? = null): MovieMedia {
-        if (item.provider?.api?.startsWith("csp_") == true) {
-            val host = context ?: error("TVBox Java spider requires Android context")
-            val response = TvBoxJavaSpiderRuntime.player(host, item.provider.scriptProvider(), line, url)
-            val root = JSONObject(response)
-            val headers = root.optJSONObject("header") ?: root.optJSONObject("headers")
-            return MovieMedia(root.optString("url").ifBlank { url }, headers?.let { json -> json.keys().asSequence().associateWith(json::optString) }.orEmpty())
+        if (item.provider?.let { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() } == true) {
+            val provider = item.provider ?: return MovieMedia(url)
+            val host = context ?: error("Java provider requires Android context")
+            val response = MovieExtensionRuntime.player(host, provider.extensionProvider(), line, url)
+            return parseMediaResponse(response, url)
         }
         val provider = item.provider?.takeIf { it.type == 3 && it.api.substringBefore('?').endsWith(".js", true) }
             ?: return MovieMedia(url, item.provider?.headers.orEmpty())
-        val response = TvBoxJsRuntime.player(provider.scriptProvider(), line, url)
-        val root = JSONObject(response)
-        val resolved = root.optString("url").ifBlank { url }
-        val headers = root.optJSONObject("header") ?: root.optJSONObject("headers")
-        val requestHeaders = headers?.let { json -> json.keys().asSequence().associateWith { json.optString(it) } }.orEmpty()
-        return MovieMedia(resolved, requestHeaders)
+        val response = MovieScriptRuntime.player(provider.extensionProvider(), line, url)
+        return parseMediaResponse(response, url)
     }
 
     fun episodes(item: MovieItem): List<Pair<String, String>> = item.playFrom.zip(item.playUrls).flatMap { (line, from) ->
@@ -240,15 +253,17 @@ object MovieCatalog {
 
     private fun parseRows(body: String, provider: MovieApiProvider): List<MovieItem> {
         val trimmed = body.trimStart('\uFEFF').trim()
-        val root = runCatching { JSONObject(trimmed) }.getOrNull()
+        val root = parseJsonObject(trimmed)
+        val dataObject = root?.opt("data").asJsonObject()
+        val dataArray = root?.opt("data").asJsonArray()
         val rows = when {
             trimmed.startsWith("[") -> JSONArray(trimmed)
             root == null -> JSONArray()
             root.optJSONArray("list") != null -> root.optJSONArray("list")!!
-            root.optJSONObject("data")?.optJSONArray("list") != null -> root.optJSONObject("data")!!.optJSONArray("list")!!
-            root.optJSONArray("data") != null -> root.optJSONArray("data")!!
+            dataObject?.optJSONArray("list") != null -> dataObject.optJSONArray("list")!!
+            dataArray != null -> dataArray
             root.has("vod_id") || root.has("id") || root.has("url") -> JSONArray().put(root)
-            root.optJSONObject("data")?.let { it.has("vod_id") || it.has("id") || it.has("url") } == true -> JSONArray().put(root.optJSONObject("data"))
+            dataObject?.let { it.has("vod_id") || it.has("id") || it.has("url") } == true -> JSONArray().put(dataObject)
             else -> JSONArray()
         }
         return (0 until rows.length()).mapNotNull { i ->
@@ -263,6 +278,51 @@ object MovieCatalog {
         }
     }
 
+    internal fun parseConfiguredProvider(
+        site: JSONObject,
+        baseUrl: String,
+        sourceName: String,
+        spiderSpec: String
+    ): MovieApiProvider? {
+        val type = site.optInt("type", 1)
+        val api = site.optString("api")
+        if (type !in setOf(1, 3) || api.isBlank()) return null
+        val configuredJar = spiderSpec.takeIf { type == 3 && api.startsWith("csp_") && isJarSpec(it) }.orEmpty()
+        val jarUrl = configuredJar.takeIf(String::isNotBlank)?.let { spec ->
+            val parts = spec.split(';')
+            val extensionUrl = if (parts.first().startsWith("http://", true) || parts.first().startsWith("https://", true)) {
+                parts.first()
+            } else resolve(baseUrl, parts.first())
+            extensionUrl + if (parts.size > 1) ";" + parts.drop(1).joinToString(";") else ""
+        }.orEmpty()
+        if (type == 3 && !api.startsWith("csp_") && !api.substringBefore('?').endsWith(".js", true)) return null
+        val name = site.optString("name").ifBlank { sourceName }
+        val headers = site.optJSONObject("headers")?.let { json ->
+            json.keys().asSequence().associateWith { json.optString(it) }
+        }.orEmpty()
+        return MovieApiProvider(
+            key = site.optString("key").ifBlank { "${baseUrl.hashCode()}-${site.optString("name").hashCode()}" },
+            name = name,
+            api = if (api.startsWith("csp_")) api else resolve(baseUrl, api),
+            configUrl = baseUrl,
+            type = type,
+            extension = site.opt("ext")?.takeIf { type == 3 }?.let { ext ->
+                when (ext) {
+                    is JSONObject, is JSONArray -> ext.toString()
+                    else -> ext.toString().let { value ->
+                        if (value.startsWith("./") || value.startsWith("../")) resolve(baseUrl, value) else value
+                    }
+                }
+            }.orEmpty(),
+            javaExtensionJar = jarUrl,
+            headers = headers,
+            searchable = type != 3 || !site.has("searchable") || site.optInt("searchable", 0) == 1
+        )
+    }
+
+    private fun isJarSpec(spec: String): Boolean =
+        spec.substringBefore(';').substringBefore('?').substringBefore('#').endsWith(".jar", ignoreCase = true)
+
     private fun collectProviders(
         address: String,
         sourceName: String,
@@ -271,43 +331,18 @@ object MovieCatalog {
         parallelChildren: Boolean = true
     ): List<MovieApiProvider> {
         if (depth > 3 || !visited.add(address) || visited.size > 40) return emptyList()
-        val root = JSONObject(normalizeConfig(request(address)))
-        val sites = root.optJSONArray("sites") ?: root.optJSONObject("data")?.optJSONArray("sites")
+        val configBody = request(address)
+        val root = parseConfigObject(configBody) ?: return listOf(MovieApiProvider(sourceName, sourceName, address, address, type = 1))
+        val data = root.opt("data").asJsonObject()
+        val sites = root.optJSONArray("sites") ?: root.opt("sites").asJsonArray()
+            ?: data?.optJSONArray("sites") ?: data?.opt("sites").asJsonArray()
         if (sites != null) {
-            return (0 until sites.length()).mapNotNull { sites.optJSONObject(it) }.mapNotNull { site ->
-                val type = site.optInt("type", 1)
-                val api = site.optString("api")
-                if (type !in setOf(1, 3) || api.isBlank()) return@mapNotNull null
-                val resolvedApi = if (api.startsWith("csp_")) api else resolve(address, api)
-                val name = site.optString("name").ifBlank { sourceName }
-                val headers = site.optJSONObject("headers")?.let { json ->
-                    json.keys().asSequence().associateWith { json.optString(it) }
-                }.orEmpty()
-                MovieApiProvider(
-                    key = site.optString("key").ifBlank { "${address.hashCode()}-${site.optString("name").hashCode()}" },
-                    name = name,
-                    api = resolvedApi,
-                    configUrl = address,
-                    type = type,
-                    extension = site.opt("ext")?.takeIf { type == 3 }?.let { ext ->
-                        when (ext) {
-                            is JSONObject, is JSONArray -> ext.toString()
-                            else -> ext.toString().let { value ->
-                                if (value.startsWith("./") || value.startsWith("../")) resolve(address, value) else value
-                            }
-                        }
-                    }.orEmpty(),
-                    spider = root.optString("spider").takeIf(String::isNotBlank)?.let { spec ->
-                        val parts = spec.split(';')
-                        val spiderUrl = if (parts.first().startsWith("http://", true) || parts.first().startsWith("https://", true)) parts.first() else resolve(address, parts.first())
-                        spiderUrl + if (parts.size > 1) ";" + parts.drop(1).joinToString(";") else ""
-                    }.orEmpty(),
-                    headers = headers,
-                    searchable = type != 3 || !site.has("searchable") || site.optInt("searchable", 0) == 1
-                ).takeIf { type != 3 || api.startsWith("csp_") || api.substringBefore('?').endsWith(".js", true) }
-            }.distinctBy { it.key }
+            return (0 until sites.length()).mapNotNull { sites.opt(it).asJsonObject() }
+                .mapNotNull { parseConfiguredProvider(it, address, sourceName, root.optString("spider")) }
+                .distinctBy { it.key }
         }
-        val urls = root.optJSONArray("urls") ?: root.optJSONObject("data")?.optJSONArray("urls")
+        val urls = root.optJSONArray("urls") ?: root.opt("urls").asJsonArray()
+            ?: data?.optJSONArray("urls") ?: data?.opt("urls").asJsonArray()
         if (urls != null) {
             val children = (0 until urls.length()).mapNotNull { index ->
                 val entry = urls.opt(index)
@@ -351,15 +386,32 @@ object MovieCatalog {
         else -> URL(URL(base), value).toExternalForm()
     }
 
-    private fun request(address: String, headers: Map<String, String> = emptyMap()): String {
+    private fun request(address: String, headers: Map<String, String> = emptyMap()): String =
+        request(address, headers, MAX_REDIRECTS)
+
+    private fun request(address: String, headers: Map<String, String>, redirectsRemaining: Int): String {
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 8_000
         connection.readTimeout = 8_000
+        connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
         headers.forEach(connection::setRequestProperty)
         return try {
-            require(connection.responseCode in 200..299) { "接口返回 HTTP ${connection.responseCode}" }
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val status = connection.responseCode
+            if (status in 300..399) {
+                val location = connection.getHeaderField("Location")
+                    ?.takeIf(String::isNotBlank)
+                    ?: error("接口返回 HTTP $status，但没有重定向地址")
+                require(redirectsRemaining > 0) { "接口重定向次数过多" }
+                val nextAddress = URL(URL(address), location).toExternalForm()
+                connection.disconnect()
+                return request(nextAddress, headers, redirectsRemaining - 1)
+            }
+            require(status in 200..299) { "接口返回 HTTP $status" }
+            val charset = Regex("(?i)charset=([^;\\s]+)").find(connection.contentType.orEmpty())
+                ?.groupValues?.getOrNull(1)?.trim('"', '\'')?.let { runCatching { Charset.forName(it) }.getOrNull() }
+                ?: Charsets.UTF_8
+            connection.inputStream.bufferedReader(charset).use { reader ->
                 val result = StringBuilder()
                 val buffer = CharArray(8192)
                 var remaining = 8 * 1024 * 1024
@@ -380,6 +432,66 @@ object MovieCatalog {
             comment.startsWith("//") || comment.startsWith("#")
         }
         .joinToString("\n")
+
+    internal fun parseConfigObject(body: String): JSONObject? = parseConfigObject(body, 0)
+
+    private fun parseConfigObject(body: String, depth: Int): JSONObject? {
+        if (depth > 4) return null
+        var payload: Any? = runCatching { JSONTokener(normalizeConfig(body).trim()).nextValue() }.getOrNull()
+        repeat(3) {
+            payload = when (val current = payload) {
+                is JSONObject -> {
+                    if (!current.has("sites") && !current.has("urls")) {
+                        val encodedData = current.opt("data") as? String
+                        val nested = encodedData?.let { parseConfigObject(it, depth + 1) }
+                        if (nested != null && (nested.has("sites") || nested.has("urls"))) return nested
+                    }
+                    return current
+                }
+                is JSONArray -> return JSONObject().put("urls", current)
+                is String -> runCatching { JSONTokener(normalizeConfig(current).trim()).nextValue() }.getOrNull()
+                else -> return null
+            }
+        }
+        return payload as? JSONObject
+    }
+
+    private fun parseJsonObject(value: String): JSONObject? = when (val parsed = runCatching { JSONTokener(value.trim()).nextValue() }.getOrNull()) {
+        is JSONObject -> parsed
+        is String -> runCatching { JSONTokener(parsed.trim()).nextValue() as? JSONObject }.getOrNull()
+        else -> null
+    }
+
+    private fun Any?.asJsonObject(): JSONObject? = when (this) {
+        is JSONObject -> this
+        is String -> parseJsonObject(this)
+        else -> null
+    }
+
+    private fun Any?.asJsonArray(): JSONArray? = when (this) {
+        is JSONArray -> this
+        is String -> runCatching { JSONTokener(this.trim()).nextValue() as? JSONArray }.getOrNull()
+        else -> null
+    }
+
+    internal fun parseMediaResponse(response: String, fallbackUrl: String): MovieMedia {
+        val raw = response.trim().trim('"')
+        if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) return MovieMedia(raw)
+        val payload = runCatching { JSONTokener(response.trim()).nextValue() }.getOrNull()
+        val root = when (payload) {
+            is JSONObject -> payload
+            is String -> parseJsonObject(payload)
+            else -> null
+        }
+        if (root == null) {
+            val address = (payload as? String)?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            return MovieMedia(address ?: fallbackUrl)
+        }
+        val headers = (root.opt("header") ?: root.opt("headers")).asJsonObject()
+        val parsedHeaders = headers?.keys()?.asSequence()?.associateWith(headers::optString).orEmpty()
+        val address = root.optString("url").takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        return MovieMedia(address ?: fallbackUrl, parsedHeaders)
+    }
 
     internal fun withQuery(endpoint: String, action: String, values: Map<String, String>): String {
         val base = endpoint.substringBefore('?')
@@ -410,5 +522,6 @@ object MovieCatalog {
     private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
     private const val FETCH_CONCURRENCY = 16
     private const val CHECK_TIMEOUT_MS = 6_000L
-    private const val CHECK_KEYWORD = "\u8718\u86db\u4fa0"
+    private const val PLAYBACK_CHECK_TIMEOUT_MS = 12_000L
+    private const val MAX_REDIRECTS = 5
 }

@@ -13,18 +13,24 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
+import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
-class MovieTvBoxJsRuntimeTest {
-    @Test fun typeThreeDrpyRuleSearchDetailAndEpisodesRunInsideMovieFeature() {
-        FixtureServer().use { server ->
-            val source = MovieSource("fixture", "本地 TVBox JS", server.configUrl)
+class MovieExtensionRuntimeTest {
+    @Test fun javascriptRulesRunInsideMovieFeature() {
+        val arguments = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        val keyword = arguments.getString("movieSearchQuery").orEmpty()
+        val expectedTitle = arguments.getString("movieSearchExpectedTitle").orEmpty()
+        assertTrue("The test script must supply a search keyword and expected result title", keyword.isNotBlank() && expectedTitle.isNotBlank())
+        FixtureServer(expectedTitle).use { server ->
+            val source = MovieSource("fixture", "本地脚本", server.configUrl)
             val providers = MovieCatalog.providers(source)
             assertEquals(1, providers.size)
             assertEquals(3, providers.single().type)
 
-            val result = MovieCatalog.fetch(source, "蜘蛛侠").single()
-            assertEquals("蜘蛛侠：JS 本地验收", result.title)
+            val result = MovieCatalog.fetch(source, keyword).single()
+            assertEquals(expectedTitle, result.title)
 
             val detail = MovieCatalog.details(result)
             assertEquals("正片", MovieCatalog.episodes(detail).single().second.substringBefore('|'))
@@ -60,8 +66,11 @@ class MovieTvBoxJsRuntimeTest {
         }.apply { isDaemon = true; start() }
 
         try {
+            val keyword = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+                .getString("movieSearchQuery").orEmpty()
+            assertTrue("The test script must supply a search keyword", keyword.isNotBlank())
             val error = runCatching {
-                MovieCatalog.fetch(MovieSource("broken-fixture", "本地配置", configUrl), "蜘蛛侠")
+                MovieCatalog.fetch(MovieSource("broken-fixture", "本地配置", configUrl), keyword)
             }.exceptionOrNull()
             assertNotNull("The failing provider must return an error", error)
             val message = error!!.message.orEmpty()
@@ -75,11 +84,11 @@ class MovieTvBoxJsRuntimeTest {
         }
     }
 
-    private class FixtureServer : AutoCloseable {
+    private class FixtureServer(private val expectedTitle: String) : AutoCloseable {
         private val socket = ServerSocket(0)
         private val running = AtomicBoolean(true)
         val configUrl = "http://127.0.0.1:${socket.localPort}/config.json"
-        private val worker = Thread(::serve, "movie-tvbox-js-fixture").apply { isDaemon = true; start() }
+        private val worker = Thread(::serve, "movie-extension-fixture").apply { isDaemon = true; start() }
 
         private fun serve() {
             while (running.get()) {
@@ -97,8 +106,13 @@ class MovieTvBoxJsRuntimeTest {
                 path.startsWith("/config.json") -> """{"sites":[{"key":"local-js","name":"本地 TVBox JS","type":3,"api":"/drpy2.min.js","ext":"/site.js"}]}"""
                 path.startsWith("/side-effect.js") -> "globalThis.__sideEffectsReady = true;"
                 path.startsWith("/site.js") -> SITE_SCRIPT
-                path.startsWith("/search?") -> """{"list":[{"id":"spider-man","title":"蜘蛛侠：JS 本地验收","img":"https://img.fixture.test/poster.jpg"}]}"""
-                path.startsWith("/detail?") -> """{"list":[{"vod_id":"spider-man","vod_name":"蜘蛛侠：JS 本地验收","vod_play_from":"本地线路","vod_play_url":"正片${'$'}https://media.fixture.test/movie.m3u8"}]}"""
+                path.startsWith("/search?") -> JSONObject().put("list", JSONArray().put(
+                    JSONObject().put("id", "configured-result").put("title", expectedTitle).put("img", "https://img.fixture.test/poster.jpg")
+                )).toString()
+                path.startsWith("/detail?") -> JSONObject().put("list", JSONArray().put(
+                    JSONObject().put("vod_id", "configured-result").put("vod_name", expectedTitle)
+                        .put("vod_play_from", "本地线路").put("vod_play_url", "正片${'$'}https://media.fixture.test/movie.m3u8")
+                )).toString()
                 else -> "{}"
             }
             val bytes = body.toByteArray(StandardCharsets.UTF_8)

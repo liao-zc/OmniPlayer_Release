@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Refresh
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.SettingsStore
@@ -28,7 +29,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class MovieSettingsActivity : ComponentActivity() {
@@ -57,16 +63,49 @@ class MovieSettingsActivity : ComponentActivity() {
                         Text("影播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item(key = "movie-source-heading") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("接口源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                IconButton(
+                                    enabled = checkingIds.isEmpty() && sources.isNotEmpty(),
+                                    onClick = {
+                                        val selectedSources = sources
+                                        checkingIds = selectedSources.map { it.id }.toSet()
+                                        scope.launch {
+                                            val outcomes = withContext(Dispatchers.IO) {
+                                                val limit = Semaphore(4)
+                                                coroutineScope {
+                                                    selectedSources.map { source -> async {
+                                                        limit.withPermit {
+                                                            val result = runCatching { MovieCatalog.checkSource(source, this@MovieSettingsActivity) }
+                                                                .getOrElse { MovieSourceCheckResult(false, it.localizedMessage ?: "接口检查失败") }
+                                                            source.id to result
+                                                        }
+                                                    } }.awaitAll()
+                                                }
+                                            }
+                                            val byId = outcomes.toMap()
+                                            sources = sources.map { source ->
+                                                val result = byId[source.id] ?: return@map source
+                                                source.copy(available = result.available, checkMessage = result.message)
+                                            }
+                                            MovieSources.save(this@MovieSettingsActivity, sources)
+                                            checkingIds = emptySet()
+                                        }
+                                    }
+                                ) { Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源") }
+                            }
+                        }
                         items(sources, key = { it.id }) { source ->
                             Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Row(
                                     Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 6.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Checkbox(source.enabled, { enabled ->
+                                    Switch(source.enabled, { enabled ->
                                         sources = sources.map { if (it.id == source.id) it.copy(enabled = enabled) else it }
                                         MovieSources.save(this@MovieSettingsActivity, sources)
-                                    })
+                                    }, modifier = Modifier.padding(end = 2.dp))
                                     Column(Modifier.weight(1f)) {
                                         val textColor = if (source.available == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         Text(source.name, style = MaterialTheme.typography.titleSmall, color = textColor, maxLines = 1)

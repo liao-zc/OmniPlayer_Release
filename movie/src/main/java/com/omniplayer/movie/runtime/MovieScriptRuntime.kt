@@ -14,28 +14,28 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** Runs legacy TVBox type=3 JavaScript providers and the common Drpy rule format. */
-object TvBoxJsRuntime {
+/** Runs configured JavaScript providers and the common Drpy rule format. */
+object MovieScriptRuntime {
     private const val MAX_SCRIPT_BYTES = 4 * 1024 * 1024
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-    fun search(provider: TvBoxScriptProvider, keyword: String): String = withSession(provider) { runtime ->
+    fun search(provider: MovieExtensionProvider, keyword: String): String = withSession(provider) { runtime ->
         runtime.runCatalog("search", keyword)
     }
 
-    fun recommendations(provider: TvBoxScriptProvider): String = withSession(provider) { runtime ->
+    fun recommendations(provider: MovieExtensionProvider): String = withSession(provider) { runtime ->
         runtime.runCatalog("home", "")
     }
 
-    fun detail(provider: TvBoxScriptProvider, id: String): String = withSession(provider) { runtime ->
+    fun detail(provider: MovieExtensionProvider, id: String): String = withSession(provider) { runtime ->
         runtime.runCatalog("detail", id)
     }
 
-    fun player(provider: TvBoxScriptProvider, flag: String, id: String): String = withSession(provider) { runtime ->
+    fun player(provider: MovieExtensionProvider, flag: String, id: String): String = withSession(provider) { runtime ->
         runtime.runPlayer(flag, id)
     }
 
-    private inline fun <T> withSession(provider: TvBoxScriptProvider, block: (Session) -> T): T {
+    private inline fun <T> withSession(provider: MovieExtensionProvider, block: (Session) -> T): T {
         val session = Session(provider)
         return try {
             block(session)
@@ -44,7 +44,7 @@ object TvBoxJsRuntime {
         }
     }
 
-    private class Session(private val provider: TvBoxScriptProvider) {
+    private class Session(private val provider: MovieExtensionProvider) {
         private val runtime = QuickJS.createRuntime()
         private val context = runtime.createContext()
         private val requestHeaders = linkedMapOf<String, String>().apply { putAll(provider.headers) }

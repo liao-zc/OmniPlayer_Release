@@ -70,7 +70,6 @@ class IptvSettingsActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
-                    Text("配置多个 M3U / M3U8 播放列表。可编辑、删除或添加直播源。", style = MaterialTheme.typography.bodySmall)
                     Column(Modifier.weight(1f).padding(top = 12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("直播源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         entries.forEachIndexed { index, source ->

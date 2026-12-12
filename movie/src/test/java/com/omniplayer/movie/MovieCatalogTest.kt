@@ -3,12 +3,44 @@ package com.omniplayer.movie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 
 class MovieCatalogTest {
+    @Test fun javascriptProvidersNeverTreatSharedScriptRuntimesAsJavaJars() {
+        val site = JSONObject()
+            .put("key", "drpy")
+            .put("name", "JavaScript source")
+            .put("type", 3)
+            .put("api", "./rules/catalog.js")
+            .put("ext", "./rules/catalog.json")
+        val provider = MovieCatalog.parseConfiguredProvider(
+            site,
+            "https://source.example/config.json",
+            "Source",
+            "./js/drpy2.min.js"
+        )!!
+
+        assertEquals("https://source.example/rules/catalog.js", provider.api)
+        assertEquals("https://source.example/rules/catalog.json", provider.extension)
+        assertEquals("", provider.javaExtensionJar)
+    }
+
+    @Test fun javaProvidersKeepJarAndMd5ForTheCompatibilityLoader() {
+        val provider = MovieCatalog.parseConfiguredProvider(
+            JSONObject().put("key", "java").put("name", "Java source").put("type", 3).put("api", "csp_Demo"),
+            "https://source.example/config.json",
+            "Source",
+            "./extensions/provider.jar;md5=abc123"
+        )!!
+
+        assertEquals("https://source.example/extensions/provider.jar;md5=abc123", provider.javaExtensionJar)
+    }
+
     @Test fun libraryIdentityIncludesProviderWhenDifferentSourcesReuseAnId() {
-        val first = MovieItem("42", "蜘蛛侠", "", "源一", "api-one", provider = MovieApiProvider("one", "源一", "api-one", "config", 1))
-        val second = MovieItem("42", "蜘蛛侠", "", "源二", "api-two", provider = MovieApiProvider("two", "源二", "api-two", "config", 1))
+        val first = MovieItem("42", "Example Movie", "", "源一", "api-one", provider = MovieApiProvider("one", "源一", "api-one", "config", 1))
+        val second = MovieItem("42", "Example Movie", "", "源二", "api-two", provider = MovieApiProvider("two", "源二", "api-two", "config", 1))
         assertNotEquals(first.recordKey, second.recordKey)
     }
 
@@ -36,6 +68,15 @@ class MovieCatalogTest {
         assertTrue(MovieSources.defaults.count { it.id in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
     }
 
+    @Test fun playerFavoritesRemainDirectlyPlayableAndSearchRecordsDoNotBecomeMedia() {
+        val mediaUrl = "https://media.test/favorite.m3u8"
+        val favorite = MovieRecord("favorite", "测试收藏", mediaUrl, "影视播放").toMovieItem()
+        val search = MovieRecord("search:test", "关键词", "关键词", "影视播放", kind = MovieRecord.KIND_SEARCH).toMovieItem()
+
+        assertEquals(mediaUrl, MovieCatalog.episodes(favorite).single().second.substringAfter('|'))
+        assertTrue(MovieCatalog.episodes(search).isEmpty())
+    }
+
     @Test fun replacesCmsListActionAndEncodesSearchTerm() {
         assertEquals(
             "https://api.test/vod?token=abc&ac=videolist&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
@@ -46,5 +87,24 @@ class MovieCatalogTest {
     @Test fun stripsBomAndHashCommentLinesFromProviderConfig() {
         val json = MovieCatalog.normalizeConfig("\uFEFF{\n  \"sites\": [],\n  # provider comment\n  // legacy comment\n  \"lives\": []\n}")
         assertEquals("{\n  \"sites\": [],\n  \"lives\": []\n}", json)
+    }
+
+    @Test fun acceptsConfigPayloadsWrappedAsJsonStringsOrArrays() {
+        val config = JSONObject().put("sites", JSONArray().put(JSONObject().put("name", "provider").put("api", "https://api.test/vod")))
+        val objectRoot = MovieCatalog.parseConfigObject(JSONObject().put("data", config.toString()).toString())
+        val arrayRoot = MovieCatalog.parseConfigObject(JSONArray().put("https://one.test/config.json").put("https://two.test/config.json").toString())
+
+        assertEquals("provider", objectRoot?.getJSONArray("sites")?.getJSONObject(0)?.getString("name"))
+        assertEquals(2, arrayRoot?.getJSONArray("urls")?.length())
+    }
+
+    @Test fun parsesCmsDataWrappedInAStringAndPlainTvBoxPlayerUrls() {
+        val row = JSONObject().put("vod_id", "42").put("vod_name", "测试剧")
+        val payload = JSONObject().put("data", JSONObject().put("list", JSONArray().put(row)).toString()).toString()
+        val items = MovieCatalog.parseRows(payload, "测试源", "https://api.test/vod")
+        val media = MovieCatalog.parseMediaResponse("https://media.test/video.m3u8", "https://page.test/episode")
+
+        assertEquals(listOf("测试剧"), items.map { it.title })
+        assertEquals("https://media.test/video.m3u8", media.url)
     }
 }

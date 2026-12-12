@@ -48,7 +48,24 @@ if [ "$install_code" -eq 0 ]; then
     echo 'Live-site acceptance excluded by OMNI_SKIP_LIVE_SITE_ACCEPTANCE=1; report these cases as pending.'
   fi
   test_args=("-Pandroid.testInstrumentationRunnerArguments.class=${OMNI_CI_ANDROID_TESTS}")
-  "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" :app:connectedDebugAndroidTest
+  acceptance_args=()
+  if [[ ",${OMNI_CI_ANDROID_TESTS:-}," == *,com.omniplayer.MovieExtensionRuntimeTest,* || ",${OMNI_CI_ANDROID_TESTS:-}," == *,com.omniplayer.NetworkSearchParityAcceptanceTest,* ]]; then
+    acceptance_args+=(
+      '-Pandroid.testInstrumentationRunnerArguments.movieSearchQuery=蜘蛛侠'
+      '-Pandroid.testInstrumentationRunnerArguments.movieSearchExpectedTitle=蜘蛛侠'
+    )
+  fi
+  if [[ ",${OMNI_CI_ANDROID_TESTS:-}," == *,com.omniplayer.NetworkSearchParityAcceptanceTest,* && "${OMNI_SKIP_LIVE_SITE_ACCEPTANCE:-0}" != "1" ]]; then
+    network_queries='少年包青天%7C我是歌手%7C中国好声音'
+    acceptance_args+=(
+      "-Pandroid.testInstrumentationRunnerArguments.networkQueries=$network_queries"
+      "-Pandroid.testInstrumentationRunnerArguments.networkCollectionQueries=$network_queries"
+      '-Pandroid.testInstrumentationRunnerArguments.runCatalogPlayback=true'
+      '-Pandroid.testInstrumentationRunnerArguments.movieCatalogQuery=蜘蛛侠'
+      '-Pandroid.testInstrumentationRunnerArguments.movieCatalogExpectedTitle=纵横宇宙'
+    )
+  fi
+  "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" "${acceptance_args[@]}" :app:connectedDebugAndroidTest
   instrumentation_code=$?
   # Preserve the first run's complete failure report. Fix the cause before starting another matrix.
   # Instrumentation may leave the Windows ADB daemon down after package

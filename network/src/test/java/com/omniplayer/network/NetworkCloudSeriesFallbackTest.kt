@@ -123,6 +123,29 @@ class NetworkCloudSeriesFallbackTest {
     }
 
     @Test
+    fun discardsUnrelatedOfficialCardsBeforeAddingMatchingCatalogResults() {
+        val official = NetworkSiteSearchAdapters.filterRelevantSearchResults(
+            "中国好声音",
+            NetworkSiteSearchAdapters.SearchPage(videos = listOf(
+                video("unrelated", "包青天", "tencent"),
+                video("matching", "中国好声音 2022", "tencent")
+            ))
+        )
+        val result = NetworkSiteSearchAdapters.supplementWithCloudSeries(
+            "tencent",
+            "中国好声音",
+            official,
+            NetworkCloudLibrary.SearchPage(
+                videos = listOf(video("catalog", "中国好声音 第一季", "wsyzy")),
+                page = 1,
+                hasNext = false
+            )
+        )
+
+        assertEquals(listOf("catalog", "matching"), result.videos.map(NetworkVideo::id))
+    }
+
+    @Test
     fun supplementsEveryBuiltInProviderAndRejectsShortQueries() {
         val official = NetworkSiteSearchAdapters.SearchPage()
         val cloud = NetworkCloudLibrary.SearchPage(

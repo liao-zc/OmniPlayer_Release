@@ -1,6 +1,7 @@
 package com.omniplayer.core.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ColumnScope
@@ -72,7 +73,10 @@ fun OmniManagedEntryCard(
     OmniManagementCard(modifier) {
         Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             if (selectable) RadioButton(selected = selected, onClick = onSelect)
-            androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            androidx.compose.foundation.layout.Column(
+                Modifier.weight(1f).then(if (onSelect != null) Modifier.clickable(onClick = onSelect) else Modifier),
+                verticalArrangement = Arrangement.Center
+            ) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF59636D), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

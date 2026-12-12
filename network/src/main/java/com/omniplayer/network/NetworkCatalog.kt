@@ -52,11 +52,37 @@ object NetworkCatalog {
                 )
             }
         }
+        if (query.isBlank() && site.id == "iqiyi" && officialSiteForUrl(site.homepage)?.id == site.id) {
+            val recommendationPage = NetworkSearchStrategy_Iqiyi.recommendationPage(page)
+            if (recommendationPage.videos.isNotEmpty()) {
+                val nextUrl = site.homepage.takeIf { recommendationPage.hasNext }.orEmpty()
+                return NetworkSearchPage(
+                    recommendationPage.videos,
+                    page,
+                    page > 1,
+                    recommendationPage.hasNext,
+                    nextUrl
+                )
+            }
+        }
         if (query.isBlank() && site.id == "youku" && officialSiteForUrl(site.homepage)?.id == site.id) {
             val recommendationPage = NetworkSearchStrategy_Youku.recommendationPage()
             if (recommendationPage.videos.isNotEmpty()) {
                 return NetworkSearchPage(recommendationPage.videos, page, page > 1, false, "")
             }
+        }
+        if (query.isBlank() && site.id == "bilibili" && officialSiteForUrl(site.homepage)?.id == site.id) {
+            runCatching { NetworkSearchStrategy_Bilibili.recommendationPage(page) }
+                .getOrNull()?.takeIf { it.videos.isNotEmpty() }?.let { recommendationPage ->
+                    val nextUrl = site.homepage.takeIf { recommendationPage.hasNext }.orEmpty()
+                    return NetworkSearchPage(
+                        recommendationPage.videos,
+                        page,
+                        page > 1,
+                        recommendationPage.hasNext,
+                        nextUrl
+                    )
+                }
         }
         if (site.id in NetworkSiteSearchAdapters.providerSiteIds() && query.isNotBlank()) {
             val providerPage = NetworkSiteSearchAdapters.fetchSearchPage(site, query, page)

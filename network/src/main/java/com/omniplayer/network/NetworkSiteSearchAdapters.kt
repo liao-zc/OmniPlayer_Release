@@ -132,7 +132,7 @@ internal object NetworkSiteSearchAdapters {
         repeat(2) { attempt ->
             val result = runCatching { fetchPage(site, query, page) }
             if (result.isSuccess) {
-                val apiPage = result.getOrThrow()
+                val apiPage = filterRelevantSearchResults(query, result.getOrThrow())
                 if (apiPage.videos.isNotEmpty()) {
                     return supplementWithCloudSeries(site.id, query, page, apiPage)
                 }
@@ -189,6 +189,15 @@ internal object NetworkSiteSearchAdapters {
         return SearchPage(merged, officialPage.hasNext || cloudPage.hasNext)
     }
 
+    internal fun filterRelevantSearchResults(query: String, page: SearchPage): SearchPage {
+        val queryKey = normalizedSearchKey(query)
+        if (queryKey.length < 2 || page.videos.isEmpty()) return page
+        return page.copy(videos = page.videos.filter { video ->
+            val titleKey = normalizedSearchKey(video.title)
+            titleKey.contains(queryKey) || NetworkSearchResultPolicy.isMainSeriesTitle(query, video.title)
+        })
+    }
+
     private fun supplementWithCloudSeries(
         providerId: String,
         query: String,
@@ -220,7 +229,7 @@ internal object NetworkSiteSearchAdapters {
                 video.episodes.size >= video.episodeCount
         }
 
-    /** 只有精确标题或正片季卡才算官方已覆盖；衍生特辑（如“我是歌手之天后归来”）不应阻止云目录补齐正片。 */
+    /** Only exact titles and main season cards count as covered; spin-offs must not block catalog fallback. */
     private fun isMainSeriesCard(query: String, title: String): Boolean {
         val wanted = normalizedSearchKey(query)
         val normalized = normalizedSearchKey(title)
@@ -243,7 +252,10 @@ internal object NetworkSiteSearchAdapters {
             .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
             .filter { it.siteId.equals(site.id, ignoreCase = true) }
             .distinctBy { it.id.ifBlank { it.url } }
-        SearchPage(mergeSearchSeriesResults(results), NetworkCatalog.nextPageUrl(document).isNotBlank())
+        filterRelevantSearchResults(
+            query,
+            SearchPage(mergeSearchSeriesResults(results), NetworkCatalog.nextPageUrl(document).isNotBlank())
+        )
     }.onFailure {
         NetworkDiagnostics.warn("NetworkSearch", "${site.id} official HTML fallback failed", it)
     }.getOrDefault(SearchPage())
@@ -251,7 +263,9 @@ internal object NetworkSiteSearchAdapters {
     private fun fetchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         providers[site.id.lowercase()]?.search?.invoke(query, page)
             ?: throw IllegalStateException("No native provider registered for site '${site.id}'")
-    }.getOrThrow().let { result -> result.copy(videos = mergeSearchSeriesResults(result.videos)) }
+    }.getOrThrow().let { result ->
+        filterRelevantSearchResults(query, result.copy(videos = mergeSearchSeriesResults(result.videos)))
+    }
 
     internal fun encodeQuery(value: String): String = enc(value)
 

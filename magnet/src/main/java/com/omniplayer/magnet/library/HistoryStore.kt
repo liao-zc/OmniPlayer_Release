@@ -68,11 +68,10 @@ object HistoryStore {
     }
 }
 
-@Composable fun HistoryScreen(onBack: () -> Unit, onOpen: (String, HistoryEntry) -> Unit) {
+@Composable fun HistoryScreen(onOpen: (String, HistoryEntry) -> Unit) {
     val c=LocalContext.current;var kind by remember { mutableStateOf("搜索") };var revision by remember { mutableIntStateOf(0) };var clear by remember { mutableStateOf(false) };var all by remember { mutableStateOf(false) }
     val rows=remember(kind,revision) { val actual=if(kind=="任务") "下载" else kind;HistoryStore.read(c,actual).map { actual to it } }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row { TextButton(onClick=onBack) { Text("‹ 返回") };Text("历史记录",style=MaterialTheme.typography.headlineSmall) }
         Row { HistoryStore.sections.forEach { type -> TextButton(onClick={kind=type;revision++}) { Text(if(kind==type) "✓ $type" else type) } } }
         Row { TextButton(onClick={ all=false;clear=true }) { Text("清空${kind}记录") };TextButton(onClick={all=true;clear=true}) { Text("清空全部记录") } }
         if(rows.isEmpty()) Text("暂无${kind}记录")

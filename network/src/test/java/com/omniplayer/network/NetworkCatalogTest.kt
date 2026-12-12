@@ -10,6 +10,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkCatalogTest {
+    @Test fun iqiyiHomeRecommendationsUseOfficialDiscoverySearchAndAlbumParser() {
+        assertTrue(NetworkSearchStrategy_Iqiyi.searchApiUrl("热播").contains("key=%E7%83%AD%E6%92%AD"))
+
+        val payload = JSONObject().put("data", JSONObject().put("intentAlbum", JSONArray()
+            .put(JSONObject().put("siteId", "iqiyi").put("title", "推荐剧集")
+                .put("qipuId", "album-42").put("playQipuId", "episode-42")
+                .put("img", "https://img.example/poster.jpg").put("promptDesc", "官方推荐"))
+            .put(JSONObject().put("siteId", "other").put("title", "外站内容")
+                .put("qipuId", "album-99").put("playQipuId", "episode-99"))))
+
+        val result = NetworkSearchStrategy_Iqiyi.parseIqiyiRecommendations(payload).single()
+        assertEquals("推荐剧集", result.title)
+        assertEquals("https://www.iqiyi.com/a_album-42.html", result.url)
+        assertEquals("iqiyi", result.siteId)
+    }
+
     @Test fun searchCardsForOneOfficialCollectionMergeWithoutCombiningOtherSeasons() {
         fun card(id: String, title: String, episode: Int) = NetworkVideo(
             id = "tencent:$id-$episode", title = title,
@@ -534,6 +550,25 @@ class NetworkCatalogTest {
         assertEquals("https://www.bilibili.com/video/BV1Test", result.url)
         assertEquals("A promotional title is not a verified episode list", 0, result.episodeCount)
         assertEquals("", result.episodeCollectionId)
+    }
+
+    @Test fun bilibiliPopularCardsUseVideoMetadataAndIgnoreActionText() {
+        val payload = org.json.JSONObject().put("data", org.json.JSONObject().put("list", org.json.JSONArray().put(
+            org.json.JSONObject()
+                .put("bvid", "BV1Test")
+                .put("title", "<em class='keyword'>公开</em>推荐视频")
+                .put("pic", "//i0.hdslb.com/bfs/archive/poster.jpg")
+                .put("desc", "公开简介")
+                .put("duration", "08:30")
+        )))
+
+        val result = NetworkSearchStrategy_Bilibili.parseBilibiliPopular(payload).single()
+
+        assertEquals("公开推荐视频", result.title)
+        assertEquals("https://www.bilibili.com/video/BV1Test/", result.url)
+        assertEquals("https://i0.hdslb.com/bfs/archive/poster.jpg", result.poster)
+        assertEquals("bilibili", result.siteId)
+        assertEquals(510L, result.durationSeconds)
     }
 
     @Test fun youkuNativeShowCardUsesItsOfficialShowIdentityWhenPlayActionIsNativeOnly() {

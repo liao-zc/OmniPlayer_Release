@@ -58,12 +58,25 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             failures=0
+            network_queries='少年包青天|我是歌手|中国好声音'
+            adb logcat -c
+            if adb shell am instrument -w -r \
+              -e class com.omniplayer.NetworkSearchParityAcceptanceTest#configuredCatalogResultPlaysInTheSharedNativePlayer \
+              -e runCatalogPlayback true -e movieCatalogQuery '蜘蛛侠' -e movieCatalogExpectedTitle '纵横宇宙' \
+              com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee network-catalog-playback.log; then
+              catalog_passed=true
+            else
+              catalog_passed=false
+            fi
+            if [ "$catalog_passed" = false ] || ! grep -q 'INSTRUMENTATION_CODE: -1' network-catalog-playback.log; then
+              failures=$((failures + 1))
+            fi
             for site in youku iqiyi tencent mango bilibili; do
               if [ -n "$NETWORK_SITE" ] && [ "$site" != "$NETWORK_SITE" ]; then continue; fi
               for query in boy-detective singer voice; do
                 if [ -n "$NETWORK_QUERY" ] && [ "$query" != "$NETWORK_QUERY" ]; then continue; fi
                 adb logcat -c
-                if adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"; then
+                if adb shell am instrument -w -r -e class com.omniplayer.NetworkSearchParityAcceptanceTest -e networkSite "$site" -e networkQuery "$query" -e networkQueries "$network_queries" -e networkCollectionQueries "$network_queries" com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner | tee "network-$site-$query.log"; then
                   instrumentation_passed=true
                 else
                   instrumentation_passed=false

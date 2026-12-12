@@ -394,7 +394,23 @@ jobs:
                   $targets += @(foreach ($parserId in $parserIds) { foreach ($queryId in $queryIds) { @{ Site = 'wsyzy'; Query = $queryId; Parser = $parserId; Test = '' } } })
                 }
                 if (($selectedSite -eq '' -or $selectedSite -eq 'wsyzy') -and $selectedQuery -eq '') {
-                  $targets += @{ Site = 'wsyzy'; Query = ''; Parser = ''; Test = 'NetworkSearchParityAcceptanceTest#wsyzySeasonFourEpisodesKeepTheSelectedSeriesTitle' }
+                  $targets += @{ Site = 'wsyzy'; Query = ''; Parser = ''; Test = 'NetworkSearchParityAcceptanceTest#catalogEpisodesKeepTheSelectedSeriesTitle' }
+                }
+              }
+              if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                $catalogArguments = @(
+                  'shell','am','instrument','-w','-r',
+                  '-e','class','com.omniplayer.NetworkSearchParityAcceptanceTest#configuredCatalogResultPlaysInTheSharedNativePlayer',
+                  '-e','networkProxyPort','18888',
+                  '-e','runCatalogPlayback','true',
+                  '-e','movieCatalogQuery','蜘蛛侠',
+                  '-e','movieCatalogExpectedTitle','纵横宇宙',
+                  'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
+                )
+                $catalogOutput = & $adb @catalogArguments 2>&1
+                $catalogOutput | ForEach-Object { Write-Output $_ }
+                if ($LASTEXITCODE -ne 0 -or (($catalogOutput -join "`n") -notmatch 'INSTRUMENTATION_CODE: -1')) {
+                  throw 'Shared catalog public playback did not complete successfully.'
                 }
               }
               foreach ($target in $targets) {
@@ -402,6 +418,8 @@ jobs:
                 $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testSelector,'-e','networkProxyPort','18888')
                 if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
                   $instrumentationArguments += @('-e','networkSite',$target.Site,'-e','networkQuery',$target.Query)
+                  $matrixQueries = '少年包青天|我是歌手|中国好声音'
+                  $instrumentationArguments += @('-e','networkQueries',$matrixQueries,'-e','networkCollectionQueries',$matrixQueries)
                   if (-not [string]::IsNullOrWhiteSpace($target.Parser)) {
                     $instrumentationArguments += @('-e','networkParserSource',$target.Parser)
                   }

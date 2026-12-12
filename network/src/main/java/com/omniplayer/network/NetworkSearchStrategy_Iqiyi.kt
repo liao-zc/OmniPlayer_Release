@@ -11,6 +11,8 @@ import org.json.JSONObject
 
 /** Owns iQIYI search requests, page selection, pagination metadata, and episode parsing. */
 internal object NetworkSearchStrategy_Iqiyi {
+    private const val HOME_RECOMMENDATION_QUERY = "热播"
+
     /** Single source of truth for this site's public search and episode rules. */
     internal val provider = NetworkSiteSearchAdapters.ProviderAdapter(
         search = ::searchPage,
@@ -87,6 +89,37 @@ internal object NetworkSearchStrategy_Iqiyi {
 
     internal fun searchApiUrl(query: String, page: Int = 1): String =
         "https://mesh.if.iqiyi.com/portal/lw/search/homePage?key=${NetworkSiteSearchAdapters.encodeQuery(query)}&page=${page.coerceAtLeast(1)}&pageNo=${page.coerceAtLeast(1)}"
+
+    /** Uses iQIYI's public discovery feed, which returns its current popular albums. */
+    fun recommendationPage(page: Int): NetworkSiteSearchAdapters.SearchPage {
+        val payload = NetworkSiteSearchAdapters.getJson(searchApiUrl(HOME_RECOMMENDATION_QUERY, page))
+        return NetworkSiteSearchAdapters.SearchPage(parseIqiyiRecommendations(payload))
+    }
+
+    internal fun parseIqiyiRecommendations(payload: JSONObject): List<NetworkVideo> {
+        val albums = payload.optJSONObject("data")?.optJSONArray("intentAlbum") ?: return emptyList()
+        return buildList {
+            for (index in 0 until albums.length()) {
+                val album = albums.optJSONObject(index) ?: continue
+                if (!album.optString("siteId").equals("iqiyi", ignoreCase = true)) continue
+                val albumId = album.optString("qipuId")
+                    .ifBlank { album.optString("albumId") }
+                val episodeId = album.optString("playQipuId")
+                val title = clean(album.optString("title"))
+                if (albumId.isBlank() || episodeId.isBlank() || title.isBlank()) continue
+                add(NetworkVideo(
+                    id = "iqiyi:$albumId",
+                    title = title,
+                    url = "https://www.iqiyi.com/a_$albumId.html",
+                    poster = https(album.optString("img")),
+                    description = clean(album.optString("promptDesc")),
+                    siteId = "iqiyi",
+                    searchSiteId = "iqiyi",
+                    episodeCollectionId = albumId
+                ))
+            }
+        }.distinctBy(NetworkVideo::url)
+    }
 
     fun searchPage(query: String, page: Int): NetworkSiteSearchAdapters.SearchPage {
         val payload = NetworkSiteSearchAdapters.getJson(searchApiUrl(query, page))

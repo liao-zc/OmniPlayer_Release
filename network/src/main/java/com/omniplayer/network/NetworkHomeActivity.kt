@@ -69,7 +69,7 @@ class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NetworkScriptLoader.preload(applicationContext)
-        NetworkDownloads.resumePending(this)
+        NetworkDownloads.resumePending(this, category = "")
         window.statusBarColor = android.graphics.Color.WHITE
         window.navigationBarColor = android.graphics.Color.WHITE
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -267,16 +267,24 @@ class NetworkHomeActivity : ComponentActivity() {
                             playlist = NetworkLibrary.playlist(this@NetworkHomeActivity),
                             favorites = NetworkLibrary.favorites(this@NetworkHomeActivity),
                             history = NetworkLibrary.history(this@NetworkHomeActivity),
-                            tasks = NetworkDownloads.list(this@NetworkHomeActivity),
-                            trashTasks = NetworkDownloads.trash(this@NetworkHomeActivity),
+                            tasks = NetworkDownloads.list(this@NetworkHomeActivity).filter { it.category == "" },
+                            trashTasks = NetworkDownloads.trash(this@NetworkHomeActivity).filter { it.category == "" },
                             onRestoreTask = { id -> NetworkDownloads.restore(this@NetworkHomeActivity, id); listRefresh++ },
-                            onEmptyTrash = { NetworkDownloads.emptyTrash(this@NetworkHomeActivity); listRefresh++ },
+                            onEmptyTrash = {
+                                NetworkDownloads.trash(this@NetworkHomeActivity).filter { it.category == "" }
+                                    .forEach { NetworkDownloads.purgeTrash(this@NetworkHomeActivity, it.id) }
+                                listRefresh++
+                            },
                             onRefresh = { listRefresh++ },
                             onOpenRecord = { record -> openRecord(record) },
                             onDeleteRecord = { list, id -> NetworkLibrary.remove(this@NetworkHomeActivity, list, id); listRefresh++ },
                             onClearHistory = { NetworkLibrary.clear(this@NetworkHomeActivity, NetworkLibrary.HISTORY_KEY); listRefresh++ },
                             onClearRecords = { key -> NetworkLibrary.clear(this@NetworkHomeActivity, key); listRefresh++ },
-                            onClearTasks = { NetworkDownloads.list(this@NetworkHomeActivity).forEach { NetworkDownloads.delete(this@NetworkHomeActivity, it.id) }; listRefresh++ },
+                            onClearTasks = {
+                                NetworkDownloads.list(this@NetworkHomeActivity).filter { it.category == "" }
+                                    .forEach { NetworkDownloads.delete(this@NetworkHomeActivity, it.id) }
+                                listRefresh++
+                            },
                             onPauseTask = { id -> NetworkDownloads.pause(this@NetworkHomeActivity, id); listRefresh++ },
                             onResumeTask = { id -> NetworkDownloads.resume(this@NetworkHomeActivity, id); listRefresh++ },
                             onDeleteTask = { id, removeFile -> NetworkDownloads.delete(this@NetworkHomeActivity, id, removeFile); listRefresh++ },

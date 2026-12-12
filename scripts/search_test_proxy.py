@@ -13,6 +13,7 @@ import urllib.parse
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
+        connect_accepted = False
         try:
             request = bytearray()
             while b"\r\n\r\n" not in request:
@@ -31,6 +32,7 @@ class Handler(socketserver.BaseRequestHandler):
                 host, port = target.rsplit(":", 1)
                 upstream = socket.create_connection((host, int(port)), timeout=20)
                 self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                connect_accepted = True
                 if buffered_body:
                     upstream.sendall(buffered_body)
             else:
@@ -49,10 +51,11 @@ class Handler(socketserver.BaseRequestHandler):
                         return
                     (upstream if source is self.request else self.request).sendall(data)
         except Exception as error:
-            try:
-                self.request.sendall(f"HTTP/1.1 502 Bad Gateway\r\n\r\n{error!r}".encode())
-            except OSError:
-                pass
+            if not connect_accepted:
+                try:
+                    self.request.sendall(f"HTTP/1.1 502 Bad Gateway\r\n\r\n{error!r}".encode())
+                except OSError:
+                    pass
 
 
 class Server(socketserver.ThreadingTCPServer):

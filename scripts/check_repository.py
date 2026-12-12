@@ -2,6 +2,7 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 raw_paths = subprocess.check_output(["git", "ls-files", "-z"])
@@ -34,3 +35,4 @@ for path in paths:
     if path.endswith(".png") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Invalid screenshot Git object: " + path)
 print(f"Verified {len(paths)} Git objects: no encrypted payloads; source text is UTF-8")
+subprocess.check_call([sys.executable, str(Path(__file__).with_name("verify_feature_boundaries.py"))])

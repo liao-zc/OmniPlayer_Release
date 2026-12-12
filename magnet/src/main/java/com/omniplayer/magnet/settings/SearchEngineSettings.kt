@@ -148,20 +148,12 @@ fun SearchEngineManagementPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OmniActionButton(
-            onClick = {
-                if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
-                else { addingEngine = true; message = "" }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
-
         engines.forEach { engine ->
             OmniManagedEntryCard(
                 title = if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name,
                 subtitle = engine.homepage,
                 selected = engine.name == selectedName,
-                selectable = true,
+                selectable = false,
                 onSelect = {
                     SearchEngineStore.select(context, engine)
                     onSelectionChanged(engine)
@@ -177,6 +169,13 @@ fun SearchEngineManagementPanel(
                 }
             )
         }
+        OmniActionButton(
+            onClick = {
+                if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
+                else { addingEngine = true; message = "" }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 

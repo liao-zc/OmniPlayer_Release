@@ -94,6 +94,49 @@ internal object NetworkSearchStrategy_Bilibili {
         return NetworkSiteSearchAdapters.SearchPage(results, hasNext)
     }
 
+    /** Uses Bilibili's public popular feed for stable home cards instead of scraping action labels. */
+    fun recommendationPage(page: Int): NetworkSiteSearchAdapters.SearchPage {
+        val payload = getJson(
+            "https://api.bilibili.com/x/web-interface/popular?ps=20&pn=${page.coerceAtLeast(1)}",
+            "https://www.bilibili.com/"
+        )
+        val data = payload.optJSONObject("data")
+        val currentPage = data?.optInt("no", page) ?: page
+        val pageSize = data?.optInt("num", 20) ?: 20
+        val total = data?.optInt("total", 0) ?: 0
+        val videos = parseBilibiliPopular(payload)
+        return NetworkSiteSearchAdapters.SearchPage(
+            videos,
+            hasNext = total > 0 && currentPage * pageSize < total
+        )
+    }
+
+    internal fun parseBilibiliPopular(json: JSONObject): List<NetworkVideo> {
+        val rows = json.optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        return buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val bvid = row.optString("bvid").trim()
+                val title = clean(row.optString("title").replace(Regex("<[^>]+>"), ""))
+                if (!bvid.matches(Regex("BV[0-9A-Za-z]+")) || title.isBlank()) continue
+                val target = "https://www.bilibili.com/video/$bvid/"
+                add(
+                    NetworkVideo(
+                        id = "bilibili:$bvid",
+                        title = title,
+                        url = target,
+                        poster = https(row.optString("pic")),
+                        description = clean(row.optString("desc")),
+                        episodeCount = 0,
+                        durationSeconds = row.optString("duration").let(NetworkSearchResultPolicy::parseDurationSeconds),
+                        siteId = "bilibili",
+                        searchSiteId = "bilibili"
+                    )
+                )
+            }
+        }.distinctBy(NetworkVideo::url)
+    }
+
     internal fun parseBilibili(json: JSONObject): List<NetworkVideo> {
         val groups = json.optJSONObject("data")?.optJSONArray("result") ?: return emptyList()
         return buildList {

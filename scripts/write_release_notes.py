@@ -4,6 +4,11 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.6.8": (
+        "统一影视与网络媒体库的 JSON 记录读写、去重、删除和数量上限策略；各 feature 保留自己的数据结构和身份规则。"
+        "修复影视配置中 Java JAR 与 JavaScript runtime 的来源路由，避免将脚本运行库误传给 Java 插件加载器。"
+        "爱奇艺主页推荐改用官方发现接口；影视接口检查不再使用固定影片关键词，网络验收词由测试参数传入。删除磁力历史页重复的返回和标题行。"
+    ),
     "0.6.7": (
         "\u4f18\u5316\u7f51\u64ad\u9996\u9875\uff1a\u9009\u62e9\u817e\u8baf\u3001\u7231\u5947\u827a\u3001B \u7ad9\u3001\u8292\u679c TV \u6216\u4f18\u9177\u540e\uff0c\u4ece\u5bf9\u5e94\u7ad9\u70b9\u5b9e\u65f6\u52a0\u8f7d\u9996\u9875\u63a8\u8350\u5e76\u4ee5\u6d77\u62a5\u5361\u7247\u5c55\u793a\u3002"
         "\u9996\u9875\u63a8\u8350\u65f6\u9690\u85cf\u63a8\u8350\u6807\u9898\u548c\u641c\u7d22\u7ed3\u679c\u6392\u5e8f\u63a7\u4ef6\uff1b\u517c\u5bb9\u4f18\u9177\u65b0\u7248\u9996\u9875\u5267\u96c6\u94fe\u63a5\u3002"

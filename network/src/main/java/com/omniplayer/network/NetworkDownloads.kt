@@ -72,8 +72,8 @@ object NetworkDownloads {
     fun trash(context: Context): List<NetworkDownloadTask> = readRows(context, TRASH_KEY)
 
     /** Resume interrupted public downloads when the network playback area is opened again. */
-    fun resumePending(context: Context) {
-        list(context).forEach { task ->
+    fun resumePending(context: Context, category: String? = null) {
+        list(context).filter { category == null || it.category == category }.forEach { task ->
             when {
                 task.status == "deleting" -> delete(context, task.id, removeFile = true)
                 task.status == "downloading" || task.status == "queued" || task.status.startsWith("failed:") -> resume(context, task.id)

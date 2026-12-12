@@ -19,6 +19,8 @@ android {
 tasks.withType<Test>().configureEach {
     if (providers.gradleProperty("networkOnlineAcceptance").orNull == "true") {
         systemProperty("omni.network.onlineAcceptance", "true")
+        systemProperty("omni.movie.searchQuery", providers.gradleProperty("movieSearchQuery").orNull.orEmpty())
+        systemProperty("omni.movie.expectedTitleFragment", providers.gradleProperty("movieExpectedTitleFragment").orNull.orEmpty())
     }
 }
 
@@ -28,6 +30,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.foundation:foundation")

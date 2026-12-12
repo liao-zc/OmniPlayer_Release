@@ -17,21 +17,23 @@ android {
 }
 
 tasks.withType<Test>().configureEach {
-    if (providers.gradleProperty("networkOnlineAcceptance").orNull == "true") {
+    val onlineAcceptance = providers.gradleProperty("networkOnlineAcceptance").orNull == "true"
+    val site = providers.gradleProperty("networkSite").orNull.orEmpty()
+    val proxyPort = providers.gradleProperty("networkProxyPort").orNull.orEmpty()
+    val query = providers.gradleProperty("networkQuery").orNull.orEmpty()
+    inputs.property("networkOnlineAcceptance", onlineAcceptance)
+    inputs.property("networkSite", site)
+    inputs.property("networkProxyPort", proxyPort)
+    inputs.property("networkQuery", query)
+    if (onlineAcceptance) {
         systemProperty("omni.network.onlineAcceptance", "true")
     }
-    providers.gradleProperty("networkSite").orNull?.let { systemProperty("omni.network.site", it) }
-    providers.gradleProperty("networkProxyPort").orNull?.let { port ->
-        require(port.toIntOrNull() in 1..65535) { "Invalid -PnetworkProxyPort=$port" }
-        systemProperty("omni.search.testProxyPort", port)
+    if (site.isNotBlank()) systemProperty("omni.network.site", site)
+    if (proxyPort.isNotBlank()) {
+        require(proxyPort.toIntOrNull() in 1..65535) { "Invalid -PnetworkProxyPort=$proxyPort" }
+        systemProperty("omni.search.testProxyPort", proxyPort)
     }
-    providers.gradleProperty("networkQuery").orNull?.let { queryKey ->
-        val query = mapOf(
-            "boy-detective" to "少年包青天",
-            "singer" to "我是歌手",
-            "voice" to "中国好声音"
-        )[queryKey]
-        requireNotNull(query) { "Unknown -PnetworkQuery=$queryKey" }
+    if (query.isNotBlank()) {
         systemProperty("omni.network.query", query)
     }
 }

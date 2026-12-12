@@ -15,7 +15,13 @@ import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSource
 import com.omniplayer.movie.MovieSources
 import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
+import com.omniplayer.core.media.PlaybackLibraryEntry
+import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.network.NetworkLibrary
+import com.omniplayer.network.NetworkDownloads
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -57,6 +63,8 @@ class MovieFeatureUiTest {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         val settings = androidx.test.core.app.ActivityScenario.launch(com.omniplayer.movie.MovieSettingsActivity::class.java)
         try {
+            checkNode(ui, "接口源")
+            checkNode(ui, "刷新所有接口源")
             clickNode(ui, "\u68c0\u67e5\u63a5\u53e3")
             val deadline = System.currentTimeMillis() + 8_000
             while (System.currentTimeMillis() < deadline && MovieSources.load(context).single().available != false) Thread.sleep(100)
@@ -102,6 +110,9 @@ class MovieFeatureUiTest {
                     .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
             }
             assertNotNull("Movie episode uses the host app's existing network player", player)
+            val movieRecord = MovieLibrary.history(context).firstOrNull { it.provider?.headers?.get("X-Fixture-Token") == "movie-token" }
+            assertNotNull("Opening playback records a movie history item", movieRecord)
+            org.junit.Assert.assertFalse("Movie playback does not write network playback history", NetworkLibrary.history(context).any { it.title == movieRecord!!.title })
             val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
             assertEquals("movie-token", headers.optString("X-Fixture-Token"))
         } finally {
@@ -148,6 +159,59 @@ class MovieFeatureUiTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player?.finish() }
             scenario.close()
             MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
+        }
+    }
+
+    @Test fun movieSearchPlaybackDownloadAndFavoriteRecordsStayInTheirOwnLists() {
+        val suffix = System.currentTimeMillis().toString()
+        val search = "movie search $suffix"
+        val played = MovieRecord("play-$suffix", "movie play $suffix", "https://media.test/play-$suffix.mp4", "movie source")
+        val downloaded = MovieRecord("download-$suffix", "movie download $suffix", "https://media.test/download-$suffix.mp4", "movie source")
+        MovieLibrary.recordSearch(context, search, "movie source")
+        MovieLibrary.addHistory(context, played)
+        MovieLibrary.addDownloadHistory(context, downloaded)
+
+        try {
+            assertEquals(search, MovieLibrary.searchRecords(context).first { it.title == search }.title)
+            assertEquals(played.recordKey, MovieLibrary.history(context).first { it.id == played.id }.recordKey)
+            assertEquals(downloaded.recordKey, MovieLibrary.downloadRecords(context).first { it.id == downloaded.id }.recordKey)
+            org.junit.Assert.assertFalse(MovieLibrary.history(context).any { it.id == downloaded.id })
+            org.junit.Assert.assertFalse(MovieLibrary.downloadRecords(context).any { it.id == played.id })
+
+            val playerFavorite = PlaybackLibraryEntry("favorite-$suffix", "movie favorite $suffix", "https://media.test/favorite-$suffix.mp4", "movie source")
+            assertEquals(true, PlaybackLibraryGatewayRegistry.toggleFavorite(context, "movie-cms", playerFavorite))
+            assertEquals(true, MovieLibrary.favorites(context).any { it.url == playerFavorite.url })
+            assertEquals(false, NetworkLibrary.favorites(context).any { it.url == playerFavorite.url })
+            PlaybackLibraryGatewayRegistry.toggleFavorite(context, "movie-cms", playerFavorite)
+        } finally {
+            MovieLibrary.remove(context, MovieLibrary.SEARCH_RECORDS_KEY, MovieLibrary.searchRecords(context).firstOrNull { it.title == search }?.recordKey.orEmpty())
+            MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, played.recordKey)
+            MovieLibrary.remove(context, MovieLibrary.DOWNLOAD_RECORDS_KEY, downloaded.recordKey)
+        }
+    }
+
+    @Test fun movieDownloadsUseOnlyMovieTaskGroupAndWriteDownloadHistory() {
+        val suffix = System.currentTimeMillis().toString()
+        val activity = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val request = MediaDownloadRequest(
+            "movie-download-$suffix", "movie download isolation $suffix", "http://127.0.0.1:1/$suffix.mp4",
+            "movie source", "movie"
+        )
+        try {
+            assertEquals(true, MediaDownloadGatewayRegistry.enqueue(context, request))
+            val deadline = System.currentTimeMillis() + 5_000
+            var task = NetworkDownloads.list(context).firstOrNull { it.url == request.url && it.category == "movie" }
+            while (task == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100)
+                task = NetworkDownloads.list(context).firstOrNull { it.url == request.url && it.category == "movie" }
+            }
+            assertNotNull("The download is stored under the movie category", task)
+            assertEquals(true, MediaDownloadGatewayRegistry.tasks(context, "movie").any { it.url == request.url })
+            assertEquals(false, MediaDownloadGatewayRegistry.tasks(context, "").any { it.url == request.url })
+            assertEquals(true, MovieLibrary.downloadRecords(context).any { it.url == request.url })
+        } finally {
+            NetworkDownloads.list(context).firstOrNull { it.url == request.url }?.let { NetworkDownloads.delete(context, it.id, true) }
+            activity.close()
         }
     }
 

@@ -21,6 +21,10 @@ public final class Runtime {
         if (value == null) throw new IllegalStateException("TVBox spider host is not initialized");
         return value;
     }
+    /** Resolves the active spider for TVBox plugins using the host runtime lookup. */
+    public static com.github.catvod.crawler.Spider getSpider(String siteKey) {
+        return com.github.catvod.crawler.Spider.getSpider(siteKey);
+    }
     public static Activity activity() { return activity.get(); }
     public static void setActivity(Activity value) { activity = new WeakReference<>(value); }
 }

@@ -49,7 +49,7 @@ internal object NetworkSearchResultPolicy {
         "^(?:第[0-9一二三四五六七八九十百零〇]{1,4}(?:季|期|集|部|回|届|屆|年)|(?:19|20)[0-9]{2}|[0-9]{1,2}季?|season[0-9]{1,2}|s[0-9]{1,2}|[一二三四五六七八九十]{1,3}季?)*$",
         RegexOption.IGNORE_CASE
     )
-    /** 年份写在搜索词前面的正片标题，例如“2020中国好声音”。 */
+    /** Year prefix allowed before the requested title. */
     private val leadingYear = Regex("^(?:19|20)[0-9]{2}$")
     private val dateFormats = listOf(
         "yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX", "yyyy-MM-dd HH:mm:ss",
@@ -165,7 +165,7 @@ internal object NetworkSearchResultPolicy {
         return capped + seasonBoost + (wanted.length.coerceAtMost(title.length) / 10)
     }
 
-    /** 搜索词之后只剩下季数/年份标记时才视为正片标题，例如“中国好声音2023”“我是歌手 第四季”。 */
+    /** A title is a main series card when only season, episode, or year markers follow the query. */
     internal fun isMainSeriesTitle(query: String, title: String): Boolean {
         val wanted = normalize(query)
         val normalized = normalize(title)
@@ -173,7 +173,7 @@ internal object NetworkSearchResultPolicy {
         if (normalized.startsWith(wanted)) {
             return seasonMarker.matches(normalized.substring(wanted.length))
         }
-        // 年份写在前面也算正片，例如“2020中国好声音”。
+        // A leading year is also a valid main series marker.
         if (normalized.endsWith(wanted)) {
             return leadingYear.matches(normalized.dropLast(wanted.length))
         }

@@ -21,7 +21,7 @@ import org.json.JSONTokener
 import java.net.URI
 import kotlin.coroutines.resume
 
-/** Renders an official public search page off-screen when its native search adapter has no results. */
+/** Reads the same public result cards users see on an official site page. */
 internal class NetworkOfficialSearchRenderer(
     private val activity: Activity,
     private val site: NetworkSite
@@ -358,24 +358,25 @@ object NetworkSearchAcceptance {
         } else {
             nativePage.videos
         }
-        if (isHomepage && nativeVideos.isNotEmpty()) return nativePage.copy(videos = nativeVideos)
-        val hasNativeProviderResults = nativeVideos.any {
-            it.siteId.equals(site.id, ignoreCase = true) || it.searchSiteId.equals(site.id, ignoreCase = true)
-        }
-        if ((!isHomepage && hasNativeProviderResults) || site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
+        if (site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
             return nativePage
         }
-        val rendered = NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl)
-        if (rendered.videos.isNotEmpty()) {
-            val mergedVideos = (nativeVideos + rendered.videos)
-                .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
+        val rendered = runCatching { NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl) }.getOrNull()
+        if (isHomepage) {
+            val recommendations = rendered?.videos?.takeIf { it.isNotEmpty() } ?: nativeVideos
             return nativePage.copy(
-                videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(mergedVideos),
-                hasNext = rendered.nextPageUrl.isNotBlank() || nativePage.hasNext,
-                nextPageUrl = rendered.nextPageUrl
+                videos = recommendations.distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" },
+                hasNext = rendered?.nextPageUrl?.isNotBlank() == true || nativePage.hasNext,
+                nextPageUrl = rendered?.nextPageUrl?.takeIf(String::isNotBlank) ?: nativePage.nextPageUrl
             )
         }
-        return if (isHomepage) nativePage.copy(videos = emptyList(), hasNext = false, nextPageUrl = "") else nativePage
+        val mergedVideos = (nativeVideos + rendered?.videos.orEmpty())
+            .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
+        return nativePage.copy(
+            videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(mergedVideos),
+            hasNext = rendered?.nextPageUrl?.isNotBlank() == true || nativePage.hasNext,
+            nextPageUrl = rendered?.nextPageUrl?.takeIf(String::isNotBlank) ?: nativePage.nextPageUrl
+        )
     }
 
     /** Exercises the same official-page WebView renderer even when a native adapter has results. */

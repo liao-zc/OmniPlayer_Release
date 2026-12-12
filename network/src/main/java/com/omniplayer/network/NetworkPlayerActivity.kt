@@ -42,7 +42,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.omniplayer.core.media.FloatingPlayback
 import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlaybackLibraryEntry
+import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
 import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadGatewayRegistry
+import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
@@ -308,7 +312,7 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
             player.prepare()
             com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
-            NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
+            if (siteId != "movie-cms") NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         }
         player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
         originalOrientation = requestedOrientation
@@ -410,10 +414,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                     val remainingPages = scriptResult?.remainingPages
                         ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl, siteId) }
                     remainingPages?.let { intent.putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(it)) }
-                    val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
-                        siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                    NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
-                    NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                    if (siteId != "movie-cms") {
+                        val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
+                            siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
+                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
+                    }
                 }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
                     if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
@@ -442,7 +448,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 val visiblePlaybackMessage = NetworkPlaybackMessagePolicy.concise(rawPlaybackMessage)
                 val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
-                    it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId
+                    it.category == (if (siteId == "movie-cms") "movie" else "") &&
+                        (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
                 }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 LaunchedEffect(parserResult) {
@@ -467,7 +474,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     playerScope.launch {
                         episodeSwitching = true
                         if (trackedMediaUrl.isNotBlank()) {
-                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
+                            if (siteId != "movie-cms") NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
                                 player.currentPosition, player.duration.coerceAtLeast(0))
                         }
                         showEmptyMedia("正在提取所选剧集的公开播放地址")
@@ -538,12 +545,19 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                 }
                 fun toggleDownload() {
+                    val category = if (siteId == "movie-cms") "movie" else ""
                     val task = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
-                        it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId
+                        it.category == category && (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
                     }
                     if (task == null) {
                         val headers = requestHeaders.toMap()
-                        NetworkDownloads.enqueue(
+                        if (siteId == "movie-cms") MediaDownloadGatewayRegistry.enqueue(
+                            this@NetworkPlayerActivity,
+                            MediaDownloadRequest(
+                                currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl,
+                                siteName, category, headers
+                            )
+                        ) else NetworkDownloads.enqueue(
                             this@NetworkPlayerActivity,
                             NetworkVideo(currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl,
                                 intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = activeMediaUrl),
@@ -570,7 +584,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         duration = active.duration.takeIf { it > 0 } ?: duration
                         position = active.currentPosition.coerceAtLeast(0)
                         if (!parserPending && activeMediaUrl.isNotBlank()) {
-                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                            if (siteId != "movie-cms") NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
                             PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, activeMediaUrl, position, duration)
                         }
                     }
@@ -636,15 +650,19 @@ class NetworkPlayerActivity : ComponentActivity() {
                                     controlsContent = {
                                         PlayerControlButton({ revealControls(); episodeListDialog = true },
                                             Icons.Default.PlaylistPlay, "剧集列表", Modifier.weight(1f))
-                                        var isFavorite by remember(activeMediaUrl) {
-                                            mutableStateOf(NetworkLibrary.favorites(this@NetworkPlayerActivity).any { it.url == activeMediaUrl })
-                                        }
                                         val currentRecordId = currentEpisodeId.ifBlank { activeMediaUrl }
+                                        val libraryEntry = PlaybackLibraryEntry(
+                                            currentRecordId, currentTitle, activeMediaUrl, siteName,
+                                            intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration, requestHeaders
+                                        )
+                                        var isFavorite by remember(activeMediaUrl, siteId) {
+                                            mutableStateOf(PlaybackLibraryGatewayRegistry.isFavorite(this@NetworkPlayerActivity, siteId, libraryEntry))
+                                        }
                                         PlayerControlButton({
                                             revealControls()
-                                            if (isFavorite) NetworkLibrary.remove(this@NetworkPlayerActivity, NetworkLibrary.FAVORITES_KEY, currentRecordId)
-                                            else NetworkLibrary.addFavorite(this@NetworkPlayerActivity, NetworkRecord(currentRecordId, currentTitle, activeMediaUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration))
-                                            isFavorite = !isFavorite
+                                            isFavorite = PlaybackLibraryGatewayRegistry.toggleFavorite(
+                                                this@NetworkPlayerActivity, siteId, libraryEntry
+                                            )
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                             if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f))
                                         PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
@@ -888,13 +906,15 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     private fun playAdjacent(offset: Int) {
-        val rows = NetworkLibrary.playlist(this)
+        val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
+        val rows = PlaybackLibraryGatewayRegistry.playlist(this, siteId)
         val currentUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val current = rows.indexOfFirst { it.url == currentUrl }
         val next = rows.getOrNull(current + offset) ?: return
         val intent = android.content.Intent(this, NetworkPlayerActivity::class.java)
-            .putExtra(EXTRA_URL, next.url).putExtra(EXTRA_TITLE, next.title).putExtra(EXTRA_SITE, next.siteName)
-            .putExtra(EXTRA_POSTER, next.poster).putExtra(EXTRA_POSITION, next.positionMs)
+            .putExtra(EXTRA_URL, next.url).putExtra(EXTRA_TITLE, next.title).putExtra(EXTRA_SITE, next.sourceName)
+            .putExtra(EXTRA_SITE_ID, siteId).putExtra(EXTRA_POSTER, next.poster).putExtra(EXTRA_POSITION, next.positionMs)
+            .putExtra(EXTRA_HEADERS, JSONObject(next.headers).toString())
         startActivity(intent)
         finish()
     }
@@ -925,7 +945,9 @@ class NetworkPlayerActivity : ComponentActivity() {
         pendingParserRetry = null
         exoPlayer?.let { player ->
             if (trackedMediaUrl.isNotBlank()) {
-                NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+                if (intent.getStringExtra(EXTRA_SITE_ID) != "movie-cms") {
+                    NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+                }
             }
             player.release()
         }

@@ -25,6 +25,7 @@ data class MediaDownloadTask(
 
 interface MediaDownloadGateway {
     fun enqueue(context: Context, request: MediaDownloadRequest): String
+    fun resumePending(context: Context, group: String)
     fun tasks(context: Context, group: String): List<MediaDownloadTask>
     fun trash(context: Context, group: String): List<MediaDownloadTask>
     fun pause(context: Context, id: String)
@@ -45,6 +46,8 @@ object MediaDownloadGatewayRegistry {
 
     fun enqueue(context: Context, request: MediaDownloadRequest): Boolean =
         gateway?.enqueue(context, request) != null
+
+    fun resumePending(context: Context, group: String) = gateway?.resumePending(context, group)
 
     fun tasks(context: Context, group: String): List<MediaDownloadTask> =
         gateway?.tasks(context, group).orEmpty()
