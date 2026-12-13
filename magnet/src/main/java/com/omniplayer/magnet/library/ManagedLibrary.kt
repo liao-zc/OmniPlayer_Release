@@ -1,6 +1,7 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -9,7 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,13 +42,13 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     val sortedEntries = remember(entrySnapshot, sortField, descending) {
         TaskListSortPolicy.sort(entrySnapshot, sortField, descending, entrySnapshot.associate { entry -> entry.source to (TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.payloadRate ?: 0) })
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         val availableCount = if (kind == "下载" && showingTrash) displayedEntries.size else if (kind == "下载") displayedEntries.count { entry ->
             if (entry.unplayableReason.isNotBlank() || (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)) false
             else TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.complete != true
         } else entries.size
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(if (showingTrash) "下载回收站（$availableCount）" else "$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            Text(if (showingTrash) "下载回收站（$availableCount）" else "$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (kind == "下载") {
                 TextButton(onClick = { showingTrash = !showingTrash; selected = emptySet(); onRefresh() }) { Text(if (showingTrash) "返回下载" else "回收站") }
                 if (showingTrash && displayedEntries.isNotEmpty()) TextButton(onClick = { deleteData = true; confirm = true }) { Text("清空") }
@@ -64,7 +68,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             selectedCount = selected.size,
             onSelectAll = { selected = displayedEntries.map { it.source }.toSet() },
             onClearSelection = { selected = emptySet() },
-            onDeleteSelected = { deleteData = kind == "\u4e0b\u8f7d"; confirm = true }
+            onDeleteSelected = { deleteData = kind == "\u4e0b\u8f7d"; confirm = true },
+            onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = kind == "\u4e0b\u8f7d"; confirm = true }
         )
         if(kind=="收藏") TextButton(onClick={
             var added=0
@@ -93,31 +98,43 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                 onRefresh()
             }.onFailure { error = it.localizedMessage.orEmpty() }
         }
+        var favoriteMenu by remember { mutableStateOf<String?>(null) }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(sortedEntries, key = { it.source }) { entry ->
                 if (kind == "收藏") {
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
-                                Text(entry.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                TextButton(onClick = {
+                    ListItem(
+                        headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(entry.status.ifBlank { "磁力播放" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = {
+                            Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
+                        },
+                        trailingContent = {
+                            Row {
+                                IconButton(onClick = {
                                     if (entry.unplayableReason.isNotBlank()) {
                                         val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
                                         val task = id?.let { TorrentTasks.tasks[it] }
                                         if (task != null) TorrentTasks.retryUnplayable(context, task)
                                         onRefresh()
                                     } else onOpen(entry)
-                                }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("播放/打开", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { copyFavoriteLink(entry) }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("复制磁力链接", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { startFavoriteDownload(entry) }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("下载", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { renamingEntry = entry; renameText = entry.title }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("重命名", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
-                                TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }, modifier = Modifier.defaultMinSize(minWidth = 1.dp), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) { Text("删除", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) }
+                                }) { Icon(Icons.Default.PlayArrow, "播放或打开") }
+                                IconButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) {
+                                    Icon(Icons.Default.Delete, "删除收藏")
+                                }
+                                Box {
+                                    IconButton(onClick = { favoriteMenu = entry.source }) { Icon(Icons.Default.MoreVert, "更多操作") }
+                                    DropdownMenu(expanded = favoriteMenu == entry.source, onDismissRequest = { favoriteMenu = null }) {
+                                        DropdownMenuItem(text = { Text("复制磁力链接") }, onClick = { favoriteMenu = null; copyFavoriteLink(entry) })
+                                        DropdownMenuItem(text = { Text("下载") }, onClick = { favoriteMenu = null; startFavoriteDownload(entry) })
+                                        DropdownMenuItem(text = { Text("重命名") }, onClick = { favoriteMenu = null; renamingEntry = entry; renameText = entry.title })
+                                    }
+                                }
                             }
-                        }
-                    }
+                        },
+                        modifier = Modifier
+                            .clickable { onOpen(entry) }
+                            .semantics { contentDescription = "收藏 ${entry.title}" }
+                    )
                 } else {
                 Card {
                 val taskId = TorrentTasks.taskIdForSource(entry.source)
@@ -127,7 +144,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
                         val displayedTitle = if (compactTask && entry.unplayableReason.isNotBlank()) "${entry.title} · ${entry.unplayableReason}" else entry.title
-                        Text(displayedTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(displayedTitle, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (compactTask && entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     }
                     if (!compactTask && entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
@@ -183,7 +200,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                 )
                             }
                         }
-                        if (!compactTask) TextButton(onClick = { onOpen(entry) }) { Text("播放 / 打开") }
+                        if (!compactTask) IconButton(onClick = { onOpen(entry) }) { Icon(Icons.Default.PlayArrow, "播放或打开") }
                         if (compactTask && !showingTrash) {
                             IconButton(onClick = { selected = setOf(entry.source); deleteData = true; confirm = true }, modifier = Modifier.size(40.dp)) {
                                 Icon(Icons.Default.Delete, "删除 ${entry.title}")
@@ -202,7 +219,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                                     Text(" $remaining", maxLines = 1, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                        } else TextButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Text("删除") }
+                        } else IconButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Icon(Icons.Default.Delete, "删除") }
                     }
                 }
                 }

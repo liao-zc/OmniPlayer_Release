@@ -29,12 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class MovieSettingsActivity : ComponentActivity() {
@@ -53,6 +48,13 @@ class MovieSettingsActivity : ComponentActivity() {
                 var showFolderChooser by remember { mutableStateOf(false) }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 val scope = rememberCoroutineScope()
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        sources = MovieSources.load(this@MovieSettingsActivity)
+                        checkingIds = if (MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)) sources.map { it.id }.toSet() else emptySet()
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
 
                 Column(
                     Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -69,29 +71,7 @@ class MovieSettingsActivity : ComponentActivity() {
                                 IconButton(
                                     enabled = checkingIds.isEmpty() && sources.isNotEmpty(),
                                     onClick = {
-                                        val selectedSources = sources
-                                        checkingIds = selectedSources.map { it.id }.toSet()
-                                        scope.launch {
-                                            val outcomes = withContext(Dispatchers.IO) {
-                                                val limit = Semaphore(4)
-                                                coroutineScope {
-                                                    selectedSources.map { source -> async {
-                                                        limit.withPermit {
-                                                            val result = runCatching { MovieCatalog.checkSource(source, this@MovieSettingsActivity) }
-                                                                .getOrElse { MovieSourceCheckResult(false, it.localizedMessage ?: "接口检查失败") }
-                                                            source.id to result
-                                                        }
-                                                    } }.awaitAll()
-                                                }
-                                            }
-                                            val byId = outcomes.toMap()
-                                            sources = sources.map { source ->
-                                                val result = byId[source.id] ?: return@map source
-                                                source.copy(available = result.available, checkMessage = result.message)
-                                            }
-                                            MovieSources.save(this@MovieSettingsActivity, sources)
-                                            checkingIds = emptySet()
-                                        }
+                                        MovieSourceRefreshService.start(this@MovieSettingsActivity)
                                     }
                                 ) { Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源") }
                             }
