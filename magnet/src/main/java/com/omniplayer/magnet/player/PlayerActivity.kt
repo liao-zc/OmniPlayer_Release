@@ -1308,7 +1308,8 @@ class PlayerActivity : ComponentActivity() {
             PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))
             PlayerControlButton({ showEmbeddedControls(); toggleFavorite() },
                 if (isFavoriteLink(link)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f))
+                if (isFavoriteLink(link)) "取消收藏" else "收藏视频", Modifier.weight(1f),
+                if (isFavoriteLink(link)) Color(0xFFE53935) else Color.White)
         }
 
         androidx.compose.foundation.layout.BoxWithConstraints(modifier.background(Color.Black)) {

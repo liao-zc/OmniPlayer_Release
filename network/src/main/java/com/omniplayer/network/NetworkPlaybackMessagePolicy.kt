@@ -18,3 +18,7 @@ internal object NetworkPlaybackMessagePolicy {
         }
     }
 }
+
+internal object NetworkPlaybackFallbackPolicy {
+    fun allowsParserFallback(siteId: String): Boolean = siteId != "movie-cms"
+}

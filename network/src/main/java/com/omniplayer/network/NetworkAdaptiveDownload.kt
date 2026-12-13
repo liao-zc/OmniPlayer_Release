@@ -48,6 +48,7 @@ internal object NetworkAdaptiveDownload {
         task: NetworkDownloadTask,
         onProgress: (Long, Long, Float) -> Unit
     ) {
+        val cacheKey = cacheKey(task.id, task.category)
         val item = mediaItem(task.url)
         val upstream = httpFactory(task.headers)
         val helper = DownloadHelper.forMediaItem(
@@ -56,15 +57,15 @@ internal object NetworkAdaptiveDownload {
             DefaultRenderersFactory(context),
             DefaultDataSource.Factory(context, upstream)
         )
-        helpers[task.id] = helper
+        helpers[cacheKey] = helper
         val keys = try {
             selectStreamKeys(helper)
         } finally {
-            helpers.remove(task.id, helper)
+            helpers.remove(cacheKey, helper)
             runCatching { helper.release() }
         }
         val cacheFactory = CacheDataSource.Factory()
-            .setCache(openCache(context, task.id, task.rootPath))
+            .setCache(openCache(context, task.id, task.rootPath, task.category))
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, upstream))
         val selectedItem = item.buildUpon().setStreamKeys(keys).build()
         val downloader = when (mimeType(task.url)) {
@@ -72,11 +73,11 @@ internal object NetworkAdaptiveDownload {
             androidx.media3.common.MimeTypes.APPLICATION_MPD -> DashDownloader(selectedItem, cacheFactory)
             else -> error("不支持的流媒体格式")
         }
-        downloaders[task.id] = downloader
+        downloaders[cacheKey] = downloader
         try {
             downloader.download { total, downloaded, percent -> onProgress(total, downloaded, percent) }
         } finally {
-            downloaders.remove(task.id, downloader)
+            downloaders.remove(cacheKey, downloader)
         }
     }
 
@@ -97,32 +98,34 @@ internal object NetworkAdaptiveDownload {
             })
         }
 
-    fun cancel(id: String) {
-        helpers.remove(id)?.let { runCatching { it.release() } }
-        downloaders[id]?.cancel()
+    fun cancel(id: String, category: String = "") {
+        val key = cacheKey(id, category)
+        helpers.remove(key)?.let { runCatching { it.release() } }
+        downloaders[key]?.cancel()
     }
 
     fun openPlaybackFactory(
         context: Context,
         id: String,
-        rootPath: String
+        rootPath: String,
+        category: String = ""
     ): CacheDataSource.Factory = CacheDataSource.Factory()
-        .setCache(openCache(context, id, rootPath))
+        .setCache(openCache(context, id, rootPath, category))
         .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
 
-    fun cachedBytes(context: Context, id: String, rootPath: String): Long =
-        openCache(context, id, rootPath).cacheSpace
+    fun cachedBytes(context: Context, id: String, rootPath: String, category: String = ""): Long =
+        openCache(context, id, rootPath, category).cacheSpace
 
-    fun release(id: String) {
-        caches.remove(id)?.let { runCatching { it.release() } }
+    fun release(id: String, category: String = "") {
+        caches.remove(cacheKey(id, category))?.let { runCatching { it.release() } }
     }
 
-    fun delete(context: Context, id: String, rootPath: String) {
-        release(id)
-        val directory = cacheDirectory(context, id, rootPath)
+    fun delete(context: Context, id: String, rootPath: String, category: String = "") {
+        release(id, category)
+        val directory = cacheDirectory(context, id, rootPath, category)
         SimpleCache.delete(directory, database(context))
         val base = if (rootPath.startsWith("content://")) {
-            File(context.noBackupFilesDir, "network-stream-downloads").canonicalFile
+            cacheRoot(context, category).canonicalFile
         } else {
             runCatching { File(rootPath).canonicalFile }.getOrNull() ?: return
         }
@@ -132,18 +135,23 @@ internal object NetworkAdaptiveDownload {
         }
     }
 
-    private fun openCache(context: Context, id: String, rootPath: String): SimpleCache =
-        caches[id] ?: synchronized(lock) {
-            caches[id] ?: SimpleCache(
-                cacheDirectory(context, id, rootPath),
+    private fun openCache(context: Context, id: String, rootPath: String, category: String): SimpleCache {
+        val key = cacheKey(id, category)
+        return caches[key] ?: synchronized(lock) {
+            caches[key] ?: SimpleCache(
+                cacheDirectory(context, id, rootPath, category),
                 NoOpCacheEvictor(),
                 database(context)
-            ).also { caches[id] = it }
+            ).also { caches[key] = it }
         }
+    }
 
-    private fun cacheDirectory(context: Context, id: String, rootPath: String): File {
+    private fun cacheKey(id: String, category: String): String =
+        "${cacheFeature(category)}:$id"
+
+    private fun cacheDirectory(context: Context, id: String, rootPath: String, category: String): File {
         val base = if (rootPath.startsWith("content://")) {
-            File(context.noBackupFilesDir, "network-stream-downloads").canonicalFile
+            cacheRoot(context, category).canonicalFile
         } else {
             File(rootPath).canonicalFile
         }
@@ -151,6 +159,14 @@ internal object NetworkAdaptiveDownload {
         require(taskDirectory.parentFile == base) { "下载任务目录无效" }
         return File(taskDirectory, ".media3-cache")
     }
+
+    private fun cacheRoot(context: Context, category: String): File =
+        com.omniplayer.core.FeatureDownloadDirectories.cachePath(
+            context,
+            cacheFeature(category)
+        )
+
+    private fun cacheFeature(category: String): String = if (category == "movie") "movie" else "network"
 
     private fun database(context: Context): StandaloneDatabaseProvider = synchronized(lock) {
         databaseProvider ?: StandaloneDatabaseProvider(context.applicationContext).also { databaseProvider = it }

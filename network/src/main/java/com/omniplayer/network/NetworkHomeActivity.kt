@@ -416,7 +416,7 @@ private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boole
             Box(Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp)) {
                 NetworkPoster(video.poster, Modifier.fillMaxSize())
                 IconButton(onClick = onFavorite, modifier = Modifier.align(Alignment.TopEnd).size(36.dp).background(Color.White.copy(alpha = .88f), CircleShape)) {
-                    Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "${if (isFavorite) "取消收藏" else "收藏"}${video.title}")
+                    Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "${if (isFavorite) "取消收藏" else "收藏"}${video.title}", tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF455A64))
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -459,7 +459,8 @@ private fun RecommendationCard(
                     Icon(
                         if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         "${if (isFavorite) "取消收藏" else "收藏"}${video.title}",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
+                        tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF455A64)
                     )
                 }
             }

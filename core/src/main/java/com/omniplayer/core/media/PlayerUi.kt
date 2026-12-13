@@ -147,6 +147,7 @@ fun PlayerGestureLayer(
     enabled: Boolean = true,
     onInteraction: () -> Unit = {},
     onTogglePlay: (() -> Unit)? = null,
+    onTap: (() -> Unit)? = null,
     onSeekTo: ((Long) -> Unit)? = null,
     onGesture: ((PlaybackGestureAction, Long) -> Unit)? = null,
     /** 传入后启用全屏纵向音量手势：上滑增大、下滑减小，参数为 0..1 的目标音量。 */
@@ -203,11 +204,14 @@ fun PlayerGestureLayer(
                             if (change.changedToUpIgnoreConsumed()) {
                                 when (axis) {
                                     0 -> if (down.position.y < size.height - controlsHeight) {
-                                        val wasPlaying = player.playWhenReady
                                         onInteraction()
-                                        onTogglePlay?.invoke() ?: PlaybackCommands.toggle(player)
-                                        val action = if (wasPlaying) PlaybackGestureAction.PAUSE else PlaybackGestureAction.PLAY
-                                        feedback = action to player.currentPosition.coerceAtLeast(0L)
+                                        if (onTap != null) onTap()
+                                        else {
+                                            val wasPlaying = player.playWhenReady
+                                            onTogglePlay?.invoke() ?: PlaybackCommands.toggle(player)
+                                            val action = if (wasPlaying) PlaybackGestureAction.PAUSE else PlaybackGestureAction.PLAY
+                                            feedback = action to player.currentPosition.coerceAtLeast(0L)
+                                        }
                                     }
                                     1 -> applySeek(distance.x)
                                     2 -> volumeActive = false

@@ -217,7 +217,12 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         val httpDataSourceFactory: DataSource.Factory = okHttpDataSourceFactory ?: defaultHttpDataSourceFactory
         val mediaDataSourceFactory = if (offlineCacheTaskId.isNotBlank()) {
-            NetworkAdaptiveDownload.openPlaybackFactory(this, offlineCacheTaskId, offlineCacheRoot)
+            NetworkAdaptiveDownload.openPlaybackFactory(
+                this,
+                offlineCacheTaskId,
+                offlineCacheRoot,
+                if (intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") "movie" else "network"
+            )
         } else {
             DefaultDataSource.Factory(this, httpDataSourceFactory)
         }
@@ -250,6 +255,10 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (!NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId)) {
+                    if (!renderedVideoFrame) playbackGateMessage = "\u5f53\u524d\u89c6\u9891\u65e0\u6cd5\u7ee7\u7eed\u64ad\u653e\uff0c\u8bf7\u91cd\u8bd5\u3002"
+                    return
+                }
                 val responseCode = generateSequence(error.cause) { it.cause }
                     .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                     .firstOrNull()?.responseCode
@@ -423,7 +432,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
-                    if (local || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
+                    if (local || !NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId) || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
                     delay(networkVideoFrameTimeoutMs(siteId))
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
                     val audioWithoutVideo = player.isPlaying && player.videoSize.width == 0
@@ -679,7 +688,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                 this@NetworkPlayerActivity, siteId, libraryEntry
                                             )
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                            if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f))
+                                            if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f),
+                                            if (isFavorite) Color(0xFFE53935) else Color.White)
                                         val downloading = activeDownloadTask?.status in setOf("downloading", "queued")
                                         PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
                                             if (activeDownloadTask == null) "下载" else if (activeDownloadTask.status == "completed") "已完成" else if (downloading) "暂停下载" else "继续下载",
@@ -883,7 +893,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     private fun launchNextParser() {
-        if (parserRecoveryLaunched || isFinishing) return
+        if (parserRecoveryLaunched || isFinishing || intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") return
         val episodeUrl = intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty()
             .ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         if (!episodeUrl.startsWith("https://", true)) return

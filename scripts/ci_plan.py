@@ -65,7 +65,7 @@ ANDROID_CLASSES = {
 }
 SHARED_ANDROID_CLASSES = (
     "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",
-    "UpdateTransferPolicyTest", "UserDataRetentionTest",
+    "UpdateTransferPolicyTest", "UserDataRetentionTest", "IptvPlayerGestureUiTest",
 )
 MIGRATED_JVM_TEST_GROUPS = {
     "CacheCoverageTest": "magnet",

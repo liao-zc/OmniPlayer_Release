@@ -27,11 +27,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,9 @@ class MovieHomeActivity : ComponentActivity() {
                 var searchHistory by remember { mutableStateOf(MovieLibrary.searchHistory(this@MovieHomeActivity)) }
                 var downloadTasks by remember { mutableStateOf(emptyList<MediaDownloadTask>()) }
                 var downloadTrash by remember { mutableStateOf(emptyList<MediaDownloadTask>()) }
+                var favoriteKeys by remember { mutableStateOf(MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet()) }
+                var taskSort by remember { mutableStateOf("\u4e0b\u8f7d\u65f6\u95f4") }
+                var taskDescending by remember { mutableStateOf(true) }
                 var showTrash by remember { mutableStateOf(false) }
                 var selectedIds by remember { mutableStateOf(emptySet<String>()) }
                 var confirmTaskDelete by remember { mutableStateOf(false) }
@@ -92,6 +98,14 @@ class MovieHomeActivity : ComponentActivity() {
                 fun requestTaskDelete(ids: Set<String>) {
                     selectedIds = ids
                     confirmTaskDelete = ids.isNotEmpty()
+                }
+
+                fun toggleFavorite(movie: MovieItem) {
+                    val record = MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)
+                    val existing = MovieLibrary.favorites(this@MovieHomeActivity).firstOrNull { it.recordKey == record.recordKey }
+                    if (existing == null) MovieLibrary.addFavorite(this@MovieHomeActivity, record)
+                    else MovieLibrary.remove(this@MovieHomeActivity, MovieLibrary.FAVORITES_KEY, existing.recordKey)
+                    favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet()
                 }
 
                 fun load(keyword: String = "") {
@@ -140,6 +154,17 @@ class MovieHomeActivity : ComponentActivity() {
                         MovieTab.History -> historyRecords().map { it.toMovieItem() }
                         MovieTab.Browse -> rows
                     }
+                }
+
+                val visibleMovieTasks = if (showTrash) downloadTrash else downloadTasks
+                val sortedMovieTasks = remember(visibleMovieTasks, taskSort, taskDescending) {
+                    val comparator = when (taskSort) {
+                        "\u6587\u4ef6\u540d\u79f0" -> compareBy<MediaDownloadTask> { it.title.lowercase() }
+                        "\u6587\u4ef6\u5927\u5c0f" -> compareBy { it.total }
+                        "\u4e0b\u8f7d\u901f\u5ea6" -> compareBy { it.speed }
+                        else -> compareBy { it.createdAt }
+                    }.thenBy { it.id }
+                    com.omniplayer.core.ui.SharedSortPolicy.sort(visibleMovieTasks, comparator, taskDescending)
                 }
 
                 DisposableEffect(lifecycleOwner, tab, historyKind) {
@@ -287,6 +312,13 @@ class MovieHomeActivity : ComponentActivity() {
                             if (tab == MovieTab.Tasks) {
                                 item(key = "movie-task-actions") {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        com.omniplayer.core.ui.SharedSortMenu(
+                                            options = listOf("\u6587\u4ef6\u540d\u79f0", "\u6587\u4ef6\u5927\u5c0f", "\u4e0b\u8f7d\u65f6\u95f4", "\u4e0b\u8f7d\u901f\u5ea6"),
+                                            selected = taskSort,
+                                            descending = taskDescending,
+                                            descriptionPrefix = "\u4efb\u52a1\u6392\u5e8f\uff1a",
+                                            onSelect = { field, descending -> taskSort = field; taskDescending = descending }
+                                        )
                                         TextButton(onClick = { showTrash = !showTrash }) { Text(if (showTrash) "下载任务" else "回收站 (${downloadTrash.size})") }
                                         if (showTrash && downloadTrash.isNotEmpty()) TextButton(onClick = {
                                             MediaDownloadGatewayRegistry.emptyTrash(this@MovieHomeActivity, "movie")
@@ -294,20 +326,19 @@ class MovieHomeActivity : ComponentActivity() {
                                         }) { Text("清空回收站") }
                                     }
                                 }
-                                val visibleTasks = if (showTrash) downloadTrash else downloadTasks
                                 item(key = "movie-task-bulk-actions") {
                                     com.omniplayer.core.ui.ManagementSelectionActions(
                                         selectedCount = selectedIds.size,
-                                        onSelectAll = { selectedIds = visibleTasks.map { it.id }.toSet() },
+                                        onSelectAll = { selectedIds = sortedMovieTasks.map { it.id }.toSet() },
                                         onClearSelection = { selectedIds = emptySet() },
                                         onDeleteSelected = { deleteTaskFiles = true; requestTaskDelete(selectedIds) },
                                         onClearAll = {
                                             deleteTaskFiles = false
-                                            requestTaskDelete(visibleTasks.map { it.id }.toSet())
+                                            requestTaskDelete(sortedMovieTasks.map { it.id }.toSet())
                                         }
                                     )
                                 }
-                                items(visibleTasks, key = { "task-${it.id}" }) { task ->
+                                items(sortedMovieTasks, key = { "task-${it.id}" }) { task ->
                                     com.omniplayer.core.ui.DownloadTaskCard(
                                         task = task,
                                         selected = task.id in selectedIds,
@@ -323,7 +354,7 @@ class MovieHomeActivity : ComponentActivity() {
                                         onPurge = { requestTaskDelete(setOf(task.id)) }
                                     )
                                 }
-                                if (visibleTasks.isEmpty()) item { Text(if (showTrash) "回收站为空" else "暂无下载任务", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
+                                if (sortedMovieTasks.isEmpty()) item { Text(if (showTrash) "回收站为空" else "暂无下载任务", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
                             }
                             if (tab == MovieTab.Browse) item(key = "movie-feed-label") {
                                 Text(
@@ -371,12 +402,17 @@ class MovieHomeActivity : ComponentActivity() {
                                 items(rows.chunked(3), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                         group.forEach { movie ->
-                                            MoviePosterCard(movie, Modifier.weight(1f)) {
+                                            MoviePosterCard(
+                                                movie,
+                                                Modifier.weight(1f),
+                                                isFavorite = movie.recordKey in favoriteKeys,
+                                                onFavorite = { toggleFavorite(movie) }
+                                            ) {
                                                 scope.launch {
                                                     val detailed = withContext(Dispatchers.IO) {
                                                         runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
                                                     }
-                                                    open(detailed)
+                                                    open(detailed) { favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet() }
                                                 }
                                             }
                                         }
@@ -422,7 +458,7 @@ class MovieHomeActivity : ComponentActivity() {
                                                 val detailed = withContext(Dispatchers.IO) {
                                                     runCatching { MovieCatalog.details(movie, this@MovieHomeActivity) }.getOrDefault(movie)
                                                 }
-                                                open(detailed)
+                                                open(detailed) { favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet() }
                                             }
                                         }
                                     )
@@ -461,7 +497,7 @@ class MovieHomeActivity : ComponentActivity() {
         }
     }
 
-    private fun open(movie: MovieItem) {
+    private fun open(movie: MovieItem, onFavoriteChanged: (() -> Unit)? = null) {
         val episodes = MovieCatalog.episodes(movie)
         if (episodes.isEmpty()) {
             android.widget.Toast.makeText(this, "当前源没有可播放线路", android.widget.Toast.LENGTH_LONG).show()
@@ -498,7 +534,7 @@ class MovieHomeActivity : ComponentActivity() {
                         this@MovieHomeActivity,
                         MediaDownloadRequest(
                             id = "${movie.id}:${episodeTitle}",
-                            title = "$episodeTitle · ${movie.title}",
+                            title = MovieTaskDisplayPolicy.title(episodeTitle, movie.title),
                             url = resolved.url,
                             sourceName = movie.sourceName,
                             group = "movie",
@@ -508,7 +544,12 @@ class MovieHomeActivity : ComponentActivity() {
                     android.widget.Toast.makeText(this@MovieHomeActivity, if (queued) "已加入影视下载任务" else "当前 App 未配置下载服务", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNeutralButton("收藏") { _, _ -> MovieLibrary.addFavorite(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)) }
+            .setNeutralButton(if (MovieLibrary.favorites(this).any { it.recordKey == movie.recordKey }) "取消收藏" else "收藏") { _, _ ->
+                val existing = MovieLibrary.favorites(this).firstOrNull { it.recordKey == movie.recordKey }
+                if (existing == null) MovieLibrary.addFavorite(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider))
+                else MovieLibrary.remove(this, MovieLibrary.FAVORITES_KEY, existing.recordKey)
+                onFavoriteChanged?.invoke()
+            }
             .setNegativeButton("加入片单") { _, _ -> MovieLibrary.addToPlaylist(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)) }
             .show()
     }
@@ -533,7 +574,13 @@ class MovieHomeActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MoviePosterCard(movie: MovieItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MoviePosterCard(
+    movie: MovieItem,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean,
+    onFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = movie.poster) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -553,19 +600,28 @@ private fun MoviePosterCard(movie: MovieItem, modifier: Modifier = Modifier, onC
         colors = CardDefaults.cardColors(containerColor = Color.White)
     ) {
         Column {
-            if (bitmap != null) {
-                Image(
-                    bitmap!!.asImageBitmap(),
-                    contentDescription = movie.title,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(0.68f).background(Color(0xFFDCE8E9)),
-                    contentAlignment = Alignment.Center
+            Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap!!.asImageBitmap(),
+                        contentDescription = movie.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color(0xFFDCE8E9)), contentAlignment = Alignment.Center) {
+                        Text("影视海报", color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                IconButton(
+                    onClick = onFavorite,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.White.copy(alpha = 0.9f), CircleShape)
                 ) {
-                    Text("影视海报", color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
+                    Icon(
+                        if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        if (isFavorite) "取消收藏 ${movie.title}" else "收藏 ${movie.title}",
+                        tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF455A64)
+                    )
                 }
             }
             Text(

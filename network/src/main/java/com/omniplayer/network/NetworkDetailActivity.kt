@@ -130,7 +130,7 @@ class NetworkDetailActivity : ComponentActivity() {
                             if (isFavorite) NetworkLibrary.remove(this@NetworkDetailActivity, NetworkLibrary.FAVORITES_KEY, video.id)
                             else NetworkLibrary.addFavorite(this@NetworkDetailActivity, favorite)
                             isFavorite = !isFavorite
-                        }) { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFavorite) "取消收藏" else "收藏", tint = Color(0xFF087F79)) }
+                        }) { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFavorite) "取消收藏" else "收藏", tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF087F79)) }
                     }
                     Text(site.name, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Color(0xFF607078))
                     detail?.description?.takeIf(String::isNotBlank)?.let {

@@ -137,7 +137,7 @@ object NetworkDownloads {
             val taskFolder = root.createDirectory(id) ?: error("无法创建任务目录")
             (taskFolder.createFile(mimeFor(ext), filename) ?: error("无法在任务目录创建文件")).uri.toString()
         } else {
-            val root = File(NetworkSites.downloadDirectory(context), id)
+            val root = File(com.omniplayer.core.SettingsStore.validateRoot(contextPath), id)
             check(root.isDirectory || root.mkdirs()) { "下载目录不可用" }
             File(root, filename).absolutePath
         }
@@ -151,7 +151,7 @@ object NetworkDownloads {
         resumeAfterPause -= id
         paused += id
         connections.remove(id)?.disconnect()
-        NetworkAdaptiveDownload.cancel(id)
+        NetworkAdaptiveDownload.cancel(id, list(context).firstOrNull { it.id == id }?.category.orEmpty())
         jobs[id]?.cancel()
         update(context, id) { it.copy(status = "paused", speed = 0) }
     }
@@ -184,7 +184,7 @@ object NetworkDownloads {
         resumeAfterPause -= id
         paused += id
         connections.remove(id)?.disconnect()
-        NetworkAdaptiveDownload.cancel(id)
+        NetworkAdaptiveDownload.cancel(id, row.category)
         val activeJob = jobs.remove(id)?.also { it.cancel() }
         if (!removeFile) {
             if (row.status == "completed") {
@@ -322,13 +322,13 @@ object NetworkDownloads {
                 update(context, task.id) { it.copy(speed = 0, status = "paused") }
                 return
             }
-            val downloaded = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath)
+            val downloaded = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath, task.category)
             check(downloaded > 0L) { "流媒体清单没有可下载的公开视频分片" }
             update(context, task.id) {
                 it.copy(bytes = downloaded, total = downloaded, speed = 0, status = "completed")
             }
         } finally {
-            NetworkAdaptiveDownload.release(task.id)
+            NetworkAdaptiveDownload.release(task.id, task.category)
         }
     }
 
@@ -339,7 +339,7 @@ object NetworkDownloads {
     private fun deleteTarget(context: Context, task: NetworkDownloadTask) {
         val path = task.path
         if (path.startsWith("network-cache://")) {
-            NetworkAdaptiveDownload.delete(context, task.id, task.rootPath)
+            NetworkAdaptiveDownload.delete(context, task.id, task.rootPath, task.category)
         } else if (path.startsWith("content://")) {
             val tree = task.rootPath.ifBlank { NetworkSites.downloadPath(context) }
             val taskFolder = tree.takeIf { it.startsWith("content://") }

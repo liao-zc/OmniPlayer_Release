@@ -24,6 +24,12 @@ object FeatureDownloadDirectories {
         return rootPath
     }
 
+    fun cachePath(context: Context, feature: String): File {
+        require(feature in features) { "Unknown cache feature: $feature" }
+        val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(File(appFiles, "Cache"), feature).apply { if (!isDirectory) mkdirs() }
+    }
+
     fun migrateLegacyDefault(context: Context, feature: String, path: String): String {
         require(feature in features) { "Unknown download feature: $feature" }
         if (path.startsWith("content://")) return path

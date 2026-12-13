@@ -5,6 +5,7 @@ import com.omniplayer.core.*
 import com.omniplayer.live.source.IptvConnectionProbe
 import com.omniplayer.live.source.IptvMediaMimeType
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -12,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -70,6 +69,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.omniplayer.core.media.PlayerGestureLayer
 
 
 
@@ -80,6 +80,18 @@ fun measureConnection(url: String): String = runCatching {
 
 class IptvPlayerActivity : ComponentActivity() {
     private var pipMode by mutableStateOf(false)
+
+    private fun streamVolumeFraction(): Float {
+        val audio = getSystemService(AudioManager::class.java) ?: return 1f
+        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maximum
+    }
+
+    private fun setStreamVolumeFraction(value: Float) {
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (value.coerceIn(0f, 1f) * maximum).toInt(), 0)
+    }
 
     private fun applyFullScreen(enabled: Boolean) {
         val decor = window.decorView
@@ -272,9 +284,7 @@ class IptvPlayerActivity : ComponentActivity() {
                     onDispose { exo.removeListener(listener); exo.removeAnalyticsListener(analyticsListener); exo.release(); if (player === exo) player = null }
                 }
                 LaunchedEffect(fullScreen) { applyFullScreen(fullScreen) }
-                Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity)).then(
-                    if (fullScreen) Modifier.pointerInput(fullScreen) { detectTapGestures(onTap = { fullScreenControls = !fullScreenControls }) } else Modifier
-                )) {
+                Box(Modifier.fillMaxSize().background(if (fullScreen) Color.Black else DisplaySettings.background(this@IptvPlayerActivity))) {
                     BoxWithConstraints(modifier = if (fullScreen) Modifier.fillMaxSize().align(Alignment.Center) else Modifier
                         .padding(top = videoTop).fillMaxWidth().height(videoHeight + videoControlsHeight).align(Alignment.TopCenter)
                         .shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(Color(0xFF202124))) {
@@ -283,15 +293,28 @@ class IptvPlayerActivity : ComponentActivity() {
                         val videoOffset = if (fullScreen) 0.dp else (mediaHeight - fitted.height).coerceAtLeast(0f).dp
                         val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).offset(y = videoOffset).width(fitted.width.dp).height(fitted.height.dp)
                         Box(videoBounds) {
-                        AndroidView(factory = { context ->
-                            PlayerView(context).apply {
-                                useController = false
-                                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                                setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
-                                findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-                                    ?.setAspectRatioListener { ratio, _, _ -> if (ratio.isFinite() && ratio in .5f..3.5f) videoAspectRatio = ratio }
-                            }
-                        }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
+                        val activePlayer = player
+                        val playerView: @Composable () -> Unit = {
+                            AndroidView(factory = { context ->
+                                PlayerView(context).apply {
+                                    useController = false
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                                    setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                    findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+                                        ?.setAspectRatioListener { ratio, _, _ -> if (ratio.isFinite() && ratio in .5f..3.5f) videoAspectRatio = ratio }
+                                }
+                            }, update = { it.player = activePlayer }, modifier = Modifier.fillMaxSize())
+                        }
+                        if (fullScreen && activePlayer != null) {
+                            PlayerGestureLayer(
+                                player = activePlayer,
+                                modifier = Modifier.fillMaxSize(),
+                                onInteraction = { fullScreenControls = true },
+                                onTap = { fullScreenControls = !fullScreenControls },
+                                onVolumeChange = ::setStreamVolumeFraction,
+                                volumeProvider = ::streamVolumeFraction
+                            ) { playerView() }
+                        } else playerView()
 
                         }
 if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignment.BottomCenter).then(
