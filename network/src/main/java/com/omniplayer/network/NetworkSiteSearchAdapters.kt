@@ -132,112 +132,33 @@ internal object NetworkSiteSearchAdapters {
         repeat(2) { attempt ->
             val result = runCatching { fetchPage(site, query, page) }
             if (result.isSuccess) {
-                val apiPage = filterRelevantSearchResults(query, result.getOrThrow())
+                val apiPage = prepareProviderSearchPage(query, result.getOrThrow())
                 if (apiPage.videos.isNotEmpty()) {
-                    return supplementWithCloudSeries(site.id, query, page, apiPage)
-                }
-                // Youku and Mango already retry their official HTML pages internally.
-                if (site.id.lowercase() in setOf("youku", "mango")) {
-                    return supplementWithCloudSeries(site.id, query, page, apiPage)
+                    return apiPage
                 }
                 val htmlPage = fetchOfficialHtmlSearchPage(site, query, page)
-                return supplementWithCloudSeries(
-                    site.id,
-                    query,
-                    page,
-                    useOfficialHtmlFallback(apiPage, htmlPage)
-                )
+                return useOfficialHtmlFallback(apiPage, htmlPage)
             }
             lastError = result.exceptionOrNull()
             if (attempt == 0) Thread.sleep(250L)
         }
         NetworkDiagnostics.warn("NetworkSearch", "${site.id} search failed after retry", lastError)
-        return supplementWithCloudSeries(
-            site.id,
-            query,
-            page,
-            fetchOfficialHtmlSearchPage(site, query, page)
-        )
+        return fetchOfficialHtmlSearchPage(site, query, page)
     }
 
-    /**
-     * If official search has no season collection, rank matching catalog rows
-     * before standalone cards and keep their real `wsyzy` source identity.
-     */
-    internal fun supplementWithCloudSeries(
-        providerId: String,
-        query: String,
-        officialPage: SearchPage,
-        cloudPage: NetworkCloudLibrary.SearchPage
-    ): SearchPage {
-        if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
-            hasCompleteOfficialCollection(officialPage, query)
-        ) return officialPage
-
-        val queryKey = normalizedSearchKey(query)
-        if (queryKey.length < 2) return officialPage
-        val matchingCloudRows = cloudPage.videos
-            .filter { video -> normalizedSearchKey(video.title).startsWith(queryKey) }
-            .sortedBy { video -> normalizedSearchKey(video.title) != queryKey }
-            .map { video -> video.copy(searchSiteId = video.searchSiteId.ifBlank { providerId }) }
-        if (matchingCloudRows.isEmpty()) {
-            return officialPage.copy(hasNext = officialPage.hasNext || cloudPage.hasNext)
-        }
-
-        val merged = (matchingCloudRows + officialPage.videos)
-            .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
-        return SearchPage(merged, officialPage.hasNext || cloudPage.hasNext)
-    }
-
-    internal fun filterRelevantSearchResults(query: String, page: SearchPage): SearchPage {
+    /** Keep native provider cards intact; validate title quality and collapse duplicate pages. */
+    internal fun prepareProviderSearchPage(query: String, page: SearchPage): SearchPage {
         val queryKey = normalizedSearchKey(query)
         if (queryKey.length < 2 || page.videos.isEmpty()) return page
-        return page.copy(videos = page.videos.filter { video ->
-            val titleKey = normalizedSearchKey(video.title)
-            titleKey.contains(queryKey) || NetworkSearchResultPolicy.isMainSeriesTitle(query, video.title)
-        })
-    }
-
-    private fun supplementWithCloudSeries(
-        providerId: String,
-        query: String,
-        page: Int,
-        officialPage: SearchPage
-    ): SearchPage {
-        if (providerId.lowercase() !in CLOUD_SERIES_FALLBACK_PROVIDERS ||
-            hasCompleteOfficialCollection(officialPage, query)
-        ) return officialPage
-        val cloudPage = runCatching { NetworkCloudLibrary.searchPage(query, page) }
-            .onFailure { NetworkDiagnostics.warn("NetworkSearchCloudFallback", "$providerId catalog lookup failed", it) }
-            .getOrNull() ?: return officialPage
-        return supplementWithCloudSeries(providerId, query, officialPage, cloudPage)
+        return page.copy(videos = page.videos
+            .filterNot { NetworkOfficialSearchPolicy.isMetadataOnlyTitle(it.title) }
+            .distinctBy { NetworkCatalog.stableSearchIdentity(it.url) })
     }
 
     private fun normalizedSearchKey(value: String): String =
         java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
             .lowercase()
             .filter(Char::isLetterOrDigit)
-
-    /**
-     * 官方结果里只要存在精确标题或正片季卡，就认为官方已覆盖该综艺，不再用云目录补齐。
-     * 衍生特辑（宝藏版/越剧特别季/校园推介会/天后归来等）即使集数完整也不算覆盖，
-     * 避免爱奇艺这类只返回衍生内容的站点缺少正片季卡。
-     */
-    private fun hasCompleteOfficialCollection(page: SearchPage, query: String): Boolean =
-        page.videos.any { video ->
-            isMainSeriesCard(query, video.title) && video.episodeCount > 0 &&
-                video.episodes.size >= video.episodeCount
-        }
-
-    /** Only exact titles and main season cards count as covered; spin-offs must not block catalog fallback. */
-    private fun isMainSeriesCard(query: String, title: String): Boolean {
-        val wanted = normalizedSearchKey(query)
-        val normalized = normalizedSearchKey(title)
-        return normalized == wanted || NetworkSearchResultPolicy.isMainSeriesTitle(query, title)
-    }
-
-    // 爱奇艺原生搜索经常只返回花絮/单集卡片，缺少官方季卡时用聚合目录补齐正片季卡。
-    private val CLOUD_SERIES_FALLBACK_PROVIDERS = setOf("youku", "iqiyi", "tencent", "mango", "bilibili")
 
     private fun fetchOfficialHtmlSearchPage(site: NetworkSite, query: String, page: Int): SearchPage = runCatching {
         val searchUrl = site.searchUrl(query, page)
@@ -252,7 +173,7 @@ internal object NetworkSiteSearchAdapters {
             .map { it.copy(siteId = it.siteId.ifBlank { site.id }) }
             .filter { it.siteId.equals(site.id, ignoreCase = true) }
             .distinctBy { it.id.ifBlank { it.url } }
-        filterRelevantSearchResults(
+        prepareProviderSearchPage(
             query,
             SearchPage(mergeSearchSeriesResults(results), NetworkCatalog.nextPageUrl(document).isNotBlank())
         )
@@ -264,7 +185,7 @@ internal object NetworkSiteSearchAdapters {
         providers[site.id.lowercase()]?.search?.invoke(query, page)
             ?: throw IllegalStateException("No native provider registered for site '${site.id}'")
     }.getOrThrow().let { result ->
-        filterRelevantSearchResults(query, result.copy(videos = mergeSearchSeriesResults(result.videos)))
+        prepareProviderSearchPage(query, result.copy(videos = mergeSearchSeriesResults(result.videos)))
     }
 
     internal fun encodeQuery(value: String): String = enc(value)

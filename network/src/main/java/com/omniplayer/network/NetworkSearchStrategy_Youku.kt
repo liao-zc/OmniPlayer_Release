@@ -84,7 +84,13 @@ internal object NetworkSearchStrategy_Youku {
             .timeout(20_000)
             .followRedirects(true)
             .get()
-        NetworkSiteSearchAdapters.SearchPage(parseYoukuHomepageRecommendations(document))
+        val recommendations = parseYoukuHomepageRecommendations(document)
+        NetworkDiagnostics.info(
+            "NetworkSearchYouku",
+            "homepage title='${document.title()}' anchors=${document.select("a[href]").size} " +
+                "seriesLinks=${document.select("a[href*=/video?s=]").size} recommendations=${recommendations.size}"
+        )
+        NetworkSiteSearchAdapters.SearchPage(recommendations)
     }.onFailure {
         NetworkDiagnostics.warn("NetworkSearchYouku", "official homepage recommendations failed", it)
     }.getOrDefault(NetworkSiteSearchAdapters.SearchPage())
@@ -136,6 +142,26 @@ internal object NetworkSearchStrategy_Youku {
             )
         }.take(120)
     }
+
+    internal fun normalizeHomepageRecommendation(video: NetworkVideo): NetworkVideo? = runCatching {
+        val uri = java.net.URI(video.url)
+        val host = uri.host.orEmpty().lowercase()
+        if (host != "v.youku.com" && host != "www.youku.com") return null
+        if (uri.rawPath != "/video") return null
+        val showId = uri.rawQuery.orEmpty().split('&')
+            .firstOrNull { it.substringBefore('=') == "s" }
+            ?.substringAfter('=', "")
+            ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8.name()) }
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,}")) }
+            ?: return null
+        video.copy(
+            id = "youku:$showId",
+            url = "https://www.youku.com/show_page/id_$showId.html",
+            siteId = "youku",
+            episodeCollectionId = showId,
+            isOfficialCollection = true
+        )
+    }.getOrNull()
 
     fun resolvePublicMedia(
         episode: NetworkEpisode,

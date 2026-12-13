@@ -492,12 +492,15 @@ internal object NetworkSearchStrategy_Bilibili {
                     val epId = firstText(row, "id", "ep_id", "epid")
                     val arc = row.optJSONObject("arc")
                     val bvid = firstText(row, "bvid").ifBlank { firstText(arc, "bvid") }
+                    val cid = firstText(row, "cid").ifBlank { firstText(arc, "cid") }
                     val aid = firstText(row, "aid").ifBlank { firstText(arc, "aid") }
                     val pageNo = row.optInt("page", 1).coerceAtLeast(1)
                     // A season episode id is the strongest per-episode identity.
                     // share_url often points to the season landing page, so using
                     // it first made every row open the same/default episode.
                     val url = when {
+                        epId.isNotBlank() && bvid.matches(Regex("BV[0-9A-Za-z]+")) && cid.toLongOrNull() != null ->
+                            "https://www.bilibili.com/bangumi/play/ep$epId?bvid=${enc(bvid)}&cid=${enc(cid)}"
                         epId.isNotBlank() -> "https://www.bilibili.com/bangumi/play/ep$epId"
                         bvid.isNotBlank() -> "https://www.bilibili.com/video/$bvid/?p=$pageNo"
                         aid.isNotBlank() -> "https://www.bilibili.com/video/av$aid/?p=$pageNo"
@@ -627,15 +630,21 @@ internal object NetworkSearchStrategy_Bilibili {
                 (0 until values.length()).asSequence().mapNotNull(values::optJSONObject)
                     .firstOrNull { it.optString("id") == epId }
             }
-            val bvid = selected?.optString("bvid").orEmpty()
-            val cid = selected?.optLong("cid", 0L) ?: 0L
+            val bvid = selected?.optString("bvid").orEmpty().ifBlank {
+                Regex("[?&]bvid=([^&]+)").find(episode.pageUrl)?.groupValues?.getOrNull(1).orEmpty()
+            }
+            val cid = selected?.optLong("cid", 0L)?.takeIf { it > 0L }
+                ?: Regex("[?&]cid=(\\d+)").find(episode.pageUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                ?: 0L
             if (bvid.isNotBlank() && cid > 0L) {
-                val response = runCatching { getJson(bilibiliPublicPlayUrl(bvid, cid), episode.pageUrl) }.getOrNull()
+                val response = fetchBilibiliPlaybackPayload(
+                    "episode-play-url",
+                    bilibiliPublicPlayUrl(bvid, cid),
+                    episode.pageUrl
+                )
                 return response?.let(::parseBilibiliPublicTracks) ?: PublicMediaTracks()
             }
-            val response = runCatching {
-                getJson(bilibiliPgcPublicPlayUrl(epId), episode.pageUrl)
-            }.getOrNull()
+            val response = fetchBilibiliPlaybackPayload("season-play-url", bilibiliPgcPublicPlayUrl(epId), episode.pageUrl)
             return response?.let(::parseBilibiliPublicTracks) ?: PublicMediaTracks()
         }
         val bvid = Regex("BV[0-9A-Za-z]+").find(episode.pageUrl)?.value ?: return PublicMediaTracks()
@@ -647,22 +656,22 @@ internal object NetworkSearchStrategy_Bilibili {
         if (cid == null) {
             // Episode-list requests may cache a reduced season object without
             // the selected video's page array. Refresh with the canonical view API.
-            view = runCatching {
-                getJson("https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}", episode.pageUrl)
-            }.onFailure {
-                NetworkDiagnostics.warn("NetworkBilibiliPlayback", "canonical view lookup failed for page=$pageNumber", it)
-            }.getOrNull()
+            view = fetchBilibiliPlaybackPayload(
+                "canonical-view-page=$pageNumber",
+                "https://api.bilibili.com/x/web-interface/view?bvid=${enc(bvid)}",
+                episode.pageUrl
+            )
             view?.takeIf { it.optInt("code", -1) == 0 }?.let { bilibiliViewCache[bvid] = it }
             viewPages = view?.takeIf { it.optInt("code", -1) == 0 }
                 ?.optJSONObject("data")?.optJSONArray("pages")
             cid = bilibiliPageCid(viewPages, pageNumber)
         }
         if (cid == null) {
-            cid = runCatching {
-                getJson("https://api.bilibili.com/x/player/pagelist?bvid=${enc(bvid)}", episode.pageUrl)
-            }.onFailure {
-                NetworkDiagnostics.warn("NetworkBilibiliPlayback", "page-list lookup failed for page=$pageNumber", it)
-            }.getOrNull()?.takeIf { it.optInt("code", -1) == 0 }
+            cid = fetchBilibiliPlaybackPayload(
+                "page-list-page=$pageNumber",
+                "https://api.bilibili.com/x/player/pagelist?bvid=${enc(bvid)}",
+                episode.pageUrl
+            )?.takeIf { it.optInt("code", -1) == 0 }
                 ?.optJSONArray("data")?.let { bilibiliPageCid(it, pageNumber) }
         }
         if (cid == null) {
@@ -673,13 +682,13 @@ internal object NetworkSearchStrategy_Bilibili {
             return PublicMediaTracks()
         }
         val selectedCid = cid
-        val play = runCatching {
-            // Bilibili returns CDN URLs that are rejected with HTTP 403 unless
-            // the public HTML5 playback platform is requested explicitly.
-            getJson(bilibiliPublicPlayUrl(bvid, selectedCid), episode.pageUrl)
-        }.onFailure {
-            NetworkDiagnostics.warn("NetworkBilibiliPlayback", "play URL lookup failed for page=$pageNumber", it)
-        }.getOrNull() ?: return PublicMediaTracks()
+        // Bilibili returns CDN URLs that are rejected with HTTP 403 unless
+        // the public HTML5 playback platform is requested explicitly.
+        val play = fetchBilibiliPlaybackPayload(
+            "play-url-page=$pageNumber",
+            bilibiliPublicPlayUrl(bvid, selectedCid),
+            episode.pageUrl
+        ) ?: return PublicMediaTracks()
         val tracks = parseBilibiliPublicTracks(play)
         val data = play.optJSONObject("data") ?: play.optJSONObject("result")
         NetworkDiagnostics.info(
@@ -691,6 +700,26 @@ internal object NetworkSearchStrategy_Bilibili {
         )
         return tracks
     }
+
+    private fun fetchBilibiliPlaybackPayload(stage: String, url: String, referer: String): JSONObject? =
+        runCatching { getJson(url, referer) }
+            .onSuccess { payload ->
+                val data = payload.optJSONObject("data") ?: payload.optJSONObject("result")
+                android.util.Log.i(
+                    "NetworkBilibiliPlayback",
+                    "$stage code=${payload.optInt("code", -1)} message=${payload.optString("message")} " +
+                        "pages=${data?.optJSONArray("pages")?.length() ?: 0} " +
+                        "durl=${data?.optJSONArray("durl")?.length() ?: 0} " +
+                        "dashVideo=${data?.optJSONObject("dash")?.optJSONArray("video")?.length() ?: 0}"
+                )
+            }
+            .onFailure { error ->
+                android.util.Log.w(
+                    "NetworkBilibiliPlayback",
+                    "$stage failed: ${error.javaClass.simpleName}: ${error.message.orEmpty().take(160)}"
+                )
+            }
+            .getOrNull()
 
     internal fun bilibiliPublicPlayUrl(bvid: String, cid: Long): String =
         "https://api.bilibili.com/x/player/playurl?bvid=${enc(bvid)}&cid=$cid&qn=16&fnval=16&fnver=0&fourk=0&platform=html5"

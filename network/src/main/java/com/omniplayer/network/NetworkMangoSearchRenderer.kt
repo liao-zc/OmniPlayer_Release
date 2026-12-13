@@ -58,6 +58,7 @@ internal class NetworkOfficialSearchRenderer(
             )
             container.addView(webView, 0, layout)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            val isHomepage = NetworkCatalog.extractSearchQuery(pageUrl).isBlank()
             var finished = false
             var deadline = 0L
             lateinit var poll: Runnable
@@ -78,9 +79,9 @@ internal class NetworkOfficialSearchRenderer(
                 val js = """
                     (function() {
                       var providerId = ${org.json.JSONObject.quote(site.id)};
+                      var isHomepage = $isHomepage;
                       var cardSelector = ${org.json.JSONObject.quote(siteRules.searchCards)};
                       var titleSelector = ${org.json.JSONObject.quote(siteRules.titleSelectors)};
-                      var searchTerm = ${org.json.JSONObject.quote(NetworkCatalog.extractSearchQuery(pageUrl))};
                       var normalized = function(value) {
                         return (value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, '').trim().toLowerCase();
                       };
@@ -97,8 +98,7 @@ internal class NetworkOfficialSearchRenderer(
                         ];
                         return candidates.map(function(value) { return (value || '').trim(); })
                           .find(function(value) {
-                            return value.length >= 2 && !/^\d{1,2}:\d{2}$/.test(value) &&
-                              (!searchTerm || normalized(value).includes(normalized(searchTerm)));
+                            return value.length >= 2 && !/^\d{1,2}:\d{2}$/.test(value);
                           }) || '';
                       };
                       var isVideoLink = function(anchor) {
@@ -108,7 +108,8 @@ internal class NetworkOfficialSearchRenderer(
                           var host = url.hostname.toLowerCase();
                           var path = url.pathname;
                           switch (providerId) {
-                            case 'youku': return (host === 'youku.com' || host.endsWith('.youku.com')) && /\/(v_show|show_page)\//.test(path);
+                            case 'youku': return (host === 'youku.com' || host.endsWith('.youku.com')) &&
+                              (/\/(v_show|show_page)\//.test(path) || (isHomepage && path === '/video' && !!url.searchParams.get('s')));
                             case 'iqiyi': return (host === 'iqiyi.com' || host.endsWith('.iqiyi.com')) && /\/(a|v|w)_[A-Za-z0-9]+\.html$/.test(path);
                             case 'tencent': return host === 'v.qq.com' && /^\/(x\/(cover|page)|video)\//.test(path);
                             case 'mango': return (host === 'mgtv.com' || host.endsWith('.mgtv.com')) && /\/b\/\d+\/\d+/.test(path);
@@ -144,9 +145,13 @@ internal class NetworkOfficialSearchRenderer(
                         var anchor = entry.anchor;
                         var card = entry.card;
                         var image = card.querySelector('img') || anchor.querySelector('img');
+                        var durationNode = card.querySelector('[data-duration], [class*=duration], [class*=video-time], [class*=video_time]');
+                        var durationText = durationNode
+                          ? (durationNode.getAttribute('data-duration') || durationNode.innerText || durationNode.textContent || '')
+                          : '';
                         return {title: titleFor(anchor, card), url: anchor.href,
                           poster: image ? (image.currentSrc || image.src || image.getAttribute('data-src') || '') : '',
-                          description: card.innerText || ''};
+                          description: card.innerText || '', durationText: durationText};
                       }).filter(function(row) { return !!row.title; });
                       var next = document.querySelector('a[rel="next"], link[rel="next"], a.next, .pagination a.next, .pages a.next, a[aria-label*="下一页"], a[title*="下一页"]');
                       if (!next) next = Array.from(document.querySelectorAll('a[href]')).find(function(anchor) {
@@ -156,6 +161,7 @@ internal class NetworkOfficialSearchRenderer(
                       var officialVideoLinks = anchors.filter(function(anchor) {
                         return isVideoLink(anchor);
                       });
+                      var searchTerm = ${org.json.JSONObject.quote(NetworkCatalog.extractSearchQuery(pageUrl))};
                       var queryTextMatches = officialVideoLinks.filter(function(anchor) {
                         return normalized(titleFor(anchor, anchor.closest(cardSelector) || anchor))
                           .includes(normalized(searchTerm));
@@ -180,8 +186,13 @@ internal class NetworkOfficialSearchRenderer(
                     val parsed = decoded.optJSONArray("rows") ?: JSONArray()
                     val rows = (0 until parsed.length()).mapNotNull { i -> parsed.optJSONObject(i)?.toVideo() }
                     val query = NetworkCatalog.extractSearchQuery(pageUrl)
-                    val videos = if (query.isBlank()) {
-                        filterOfficialHomepageRecommendations(site, rows)
+                    val homepageRows = if (isHomepage && site.id == "youku") {
+                        rows.mapNotNull(NetworkSearchStrategy_Youku::normalizeHomepageRecommendation)
+                    } else {
+                        rows
+                    }
+                    val videos = if (isHomepage) {
+                        filterOfficialHomepageRecommendations(site, homepageRows)
                     } else {
                         filterRelevantOfficialSearchResults(site, query, rows)
                     }
@@ -307,7 +318,20 @@ internal class NetworkOfficialSearchRenderer(
             host.endsWith("bilibili.com") || host.endsWith("b23.tv") -> "bilibili"
             else -> "mango"
         }
-        return NetworkVideo("$siteId:${url.substringAfterLast('/').substringBefore('?')}", title, url, optString("poster"), optString("description"), siteId = siteId)
+        val description = optString("description")
+        val episodeCount = NetworkOfficialSearchPolicy.parseEpisodeCount(description)
+        return NetworkVideo(
+            id = "$siteId:${NetworkCatalog.stableSearchIdentity(url)}",
+            title = title,
+            url = url,
+            poster = optString("poster"),
+            description = description,
+            episodeCount = episodeCount,
+            durationSeconds = NetworkOfficialSearchPolicy.parseDurationSeconds(optString("durationText")),
+            isOfficialCollection = episodeCount > 1,
+            siteId = siteId,
+            searchSiteId = site.id
+        )
     }
 }
 
@@ -319,13 +343,19 @@ internal fun filterRelevantOfficialSearchResults(
     query: String,
     videos: List<NetworkVideo>
 ): List<NetworkVideo> {
-    val normalizedQuery = query.filterNot(Char::isWhitespace).lowercase()
-    if (normalizedQuery.isBlank()) return emptyList()
-    return videos.map { video -> video.copy(title = cleanOfficialSearchTitle(video.title)) }
+    if (query.isBlank()) return emptyList()
+    return videos.map { video ->
+        video.copy(
+            title = cleanOfficialSearchTitle(video.title),
+            searchSiteId = video.searchSiteId.ifBlank { site.id }
+        )
+    }
         .filter { video ->
-            video.siteId == site.id &&
-                NetworkCatalog.isOfficialSearchVideoPage(site, video.url) &&
-                video.title.filterNot(Char::isWhitespace).lowercase().contains(normalizedQuery)
+            val playbackSite = NetworkSites.defaults.firstOrNull { it.id == video.siteId }
+            playbackSite != null && video.searchSiteId == site.id &&
+                video.siteId in NetworkSiteSearchAdapters.providerSiteIds() &&
+                NetworkCatalog.isOfficialSearchVideoPage(playbackSite, video.url) &&
+                !NetworkOfficialSearchPolicy.isMetadataOnlyTitle(video.title)
         }.distinctBy { it.url }
 }
 
@@ -344,12 +374,21 @@ internal fun filterOfficialHomepageRecommendations(
     .distinctBy { it.url }
     .take(120)
 
+data class NetworkSearchPageEvidence(
+    val page: NetworkSearchPage,
+    val officialPageResults: List<NetworkVideo>,
+    val officialPageAvailable: Boolean
+)
+
 /** Search entry point shared by the feature UI and live acceptance tests. */
 object NetworkSearchAcceptance {
     suspend fun fetch(activity: Activity, site: NetworkSite, pageUrl: String): List<NetworkVideo> =
         fetchPage(activity, site, pageUrl).videos
 
-    suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage {
+    suspend fun fetchPage(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPage =
+        fetchPageWithEvidence(activity, site, pageUrl).page
+
+    suspend fun fetchPageWithEvidence(activity: Activity, site: NetworkSite, pageUrl: String): NetworkSearchPageEvidence {
         val nativePage = withContext(Dispatchers.IO) { NetworkCatalog.fetchPage(site, pageUrl) }
             .let { page -> page.copy(videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(page.videos)) }
         val isHomepage = NetworkCatalog.extractSearchQuery(pageUrl).isBlank()
@@ -359,24 +398,33 @@ object NetworkSearchAcceptance {
             nativePage.videos
         }
         if (site.id !in NetworkSiteSearchAdapters.providerSiteIds()) {
-            return nativePage
+            return NetworkSearchPageEvidence(nativePage, emptyList(), false)
         }
         val rendered = runCatching { NetworkOfficialSearchRenderer(activity, site).searchPage(pageUrl) }.getOrNull()
         if (isHomepage) {
-            val recommendations = rendered?.videos?.takeIf { it.isNotEmpty() } ?: nativeVideos
-            return nativePage.copy(
+            val recommendations = when {
+                site.id == "iqiyi" && nativeVideos.isNotEmpty() ->
+                    (nativeVideos + rendered?.videos.orEmpty())
+                        .distinctBy { NetworkCatalog.stableSearchIdentity(it.url) }
+                rendered?.videos?.isNotEmpty() == true -> rendered?.videos.orEmpty()
+                else -> nativeVideos
+            }
+            val page = nativePage.copy(
                 videos = recommendations.distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" },
                 hasNext = rendered?.nextPageUrl?.isNotBlank() == true || nativePage.hasNext,
                 nextPageUrl = rendered?.nextPageUrl?.takeIf(String::isNotBlank) ?: nativePage.nextPageUrl
             )
+            val officialResults = rendered?.videos.orEmpty()
+            return NetworkSearchPageEvidence(page, officialResults, officialResults.isNotEmpty())
         }
-        val mergedVideos = (nativeVideos + rendered?.videos.orEmpty())
-            .distinctBy { "${it.siteId.lowercase()}|${it.id}|${it.url}" }
-        return nativePage.copy(
-            videos = NetworkSiteSearchAdapters.mergeSearchSeriesResults(mergedVideos),
+        val officialResults = NetworkOfficialSearchPolicy.selectResults(site, nativeVideos, rendered?.videos.orEmpty())
+        val page = nativePage.copy(
+            videos = officialResults,
             hasNext = rendered?.nextPageUrl?.isNotBlank() == true || nativePage.hasNext,
             nextPageUrl = rendered?.nextPageUrl?.takeIf(String::isNotBlank) ?: nativePage.nextPageUrl
         )
+        val renderedResults = rendered?.videos.orEmpty()
+        return NetworkSearchPageEvidence(page, renderedResults, renderedResults.isNotEmpty())
     }
 
     /** Exercises the same official-page WebView renderer even when a native adapter has results. */

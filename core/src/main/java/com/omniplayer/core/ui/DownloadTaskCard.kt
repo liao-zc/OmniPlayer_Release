@@ -78,10 +78,10 @@ fun DownloadTaskCard(
                     IconButton(onClick = onPurge) { Icon(Icons.Default.DeleteForever, "永久删除") }
                 } else {
                     IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting") {
-                        Icon(Icons.Default.Download, if (active) "暂停下载" else "开始或继续下载",
+                        Icon(Icons.Default.Download, if (active) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
                             tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface)
                     }
-                    IconButton(onClick = onOpen, enabled = task.status != "deleting") { Icon(Icons.Default.PlayArrow, "播放") }
+                    IconButton(onClick = onOpen, enabled = task.status != "deleting") { Icon(Icons.Default.PlayArrow, "在线播放 ${task.title}") }
                     IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除") }
                 }
             }

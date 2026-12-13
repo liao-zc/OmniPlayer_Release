@@ -33,6 +33,25 @@ class NetworkHomepageRecommendationsTest {
         assertEquals("acfcaa27b7134fe1892a", videos.single().episodeCollectionId)
     }
 
+    @Test fun youkuWebViewHomepageCardsResolveToOfficialSeriesDetailPages() {
+        val source = NetworkVideo(
+            id = "source",
+            title = "推荐剧集",
+            url = "https://v.youku.com/video?s=acfcaa27b7134fe1892a&scm=homepage",
+            poster = "https://img.example/poster.jpg",
+            siteId = "youku"
+        )
+
+        val recommendation = NetworkSearchStrategy_Youku.normalizeHomepageRecommendation(source)
+
+        assertEquals("https://www.youku.com/show_page/id_acfcaa27b7134fe1892a.html", recommendation?.url)
+        assertEquals("acfcaa27b7134fe1892a", recommendation?.episodeCollectionId)
+        assertEquals("youku", recommendation?.siteId)
+        assertEquals(null, NetworkSearchStrategy_Youku.normalizeHomepageRecommendation(
+            source.copy(url = "https://www.iqiyi.com/a_other.html")
+        ))
+    }
+
     @Test fun homepageCardsAreLimitedToTheSelectedProvidersOfficialVideoPages() {
         val pages = mapOf(
             "tencent" to "https://v.qq.com/x/cover/test.html",

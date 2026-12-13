@@ -19,6 +19,22 @@ internal data class EpisodeMediaResolution(
 object NetworkCatalog {
     private val browserAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
+    /** Canonical page key that keeps content IDs while removing common tracking parameters. */
+    fun stableSearchIdentity(pageUrl: String): String = runCatching {
+        val page = URI(pageUrl)
+        val query = page.rawQuery.orEmpty().split('&')
+            .filter(String::isNotBlank)
+            .filterNot { parameter ->
+                val name = parameter.substringBefore('=').lowercase()
+                name.startsWith("utm_") || name in setOf(
+                    "from", "source", "spm", "scm", "ref", "refer", "referrer", "trackid", "traceid", "shareid", "sharekey"
+                )
+            }
+            .sorted()
+            .joinToString("&")
+        "${page.host.orEmpty().lowercase()}${page.path.orEmpty().trimEnd('/')}${if (query.isBlank()) "" else "?$query"}"
+    }.getOrDefault(pageUrl.substringBefore('#'))
+
     fun fetch(site: NetworkSite, pageUrl: String): List<NetworkVideo> {
         return fetchPage(site, pageUrl).videos
     }

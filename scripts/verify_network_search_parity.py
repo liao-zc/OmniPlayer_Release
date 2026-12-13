@@ -56,6 +56,11 @@ assert "siteIdForSearchUrl" in search
 assert "it.siteId == site.id || it.searchSiteId == site.id" in test
 assert "candidate.siteId.ifBlank { site.id }" in test
 assert "detail.episodes.isNotEmpty()" in test
+assert "NetworkOfficialSearchPolicy.selectResults(site, nativeVideos, rendered?.videos.orEmpty())" in renderer
+assert "NetworkOfficialSearchPolicy.parseDurationSeconds(optString(\"durationText\"))" in renderer
+assert "durationText: durationText" in renderer
+assert "NetworkOfficialSearchPolicy.isMetadataOnlyTitle(video.title)" in renderer
+assert "contains(normalizedQuery)" not in renderer
 assert "incompleteSeries" in test and "no selectable episode page" in test
 assert "inspectedCandidates.firstOrNull" in test
 assert re.search(
@@ -67,7 +72,7 @@ assert "assertBuiltInPlayback" in test and "onRenderedFirstFrame" in test
 assert "it.pageUrl.startsWith(\"https://\")" in test
 assert "completed == testSites.size * testQueries.size * 3" in test
 assert "expectedPairs - detailedPairs" in test and "filterNot(playableSites::contains)" in test
-assert "maxByOrNull { it.detail.episodes.size }" in test
+assert "maxWithOrNull(" in test and "completeEpisodeLists.asSequence()" in test
 assert 'getString("networkQueries")' in test and 'getString("networkCollectionQueries")' in test
 assert 'getString("movieCatalogQuery")' in test and 'getString("movieCatalogExpectedTitle")' in test
 assert "pairFailures.isEmpty() && playbackFailures.isEmpty()" in test

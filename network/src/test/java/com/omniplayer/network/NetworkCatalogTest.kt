@@ -297,11 +297,11 @@ class NetworkCatalogTest {
         ).hasNext)
     }
 
-    @Test fun officialSearchRendererDropsCountersAndCleansHighlightedTitles() {
+    @Test fun officialSearchRendererKeepsProviderResultsWithoutExactQueryTextAndDropsCounters() {
         val bilibili = NetworkSites.defaults.first { it.id == "bilibili" }
         val rows = listOf(
             NetworkVideo(
-                "counter", "19.3万 5 33:58:57", "https://www.bilibili.com/video/BV1xx411c7mD",
+                "counter", "19.3\u4e07 5 33:58:57", "https://www.bilibili.com/video/BV1xx411c7mD",
                 siteId = "bilibili"
             ),
             NetworkVideo(
@@ -316,8 +316,79 @@ class NetworkCatalogTest {
 
         val result = filterRelevantOfficialSearchResults(bilibili, "中国好声音", rows)
 
-        assertEquals(1, result.size)
-        assertEquals("中国好声音——越剧特别版", result.single().title)
+        assertEquals(listOf("highlight", "other"), result.map { it.id })
+        assertEquals("中国好声音——越剧特别版", result.first().title)
+    }
+
+    @Test fun officialSearchCardsWinAndKeepWebsiteOrderWhileNativeDataFillsMissingMetadata() {
+        val site = NetworkSites.defaults.first { it.id == "tencent" }
+        val officialUrl = "https://v.qq.com/x/cover/fixture/episode.html"
+        val providerResults = listOf(
+            NetworkVideo("api-first", "API title", "$officialUrl?source=api", episodeCount = 42,
+                durationSeconds = 7200, siteId = "tencent"),
+            NetworkVideo("api-second", "API second title", "https://v.qq.com/x/cover/second/episode.html?source=api",
+                durationSeconds = 7200, siteId = "tencent"),
+            NetworkVideo("api-only", "Not on this page", "https://v.qq.com/x/cover/other/episode.html", siteId = "tencent")
+        )
+        val officialResults = listOf(
+            NetworkVideo("web-first", "Website title", "$officialUrl?from=card", episodeCount = 36,
+                durationSeconds = 5400, siteId = "tencent", searchSiteId = "tencent"),
+            NetworkVideo("web-second", "Second website result", "https://v.qq.com/x/cover/second/episode.html",
+                siteId = "tencent", searchSiteId = "tencent")
+        )
+
+        val selected = NetworkOfficialSearchPolicy.selectResults(site, providerResults, officialResults)
+
+        assertEquals(listOf("web-first", "web-second"), selected.map { it.id })
+        assertEquals("Website title", selected.first().title)
+        assertEquals(36, selected.first().episodeCount)
+        assertEquals(5400L, selected.first().durationSeconds)
+        assertEquals(7200L, selected.last().durationSeconds)
+    }
+
+    @Test fun apiFallbackKeepsOnlySelectedProviderPages() {
+        val site = NetworkSites.defaults.first { it.id == "tencent" }
+        val selectedSiteResult = NetworkVideo(
+            "tencent-result", "Selected site", "https://v.qq.com/x/cover/fixture.html",
+            siteId = "tencent", searchSiteId = "tencent"
+        )
+        val aggregateResult = NetworkVideo(
+            "catalog-result", "Catalog result", "https://catalog.example/video/1",
+            siteId = "wsyzy", searchSiteId = "tencent"
+        )
+        val otherProviderResult = NetworkVideo(
+            "other-result", "Other provider", "https://www.iqiyi.com/v_fixture.html",
+            siteId = "iqiyi", searchSiteId = "tencent"
+        )
+
+        val selected = NetworkOfficialSearchPolicy.selectResults(
+            site,
+            listOf(selectedSiteResult, aggregateResult, otherProviderResult),
+            emptyList()
+        )
+
+        assertEquals(listOf("tencent-result"), selected.map { it.id })
+    }
+
+    @Test fun officialCardMetadataParsesEpisodeTotalsAndDurations() {
+        assertEquals(36, NetworkOfficialSearchPolicy.parseEpisodeCount("\u66f4\u65b0\u81f3 36 \u96c6"))
+        assertEquals(40, NetworkOfficialSearchPolicy.parseEpisodeCount("\u5168 40 \u671f"))
+        assertEquals(40, NetworkOfficialSearchPolicy.parseEpisodeCount("40 \u96c6\u5b8c\u7ed3"))
+        assertEquals(5400L, NetworkOfficialSearchPolicy.parseDurationSeconds("01:30:00"))
+        assertEquals(3723L, NetworkOfficialSearchPolicy.parseDurationSeconds("1:02:03"))
+        assertEquals(150L, NetworkOfficialSearchPolicy.parseDurationSeconds("\u65f6\u957f\uff1a02:30"))
+        assertEquals(120L, NetworkOfficialSearchPolicy.parseDurationSeconds("2\u5206\u949f"))
+        assertTrue(NetworkOfficialSearchPolicy.isMetadataOnlyTitle("40\u96c6"))
+        assertEquals(0L, NetworkOfficialSearchPolicy.parseDurationSeconds("2024-01-02 10:20"))
+    }
+
+    @Test fun searchIdentityRemovesTrackingButRetainsProviderContentIds() {
+        val first = NetworkCatalog.stableSearchIdentity("https://v.youku.com/video?vid=XNDI&spm=home.card")
+        val sameVideo = NetworkCatalog.stableSearchIdentity("https://v.youku.com/video?spm=search.result&vid=XNDI")
+        val otherVideo = NetworkCatalog.stableSearchIdentity("https://v.youku.com/video?vid=XNDM&spm=home.card")
+
+        assertEquals(first, sameVideo)
+        assertFalse(first == otherVideo)
     }
 
     @Test fun officialSearchRendererRejectsEpisodeNumbersAsIqiyiSearchResults() {
@@ -1778,7 +1849,10 @@ class NetworkCatalogTest {
             .put("season_id", "12345").put("episodes", allEpisodes))
         val hydrated = NetworkSiteSearchAdapters.parseBilibiliEpisodes(season)
         assertEquals(40, hydrated.size)
-        assertEquals("https://www.bilibili.com/bangumi/play/ep9040", hydrated.last().pageUrl)
+        assertEquals(
+            "https://www.bilibili.com/bangumi/play/ep9040?bvid=BVepisode40&cid=100040",
+            hydrated.last().pageUrl
+        )
         assertEquals("第40集", hydrated.last().title)
     }
 
@@ -1947,6 +2021,25 @@ class NetworkCatalogTest {
         val parsed = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload)
         assertEquals(2, parsed.size)
         assertEquals("https://www.bilibili.com/bangumi/play/ep88001", parsed[0].pageUrl)
+    }
+
+    @Test fun bilibiliSeasonEpisodeCarriesPublicPlaybackIdentityAcrossProcessBoundaries() {
+        val payload = org.json.JSONObject().put("code", 0).put("result", org.json.JSONObject().put(
+            "episodes", org.json.JSONArray().put(
+                org.json.JSONObject()
+                    .put("id", 88003)
+                    .put("long_title", "Episode 1")
+                    .put("bvid", "BV1abc123456")
+                    .put("cid", 987654321L)
+            )
+        ))
+
+        val episode = NetworkSiteSearchAdapters.parseBilibiliEpisodes(payload).single()
+
+        assertEquals(
+            "https://www.bilibili.com/bangumi/play/ep88003?bvid=BV1abc123456&cid=987654321",
+            episode.pageUrl
+        )
     }
 
     @Test fun bilibiliSeasonRowsAlwaysUseTheirOwnEpisodeUrlEvenWhenShareUrlPointsToTheSeason() {

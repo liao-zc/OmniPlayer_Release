@@ -37,6 +37,8 @@ import androidx.test.runner.lifecycle.Stage
 private fun requiresEpisodeCollection(query: String, collectionQueries: Set<String>): Boolean =
     query.filterNot(Char::isWhitespace) in collectionQueries
 
+private fun parityPageIdentity(url: String): String = NetworkCatalog.stableSearchIdentity(url)
+
 /** Verify search, episode identity and real playback for five providers and three phrases. */
 @RunWith(AndroidJUnit4::class)
 class NetworkSearchParityAcceptanceTest {
@@ -145,6 +147,76 @@ class NetworkSearchParityAcceptanceTest {
                 if (!detailTitleVisible) Thread.sleep(250)
             }
             assertTrue("Episode picker must display the selected series title", detailTitleVisible)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test fun officialSearchCardsMatchTheSelectedSiteAcrossSixSitesAndThreeQueries() = runBlocking {
+        val arguments = InstrumentationRegistry.getArguments()
+        assumeTrue(
+            "Run this comparison with the complete networkQueries argument",
+            arguments.getString("networkSite").isNullOrBlank() && arguments.getString("networkQuery").isNullOrBlank()
+        )
+        configureAcceptanceProxy()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val queries = arguments.getString("networkQueries")
+            .orEmpty().replace("%7C", "|", ignoreCase = true).split('|').map(String::trim).filter(String::isNotBlank)
+        assertEquals("The acceptance matrix must contain three search phrases", 3, queries.size)
+        val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
+        try {
+            val activity = java.util.concurrent.atomic.AtomicReference<NetworkHomeActivity>()
+            scenario.onActivity { activity.set(it) }
+            val sites = NetworkSites.defaults
+            assertEquals(
+                "The acceptance matrix must cover five official providers and the all-network catalog",
+                setOf("youku", "iqiyi", "tencent", "mango", "bilibili", "wsyzy"),
+                sites.map { it.id }.toSet()
+            )
+            var compared = 0
+            sites.forEach { site ->
+                queries.forEach { query ->
+                    val pageUrl = site.searchUrl(query)
+                    val evidence = NetworkSearchAcceptance.fetchPageWithEvidence(activity.get(), site, pageUrl)
+                    val appCards = evidence.page.videos
+                    val officialCards = evidence.officialPageResults
+                    assertTrue("${site.id}/$query: app search returned no results", appCards.isNotEmpty())
+                    assertEquals("${site.id}/$query: app search contains duplicate detail pages",
+                        appCards.map { parityPageIdentity(it.url) }.distinct().size, appCards.size)
+                    if (evidence.officialPageAvailable) {
+                        assertEquals("${site.id}/$query: app order and result identities must match the selected site",
+                            officialCards.map { "${it.title}|${parityPageIdentity(it.url)}" },
+                            appCards.map { "${it.title}|${parityPageIdentity(it.url)}" })
+                        officialCards.forEachIndexed { index, official ->
+                            val appCard = appCards[index]
+                            if (official.episodeCount > 0) {
+                                assertEquals("${site.id}/$query/${official.title}: episode count differs from the site card",
+                                    official.episodeCount, appCard.episodeCount)
+                            }
+                            if (official.durationSeconds > 0L) {
+                                assertEquals("${site.id}/$query/${official.title}: duration differs from the site card",
+                                    official.durationSeconds, appCard.durationSeconds)
+                            }
+                        }
+                    } else {
+                        assertTrue("${site.id}/$query: API fallback must retain selected-site attribution",
+                            appCards.any { it.siteId == site.id || it.searchSiteId == site.id })
+                    }
+                    compared++
+                    val referenceType = when {
+                        site.id == "wsyzy" -> "AGGREGATE_CATALOG"
+                        evidence.officialPageAvailable -> "OFFICIAL_PAGE_MATCH"
+                        else -> "OFFICIAL_PAGE_BLOCKED_API_FALLBACK"
+                    }
+                    android.util.Log.i(
+                        "NetworkSearchSiteParity",
+                        "${site.id}|$query|cards=${appCards.size}|metadata=${appCards.count { it.episodeCount > 0 || it.durationSeconds > 0L }}|" +
+                            referenceType
+                    )
+                }
+            }
+            assertEquals("All six sites and all three search phrases must be compared", 18, compared)
         } finally {
             scenario.close()
         }
@@ -339,10 +411,9 @@ class NetworkSearchParityAcceptanceTest {
                             if (detail.episodes.size > (verified?.second?.episodes?.size ?: 0)) {
                                 verified = candidateMatch
                             }
-                            // Candidate order already prefers the closest official series.
-                            // Stop after its complete episode list is verified; crawling
-                            // three more duplicate search cards adds latency without new coverage.
-                            break
+                            // Keep the bounded set of complete same-site series. The first
+                            // complete result can be unavailable for public playback, so the
+                            // player check must also try the other verified candidates.
                         }
                     }
                     // Verify the selected complete result. Unselected noisy search
