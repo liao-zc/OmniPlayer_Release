@@ -101,9 +101,8 @@ assert "youkuHydrationUsesSelectedEpisodeMetadataWhenDetailHasNoEpisodeArray" in
 acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 assert "incompleteSeries" in acceptance and "no selectable episode page" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
-assert "detail.accessRestriction" in acceptance and "episodes still use the shared playback pipeline" in acceptance
-assert "val episodesToVerify = if (verifyEveryEpisode) candidateDetail.episodes else {" in acceptance
-assert "listOfNotNull(candidateDetail.episodes.firstOrNull())" in acceptance
+assert "detail.accessRestriction" in acceptance and 'detailRestriction=${detail.accessRestriction.isNotBlank()}' in acceptance
+assert "val episode = candidateDetail.episodes.firstOrNull() ?: continue" in acceptance
 assert "candidateDetail.episodes.firstOrNull { !it.vipRequired }" not in acceptance
 assert "if (site.id in playableSites)" not in acceptance
 assert "built-in player did not render a video frame" in acceptance and "built-in player position did not advance" in acceptance

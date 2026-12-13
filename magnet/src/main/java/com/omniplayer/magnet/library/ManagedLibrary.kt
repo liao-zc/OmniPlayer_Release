@@ -9,10 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -136,95 +132,64 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             .semantics { contentDescription = "收藏 ${entry.title}" }
                     )
                 } else {
-                Card {
-                val taskId = TorrentTasks.taskIdForSource(entry.source)
-                val currentRate = TorrentTasks.tasks[taskId]?.payloadRate ?: 0
-                val compactTask = kind == "下载"
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(entry.source in selected, { checked -> selected = if (checked) selected + entry.source else selected - entry.source })
-                        val displayedTitle = if (compactTask && entry.unplayableReason.isNotBlank()) "${entry.title} · ${entry.unplayableReason}" else entry.title
-                        Text(displayedTitle, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (compactTask && entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    val taskId = TorrentTasks.taskIdForSource(entry.source)
+                    val torrent = TorrentTasks.tasks[taskId]
+                    val fileIndex = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
+                    val file = torrent?.files?.firstOrNull { it.index == fileIndex }
+                    val complete = file?.let { it.size > 0L && it.done >= it.size }
+                        ?: (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)
+                    val downloading = torrent != null && TorrentTasks.isDownloading(torrent) &&
+                        (fileIndex == null || fileIndex in torrent.selected)
+                    val status = when {
+                        showingTrash || complete -> "completed"
+                        entry.unplayableReason.isNotBlank() -> "failed: ${entry.unplayableReason}"
+                        downloading -> "downloading"
+                        torrent?.paused == true -> "paused"
+                        torrent?.queued == true -> "queued"
+                        else -> entry.status.ifBlank { "queued" }
                     }
-                    if (!compactTask && entry.unplayableReason.isNotBlank()) Text(entry.unplayableReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
-                    if (!compactTask && entry.status.isNotBlank() && entry.status != entry.unplayableReason) Text(entry.status, color = if (entry.unplayableReason.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!compactTask && entry.totalBytes > 0) Text("${entry.downloadedBytes / 1024} KB / ${entry.totalBytes / 1024} KB")
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        if (compactTask && showingTrash) {
-                            TextButton(onClick = { StoredVideos.restore(context, entry.source); onRefresh() }) { Text("恢复") }
-                            TextButton(onClick = { StoredVideos.purge(context, entry.source); onRefresh() }) { Text("永久删除") }
-                        } else if (compactTask) {
-                            IconButton(onClick = {
-                                if (entry.unplayableReason.isNotBlank()) {
-                                    val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
-                                    id?.let { TorrentTasks.tasks[it] }?.let { TorrentTasks.retryUnplayable(context, it); onRefresh() }
-                                } else onOpen(entry)
-                            }, modifier = Modifier.size(40.dp)) {
-                                Icon(Icons.Default.PlayArrow, if (entry.unplayableReason.isNotBlank()) "重新尝试 ${entry.title}" else "播放或打开 ${entry.title}")
-                            }
-                        }
-                        if (!compactTask && entry.unplayableReason.isNotBlank()) TextButton(onClick = {
-                            val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
-                            val task = id?.let { TorrentTasks.tasks[it] }
-                            if (task != null) TorrentTasks.retryUnplayable(context, task)
-                            onRefresh()
-                        }) { Text("重新尝试") }
-                        if (compactTask && !showingTrash) {
-                            val task = TorrentTasks.tasks[taskId]
-                            // This list renders one row per file entry (`so=` selector), so every
-                            // row action must touch exactly that file. Task-wide resume/stop here
-                            // silently paused or restarted every sibling file of the same magnet.
-                            val fileIndex = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
-                            val file = task?.files?.firstOrNull { it.index == fileIndex }
-                            val fileDownloading = task != null && file != null && TorrentTasks.isDownloading(task) && file.index in task.selected
-                            val fileComplete = file != null && file.size > 0L && file.done >= file.size
-                            IconButton(onClick = {
-                                val resolved = task ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, false) }.getOrNull()
-                                if (resolved != null) {
-                                    if (fileIndex != null && resolved.files.any { it.index == fileIndex }) {
-                                        if (fileDownloading) TorrentTasks.stopFileDownload(resolved, fileIndex)
-                                        else TorrentTasks.downloadFile(resolved, fileIndex)
-                                    } else when {
-                                        resolved.download && TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)
-                                        resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)
-                                        else -> TorrentTasks.download(resolved)
-                                    }
-                                    onRefresh()
+                    val downloadTask = com.omniplayer.core.media.MediaDownloadTask(
+                        id = entry.source,
+                        title = entry.title,
+                        url = entry.source,
+                        bytes = entry.downloadedBytes,
+                        total = entry.totalBytes,
+                        speed = torrent?.payloadRate?.toLong() ?: 0L,
+                        status = status,
+                        progress = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).toInt().coerceIn(0, 100) else 0,
+                        createdAt = entry.time
+                    )
+                    com.omniplayer.core.ui.DownloadTaskCard(
+                        task = downloadTask,
+                        selected = entry.source in selected,
+                        inTrash = showingTrash,
+                        onSelected = { checked -> selected = if (checked) selected + entry.source else selected - entry.source },
+                        onPauseResume = {
+                            val resolved = torrent ?: runCatching { TorrentTasks.obtain(context, entry.source, entry.title, false) }.getOrNull()
+                            if (resolved != null) {
+                                if (fileIndex != null && resolved.files.any { it.index == fileIndex }) {
+                                    if (downloading) TorrentTasks.stopFileDownload(resolved, fileIndex)
+                                    else TorrentTasks.downloadFile(resolved, fileIndex)
+                                } else when {
+                                    resolved.download && TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)
+                                    resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)
+                                    else -> TorrentTasks.download(resolved)
                                 }
-                            }, modifier = Modifier.size(40.dp), enabled = task?.clearing != true && !fileComplete) {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = if (fileDownloading) "\u53d6\u6d88\u4e0b\u8f7d ${entry.title}" else "\u5f00\u59cb\u6216\u7ee7\u7eed\u4e0b\u8f7d ${entry.title}",
-                                    tint = if (fileDownloading) Color(0xFFE53935) else Color.Black
-                                )
+                                onRefresh()
                             }
-                        }
-                        if (!compactTask) IconButton(onClick = { onOpen(entry) }) { Icon(Icons.Default.PlayArrow, "播放或打开") }
-                        if (compactTask && !showingTrash) {
-                            IconButton(onClick = { selected = setOf(entry.source); deleteData = true; confirm = true }, modifier = Modifier.size(40.dp)) {
-                                Icon(Icons.Default.Delete, "删除 ${entry.title}")
-                            }
-                            val percent = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).coerceIn(0, 100) else 0
-                            // 仅在未完成且当前有有效速率时显示剩余时间，已完成任务不显示；用计时图标代替中文描述。
-                            val remaining = if (currentRate > 0 && entry.totalBytes > entry.downloadedBytes && percent < 100)
-                                compactDuration((entry.totalBytes - entry.downloadedBytes) / currentRate) else null
-                            Row(Modifier.weight(1f), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Text("${compactBytes(entry.downloadedBytes)}/${compactBytes(entry.totalBytes)}  ${compactRate(currentRate)}  ${percent}%",
-                                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                                if (remaining != null) {
-                                    Icon(Icons.Default.Timer, contentDescription = "预计剩余下载时间",
-                                        modifier = Modifier.padding(start = 4.dp).size(12.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(" $remaining", maxLines = 1, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        } else IconButton(onClick = { selected = setOf(entry.source); deleteData = false; confirm = true }) { Icon(Icons.Default.Delete, "删除") }
-                    }
-                }
+                        },
+                        onOpen = {
+                            if (entry.unplayableReason.isNotBlank()) {
+                                taskId.let(TorrentTasks.tasks::get)?.let { TorrentTasks.retryUnplayable(context, it); onRefresh() }
+                            } else onOpen(entry)
+                        },
+                        onDelete = { selected = setOf(entry.source); deleteData = true; confirm = true },
+                        onRestore = { StoredVideos.restore(context, entry.source); onRefresh() },
+                        onPurge = { StoredVideos.purge(context, entry.source); onRefresh() },
+                        actionEnabled = !complete && torrent?.clearing != true
+                    )
                 }
             } }
-        }
     }
     renamingEntry?.let { entry ->
         AlertDialog(onDismissRequest = { renamingEntry = null }, title = { Text("重命名收藏") },
@@ -248,21 +213,4 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
             } else error = StoredVideos.delete(context, kind, selected, deleteData).orEmpty()
             if (error.isEmpty()) { selected = emptySet(); confirm = false; onRefresh() }
         }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
-}
-
-private fun compactBytes(value: Long): String {
-    if (value < 1024L) return value.toString() + "B"
-    val units = listOf("K", "M", "G", "T")
-    var size = value.toDouble()
-    var unit = -1
-    while (size >= 1024.0 && unit < units.lastIndex) { size /= 1024.0; unit++ }
-    val number = String.format(java.util.Locale.US, "%.1f", size).removeSuffix(".0")
-    return number + units[unit]
-}
-
-private fun compactRate(value: Int): String = if (value < 1024) value.coerceAtLeast(0).toString() + "b/s" else compactBytes(value.toLong()).lowercase() + "b/s"
-
-private fun compactDuration(seconds: Long): String {
-    val s = seconds.coerceAtLeast(0)
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
 }

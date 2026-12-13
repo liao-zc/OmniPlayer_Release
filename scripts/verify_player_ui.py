@@ -52,7 +52,7 @@ checks = {
     "magnet category has no duplicate update/home action": 'putExtra("section", "magnet")' in magnet and 'TextButton(onClick = { section = "about" })' not in settings and 'TextButton(onClick = { finish() }) { Text("棣栭〉") }' not in settings and 'updateStatus' in settings,
     "search scanner dismisses marked ads and JS dialogs do not block": "dismissAds()" in search and "onJsAlert" in main and "onJsConfirm" in main,
     "live layout adapts to orientation": "configuration.orientation" in live and "videoHeight" in live and "channelListTop" in live,
-    "fullscreen touch gestures use the shared core layer and prioritize seek operations": "PlayerGestureLayer(" in magnet and "enabled = fullscreen" in magnet and "pointerInput(enabled)" in player_ui and "FullscreenPlaybackPolicy.seekForSwipe" in player_ui and "fun rewindTarget" in gesture and "fun forwardTarget" in gesture and "TorrentTasks.prioritizeSeek" in magnet and "FullscreenPlaybackGestureTest" in gesture_tests,
+    "fullscreen touch gestures use the shared core layer and prioritize seek operations": "PlayerGestureLayer(" in magnet and "enabled = fullscreen" in magnet and "awaitEachGesture" in player_ui and "pointerInput(enabled, thresholdPx" in player_ui and "FullscreenPlaybackPolicy.seekForSwipe" in player_ui and "fun rewindTarget" in gesture and "fun forwardTarget" in gesture and "TorrentTasks.prioritizeSeek" in magnet and "FullscreenPlaybackGestureTest" in gesture_tests,
     "TC-043.4 rotation restores player controls": "override fun onConfigurationChanged(newConfig: Configuration)" in magnet and "showEmbeddedControls()" in magnet.split("override fun onConfigurationChanged(newConfig: Configuration)", 1)[1].split("private fun requestPlayback", 1)[0],
     "TC-053.1 fullscreen left swipe seeks back five seconds": "tc053_1_swipeLeftRewinds" in gesture_tests and "seekForSwipe(-240f, 12f, 80f, 60_000L, 120_000L)" in gesture_tests and "assertEquals(55_000L, seek?.targetMs)" in gesture_tests,
     "TC-053.2 fullscreen right swipe seeks forward five seconds": "tc053_2_swipeRightForwards" in gesture_tests and "seekForSwipe(240f, -12f, 80f, 60_000L, 120_000L)" in gesture_tests and "assertEquals(65_000L, seek?.targetMs)" in gesture_tests,
@@ -77,5 +77,3 @@ out.write_text(json.dumps([{"check": name, "passed": passed} for name, passed in
 failed = [name for name, passed in checks.items() if not passed]
 if failed:
     raise SystemExit("Failed checks: " + "; ".join(failed))
-
-\n

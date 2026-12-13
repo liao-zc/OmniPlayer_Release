@@ -3,6 +3,7 @@ package com.omniplayer.network
 import com.omniplayer.network.model.*
 
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -142,7 +143,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     private val parserRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingParserRetry: Runnable? = null
     private var playbackGateMessage by mutableStateOf("")
-    private var fullScreen = false
+    private var fullScreen by mutableStateOf(false)
     private var floating by mutableStateOf(false)
     private var pipRequested by mutableStateOf(false)
     private var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -451,6 +452,16 @@ class NetworkPlayerActivity : ComponentActivity() {
                     it.category == (if (siteId == "movie-cms") "movie" else "") &&
                         (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
                 }
+                val audioManager = remember { getSystemService(AUDIO_SERVICE) as AudioManager }
+                fun readVolumeFraction(): Float {
+                    val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    return audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maximum
+                }
+                fun applyVolumeFraction(value: Float) {
+                    val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val volume = (value.coerceIn(0f, 1f) * maximum).toInt()
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 LaunchedEffect(parserResult) {
                     if (!parserPending || resolutionTerminal) return@LaunchedEffect
@@ -568,7 +579,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                             }
                         )
                     } else if (task.status != "completed") {
-                        NetworkDownloads.delete(this@NetworkPlayerActivity, task.id)
+                        if (task.status in setOf("downloading", "queued")) NetworkDownloads.pause(this@NetworkPlayerActivity, task.id)
+                        else NetworkDownloads.resume(this@NetworkPlayerActivity, task.id)
                     }
                     tick++
                 }
@@ -595,7 +607,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                         controlsVisible = false
                     }
                 }
-                BackHandler(enabled = fullScreen) { setFullScreen(false); controlsVisible = true }
+                BackHandler(enabled = fullScreen) { changeFullScreen(false); controlsVisible = true }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     Column(
                         Modifier.fillMaxSize().then(
@@ -608,32 +620,35 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 else Modifier.height((LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp + 92.dp)
                             )
                         ) {
+                            AndroidView(factory = { context ->
+                                (LayoutInflater.from(context).inflate(R.layout.network_player_view, null, false) as PlayerView).apply {
+                                    useController = false
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    // TextureView applies rotation metadata from the selected video format.
+                                    this.player = player
+                                }
+                            }, update = { if (it.player !== player) it.player = player }, modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (fullScreen) LocalConfiguration.current.screenHeightDp.dp else (LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp)
+                                .align(Alignment.TopCenter))
                             PlayerGestureLayer(
                                 player = player,
                                 modifier = Modifier.fillMaxSize(),
+                                enabled = fullScreen,
                                 onInteraction = { revealControls() },
                                 onTogglePlay = { PlaybackCommands.toggle(player); revealControls() },
-                                onSeekTo = { PlaybackCommands.seekTo(player, it) }
+                                onSeekTo = { PlaybackCommands.seekTo(player, it) },
+                                onVolumeChange = ::applyVolumeFraction,
+                                volumeProvider = ::readVolumeFraction
                             ) {
-                                AndroidView(factory = { context ->
-                                    (LayoutInflater.from(context).inflate(R.layout.network_player_view, null, false) as PlayerView).apply {
-                                        useController = false
-                                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                        // TextureView applies rotation metadata from the selected video format.
-                                        this.player = player
-                                    }
-                                }, update = { if (it.player !== player) it.player = player }, modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(if (fullScreen) LocalConfiguration.current.screenHeightDp.dp else (LocalConfiguration.current.screenWidthDp * 9f / 16f).coerceAtLeast(190f).dp)
-                                    .align(Alignment.TopCenter))
                                 PlayerControlsOverlay(
                                     player = player,
                                     title = currentTitle,
                                     visible = controlsVisible && !floating && !parserPending,
                                     fullscreen = fullScreen,
                                     onBack = if (!fullScreen) ({ finish() }) else null,
-                                    onToggleFullscreen = { setFullScreen(!fullScreen); revealControls() },
+                                    onToggleFullscreen = { changeFullScreen(!fullScreen); revealControls() },
                                     onPrev = { playAdjacent(-1) },
                                     onNext = { playAdjacent(1) },
                                     onPlayPause = { PlaybackCommands.toggle(player); controlsVisible = true },
@@ -665,8 +680,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                                             )
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                             if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f))
+                                        val downloading = activeDownloadTask?.status in setOf("downloading", "queued")
                                         PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
-                                            when { activeDownloadTask == null -> "下载"; activeDownloadTask.status == "completed" -> "已完成"; else -> "取消下载" }, Modifier.weight(1f))
+                                            if (activeDownloadTask == null) "下载" else if (activeDownloadTask.status == "completed") "已完成" else if (downloading) "暂停下载" else "继续下载",
+                                            Modifier.weight(1f), if (downloading) Color(0xFFE53935) else Color.White)
                                     }
                                 )
                             }
@@ -892,7 +909,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         finish()
     }
 
-    private fun setFullScreen(value: Boolean) {
+    private fun changeFullScreen(value: Boolean) {
         if (fullScreen == value) return
         fullScreen = value
         if (value) {

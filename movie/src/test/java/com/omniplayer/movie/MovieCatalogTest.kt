@@ -63,6 +63,16 @@ class MovieCatalogTest {
         assertEquals(listOf("有效"), items.map { it.title })
     }
 
+    @Test fun parsesNestedStringPayloadAndAlternateCmsFieldNames() {
+        val body = """{"code":200,"data":"{\"results\":[{\"videoId\":\"42\",\"videoName\":\"Sample\",\"poster\":\"https://img.test/a.jpg\"}]}"}"""
+        val items = MovieCatalog.parseRows(body, "Compatible", "https://api.test/vod")
+
+        assertEquals(1, items.size)
+        assertEquals("42", items.single().id)
+        assertEquals("Sample", items.single().title)
+        assertEquals("https://img.test/a.jpg", items.single().poster)
+    }
+
     @Test fun presetsContainAtLeastTwoSingleAndMultiSources() {
         assertTrue(MovieSources.defaults.count { it.id !in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
         assertTrue(MovieSources.defaults.count { it.id in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)

@@ -252,31 +252,57 @@ object MovieCatalog {
     )
 
     private fun parseRows(body: String, provider: MovieApiProvider): List<MovieItem> {
-        val trimmed = body.trimStart('\uFEFF').trim()
+        val trimmed = unwrapJsonPayload(body.trimStart('\uFEFF').trim())
         val root = parseJsonObject(trimmed)
         val dataObject = root?.opt("data").asJsonObject()
         val dataArray = root?.opt("data").asJsonArray()
         val rows = when {
             trimmed.startsWith("[") -> JSONArray(trimmed)
             root == null -> JSONArray()
-            root.optJSONArray("list") != null -> root.optJSONArray("list")!!
-            dataObject?.optJSONArray("list") != null -> dataObject.optJSONArray("list")!!
+            firstArray(root, "list", "vod_list", "videos", "results", "items") != null ->
+                firstArray(root, "list", "vod_list", "videos", "results", "items")!!
+            dataObject?.let { firstArray(it, "list", "vod_list", "videos", "results", "items") } != null ->
+                firstArray(dataObject, "list", "vod_list", "videos", "results", "items")!!
             dataArray != null -> dataArray
-            root.has("vod_id") || root.has("id") || root.has("url") -> JSONArray().put(root)
-            dataObject?.let { it.has("vod_id") || it.has("id") || it.has("url") } == true -> JSONArray().put(dataObject)
+            hasRowIdentity(root) -> JSONArray().put(root)
+            dataObject?.let(::hasRowIdentity) == true -> JSONArray().put(dataObject)
             else -> JSONArray()
         }
         return (0 until rows.length()).mapNotNull { i ->
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
-            val id = row.optString("vod_id", row.optString("id", row.optString("url")))
-            val title = row.optString("vod_name", row.optString("name", row.optString("title")))
+            val id = firstText(row, "vod_id", "id", "url", "vodId", "video_id", "videoId")
+            val title = firstText(row, "vod_name", "name", "title", "vodName", "video_name", "videoName")
             if (id.isBlank() || title.isBlank()) return@mapNotNull null
             MovieItem(
-                id, title, row.optString("vod_pic", row.optString("pic", row.optString("pic_url", row.optString("img")))), provider.name, provider.api,
-                row.optString("vod_play_from").split("$$$"), row.optString("vod_play_url").split("$$$"), provider
+                id, title, firstText(row, "vod_pic", "pic", "pic_url", "img", "cover", "poster"), provider.name, provider.api,
+                firstText(row, "vod_play_from", "play_from", "playfrom").split("$$$"),
+                firstText(row, "vod_play_url", "play_url", "playurl").split("$$$"), provider
             )
         }
     }
+
+    private fun unwrapJsonPayload(value: String): String {
+        var payload = value
+        repeat(3) {
+            val root = parseJsonObject(payload) ?: return payload
+            val nested = sequenceOf("data", "result", "list")
+                .mapNotNull(root::opt)
+                .firstOrNull { it is String && (it.trimStart().startsWith("{") || it.trimStart().startsWith("[")) }
+                as? String ?: return payload
+            payload = nested.trimStart('\uFEFF').trim()
+        }
+        return payload
+    }
+
+    private fun firstArray(objectValue: JSONObject, vararg keys: String): JSONArray? =
+        keys.firstNotNullOfOrNull(objectValue::optJSONArray)
+
+    private fun firstText(objectValue: JSONObject, vararg keys: String): String =
+        keys.asSequence().map { objectValue.optString(it).trim() }
+            .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+
+    private fun hasRowIdentity(objectValue: JSONObject): Boolean =
+        firstText(objectValue, "vod_id", "id", "url", "vodId", "video_id", "videoId").isNotBlank()
 
     internal fun parseConfiguredProvider(
         site: JSONObject,

@@ -9,6 +9,7 @@ settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt")
 tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
 library_ui = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
+task_card = read("core/src/main/java/com/omniplayer/core/ui/DownloadTaskCard.kt")
 library = read("magnet/src/main/java/com/omniplayer/magnet/library/LibraryStore.kt")
 stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
 search_ui = read("magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchUi.kt")
@@ -19,7 +20,7 @@ checks = {
     "search has only the download action": "下载 / 缓存" not in search_ui,
     "each file has an independent download/stop control": "TorrentTasks.stopFileDownload(current, file.index)" in player and "TorrentTasks.downloadFile(current, file.index)" in player and "仅下载此文件" in player and "停止下载此文件" in player and "val fileDownloading = downloadingTask && file.index in current.selected" in player and "Icons.Default.Download" in player,
     "stopping transfer retains partial bytes": "task.retainedCache = task.files.any" in tasks and "LibraryStore.removeDownload(context, task.source)" not in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0] and "LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)" in tasks.split("fun stopDownload(task: TorrentTask)", 1)[1].split("fun pause(task: TorrentTask)", 1)[0],
-    "task rows stop, continue and start the same shared download state": "TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)" in library_ui and "resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)" in library_ui and "else -> TorrentTasks.download(resolved)" in library_ui and "Icons.Default.Download" in library_ui and "tint = if (fileDownloading) Color(0xFFE53935) else Color.Black" in library_ui and "TorrentTasks.isDownloading(current)" in player,
+    "task rows stop, continue and start the same shared download state": "TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)" in library_ui and "resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)" in library_ui and "else -> TorrentTasks.download(resolved)" in library_ui and "onPauseResume = {" in library_ui and "Icons.Default.Download" in task_card and "tint = if (active) Color(0xFFE53935)" in task_card and "TorrentTasks.isDownloading(current)" in player,
     "task rows have all four sortable fields": all(value in read("magnet/src/main/java/com/omniplayer/magnet/library/TaskListSortPolicy.kt") for value in ("NAME", "SIZE", "TIME", "SPEED")),
     "delete-data choice starts selected and can be cleared": "var deleteData by remember { mutableStateOf(true) }" in library_ui and "Checkbox(deleteData, { deleteData = it })" in library_ui,
     "historical playback data migrates into download entries": "migrateCachesToDownloads" in library and "write(context, DOWNLOADS" in library and "LibraryStore.migrateCachesToDownloads" in main,

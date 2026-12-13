@@ -594,45 +594,21 @@ private fun NetworkManagementTab(
             }
             NetworkTab.Tasks -> if (sortedTasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text(if (showRecycleBin) "回收站为空" else "暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sortedTasks, key = { it.id }) { task ->
-                    val progress = if (task.total > 0L) task.progress / 100f else 0f
-                    Card(Modifier.fillMaxWidth().clickable(enabled = !showRecycleBin && task.status != "deleting") { onOpenTask(task) }) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(task.id in selected, { checked -> selected = if (checked) selected + task.id else selected - task.id })
-                                Text(task.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (task.total > 0L) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
-                            Text(
-                                if (task.total > 0L) "${formatBytes(task.bytes)}/${formatBytes(task.total)} · ${formatBytes(task.speed)}/s · ${task.progress}% · ${taskStatusLabel(task.status)}"
-                                else "${formatBytes(task.bytes)} · ${formatBytes(task.speed)}/s · ${taskStatusLabel(task.status)}",
-                                Modifier.fillMaxWidth().padding(start = 56.dp, top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.weight(1f))
-                                if (showRecycleBin) {
-                                    TextButton(onClick = { onRestoreTask(task.id) }) { Text("恢复") }
-                                    IconButton(onClick = { selected = setOf(task.id); confirmDelete = true }) { Icon(Icons.Default.Delete, "永久删除 ${task.title}") }
-                                } else {
-                                    val transferActive = task.status in setOf("downloading", "queued")
-                                    IconButton(
-                                        onClick = { if (transferActive) onPauseTask(task.id) else onResumeTask(task.id) },
-                                        enabled = task.status != "completed" && task.status != "deleting"
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Download,
-                                            if (transferActive) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
-                                            tint = if (transferActive) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    IconButton(onClick = { onOpenTask(task) }, enabled = task.status != "deleting") {
-                                        Icon(Icons.Default.PlayArrow, if (task.status == "completed") "播放 ${task.title}" else "在线播放 ${task.title}")
-                                    }
-                                    IconButton(onClick = { selected = setOf(task.id); deleteData = true; confirmDelete = true }) { Icon(Icons.Default.Delete, "删除 ${task.title}") }
-                                }
-                            }
-                        }
-                    }
+                    val mediaTask = com.omniplayer.core.media.MediaDownloadTask(
+                        task.id, task.title, task.url, task.bytes, task.total, task.speed, task.status, task.progress, task.createdAt
+                    )
+                    com.omniplayer.core.ui.DownloadTaskCard(
+                        task = mediaTask,
+                        selected = task.id in selected,
+                        inTrash = showRecycleBin,
+                        onSelected = { checked -> selected = if (checked) selected + task.id else selected - task.id },
+                        onPauseResume = { if (task.status in setOf("downloading", "queued")) onPauseTask(task.id) else onResumeTask(task.id) },
+                        onOpen = { onOpenTask(task) },
+                        onDelete = { selected = setOf(task.id); deleteData = true; confirmDelete = true },
+                        onRestore = { onRestoreTask(task.id) },
+                        onPurge = { selected = setOf(task.id); confirmDelete = true },
+                        onClick = { if (!showRecycleBin && task.status != "deleting") onOpenTask(task) }
+                    )
                 }
             }
             else -> Unit

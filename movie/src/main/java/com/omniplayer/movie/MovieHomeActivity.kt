@@ -308,32 +308,20 @@ class MovieHomeActivity : ComponentActivity() {
                                     )
                                 }
                                 items(visibleTasks, key = { "task-${it.id}" }) { task ->
-                                    val progress = if (task.total > 0L) task.progress / 100f else 0f
-                                    Card(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Checkbox(task.id in selectedIds, { checked -> selectedIds = if (checked) selectedIds + task.id else selectedIds - task.id })
-                                                Text(task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                            if (task.total > 0L) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
-                                            val transfer = "${formatMovieBytes(task.bytes)}${if (task.total > 0L) "/${formatMovieBytes(task.total)}" else ""} · ${formatMovieBytes(task.speed)}/s · ${task.progress}% · ${task.status.movieTaskStatus()}"
-                                            Text(transfer, Modifier.fillMaxWidth().padding(start = 56.dp, top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Spacer(Modifier.weight(1f))
-                                                if (showTrash) {
-                                                    IconButton(onClick = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, task.id) }) { Icon(Icons.Default.Restore, "恢复") }
-                                                    IconButton(onClick = { requestTaskDelete(setOf(task.id)) }) { Icon(Icons.Default.DeleteForever, "永久删除") }
-                                                } else {
-                                                    val active = task.status == "downloading" || task.status == "queued"
-                                                    IconButton(onClick = { if (active) MediaDownloadGatewayRegistry.pause(this@MovieHomeActivity, task.id) else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, task.id) }, enabled = task.status != "completed") {
-                                                        Icon(Icons.Default.Download, if (active) "暂停下载" else "开始或继续下载", tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface)
-                                                    }
-                                                    IconButton(onClick = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, task.id) }) { Icon(Icons.Default.PlayArrow, "播放") }
-                                                    IconButton(onClick = { requestTaskDelete(setOf(task.id)) }) { Icon(Icons.Default.Delete, "删除") }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    com.omniplayer.core.ui.DownloadTaskCard(
+                                        task = task,
+                                        selected = task.id in selectedIds,
+                                        inTrash = showTrash,
+                                        onSelected = { checked -> selectedIds = if (checked) selectedIds + task.id else selectedIds - task.id },
+                                        onPauseResume = {
+                                            if (task.status in setOf("downloading", "queued")) MediaDownloadGatewayRegistry.pause(this@MovieHomeActivity, task.id)
+                                            else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, task.id)
+                                        },
+                                        onOpen = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, task.id) },
+                                        onDelete = { deleteTaskFiles = true; requestTaskDelete(setOf(task.id)) },
+                                        onRestore = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, task.id) },
+                                        onPurge = { requestTaskDelete(setOf(task.id)) }
+                                    )
                                 }
                                 if (visibleTasks.isEmpty()) item { Text(if (showTrash) "回收站为空" else "暂无下载任务", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
                             }

@@ -8,9 +8,8 @@ import android.util.Rational
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +70,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,8 +159,6 @@ fun PlayerGestureLayer(
     val density = LocalDensity.current
     val thresholdPx = with(density) { seekThreshold.toPx() }
     val volumeRangePx = with(density) { 300.dp.toPx() }
-    var dragging by remember { mutableStateOf(false) }
-    var dragDelta by remember { mutableFloatStateOf(0f) }
     var feedback by remember { mutableStateOf<Pair<PlaybackGestureAction, Long>?>(null) }
     var volumeLevel by remember { mutableStateOf<Float?>(null) }
     var volumeActive by remember { mutableStateOf(false) }
@@ -189,61 +188,55 @@ fun PlayerGestureLayer(
 
     Box(
         modifier = modifier
-            .pointerInput(enabled) {
+            .pointerInput(enabled, thresholdPx, volumeRangePx, onVolumeChange != null) {
                 if (!enabled) return@pointerInput
-                detectTapGestures(onTap = {
-                    val wasPlaying = player.playWhenReady
-                    onInteraction()
-                    onTogglePlay?.invoke() ?: PlaybackCommands.toggle(player)
-                    val action = if (wasPlaying) PlaybackGestureAction.PAUSE else PlaybackGestureAction.PLAY
-                    feedback = action to player.currentPosition.coerceAtLeast(0L)
-                })
-            }
-            .pointerInput(enabled, thresholdPx) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragging = true
-                        dragDelta = 0f
-                        onInteraction()
-                    },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        dragDelta += amount
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        applySeek(dragDelta)
-                        dragDelta = 0f
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        dragDelta = 0f
-                    }
-                )
-            }
-            .pointerInput(enabled, volumeRangePx, onVolumeChange != null) {
-                if (!enabled || onVolumeChange == null) return@pointerInput
-                var startVolume = 0f
-                var accumulated = 0f
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        startVolume = (volumeProvider?.invoke() ?: 1f).coerceIn(0f, 1f)
-                        accumulated = 0f
-                        volumeActive = true
-                        volumeLevel = startVolume
-                        onInteraction()
-                    },
-                    onVerticalDrag = { change, amount ->
-                        change.consume()
-                        accumulated += amount
-                        val target = (startVolume - accumulated / volumeRangePx).coerceIn(0f, 1f)
-                        onVolumeChange.invoke(target)
-                        volumeLevel = target
-                    },
-                    onDragEnd = { volumeActive = false },
-                    onDragCancel = { volumeActive = false }
-                )
+                val controlsHeight = with(density) { 150.dp.toPx() }
+                awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var previous = down.position
+                        var distance = Offset.Zero
+                        var axis = 0
+                        var startVolume = 1f
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed()) {
+                                when (axis) {
+                                    0 -> if (down.position.y < size.height - controlsHeight) {
+                                        val wasPlaying = player.playWhenReady
+                                        onInteraction()
+                                        onTogglePlay?.invoke() ?: PlaybackCommands.toggle(player)
+                                        val action = if (wasPlaying) PlaybackGestureAction.PAUSE else PlaybackGestureAction.PLAY
+                                        feedback = action to player.currentPosition.coerceAtLeast(0L)
+                                    }
+                                    1 -> applySeek(distance.x)
+                                    2 -> volumeActive = false
+                                }
+                                break
+                            }
+                            distance += change.position - previous
+                            previous = change.position
+                            if (axis == 0 && distance.getDistance() > viewConfiguration.touchSlop) {
+                                axis = when {
+                                    abs(distance.x) >= abs(distance.y) -> 1
+                                    onVolumeChange != null -> 2
+                                    else -> 3
+                                }
+                                if (axis == 1 || axis == 2) onInteraction()
+                                if (axis == 2) {
+                                    startVolume = (volumeProvider?.invoke() ?: 1f).coerceIn(0f, 1f)
+                                    volumeActive = true
+                                    volumeLevel = startVolume
+                                }
+                            }
+                            if (axis != 0) change.consume()
+                            if (axis == 2) {
+                                val target = (startVolume - distance.y / volumeRangePx).coerceIn(0f, 1f)
+                                onVolumeChange?.invoke(target)
+                                volumeLevel = target
+                            }
+                        }
+                }
             }
     ) {
         content()
@@ -317,6 +310,7 @@ fun PlayerControlButton(
     icon: ImageVector,
     description: String,
     modifier: Modifier = Modifier,
+    tint: Color = Color.White,
 ) {
     Box(
         modifier = modifier
@@ -325,7 +319,7 @@ fun PlayerControlButton(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White,
+        Icon(icon, contentDescription = null, tint = tint,
             modifier = Modifier.size(PlayerControlsLayoutPolicy.CONTROL_ICON_SIZE_DP.dp))
     }
 }

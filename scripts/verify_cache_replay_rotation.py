@@ -13,6 +13,7 @@ player = read("magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.
 tasks = read("magnet/src/main/java/com/omniplayer/magnet/engine/TorrentTasks.kt")
 stored = read("magnet/src/main/java/com/omniplayer/magnet/library/StoredVideos.kt")
 managed = read("magnet/src/main/java/com/omniplayer/magnet/library/ManagedLibrary.kt")
+task_card = read("core/src/main/java/com/omniplayer/core/ui/DownloadTaskCard.kt")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 live = read("live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt")
 manifests = [
@@ -60,7 +61,8 @@ checks = {
         "TorrentTasks.isDownloading(resolved) -> TorrentTasks.stopDownload(resolved)" in managed
         and "resolved.download && (resolved.paused || resolved.queued) -> TorrentTasks.resume(resolved)" in managed
         and "else -> TorrentTasks.download(resolved)" in managed
-        and "Icons.Default.Pause" not in managed and "tint = if (fileDownloading) Color(0xFFE53935) else Color.Black" in managed,
+        and "onPauseResume = {" in managed and "Icons.Default.Download" in task_card
+        and "tint = if (active) Color(0xFFE53935)" in task_card,
     "Media3 seek discontinuities reprioritize the torrent stream from the new playback position":
         "override fun onPositionDiscontinuity(" in player
         and "reason == Player.DISCONTINUITY_REASON_SEEK" in player

@@ -123,14 +123,24 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 return taskId
             }
 
-            override fun resumePending(context: android.content.Context, group: String) =
+            override fun resumePending(context: android.content.Context, group: String) {
+                if (group == "movie") {
+                    NetworkDownloads.list(context).filter { it.category == group && !hasMovieDownloadRecord(context, it) }
+                        .filter { it.status in setOf("queued", "downloading") }
+                        .forEach { NetworkDownloads.pause(context, it.id) }
+                }
                 NetworkDownloads.resumePending(context, group)
+            }
 
             override fun tasks(context: android.content.Context, group: String): List<MediaDownloadTask> =
-                NetworkDownloads.list(context).filter { it.category == group }.map { it.toMediaDownloadTask() }
+                NetworkDownloads.list(context).filter { it.category == group }
+                    .filter { group != "movie" || hasMovieDownloadRecord(context, it) }
+                    .map { it.toMediaDownloadTask() }
 
             override fun trash(context: android.content.Context, group: String): List<MediaDownloadTask> =
-                NetworkDownloads.trash(context).filter { it.category == group }.map { it.toMediaDownloadTask() }
+                NetworkDownloads.trash(context).filter { it.category == group }
+                    .filter { group != "movie" || hasMovieDownloadRecord(context, it) }
+                    .map { it.toMediaDownloadTask() }
 
             override fun pause(context: android.content.Context, id: String) = NetworkDownloads.pause(context, id)
             override fun resume(context: android.content.Context, id: String) = NetworkDownloads.resume(context, id)
@@ -222,3 +232,8 @@ private fun com.omniplayer.network.NetworkDownloadTask.toMediaDownloadTask() = M
     progress = progress,
     createdAt = createdAt
 )
+
+private fun hasMovieDownloadRecord(context: android.content.Context, task: com.omniplayer.network.NetworkDownloadTask): Boolean =
+    com.omniplayer.movie.MovieLibrary.downloadRecords(context).any { record ->
+        record.title == task.title && record.url == task.url
+    }

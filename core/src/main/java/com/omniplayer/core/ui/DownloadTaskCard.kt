@@ -1,0 +1,113 @@
+package com.omniplayer.core.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.omniplayer.core.media.MediaDownloadTask
+import java.util.Locale
+
+/** Shared task card keeps network and movie download management visually identical. */
+@Composable
+fun DownloadTaskCard(
+    task: MediaDownloadTask,
+    selected: Boolean,
+    inTrash: Boolean,
+    onSelected: (Boolean) -> Unit,
+    onPauseResume: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    onRestore: () -> Unit,
+    onPurge: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    actionEnabled: Boolean = true
+) {
+    val active = task.status in setOf("downloading", "queued")
+    val clickableModifier = if (onClick == null) modifier else modifier.clickable(onClick = onClick)
+    Card(clickableModifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(selected, onSelected)
+                Text(task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (task.total > 0L) LinearProgressIndicator(
+                progress = { task.progress.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            )
+            Row(Modifier.fillMaxWidth().padding(start = 56.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${formatBytes(task.speed)}/s · ${task.progress}% · ${statusLabel(task.status)}",
+                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val eta = if (active && task.speed > 0L && task.total > task.bytes) formatDuration((task.total - task.bytes) / task.speed) else null
+                if (eta != null) {
+                    Icon(Icons.Default.Timer, contentDescription = "预计剩余时间", modifier = Modifier.padding(start = 4.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(eta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                if (inTrash) {
+                    IconButton(onClick = onRestore) { Icon(Icons.Default.Restore, "恢复") }
+                    IconButton(onClick = onPurge) { Icon(Icons.Default.DeleteForever, "永久删除") }
+                } else {
+                    IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting") {
+                        Icon(Icons.Default.Download, if (active) "暂停下载" else "开始或继续下载",
+                            tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = onOpen, enabled = task.status != "deleting") { Icon(Icons.Default.PlayArrow, "播放") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除") }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(value: Long): String {
+    if (value < 1024L) return "${value.coerceAtLeast(0)} B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var amount = value.toDouble()
+    var unit = -1
+    while (amount >= 1024.0 && unit < units.lastIndex) { amount /= 1024.0; unit++ }
+    return "${String.format(Locale.US, "%.1f", amount).removeSuffix(".0")} ${units[unit]}"
+}
+
+private fun formatDuration(seconds: Long): String = when {
+    seconds >= 3600 -> String.format(Locale.US, "%d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
+    else -> String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+}
+
+private fun statusLabel(status: String): String = when (status) {
+    "queued" -> "等待中"
+    "downloading" -> "下载中"
+    "paused" -> "已暂停"
+    "completed" -> "已完成"
+    "deleting" -> "删除中"
+    else -> status.removePrefix("failed:").ifBlank { status }
+}

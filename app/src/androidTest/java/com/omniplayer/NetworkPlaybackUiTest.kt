@@ -89,6 +89,57 @@ class NetworkPlaybackUiTest {
         }
     }
 
+    @Test fun networkPlayerFullscreenVerticalGestureChangesSystemVolume() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val ui = instrumentation.uiAutomation
+        val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val maximum = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        val initial = (maximum / 2).coerceAtLeast(1)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, initial, 0)
+        val intent = Intent(context, NetworkPlayerActivity::class.java)
+            .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/gesture-check.mp4")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Gesture check")
+            .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
+        val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
+        try {
+            clickNode(ui, "\u5168\u5c4f")
+            assertNotNull("Fullscreen controls are shown", awaitNode(ui, "\u9000\u51fa\u5168\u5c4f"))
+            val bounds = IntArray(4)
+            scenario.onActivity { activity ->
+                val playerView = findPlayerView(activity.window.decorView) ?: throw AssertionError("Player surface is unavailable")
+                val location = IntArray(2)
+                playerView.getLocationOnScreen(location)
+                bounds[0] = location[0]
+                bounds[1] = location[1]
+                bounds[2] = playerView.width
+                bounds[3] = playerView.height
+            }
+            assertTrue("Player surface has a fullscreen touch area", bounds[2] > 0 && bounds[3] > 0)
+            val x = bounds[0] + bounds[2] / 8
+            val fromY = bounds[1] + bounds[3] * 3 / 4
+            val toY = bounds[1] + bounds[3] / 2
+            val downTime = android.os.SystemClock.uptimeMillis()
+            fun sendTouch(action: Int, y: Float, offsetMs: Long) {
+                val event = android.view.MotionEvent.obtain(downTime, downTime + offsetMs, action, x.toFloat(), y, 0)
+                instrumentation.sendPointerSync(event)
+                event.recycle()
+            }
+            sendTouch(android.view.MotionEvent.ACTION_DOWN, fromY.toFloat(), 0)
+            for (step in 1..10) {
+                val y = fromY + (toY - fromY) * step / 10f
+                sendTouch(android.view.MotionEvent.ACTION_MOVE, y, step * 50L)
+            }
+            sendTouch(android.view.MotionEvent.ACTION_UP, toY.toFloat(), 600)
+            val deadline = System.currentTimeMillis() + 3_000
+            while (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) <= initial && System.currentTimeMillis() < deadline) Thread.sleep(50)
+            assertTrue("Fullscreen upward swipe raises system media volume", audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > initial)
+        } finally {
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, initial, 0)
+            scenario.close()
+        }
+    }
+
     @Test fun networkPlayerShowsAllParserLinesAndUsesTheChosenLineForTheCurrentEpisode() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -159,13 +210,31 @@ class NetworkPlaybackUiTest {
         }
     }
 
-    @Test fun networkPlayerDownloadActionEnqueuesAndCancelsTheCurrentMedia() {
+    @Test fun networkPlayerDownloadActionShowsPauseAndResumeState() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val mediaUrl = "https://download-test.invalid/${System.currentTimeMillis()}.mp4"
+        val server = ServerSocket(0)
+        Thread {
+            runCatching {
+                while (!server.isClosed) {
+                    val socket = server.accept()
+                    Thread {
+                        runCatching {
+                            socket.use { client ->
+                                val output = client.getOutputStream()
+                                output.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 104857600\r\nConnection: close\r\n\r\n".toByteArray())
+                                output.flush()
+                                while (!client.isClosed) { output.write(0); output.flush(); Thread.sleep(100) }
+                            }
+                        }
+                    }.apply { isDaemon = true; start() }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val mediaUrl = "http://127.0.0.1:${server.localPort}/media.mp4"
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, mediaUrl)
-            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "下载按钮验收")
+            .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "下载按钮状态验收")
             .putExtra(NetworkPlayerActivity.EXTRA_TEST_HOLD, true)
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
@@ -174,18 +243,18 @@ class NetworkPlaybackUiTest {
             while (NetworkDownloads.list(context).none { it.url == mediaUrl } && System.currentTimeMillis() < deadline) Thread.sleep(100)
             val task = NetworkDownloads.list(context).firstOrNull { it.url == mediaUrl }
             assertNotNull("The playback page creates a task for the active media", task)
-            clickNode(ui, "取消下载")
-            // Cancellation waits for an in-flight HTTP read to stop before deleting its directory.
-            val cancelDeadline = System.currentTimeMillis() + 35_000
-            while (NetworkDownloads.list(context).any { it.url == mediaUrl } && System.currentTimeMillis() < cancelDeadline) Thread.sleep(100)
-            assertTrue("Cancel removes the active download task", NetworkDownloads.list(context).none { it.url == mediaUrl })
-            assertTrue("Cancel removes the task directory", task!!.path.let { java.io.File(it).parentFile?.exists() != true })
+            clickNode(ui, "暂停下载")
+            assertEquals("paused", NetworkDownloads.list(context).first { it.url == mediaUrl }.status)
+            assertNotNull("Paused task remains visible to resume", awaitNode(ui, "继续下载"))
+            clickNode(ui, "继续下载")
+            assertEquals("downloading", NetworkDownloads.list(context).first { it.url == mediaUrl }.status)
+            assertTrue("Download action remains associated with its original task", task!!.id == NetworkDownloads.list(context).first { it.url == mediaUrl }.id)
         } finally {
-            NetworkDownloads.list(context).filter { it.url == mediaUrl }.forEach { NetworkDownloads.delete(context, it.id) }
+            NetworkDownloads.list(context).filter { it.url == mediaUrl }.forEach { NetworkDownloads.delete(context, it.id, removeFile = true) }
+            server.close()
             scenario.close()
         }
     }
-
     @Test fun networkTaskRowsCanResumeAndPlayWithSavedRequestHeaders() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
