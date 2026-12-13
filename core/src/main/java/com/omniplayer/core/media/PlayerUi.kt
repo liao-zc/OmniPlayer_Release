@@ -352,6 +352,7 @@ fun PlayerControlsOverlay(
     onSpeedSelected: ((Float) -> Unit)? = null,
     infoText: String = "",
     infoTextStyle: TextStyle = MaterialTheme.typography.labelSmall,
+    showBufferedProgress: Boolean = true,
     actionContent: (@Composable RowScope.() -> Unit)? = null,
     controlsContent: (@Composable RowScope.() -> Unit)? = null,
     timelineOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -401,7 +402,7 @@ fun PlayerControlsOverlay(
                                 Canvas(Modifier.fillMaxSize()) {
                                     val trackRadius = CornerRadius(size.height / 2f)
                                     drawRoundRect(Color(0xFF55595E), cornerRadius = trackRadius)
-                                    if (duration > 0L && snapshot.bufferedMs > 0L) {
+                                    if (showBufferedProgress && duration > 0L && snapshot.bufferedMs > 0L) {
                                         val bufferedWidth = size.width * (snapshot.bufferedMs.toFloat() / duration).coerceIn(0f, 1f)
                                         drawRoundRect(Color(0xFFF1F3F5), topLeft = Offset.Zero,
                                             size = Size(bufferedWidth, size.height), cornerRadius = trackRadius)

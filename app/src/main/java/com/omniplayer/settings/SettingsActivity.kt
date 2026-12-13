@@ -343,7 +343,7 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun SettingCategory(title: String, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), style = MaterialTheme.typography.titleSmall)
+        Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), style = MaterialTheme.typography.titleMedium)
     }
 }
 

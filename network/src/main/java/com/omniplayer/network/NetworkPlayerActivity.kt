@@ -46,6 +46,7 @@ import com.omniplayer.core.media.PlaybackCommands
 import com.omniplayer.core.media.PlaybackLibraryEntry
 import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
 import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
+import com.omniplayer.core.media.PlaybackPositionGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.core.media.PlayerControlButton
@@ -138,6 +139,7 @@ private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var trackedMediaUrl: String = ""
+    private var resumeKeyUrl: String = ""
     private var parserRecoveryLaunched = false
     private var parserProviderRefererRetryAttempted = false
     private val parserRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -162,14 +164,21 @@ class NetworkPlayerActivity : ComponentActivity() {
             if (parserPending) NetworkParserUiState.message.value else ""
         }
         trackedMediaUrl = rawUrl
+        resumeKeyUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
         val offlineCacheRoot = intent.getStringExtra(EXTRA_OFFLINE_CACHE_ROOT).orEmpty()
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
-        val initialPosition = savedInstanceState?.getLong("position") ?: intent.getLongExtra(EXTRA_POSITION, 0L)
+        val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
+        val requestedPosition = intent.getLongExtra(EXTRA_POSITION, 0L)
+        val rememberedPosition = if (siteId == "movie-cms") {
+            PlaybackPositionGatewayRegistry.position(this, siteId, rawUrl)
+        } else NetworkLibrary.history(this).firstOrNull { it.url == rawUrl || it.id == rawUrl }?.positionMs ?: 0L
+        val initialPosition = savedInstanceState?.getLong("position")
+            ?: requestedPosition.takeIf { it > 0L }
+            ?: rememberedPosition
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "网络视频" }
         val siteName = intent.getStringExtra(EXTRA_SITE).orEmpty()
-        val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
         var playbackSourceLabel by mutableStateOf(intent.getStringExtra(EXTRA_PARSE_SOURCE_LABEL).orEmpty())
         val seriesTitle = intent.getStringExtra(EXTRA_SERIES_TITLE).orEmpty().ifBlank { title }
         val episodes = NetworkEpisodeJson.decode(intent.getStringExtra(EXTRA_EPISODES))
@@ -605,13 +614,16 @@ class NetworkPlayerActivity : ComponentActivity() {
                         duration = active.duration.takeIf { it > 0 } ?: duration
                         position = active.currentPosition.coerceAtLeast(0)
                         if (!parserPending && activeMediaUrl.isNotBlank()) {
-                            if (siteId != "movie-cms") NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
-                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, activeMediaUrl, position, duration)
+                            if (siteId != "movie-cms") {
+                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, rawUrl, position, duration)
+                            }
+                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, rawUrl, position, duration)
                         }
                     }
                 }
                 LaunchedEffect(controlsVisible, player.isPlaying, fullScreen, floating, controlsInteraction) {
-                    if (controlsVisible && com.omniplayer.core.media.PlaybackControlsPolicy.shouldAutoHideVideo(player.isPlaying, floating = floating)) {
+                    if (fullScreen && controlsVisible && com.omniplayer.core.media.PlaybackControlsPolicy.shouldAutoHideVideo(player.isPlaying, floating = floating)) {
                         delay(com.omniplayer.core.media.PlaybackControlsPolicy.VIDEO_AUTO_HIDE_DELAY_MS)
                         controlsVisible = false
                     }
@@ -754,11 +766,6 @@ class NetworkPlayerActivity : ComponentActivity() {
                                 val canChooseParser = !parserPending || siteId == "wsyzy"
                                 if (canChooseParser && (episodes.isNotEmpty() || intent.getStringExtra(EXTRA_REFERER).orEmpty().isNotBlank())) {
                                     TextButton(onClick = { parseSourceDialog = true }) { Text("解析源") }
-                                }
-                                if (!local && !parserPending) {
-                                    TextButton(enabled = activeDownloadTask?.status != "completed", onClick = ::toggleDownload) {
-                                        Text(when { activeDownloadTask == null -> "下载"; activeDownloadTask.status == "completed" -> "已完成"; else -> "取消下载" })
-                                    }
                                 }
                                 if (episodeSwitching) {
                                     CircularProgressIndicator(
@@ -974,6 +981,10 @@ class NetworkPlayerActivity : ComponentActivity() {
             if (trackedMediaUrl.isNotBlank()) {
                 if (intent.getStringExtra(EXTRA_SITE_ID) != "movie-cms") {
                     NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+                    NetworkLibrary.updateProgress(this, resumeKeyUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+                } else {
+                    PlaybackProgressGatewayRegistry.update(this, "movie-cms", resumeKeyUrl,
+                        player.currentPosition, player.duration.coerceAtLeast(0))
                 }
             }
             player.release()

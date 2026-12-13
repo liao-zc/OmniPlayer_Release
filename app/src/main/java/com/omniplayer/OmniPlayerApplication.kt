@@ -9,6 +9,7 @@ import com.omniplayer.core.AppUpdater
 import com.omniplayer.core.media.PlaybackGateway
 import com.omniplayer.core.media.PlaybackGatewayRegistry
 import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
+import com.omniplayer.core.media.PlaybackPositionGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadGateway
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
@@ -65,6 +66,11 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
         })
         PlaybackProgressGatewayRegistry.register { context, sourceId, url, positionMs, durationMs ->
             if (sourceId == "movie-cms") MovieLibrary.updateProgress(context, url, positionMs, durationMs)
+        }
+        PlaybackPositionGatewayRegistry.register { context, sourceId, url ->
+            if (sourceId == "movie-cms") MovieLibrary.history(context)
+                .firstOrNull { it.url == url || it.id == url }?.positionMs ?: 0L
+            else 0L
         }
         PlaybackLibraryGatewayRegistry.register(object : PlaybackLibraryGateway {
             override fun isFavorite(context: android.content.Context, sourceId: String, entry: PlaybackLibraryEntry): Boolean =

@@ -1369,6 +1369,7 @@ class PlayerActivity : ComponentActivity() {
                         speed = speed,
                         onSpeedSelected = { speed = it },
                         infoText = resourceInfo,
+                        showBufferedProgress = false,
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
@@ -1426,6 +1427,7 @@ class PlayerActivity : ComponentActivity() {
                         speed = speed,
                         onSpeedSelected = { value -> speed = value; PlaybackCommands.setSpeed(active, value) },
                         infoText = resourceInfo,
+                        showBufferedProgress = false,
                         infoTextStyle = MaterialTheme.typography.labelSmall.copy(
                             fontSize = (13f * DisplaySettings.scale(this@PlayerActivity)).sp
                         ),
