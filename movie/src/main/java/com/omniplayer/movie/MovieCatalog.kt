@@ -139,13 +139,21 @@ object MovieCatalog {
         return MovieSourceCheckResult(null, "接口可连接，但没有首页推荐；搜索和播放能力待验证")
     }
 
-    private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean = items.take(4).any { item ->
+    private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean = playbackProbeCandidates(items).any { item ->
         val detail = runCatching { details(item, context) }.getOrNull() ?: return@any false
         episodes(detail).take(3).any { (line, episode) ->
             val address = episode.substringAfter('|')
             runCatching { resolveEpisode(detail, line, address, context).url }
                 .getOrNull()?.startsWith("http", true) == true
         }
+    }
+
+    internal fun playbackProbeCandidates(items: List<MovieItem>): List<MovieItem> {
+        val groups = items.groupBy { item -> item.provider?.key ?: item.sourceUrl }
+        val rowsPerProvider = groups.values.maxOfOrNull { it.size } ?: return emptyList()
+        return (0 until rowsPerProvider)
+            .flatMap { rowIndex -> groups.values.mapNotNull { it.getOrNull(rowIndex) } }
+            .take(MAX_PLAYBACK_PROBE_ITEMS)
     }
 
     private fun hasPlayableEpisodeWithinLimit(items: List<MovieItem>, context: Context?): Boolean {
@@ -711,7 +719,8 @@ object MovieCatalog {
     private const val MAX_PLAYBACK_PAGE_CHARS = 256 * 1024
     private val QUOTED_VALUE_PATTERN = Regex("""["']([^"']+)["']""")
     private val MEDIA_EXTENSION_PATTERN = Regex("""(?i)\.(?:m3u8|mpd|mp4|m4v|mkv|webm|flv|ts|mov|wmv|avi|mp3|aac)(?:$|[?#&])""")
-    private const val CHECK_TIMEOUT_MS = 6_000L
-    private const val PLAYBACK_CHECK_TIMEOUT_MS = 12_000L
+    private const val CHECK_TIMEOUT_MS = 10_000L
+    private const val PLAYBACK_CHECK_TIMEOUT_MS = 30_000L
+    private const val MAX_PLAYBACK_PROBE_ITEMS = 12
     private const val MAX_REDIRECTS = 5
 }

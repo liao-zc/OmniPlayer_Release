@@ -45,13 +45,15 @@ public final class MovieExtensionRuntime {
             className = spec[2].trim();
         }
         if (jarUrl.isEmpty()) throw new IllegalArgumentException("TVBox Java extension JAR URL is missing");
-        if (className.isEmpty()) className = "com.github.catvod.spider." + provider.getApi().replaceFirst("^csp_", "");
+        boolean inferredClass = className.isEmpty();
+        if (inferredClass) className = "com.github.catvod.spider." + provider.getApi().replaceFirst("^csp_", "");
         Runtime.initialize(context);
         String cacheKey = jarUrl + "#" + className + "#" + expectedMd5;
         final String requestedClass = className;
         final String checksum = expectedMd5;
+        final boolean allowGuardClassFallback = inferredClass;
         Class<? extends Spider> type = CLASSES.computeIfAbsent(cacheKey, ignored -> {
-            try { return loadExtension(context, jarUrl, requestedClass, checksum); }
+            try { return loadExtension(context, jarUrl, requestedClass, checksum, allowGuardClassFallback); }
             catch (Exception error) { throw new IllegalStateException(error); }
         });
         Spider bootstrap = new Spider() { };
@@ -89,7 +91,7 @@ public final class MovieExtensionRuntime {
         }
     }
 
-    private static Class<? extends Spider> loadExtension(Context context, String jarUrl, String className, String expectedMd5) throws Exception {
+    private static Class<? extends Spider> loadExtension(Context context, String jarUrl, String className, String expectedMd5, boolean allowGuardClassFallback) throws Exception {
         File directory = new File(context.getCodeCacheDir(), "movie-extensions");
         if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
             throw new IllegalStateException("Cannot create extension cache");
@@ -123,7 +125,18 @@ public final class MovieExtensionRuntime {
         }
         DexClassLoader loader = LOADERS.computeIfAbsent(jarUrl, ignored ->
                 new DexClassLoader(jar.getAbsolutePath(), directory.getAbsolutePath(), null, context.getClassLoader()));
-        Class<?> loaded = loader.loadClass(className);
+        Class<?> loaded;
+        try {
+            loaded = loader.loadClass(className);
+        } catch (ClassNotFoundException missingPrimaryClass) {
+            if (!allowGuardClassFallback) throw missingPrimaryClass;
+            try {
+                loaded = loader.loadClass(className + "Guard");
+            } catch (ClassNotFoundException missingGuardClass) {
+                missingPrimaryClass.addSuppressed(missingGuardClass);
+                throw missingPrimaryClass;
+            }
+        }
         if (!Spider.class.isAssignableFrom(loaded)) throw new IllegalArgumentException(className + " does not extend TVBox Spider");
         @SuppressWarnings("unchecked") Class<? extends Spider> result = (Class<? extends Spider>) loaded;
         return result;

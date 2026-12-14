@@ -11,7 +11,11 @@ import com.omniplayer.movie.MovieCatalog
 import com.omniplayer.movie.MovieLibrary
 import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSources
+import com.omniplayer.movie.runtime.MovieExtensionRuntime
 import com.omniplayer.network.NetworkPlayerActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -38,12 +42,13 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
             .orEmpty().split(',').filter(String::isNotBlank)
             .ifEmpty { listOf("\u8718\u86db\u4fa0", "\u54ea\u5412", "\u5e86\u4f59\u5e74") }
         val candidateLimit = InstrumentationRegistry.getArguments().getString("moviePlaybackCandidateLimit")
-            ?.toIntOrNull()?.coerceIn(1, 8) ?: 8
+            ?.toIntOrNull()?.coerceIn(1, 72) ?: 8
         val episodeLimit = InstrumentationRegistry.getArguments().getString("moviePlaybackEpisodeLimit")
             ?.toIntOrNull()?.coerceIn(1, 3) ?: 3
         check(sources.isNotEmpty()) { "No default movie source selected for playback acceptance" }
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val diagnosticProviderKey = InstrumentationRegistry.getArguments().getString("movieDiagnosticProviderKey").orEmpty()
         val previousHistory = MovieLibrary.history(appContext)
         val failures = mutableListOf<String>()
         try {
@@ -55,8 +60,21 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                 android.util.Log.i(
                     "MoviePlaybackAcceptance",
                     "${source.id} providers=${discoveredProviders.size} " +
-                        discoveredProviders.take(8).joinToString { "${it.key}:${it.name}:${it.api}" }
+                        discoveredProviders.take(8).joinToString { "${it.key}:${it.name}:${it.api}:${it.javaExtensionJar}" }
                 )
+                if (diagnosticProviderKey.isNotBlank()) {
+                    val provider = discoveredProviders.singleOrNull { it.key == diagnosticProviderKey }
+                        ?: error("${source.id} has no provider $diagnosticProviderKey")
+                    for (query in queries) {
+                        val rows = MovieCatalog.searchProvider(provider, query, hostContext)
+                        android.util.Log.i(
+                            "MoviePlaybackAcceptance",
+                            "${source.id} provider=${provider.key} raw-search rows=${rows.size} " +
+                                rows.take(5).joinToString { it.title }
+                        )
+                    }
+                    continue
+                }
                 for (query in queries) {
                     val fetched = runCatching { MovieCatalog.fetch(source, query, hostContext) }
                         .onFailure { diagnostics += "$query search: ${it.javaClass.simpleName}: ${it.message}" }
@@ -69,6 +87,10 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                             }
                     )
                     val results = fetched.filter { it.title.contains(query, ignoreCase = true) }
+                    android.util.Log.i(
+                        "MoviePlaybackAcceptance",
+                        "${source.id} matchingProviders=" + results.groupingBy { it.provider?.key ?: it.sourceName }.eachCount()
+                    )
                     if (results.isEmpty()) {
                         diagnostics += "$query search: ${fetched.size} rows, no title match; sample=${fetched.take(5).joinToString { it.title }}"
                     }
@@ -84,6 +106,12 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                                 "MoviePlaybackAcceptance",
                                 "${source.id} detail=${result.title} episodes=${episodes.size}"
                             )
+                            if (episodes.isEmpty() && InstrumentationRegistry.getArguments().getString("movieDiagnoseDetails") == "true") {
+                                result.provider?.takeIf { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() }?.let { provider ->
+                                    val raw = MovieExtensionRuntime.detail(hostContext, provider.extensionProvider(), result.id)
+                                    android.util.Log.i("MoviePlaybackAcceptance", "${source.id} detailShape=${jsonShape(raw)}")
+                                }
+                            }
                             if (episodes.isEmpty()) diagnostics += "$query / ${result.title}: no episodes parsed from details"
                             episodes.map { episode -> Triple(detail, episode, result) }
                         }.onFailure { diagnostics += "$query / ${result.title} details: ${it.message}" }
@@ -185,5 +213,23 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
         }
 
         assertTrue("Bundled movie sources failed in-app playback: ${failures.joinToString("\n")}", failures.isEmpty())
+    }
+
+    private fun jsonShape(raw: String): String {
+        fun shape(value: Any?, depth: Int): String = when (value) {
+            is JSONObject -> value.keys().asSequence().sorted().joinToString(prefix = "{", postfix = "}") { key ->
+                val child = value.opt(key)
+                val summary = if (depth >= 2 && child is String) "string(${child.length})"
+                else if (depth >= 2) child?.javaClass?.simpleName ?: "null"
+                else shape(child, depth + 1)
+                "$key:$summary"
+            }
+            is JSONArray -> "array(${value.length()})" + value.opt(0)?.let { if (depth < 2) shape(it, depth + 1) else "" }.orEmpty()
+            is String -> "string(${value.length})"
+            null -> "null"
+            else -> value.javaClass.simpleName
+        }
+        val parsed = runCatching { JSONTokener(raw).nextValue() }.getOrNull()
+        return shape(parsed, 0)
     }
 }

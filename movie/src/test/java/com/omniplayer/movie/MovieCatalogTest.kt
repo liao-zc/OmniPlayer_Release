@@ -13,6 +13,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class MovieCatalogTest {
+    @Test fun playbackProbeCandidatesRotateAcrossProvidersBeforeCheckingNextResult() {
+        fun item(providerKey: String, id: String): MovieItem {
+            val provider = MovieApiProvider(providerKey, providerKey, "https://$providerKey.test/vod", "config", 1)
+            return MovieItem(id, id, "", provider.name, provider.api, provider = provider)
+        }
+
+        val candidates = MovieCatalog.playbackProbeCandidates(
+            listOf(item("first", "a1"), item("first", "a2"), item("second", "b1"), item("second", "b2"))
+        )
+
+        assertEquals(listOf("a1", "b1", "a2", "b2"), candidates.map { it.id })
+    }
+
     @Test fun javascriptProvidersNeverTreatSharedScriptRuntimesAsJavaJars() {
         val site = JSONObject()
             .put("key", "drpy")
