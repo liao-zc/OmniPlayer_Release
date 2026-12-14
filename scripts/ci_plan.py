@@ -507,10 +507,11 @@ def select_static_checks(paths: list[str], groups: list[str], full: bool) -> lis
                 checks.add("scripts/verify_streaming_tracks.py")
         elif path.startswith("live/"):
             checks.add("scripts/architecture-smoke-check.py")
-            if "settings" in path.lower() or "source" in path.lower():
+            relative = path.lower()
+            if "/player/" in relative or "player" in Path(path).name.lower():
+                checks.add("scripts/verify_player_ui.py")
+            elif "settings" in relative or "source" in relative:
                 checks.add("scripts/verify_current_iptv_settings.py")
-            else:
-                checks.add("scripts/verify_live_settings_ui.py")
         elif path.startswith("network/"):
             checks.add("scripts/architecture-smoke-check.py")
             name = Path(path).name.lower()
@@ -830,6 +831,18 @@ def self_test() -> int:
         return 1
     if select_static_checks(["scripts/verify_network_feature.py"], [], False) != ["scripts/verify_network_feature.py"]:
         print("FAIL static verifier-only change must not fan out to feature suites")
+        return 1
+    live_player_checks = select_static_checks(
+        ["live/src/main/java/com/omniplayer/live/player/IptvPlayerActivity.kt"], ["live"], False
+    )
+    if "scripts/verify_player_ui.py" not in live_player_checks or "scripts/verify_live_settings_ui.py" in live_player_checks:
+        print(f"FAIL live player source must use static player checks, not emulator settings screenshots: {live_player_checks}")
+        return 1
+    live_settings_checks = select_static_checks(
+        ["live/src/main/java/com/omniplayer/live/settings/IptvSettingsActivity.kt"], ["live"], False
+    )
+    if "scripts/verify_current_iptv_settings.py" not in live_settings_checks or "scripts/verify_live_settings_ui.py" in live_settings_checks:
+        print(f"FAIL live settings static checks must stay separate from emulator screenshots: {live_settings_checks}")
         return 1
     streaming_source_checks = select_static_checks(
         ["magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt"], ["magnet"], False
