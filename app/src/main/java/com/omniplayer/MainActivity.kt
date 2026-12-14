@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
@@ -1060,10 +1059,7 @@ private fun HomeFeatureCard(
     Card(
         modifier = modifier.clickable(role = Role.Button, onClick = onClick),
         shape = shape,
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        ),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
     ) {
@@ -1071,18 +1067,14 @@ private fun HomeFeatureCard(
             modifier = Modifier.fillMaxSize().padding(if (compact) 12.dp else 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 40.dp else 46.dp)
-                        .background(accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (symbol != null) Text(symbol, fontSize = 12.sp)
-                    else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 22.dp else 24.dp)) }
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Default.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 40.dp else 46.dp)
+                    .background(accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (symbol != null) Text(symbol, fontSize = 12.sp)
+                else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 22.dp else 24.dp)) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

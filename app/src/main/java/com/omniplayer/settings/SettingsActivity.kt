@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Tv
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -294,7 +296,11 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                 },
                                 singleLine = true,
-                                modifier = Modifier.width(128.dp).height(48.dp)
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.width(160.dp).heightIn(min = 56.dp).semantics {
+                                    contentDescription = "\u6700\u5927\u5e76\u53d1\u4e0b\u8f7d\u6570"
+                                }
                             )
                             Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                             Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)

@@ -4,9 +4,11 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.core.SettingsStore
 import com.omniplayer.settings.SettingsActivity
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -27,6 +29,19 @@ class MagnetSettingsEncodingTest {
             assertNotNull(
                 "The task limit remains reachable by scrolling on smaller screens",
                 scrollTo(ui, "\u6700\u5927\u4efb\u52a1\u6570\uff081\u201320\uff09")
+            )
+            val taskLimitField = scrollTo(ui, "\u6700\u5927\u5e76\u53d1\u4e0b\u8f7d\u6570")
+                ?: throw AssertionError("The task limit input is missing or clipped")
+            val fieldBounds = android.graphics.Rect().also(taskLimitField::getBoundsInScreen)
+            val minimumFieldHeight = (56 * context.resources.displayMetrics.density).toInt()
+            assertTrue(
+                "The task limit input must meet the 56dp touch and text height; got ${fieldBounds.height()}px",
+                fieldBounds.height() >= minimumFieldHeight
+            )
+            val configuredLimit = SettingsStore.prefs(context).getInt("max-downloads", 5).toString()
+            assertNotNull(
+                "The configured task limit remains visible and readable",
+                findNode(ui.rootInActiveWindow) { it == configuredLimit }
             )
             assertNotNull(
                 "The download location remains reachable by scrolling",
