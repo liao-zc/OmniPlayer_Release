@@ -101,7 +101,13 @@ class MovieSettingsActivity : ComponentActivity() {
                                             checkingIds = checkingIds + source.id
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) {
-                                                    runCatching { MovieCatalog.checkSource(source, this@MovieSettingsActivity) }
+                                                    runCatching {
+                                                        MovieCatalog.checkSource(
+                                                            source,
+                                                            this@MovieSettingsActivity,
+                                                            MovieLibrary.searchHistory(this@MovieSettingsActivity).take(2)
+                                                        )
+                                                    }
                                                         .getOrElse { MovieSourceCheckResult(false, it.localizedMessage ?: "接口检查失败") }
                                                 }
                                                 sources = sources.map { row ->

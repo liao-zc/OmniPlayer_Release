@@ -31,7 +31,12 @@ data class NetworkSite(
     val name: String,
     val homepage: String,
     val searchTemplate: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val searchAdapter: String = "generic",
+    val parserKinds: List<String> = emptyList(),
+    val parserChoicePrefix: String = "",
+    val preferredParserIds: List<String> = emptyList(),
+    val defaultSelected: Boolean = false
 ) {
     fun searchUrl(query: String): String = searchUrl(query, 1)
 

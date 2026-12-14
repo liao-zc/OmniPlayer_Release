@@ -350,7 +350,9 @@ class NetworkSettingsActivity : ComponentActivity() {
                                 require(search.contains("{query}")) { "搜索地址模板需要包含 {query}" }
                                 require(search.startsWith("https://") || search.startsWith("http://")) { "搜索地址模板必须是 http 或 https 地址" }
                                 val id = original?.id ?: "custom-${System.currentTimeMillis()}"
-                                val updated = NetworkSite(id, name.trim(), home.trim(), search.trim(), true)
+                                val updated = original?.copy(
+                                    name = name.trim(), homepage = home.trim(), searchTemplate = search.trim(), enabled = true
+                                ) ?: NetworkSite(id, name.trim(), home.trim(), search.trim(), true)
                                 sites = (if (original == null) sites + updated else sites.map { if (it.id == original.id) updated else it }).map { it.copy(enabled = true) }
                                 NetworkSites.save(this@NetworkSettingsActivity, sites)
                                 if (original == null && sites.size == 1) NetworkSites.select(this@NetworkSettingsActivity, updated.id)

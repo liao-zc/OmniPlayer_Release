@@ -3,6 +3,9 @@ package com.omniplayer.network
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import com.omniplayer.core.config.FeatureConfigAdapter
+import com.omniplayer.core.config.FeatureConfigStore
+import com.omniplayer.network.model.NetworkSite
 import java.net.URI
 import java.net.URLEncoder
 
@@ -23,8 +26,9 @@ data class NetworkParseSource(
 }
 
 object NetworkParseSources {
-    /** 与油猴脚本 video_vip 的 videoParseList 完全一致的 8 个内置解析源。 */
-    val defaults: List<NetworkParseSource> = listOf(
+    private const val CONFIG_ASSET = "features/network/parse-sources.json"
+    @Volatile private var configuredDefaults: List<NetworkParseSource> = emptyList()
+    private val sourceFallbacks = listOf(
         NetworkParseSource("cloud-wsyzy", "无损云解析", ParseKind.CLOUD, NetworkCloudLibrary.SITE),
         NetworkParseSource("jx-aibox", "臻享解析", ParseKind.WEB_PAGE, "https://aibox.eu.org/?url={url}"),
         NetworkParseSource("jx-lxyy", "LX解析", ParseKind.WEB_PAGE, "https://jx.lxyy.club/index.php?url={url}"),
@@ -34,21 +38,18 @@ object NetworkParseSources {
         NetworkParseSource("jx-bingdou", "冰豆解析", ParseKind.WEB_PAGE, "https://bd.jx.cn/?url={url}"),
         NetworkParseSource("jx-qilin", "麒麟解析", ParseKind.WEB_PAGE, "https://free.maccms.xyz/?url={url}")
     )
+    val defaults: List<NetworkParseSource> get() = configuredDefaults.ifEmpty { sourceFallbacks }
+
+    fun initialize(context: Context) {
+        configuredDefaults = FeatureConfigStore.loadBundled(context, CONFIG_ASSET, "sources", sourceAdapter())
+    }
+
+    /** 与油猴脚本 video_vip 的 videoParseList 完全一致的 8 个内置解析源。 */
 
     fun load(context: Context): List<NetworkParseSource> {
+        initialize(context)
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return defaults
-        val saved = runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { index ->
-                val row = array.optJSONObject(index) ?: return@mapNotNull null
-                val kind = runCatching { ParseKind.valueOf(row.optString("kind")) }.getOrDefault(ParseKind.WEB_PAGE)
-                NetworkParseSource(row.optString("id"), row.optString("name"), kind, row.optString("endpoint"), row.optBoolean("enabled", true))
-                    .takeIf {
-                        it.id.isNotBlank() && it.name.isNotBlank() &&
-                            (it.endpoint.startsWith("http://", true) || it.endpoint.startsWith("https://", true))
-                    }
-            }
-        }.getOrNull() ?: return defaults
+        val saved = FeatureConfigStore.loadSaved(context, PREFS, KEY, sourceAdapter()) ?: return defaults
         if (saved.isEmpty()) return defaults
         // 老版本已保存过解析源时补入内置的「无损云解析」（对应脚本的一次性索引迁移）。
         return if (saved.any { it.kind == ParseKind.CLOUD }) saved
@@ -56,23 +57,25 @@ object NetworkParseSources {
     }
 
     fun save(context: Context, sources: List<NetworkParseSource>) {
-        val array = JSONArray()
-        sources.forEach { source ->
-            array.put(
-                JSONObject().put("id", source.id).put("name", source.name).put("kind", source.kind.name)
-                    .put("endpoint", source.endpoint).put("enabled", source.enabled)
-            )
-        }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+        FeatureConfigStore.save(context, PREFS, KEY, sources, sourceAdapter())
+
     }
 
     fun enabled(context: Context): List<NetworkParseSource> = load(context).filter { it.enabled }
 
+    internal fun choicesForSite(sources: List<NetworkParseSource>, site: NetworkSite): List<NetworkParseSource> =
+        if (site.parserKinds.isEmpty()) sources else sources.filter { it.kind.name in site.parserKinds }
+
     internal fun choicesForSite(sources: List<NetworkParseSource>, siteId: String): List<NetworkParseSource> =
-        if (siteId == "wsyzy") sources.filter { it.kind == ParseKind.WEB_PAGE } else sources
+        NetworkSites.defaults.firstOrNull { it.id == siteId }?.let { choicesForSite(sources, it) } ?: sources
+
+    internal fun choiceLabel(site: NetworkSite, index: Int, source: NetworkParseSource): String =
+        site.parserChoicePrefix.takeIf(String::isNotBlank)?.let { "$it$index ${source.name}" }
+            ?: lineLabel(index, source.name)
 
     internal fun choiceLabel(siteId: String, index: Int, source: NetworkParseSource): String =
-        if (siteId == "wsyzy") "接口$index ${source.name}" else lineLabel(index, source.name)
+        NetworkSites.defaults.firstOrNull { it.id == siteId }?.let { choiceLabel(it, index, source) }
+            ?: "线路${index + 1} 路 ${source.name}"
 
     fun pageUrl(context: Context, id: String, episodeUrl: String): String? =
         enabled(context).firstOrNull { it.id == id && it.kind == ParseKind.WEB_PAGE }?.pageUrl(episodeUrl)
@@ -85,17 +88,8 @@ object NetworkParseSources {
         return fallbackWebPages(enabled(context), selected(context), hasExplicitSelection(context), episodeUrl, preferredIds)
     }
 
-    internal fun defaultPreferredSourceIds(siteId: String): List<String> = when (siteId) {
-        // Recent Youku playback was faster on Aibox. Keep TXNP next as fallback.
-        "youku" -> listOf("jx-aibox", "jx-txnq")
-        "tencent" -> listOf("jx-txnq")
-        // Live checks found iQIYI media on Bingdou and TXNP; try both first.
-        "iqiyi" -> listOf("jx-bingdou", "jx-txnq", "jx-qilin", "jx-789")
-        // Mango live checks found media on 789, TXNP, and Bingdou. Try these
-        // measured routes first and keep every configured parser as a fallback.
-        "mango" -> listOf("jx-789", "jx-txnq", "jx-bingdou", "jx-qilin")
-        else -> emptyList()
-    }
+    internal fun defaultPreferredSourceIds(siteId: String): List<String> =
+        NetworkSites.defaults.firstOrNull { it.id == siteId }?.preferredParserIds.orEmpty()
 
     internal fun defaultPreferredSourceId(siteId: String): String? = defaultPreferredSourceIds(siteId).firstOrNull()
 
@@ -258,6 +252,17 @@ object NetworkParseSources {
         runCatching { URI(endpoint.replace("{url}", "").replace("{title}", "").replace("{episode}", "")).host }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: "解析源"
 
+    private fun sourceAdapter() = object : FeatureConfigAdapter<NetworkParseSource> {
+        override fun decode(row: JSONObject): NetworkParseSource? {
+            val kind = runCatching { ParseKind.valueOf(row.optString("kind")) }.getOrNull() ?: return null
+            val source = NetworkParseSource(row.optString("id"), row.optString("name"), kind, row.optString("endpoint"), row.optBoolean("enabled", true))
+            return source.takeIf { it.id.isNotBlank() && it.name.isNotBlank() && (it.endpoint.startsWith("http://", true) || it.endpoint.startsWith("https://", true)) }
+        }
+
+        override fun encode(value: NetworkParseSource): JSONObject = JSONObject()
+            .put("id", value.id).put("name", value.name).put("kind", value.kind.name)
+            .put("endpoint", value.endpoint).put("enabled", value.enabled)
+    }
     private const val PREFS = "network-parse-sources"
     private const val KEY = "sources"
     private const val KEY_SELECTED = "selected"

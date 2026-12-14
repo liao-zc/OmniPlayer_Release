@@ -15,16 +15,20 @@ class MovieSourceCompatibilityAuditTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val requested = InstrumentationRegistry.getArguments().getString("movieSourceIds").orEmpty()
             .split(',').filter(String::isNotBlank).toSet()
-        val sources = MovieSources.defaults.filter { requested.isEmpty() || it.id in requested }
+        val sources = MovieSources.presets(context).filter { requested.isEmpty() || it.id in requested }
+        val query = InstrumentationRegistry.getArguments().getString("movieSourceAuditQuery").orEmpty()
         check(sources.isNotEmpty()) { "No bundled movie sources selected for audit" }
 
         sources.forEach { source ->
-            val result = runCatching { MovieCatalog.checkSource(source, context) }
+            val result = runCatching {
+                if (query.isBlank()) MovieCatalog.checkSource(source, context)
+                else MovieCatalog.checkSource(source, context, listOf(query))
+            }
                 .getOrElse { MovieSourceCheckResult(false, "${it.javaClass.simpleName}: ${it.localizedMessage}") }
             val providerCount = runCatching { MovieCatalog.providers(source).size }.getOrDefault(0)
             android.util.Log.i(
                 "MovieSourceAudit",
-                "${source.id}|${if (result.available) "AVAILABLE" else "UNAVAILABLE"}|providers=$providerCount|${result.message}"
+                "${source.id}|${if (result.available == true) "AVAILABLE" else if (result.available == false) "UNAVAILABLE" else "UNVERIFIED"}|providers=$providerCount|${result.message}"
             )
         }
     }

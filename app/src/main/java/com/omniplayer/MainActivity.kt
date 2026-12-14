@@ -102,52 +102,41 @@ class MainActivity : ComponentActivity() {
     internal var startupInitializedForTest = false
         private set
 
-    // 搜索页内部的防重试计数与状态，跨页面切换时显式重置。
-    private var dobtFrameNavigated = false
-    private var dobtPageRetries = 0
-    private var hdzuHttpRetries = 0
-    private var hdzuRetryUrl = ""
-    private var clgChallengeAttemptedUrl = ""
+    private var activeSearchProfile: SearchProviderProfile? = null
+    private val searchRetryAttempts = mutableMapOf<String, Int>()
+    private var followedSearchFrame = false
 
-    // 扫描脚本缓存与节流，避免加载过程中反复读磁盘、重复注入脚本卡住 WebView。
+    // 缓存扫描脚本，避免每次注入都读取资源文件。
     private var magnetScanScript: String? = null
     private var lastScanUrl = ""
     private var lastScanAt = 0L
-    // 复用 WebView 导航期间丢弃上一页残留的扫描回调，避免翻页/换源时混入旧结果。
+    // 丢弃 WebView 导航前一页的扫描回调。
     private var searchNavigationPending = false
     private var pendingSearchUrl = ""
-
-    private fun isCiliduoHost(host: String): Boolean =
-        host.lowercase().removePrefix("www.") in setOf("ciliduo.org", "ciliduo.cyou", "ciliduo.de")
-
-    private fun isCiliduoAddressPage(providerHost: String, pageUrl: String): Boolean =
-        providerHost.equals("ciliduo.org", true) &&
-            Uri.parse(pageUrl).host.orEmpty().lowercase().removePrefix("www.") in setOf("ciliduo.org", "ciliduo.cyou")
-
-    private fun isSiteNativePager(homepage: String): Boolean {
-        val host = Uri.parse(homepage).host.orEmpty()
-        return host.equals("clg.im", true) || isCiliduoHost(host)
-    }
 
     private fun matchesExpectedSearchNavigation(rawUrl: String?): Boolean {
         val expected = pendingSearchUrl
         val actual = rawUrl.orEmpty()
         if (expected.isBlank() || actual.isBlank()) return false
         if (actual == expected) return true
-        val expectedHost = Uri.parse(expected).host.orEmpty().removePrefix("www.")
-        val actualHost = Uri.parse(actual).host.orEmpty().removePrefix("www.")
-        val mirrorLabel = actualHost.removePrefix("clg").removeSuffix(".top")
-        val isClgMirror = actualHost.startsWith("clg", true) && actualHost.endsWith(".top", true) &&
-            mirrorLabel.isNotEmpty() && mirrorLabel.all(Char::isDigit)
-        if (expectedHost.equals("clg.im", true) && isClgMirror) return true
-        if (expectedHost.equals("ciliduo.org", true) && isCiliduoHost(actualHost)) return true
-        return expectedHost.isNotBlank() && expectedHost.equals(actualHost, true)
+        val expectedHost = Uri.parse(expected).host.orEmpty().lowercase().removePrefix("www.")
+        val actualHost = Uri.parse(actual).host.orEmpty().lowercase().removePrefix("www.")
+        return actualHost.isNotBlank() && (
+            expectedHost == actualHost || activeSearchProfile?.matchesHost(actualHost) == true
+        )
+    }
+
+    private fun isPublishedRoutePage(url: String?): Boolean {
+        val host = Uri.parse(url.orEmpty()).host
+        return activeSearchProfile?.let { profile ->
+            profile.resolvePublishedRoute && profile.routeHosts.any { it.equals(host, true) }
+        } == true
     }
 
     private suspend fun initializeTorrentTasks() = withContext(Dispatchers.IO) {
         if (!torrentTasksReady) {
-            // 恢复任务会解析任务 JSON、校正目录并做文件系统检查，
-            // 第二次启动时数据较多，必须离开主线程否则首帧空白。
+            // 恢复任务会解析任务 JSON、校正目录并检查文件系统。
+            // 第二次启动数据较多，须离开主线程，避免首帧卡顿。
             TorrentTasks.initialize(this@MainActivity)
             torrentTasksReady = true
         }
@@ -238,11 +227,11 @@ class MainActivity : ComponentActivity() {
                 var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
                 var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
                 val storedSearchName = requestedEngine ?: prefs.getString("search-name", null)
-                val storedProvider = searchProviders.firstOrNull { it.name == storedSearchName || (requestedEngine != null && runCatching { Uri.parse(it.homepage).host.equals(requestedEngine, ignoreCase = true) }.getOrDefault(false)) }
+                val storedProvider = searchProviders.firstOrNull { provider -> provider.name == storedSearchName || (requestedEngine != null && SearchEngineStore.profile(this@MainActivity, provider)?.matchesHost(requestedEngine) == true) }
                 val storedCustomIsValid = storedSearchName == customName && customUrl.startsWith("https://") ||
                     storedSearchName == customName && customUrl.startsWith("http://")
-                var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else SearchEngineStore.defaultName()) }
-                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: if (storedCustomIsValid) customUrl else searchProviders.firstOrNull { it.name == SearchEngineStore.defaultName() }?.homepage.orEmpty()) }
+                var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else SearchEngineStore.defaultName(this@MainActivity)) }
+                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: if (storedCustomIsValid) customUrl else searchProviders.firstOrNull { it.name == SearchEngineStore.defaultName(this@MainActivity) }?.homepage.orEmpty()) }
                 var error by remember { mutableStateOf("") }
                 var searchState by remember { mutableStateOf("idle") }
                 var searchMessage by remember { mutableStateOf("") }
@@ -338,7 +327,7 @@ class MainActivity : ComponentActivity() {
                             if (startupReady) reloadLibrary()
                             if (requestedEngine == null) {
                             searchProviders = SearchEngineStore.load(this@MainActivity)
-                            selectedName = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+                            selectedName = prefs.getString("search-name", SearchEngineStore.defaultName(this@MainActivity)) ?: SearchEngineStore.defaultName(this@MainActivity)
                             selectedUrl = searchProviders.firstOrNull { it.name == selectedName }?.homepage ?: prefs.getString("search-url", "") ?: ""
                             }
                             customName = prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索"
@@ -357,7 +346,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(searchTrigger) {
                     if (searchTrigger == 0) return@LaunchedEffect
                     var activeMillis = 0L
-                    while (activeMillis < 40_000L) {
+                    while (activeMillis < 90_000L) {
                         delay(250L)
                         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) activeMillis += 250L
                     }
@@ -384,7 +373,7 @@ class MainActivity : ComponentActivity() {
                     focus.clearFocus()
                     error = ""
                     sourcePages=0;searchComplete=false;scannerReady=false;pageNumber = 1; nextPage = ""; pageUrls.clear(); pageCache.clear(); pageNext.clear()
-                    dobtFrameNavigated=false; dobtPageRetries=0; hdzuHttpRetries=0; hdzuRetryUrl=""
+                    searchRetryAttempts.clear(); followedSearchFrame = false
                     results.clear()
                     selectedTab = "搜索结果"
                     searchState = "loading"
@@ -392,6 +381,7 @@ class MainActivity : ComponentActivity() {
                     activeQuery = q
                     activeProvider = selectedName
                     val provider = searchProviders.firstOrNull { it.name == selectedName }
+                    activeSearchProfile = provider?.let { SearchEngineStore.profile(this@MainActivity, it) }
                     val template = provider?.queryUrl ?: selectedUrl.takeIf { it.contains("%s") }
                     currentSearchUrl = template?.replace("%s", URLEncoder.encode(q, "UTF-8")) ?: selectedUrl
                     searchNeedsFormSubmit = template == null
@@ -406,14 +396,13 @@ class MainActivity : ComponentActivity() {
                     if (url.isBlank() || number < 1) return
                     pageCache[pageNumber] = results.toList(); pageNext[pageNumber] = nextPage
                     pageNumber = number; nextPage = pageNext[number].orEmpty()
-                    dobtFrameNavigated=false; dobtPageRetries=0; hdzuHttpRetries=0; hdzuRetryUrl=""
+                    searchRetryAttempts.clear(); followedSearchFrame = false
                     results.clear(); results.addAll(pageCache[number].orEmpty())
                     pageUrls[number] = url
                     firstPageLoad = false; searchNeedsFormSubmit = false
                     searchState = if (results.isEmpty()) "loading" else "results"
                     searchComplete = false; scannerReady = false; searchMessage = "搜索中"
-                    val providerHomepage = searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()
-                    if (url.startsWith("javascript:", ignoreCase = true) || isSiteNativePager(providerHomepage)) {
+                    if (url.startsWith("javascript:", ignoreCase = true) || activeSearchProfile?.nativePagination == true) {
                         searchNavigationPending = true
                         pendingSearchUrl = url.takeUnless { it.startsWith("javascript:", true) }.orEmpty()
                         // These sites require their own pagination handler; loading the
@@ -437,7 +426,7 @@ class MainActivity : ComponentActivity() {
                                 searchState = if (results.isEmpty()) "timeout" else "results"
                                 searchMessage = if (results.isEmpty()) "搜索未完成" else ""
                             }
-                        }, 40_000L)
+                        }, 90_000L)
                     } else {
                         currentSearchUrl = url; searchPageUrl = url
                         pendingSearchUrl = url
@@ -533,16 +522,20 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                    HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.weight(1f).height(108.dp), compact = true, symbol = "🧲") { selectedTab = "搜索" }
-                                    HomeFeatureCard("网络播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                    HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                    HomeFeatureCard("电视直播", "频道切换与线路选择", Icons.Default.Tv, teal, Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", "搜索、播放与管理任务", null, Color(0xFF7B61A8), Modifier.weight(1f).height(132.dp), compact = true, symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网络播放", "搜索网络视频并播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", "搜索影视与播放记录", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                                 else {
-                                    HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                    HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.fillMaxWidth().height(76.dp), symbol = "🧲") { selectedTab = "搜索" }
-                                    HomeFeatureCard("网络播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                    HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        HomeFeatureCard("电视直播", "频道与备用线路", Icons.Default.Tv, teal, Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                        HomeFeatureCard("磁力播放", "搜索与下载任务", null, Color(0xFF7B61A8), Modifier.weight(1f).height(136.dp), symbol = "🧲") { selectedTab = "搜索" }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        HomeFeatureCard("网络播放", "在线视频搜索与播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                        HomeFeatureCard("影视播放", "影视搜索与播放记录", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                    }
                                 }
                             }
                             }
@@ -604,7 +597,7 @@ class MainActivity : ComponentActivity() {
                                     val value = magnet.trim().replace("&amp;", "&", true)
                                     val normalized = normalizeMagnetUri(value)
                                     if (normalized != null) openTorrent(MagnetResult(magnetTitle(normalized), normalized), "parse")
-                                    else error = "请粘贴包含 btih 信息的完整 magnet 链接。"
+                                    else error = "请粘贴包含 btih 信息的完整 magnet 链接"
                                 },
                                 error = error
                             )
@@ -616,44 +609,59 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.offset(x = (-10000).dp).size(360.dp, 640.dp).alpha(0f),
                             factory = { context ->
                                 WebView(context).apply {
-                                    fun scheduleDobtRetry(retryView: WebView?, rawUrl: String): Boolean {
-                                        if (retryView == null) return false
-                                        val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                        if (!providerHost.contains("mg.dobt.cc", true) || dobtPageRetries >= 2) return false
-                                        dobtPageRetries++
-                                        val retryUri = Uri.parse(rawUrl)
-                                        val isWrapper = retryUri.host.equals("mg.dobt.cc", true)
-                                        if (isWrapper) {
-                                            dobtFrameNavigated = false
+                                    fun scheduleSearchRetry(retryView: WebView?, rawUrl: String, status: Int? = null, networkError: Boolean = false): Boolean {
+                                        val view = retryView ?: return false
+                                        val profile = activeSearchProfile ?: return false
+                                        val policy = profile.retryPolicies.firstOrNull { candidate ->
+                                            if (networkError) candidate.networkErrors else status != null && status in candidate.statuses
+                                        } ?: return false
+                                        val key = "${profile.provider.homepage}|$rawUrl|${status ?: "network"}"
+                                        val attempts = searchRetryAttempts[key] ?: 0
+                                        if (attempts >= policy.attempts) return false
+                                        val attempt = attempts + 1
+                                        searchRetryAttempts[key] = attempt
+                                        if (policy.submitSearchAgain) {
                                             firstPageLoad = true
                                             searchNeedsFormSubmit = true
                                         }
                                         searchComplete = false
                                         searchState = "loading"
                                         searchMessage = "搜索中"
-                                        val headers = linkedMapOf("Referer" to "https://mg.dobt.cc/", "Origin" to "https://mg.dobt.cc")
-                                        android.webkit.CookieManager.getInstance().getCookie("https://mg.dobt.cc/")
-                                            ?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+                                        val headers = linkedMapOf<String, String>()
+                                        val referer = when (policy.referer) {
+                                            "same-origin" -> runCatching {
+                                                val address = Uri.parse(rawUrl)
+                                                "${address.scheme}://${address.host}/"
+                                            }.getOrNull()
+                                            else -> policy.referer
+                                        }
+                                        if (!referer.isNullOrBlank()) {
+                                            headers["Referer"] = referer
+                                            val address = Uri.parse(referer)
+                                            headers["Origin"] = "${address.scheme}://${address.host}"
+                                        }
+                                        if (policy.useCookies) android.webkit.CookieManager.getInstance().getCookie(rawUrl)
+                                            ?.takeIf(String::isNotBlank)?.let { headers["Cookie"] = it }
                                         val retryTarget = searchPageUrl
                                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                                             if (searchPageUrl == retryTarget && !searchComplete) {
-                                                if (isWrapper) retryView?.loadUrl(rawUrl) else retryView?.loadUrl(rawUrl, headers)
+                                                if (headers.isEmpty()) view.loadUrl(rawUrl) else view.loadUrl(rawUrl, headers)
                                             }
-                                        }, 1000L * dobtPageRetries)
+                                        }, policy.delayMs.coerceAtLeast(100L) * attempt)
                                         return true
                                     }
                                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ pageUrl, row -> runOnUiThread {
-                                        if(pageUrl == magnetWebView?.url && !searchNavigationPending && row.optInt("page") == pageNumber && selectedTab=="搜索结果") {
+                                        if(pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && !searchNavigationPending && row.optInt("page") == pageNumber && selectedTab=="搜索结果") {
                                             val link=normalizeMagnetUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }
-                                            if(index>=0) { val old=results[index];val foundBytes=row.optLong("bytes");val foundSize=row.optString("sizeText");val scrapedTitle=row.optString("title").takeIf { it.isNotBlank() && !it.startsWith("magnet:",true) };val oldTitle=old.title.takeIf { it.isNotBlank() && it != "待获取文件名" && !it.contains("格式待解析") && !it.equals("磁力链接",true) };results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: old.title,bytes=foundBytes.takeIf { it>0L } ?: old.bytes,sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText,type=row.optString("type","视频"),heat=row.optString("heat").ifBlank { old.heat },publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt },format=row.optString("format").ifBlank { old.format },fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
+                                            if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf { it.isNotBlank() && !it.startsWith("magnet:",true) }; val oldTitle=old.title.takeIf { it.isNotBlank() && it != "待获取文件名" && !it.contains("格式待解析") && !it.equals("磁力链接",true) }; results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: old.title, bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=row.optString("type","视频"), heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
                                         }
                                     } }, onPagination={ pageUrl, row -> runOnUiThread {
                                         if(pageUrl == magnetWebView?.url && debug) java.io.File(filesDir,"search-scan.json").writeText(row.toString())
-                                        if(pageUrl == magnetWebView?.url && (!searchNavigationPending || row.optInt("page") == pageNumber) && !searchComplete) {
+                                        if(pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || row.optInt("page") == pageNumber) && !searchComplete) {
                                             if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                             scannerReady=row.optBoolean("complete")
                                             val observedTotal = row.optInt("totalPages")
@@ -661,7 +669,7 @@ class MainActivity : ComponentActivity() {
                                             if (observedTotal > 0) sourcePages = maxOf(sourcePages, observedTotal)
                                             if (next.isNotBlank()) {
                                                 // The source's next link is more reliable than a stale
-                                                // advertised page count (dobt may report five pages and
+                                                // advertised page count can be stale while
                                                 // still serve page six and beyond).
                                                 pageUrls[pageNumber + 1] = next
                                                 sourcePages = maxOf(sourcePages, pageNumber + 1)
@@ -670,9 +678,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                      } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
-                                            val providerHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            val siteMatchedResults = providerHost.contains("mg.dobt.cc", true) || providerHost.contains("ciliduo.", true) || providerHost.contains("clg.im", true) || providerHost.contains("bdflixs.com", true) || providerHost.contains("pomo.mom", true) || providerHost.contains("hdzu.org", true)
-                                            if (pageUrl == magnetWebView?.url && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (siteMatchedResults || sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
+                                            if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.ifBlank { magnetTitle(link) }
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
@@ -681,11 +687,11 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }, onPage = { pageUrl, url, next, pending, failures, resultPage -> runOnUiThread {
-                                        if (pageUrl == magnetWebView?.url && resultPage == pageNumber && !searchComplete) {
+                                        if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && resultPage == pageNumber && !searchComplete) {
                                             if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                             if (url.startsWith("http")) { pageUrls[pageNumber] = url; currentSearchUrl = url }
                                             nextPage = next
-                                            searchMessage = if(pending>0) "搜索中" else if(failures>0 && results.isEmpty()) "搜索未完成" else ""
+                                            searchMessage = if (pending > 0) "搜索中" else if (failures > 0 && results.isEmpty()) "搜索未完成" else ""
                                             val ticket=++completionTicket
                                             if(pending==0 && scannerReady && !searchNeedsFormSubmit) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                                                 if(ticket==completionTicket && !searchComplete) {
@@ -700,10 +706,7 @@ class MainActivity : ComponentActivity() {
                                     settings.javaScriptCanOpenWindowsAutomatically = false
                                     settings.setSupportMultipleWindows(false)
                                     settings.loadsImagesAutomatically = false
-                                    val searchHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                    // The published CiliDuo intermediate page sends mobile browsers
-                                    // to a parked address. Its desktop route leads to the live search.
-                                    settings.userAgentString = if (searchHost.equals("ciliduo.org", true)) {
+                                    settings.userAgentString = if (activeSearchProfile?.desktopUserAgent == true) {
                                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                                     } else {
                                         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -711,10 +714,7 @@ class MainActivity : ComponentActivity() {
                                     addJavascriptInterface(searchBridge!!, "FreeMagnetResults")
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
-                                            val selectedHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            if (selectedHost.equals("clg.im", ignoreCase = true) && !message.isNullOrBlank()) {
-                                                searchMessage = message
-                                            }
+                                            if (!message.isNullOrBlank()) searchMessage = message
                                             result.confirm()
                                             return true
                                         }
@@ -723,16 +723,14 @@ class MainActivity : ComponentActivity() {
                                             return true
                                         }
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                            if (newProgress >= 30) {
-                                                scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty())
-                                                if (firstPageLoad && searchNeedsFormSubmit &&
-                                                    !isCiliduoAddressPage(searchHost, view?.url.orEmpty())) {
-                                                    view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
-                                                        if (value == "true" && firstPageLoad) {
-                                                            firstPageLoad = false
-                                                            searchNeedsFormSubmit = false
-                                                            injectSearch(view, activeQuery)
-                                                        }
+                                            if (newProgress < 30) return
+                                            scanForMagnets(view, activeQuery, activeSearchProfile)
+                                            if (firstPageLoad && searchNeedsFormSubmit && !isPublishedRoutePage(view?.url)) {
+                                                view?.evaluateJavascript(searchInputPresenceScript()) { present ->
+                                                    if (present == "true" && firstPageLoad) {
+                                                        firstPageLoad = false
+                                                        searchNeedsFormSubmit = false
+                                                        injectSearch(view, activeQuery, activeSearchProfile)
                                                     }
                                                 }
                                             }
@@ -744,14 +742,8 @@ class MainActivity : ComponentActivity() {
                                             if (matchesExpectedSearchNavigation(url)) {
                                                 searchNavigationPending = false
                                                 pendingSearchUrl = ""
-                                                clgChallengeAttemptedUrl = ""
-                                            }
-                                            if (!url.isNullOrBlank() && url == hdzuRetryUrl) {
-                                                hdzuRetryUrl = ""
-                                                searchNeedsFormSubmit = false
                                             }
                                         }
-
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
                                             val url = request.url.toString()
                                             if (url.startsWith("magnet:", true)) {
@@ -766,47 +758,23 @@ class MainActivity : ComponentActivity() {
 
                                         override fun onPageFinished(view: WebView?, url: String?) {
                                             super.onPageFinished(view, url)
-                                            val selectedHost = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                            if (selectedHost.equals("clg.im", ignoreCase = true)) {
-                                                view?.evaluateJavascript("Boolean(document.querySelector('.challenge-c'))") { value ->
-                                                    if (value != "true") {
-                                                        if (clgChallengeAttemptedUrl == url.orEmpty()) clgChallengeAttemptedUrl = ""
-                                                        return@evaluateJavascript
-                                                    }
-                                                    val challengeUrl = view.url.orEmpty()
-                                                    if (challengeUrl != clgChallengeAttemptedUrl) {
-                                                        clgChallengeAttemptedUrl = challengeUrl
-                                                        searchMessage = "正在确认磁力狗访问并载入搜索页…"
-                                                        view.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { clicked ->
-                                                            if (clicked != "true") searchMessage = "磁力狗访问确认未完成，请在当前网页点击“点击访问”。"
-                                                        }
-                                                    }
-                                                }
-                                            } else {
-                                                view?.evaluateJavascript("(function(){var b=document.querySelector('.challenge-c');if(b){b.click();return true}return false})()") { value ->
-                                                    if (value == "true") searchMessage = "网站要求确认访问，正在等待验证返回…"
+                                            val profile = activeSearchProfile
+                                            if (profile?.challengeSelectors?.isNotEmpty() == true) {
+                                                val selectors = JSONObject.quote(profile.challengeSelectors.joinToString(","))
+                                                view?.evaluateJavascript("(function(){var b=document.querySelector($selectors);if(b){b.click();return true}return false})()") { clicked ->
+                                                    if (clicked == "true") searchMessage = "正在等待网站验证完成"
                                                 }
                                             }
-                                            // The published destination may wrap its actual search
-                                            // page in an iframe. Follow the observed frame URL rather
-                                            // than assuming the destination keeps the same hostname.
-                                            val isCiliduoSearch = selectedHost.equals("ciliduo.org", true)
-                                            val isLegacyDobtWrapper = selectedHost.equals("mg.dobt.cc", true) &&
-                                                Uri.parse(url.orEmpty()).host.equals("mg.dobt.cc", true)
-                                            if ((isCiliduoSearch || isLegacyDobtWrapper) && !dobtFrameNavigated) {
+                                            if (profile?.frameSelectors?.isNotEmpty() == true && !followedSearchFrame) {
+                                                val selectors = JSONArray(profile.frameSelectors).toString()
                                                 view?.evaluateJavascript(
-                                                    """Array.from(document.querySelectorAll('iframe[src]'))
-                                                        .filter(frame => /^https?:/.test(frame.src) &&
-                                                            !/banner|advert|tracking|analytics|popunder/i.test(
-                                                                [frame.id, frame.className, frame.title, frame.src].join(' ')))
-                                                        .sort((first, second) =>
-                                                            Number(new URL(second.src).searchParams.get('host') === location.host) -
-                                                            Number(new URL(first.src).searchParams.get('host') === location.host))
-                                                        .map(frame => frame.src)[0] || ''"""
+                                                    """(function(){var s=$selectors;return Array.from(document.querySelectorAll(s.join(',')))
+                                                        .filter(f=>/^https?:/.test(f.src)&&!/banner|advert|tracking|analytics|popunder/i.test([f.id,f.className,f.title,f.src].join(' ')))
+                                                        .map(f=>f.src)[0]||''})()"""
                                                 ) { value ->
                                                     val frame = runCatching { JSONArray("[$value]").optString(0) }.getOrDefault("")
-                                                    if (frame.isNotBlank() && frame != url && !dobtFrameNavigated) {
-                                                        dobtFrameNavigated = true
+                                                    if (frame.isNotBlank() && frame != url && !followedSearchFrame) {
+                                                        followedSearchFrame = true
                                                         firstPageLoad = true
                                                         searchNeedsFormSubmit = true
                                                         val outer = Uri.parse(url.orEmpty())
@@ -814,81 +782,62 @@ class MainActivity : ComponentActivity() {
                                                             "Referer" to url.orEmpty(),
                                                             "Origin" to "${outer.scheme}://${outer.host}"
                                                         )
-                                                        android.webkit.CookieManager.getInstance().getCookie(url.orEmpty())
-                                                            ?.takeIf { it.isNotBlank() }
-                                                            ?.let { headers["Cookie"] = it }
-                                                        if (debug) java.io.File(filesDir, "search-web-error.json").writeText(
-                                                            JSONObject().put("kind", "dobt-frame-navigation")
-                                                                .put("hasCookie", headers.containsKey("Cookie"))
-                                                                .put("hasReferer", headers.containsKey("Referer"))
-                                                                .put("hasOrigin", headers.containsKey("Origin")).toString()
-                                                        )
                                                         searchNavigationPending = true
                                                         pendingSearchUrl = frame
                                                         view.loadUrl(frame, headers)
                                                     }
                                                 }
                                             }
-                                            scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty(), force = true)
-                                            if (firstPageLoad && searchNeedsFormSubmit &&
-                                                !isCiliduoAddressPage(selectedHost, url.orEmpty())) {
-                                                view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { value ->
-                                                    if (value == "true") {
+                                            scanForMagnets(view, activeQuery, profile, force = true)
+                                            if (firstPageLoad && searchNeedsFormSubmit && !isPublishedRoutePage(url)) {
+                                                view?.evaluateJavascript(searchInputPresenceScript()) { present ->
+                                                    if (present == "true") {
                                                         firstPageLoad = false
                                                         searchNeedsFormSubmit = false
-                                                        injectSearch(view, activeQuery)
+                                                        injectSearch(view, activeQuery, profile)
                                                     }
                                                 }
                                             } else if (searchState == "loading") {
                                                 searchMessage = "搜索中"
                                             }
                                         }
-
                                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                                             super.onReceivedError(view, request, error)
-                                            // 复用 WebView 后，快速翻页可能收到上一页被取消的导航错误，按 URL 过滤。
                                             val failingUrl = request?.url?.toString().orEmpty()
                                             if (failingUrl.isNotBlank() && failingUrl != searchPageUrl && failingUrl != view?.url.orEmpty()) return
                                             if (request?.isForMainFrame == true) {
-                                                if (scheduleDobtRetry(view, request.url.toString())) {
-                                                    if (debug) java.io.File(filesDir,"search-web-error.json").writeText(JSONObject().put("kind","dobt-retry").put("url",request.url.toString()).put("attempt",dobtPageRetries).put("error",error?.description?.toString().orEmpty()).toString())
+                                                if (scheduleSearchRetry(view, failingUrl, networkError = true)) {
+                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(
+                                                        JSONObject().put("kind", "network-retry").put("url", failingUrl).put("description", error?.description?.toString().orEmpty()).toString()
+                                                    )
                                                     return
                                                 }
                                                 runOnUiThread {
                                                     if (selectedTab != "搜索结果" ||
                                                         !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runOnUiThread
-                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", request.url.toString()).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
+                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "load").put("url", failingUrl).put("code", error?.errorCode ?: 0).put("description", error?.description?.toString().orEmpty()).toString())
                                                     searchState = if (results.isEmpty()) "error" else "results"
-                                                    searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
+                                                    searchComplete = true
+                                                    searchMessage = if (results.isEmpty()) "搜索未完成" else ""
                                                 }
                                             }
                                         }
                                         override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                                             val failingUrl = request?.url?.toString().orEmpty()
                                             if (failingUrl.isNotBlank() && failingUrl != searchPageUrl && failingUrl != view?.url.orEmpty()) return
+                                            val status = response?.statusCode ?: 0
                                             if (request?.isForMainFrame == true && selectedTab == "搜索结果" &&
                                                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                                val host = Uri.parse(searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty()).host.orEmpty()
-                                                val status = response?.statusCode ?: 0
-                                                if (host.contains("mg.dobt.cc", true) && (status == 408 || status == 429 || status in 500..599) && scheduleDobtRetry(view, request.url.toString())) {
-                                                    if (debug) java.io.File(filesDir,"search-web-error.json").writeText(JSONObject().put("kind","dobt-http-retry").put("url",request.url.toString()).put("status",status).put("attempt",dobtPageRetries).toString())
+                                                if (scheduleSearchRetry(view, failingUrl, status = status)) {
+                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(
+                                                        JSONObject().put("kind", "http-retry").put("url", failingUrl).put("status", status).toString()
+                                                    )
                                                     return
                                                 }
-                                                if (host.contains("hdzu.org", true) && status == 403 && hdzuHttpRetries < 2) {
-                                                    hdzuHttpRetries++
-                                                    val retryUrl = request.url.toString()
-                                                    hdzuRetryUrl = retryUrl
-                                                    searchNeedsFormSubmit = true
-                                                    if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "hdzu-http-retry").put("url", retryUrl).put("status", status).put("attempt", hdzuHttpRetries).toString())
-                                                    val retryTarget = searchPageUrl
-                                                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                        if (searchPageUrl == retryTarget) view?.loadUrl(retryUrl)
-                                                    }, 2000)
-                                                    return
-                                                }
-                                                if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "http").put("url", request.url.toString()).put("status", response?.statusCode ?: 0).put("reason", response?.reasonPhrase.orEmpty()).toString())
+                                                if (debug) java.io.File(filesDir, "search-web-error.json").writeText(JSONObject().put("kind", "http").put("url", failingUrl).put("status", status).put("reason", response?.reasonPhrase.orEmpty()).toString())
                                                 searchState = if (results.isEmpty()) "error" else "results"
-                                                searchComplete=true;searchMessage = if (results.isEmpty()) "搜索未完成" else ""
+                                                searchComplete = true
+                                                searchMessage = if (results.isEmpty()) "搜索未完成" else ""
                                             }
                                         }
                                     }
@@ -902,9 +851,10 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(searchTrigger, showSearchBrowser) {
                             if (searchTrigger > 0 && !showSearchBrowser) {
                                 val requestedUrl = searchPageUrl
-                                val target = if (Uri.parse(requestedUrl).host.equals("ciliduo.org", true)) {
+                                val routeProfile = activeSearchProfile
+                                val target = if (routeProfile?.resolvePublishedRoute == true) {
                                     withContext(Dispatchers.IO) {
-                                        CiliduoPublisher.resolvePublishedAddress(requestedUrl)
+                                        PublishedSearchRouteResolver.resolve(requestedUrl, routeProfile)
                                     } ?: requestedUrl
                                 } else requestedUrl
                                 if (requestedUrl != searchPageUrl) return@LaunchedEffect
@@ -938,6 +888,8 @@ class MainActivity : ComponentActivity() {
                                         WebView(context).apply {
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
+                                            settings.javaScriptCanOpenWindowsAutomatically = false
+                                            settings.setSupportMultipleWindows(false)
                                             settings.userAgentString = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
                                             addJavascriptInterface(MagnetSearchBridge(onMagnet = { _, title, link, _, _ -> runOnUiThread {
                                                 if (results.none { it.magnet == link }) results.add(MagnetResult(title, link))
@@ -945,9 +897,9 @@ class MainActivity : ComponentActivity() {
                                             } }), "FreeMagnetResults")
                                             webViewClient = object : WebViewClient() {
                                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                                    scanForMagnets(view, activeQuery, searchProviders.firstOrNull { it.name == activeProvider }?.homepage.orEmpty(), force = true)
-                                                    if (searchNeedsFormSubmit) view?.evaluateJavascript("Boolean(document.querySelector('input[type=search],input[type=text]'))") { present ->
-                                                        if (present == "true") { searchNeedsFormSubmit = false; injectSearch(view, activeQuery) }
+                                                    scanForMagnets(view, activeQuery, activeSearchProfile, force = true)
+                                                    if (searchNeedsFormSubmit && !isPublishedRoutePage(url)) view?.evaluateJavascript(searchInputPresenceScript()) { present ->
+                                                        if (present == "true") { searchNeedsFormSubmit = false; injectSearch(view, activeQuery, activeSearchProfile) }
                                                     }
                                                 }
                                             }
@@ -985,20 +937,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun injectSearch(view: WebView?, query: String) {
+    private fun searchInputPresenceScript(profile: SearchProviderProfile? = activeSearchProfile): String {
+        val selectors = profile?.queryInputSelectors?.takeIf { it.isNotEmpty() }
+            ?: listOf("input[type=search]", "input[type=text]", "input:not([type])", "textarea")
+        val quoted = JSONArray(selectors).toString()
+        return """(function(){const selectors=$quoted;const blocked=/(?:user|email|pass|captcha|verify|code|phone|login)/i;return [...document.querySelectorAll(selectors.join(','))].some(e=>{const s=getComputedStyle(e);const hint=[e.name,e.id,e.placeholder,e.getAttribute('aria-label')||''].join(' ');return e.offsetWidth>0&&!e.disabled&&!e.readOnly&&!blocked.test(hint)&&s.visibility!=='hidden'&&s.display!=='none';});})()"""
+    }
+
+    private fun injectSearch(view: WebView?, query: String, profile: SearchProviderProfile?) {
+        view?.url?.takeIf(String::isNotBlank)?.let { currentUrl ->
+            searchNavigationPending = true
+            pendingSearchUrl = currentUrl
+        }
         val quoted = JSONObject.quote(query)
+        val selectors = JSONArray(profile?.queryInputSelectors?.takeIf { it.isNotEmpty() }
+            ?: listOf("input[type=search]", "input[type=text]", "input:not([type])", "textarea")).toString()
         val script = """(function() {
             const query = $quoted;
+            const selectors = $selectors;
             let attempts = 0;
             const timer = setInterval(function() {
                 if (++attempts > 50) { clearInterval(timer); return; }
-                const input = [...document.querySelectorAll(
-                    'input[type=search],input[name=q],input[name=k],input[name=keyword],input[name=title],input[type=text]'
-                )].find(element => element.offsetWidth > 0 && !element.disabled);
+                const blocked = /(?:user|email|pass|captcha|verify|code|phone|login)/i;
+                const inputs = [...document.querySelectorAll(selectors.join(','))]
+                    .filter(element => {
+                        const style = getComputedStyle(element);
+                        const hint = [element.name, element.id, element.placeholder,
+                            element.getAttribute('aria-label') || ''].join(' ');
+                        return element.offsetWidth > 0 && !element.disabled && !element.readOnly &&
+                            style.visibility !== 'hidden' && style.display !== 'none' && !blocked.test(hint);
+                    });
+                const score = element => {
+                    const hint = [element.name, element.id, element.placeholder,
+                        element.getAttribute('aria-label') || ''].join(' ');
+                    let value = element.matches('input[type=search]') ? 100 : 0;
+                    if (/(?:^|[_-])(q|wd|kw|query|keyword|search|key|word)(?:$|[_-])/i.test(hint)) value += 80;
+                    if (element.form && element.form.querySelector('button[type=submit],input[type=submit],button[lay-submit]')) value += 20;
+                    if (element.matches('textarea')) value -= 10;
+                    return value;
+                };
+                const input = inputs.sort((a, b) => score(b) - score(a))[0];
                 if (!input) return;
                 const form = input.form;
-                // Some publisher pages use an unnamed input and build the search
-                // address in onSubmit. Native form submission would send /search?.
                 if (form && !input.name && form.hasAttribute('onsubmit') &&
                     typeof window.onSubmit !== 'function') return;
                 const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -1020,7 +1000,10 @@ class MainActivity : ComponentActivity() {
         view?.evaluateJavascript(script, null)
     }
 
-    private fun scanForMagnets(view: WebView?, query: String, providerUrl: String, force: Boolean = false) {
+    private fun isPendingPreSearchPage(pageUrl: String): Boolean =
+        searchNavigationPending && pendingSearchUrl.isNotBlank() && pageUrl == pendingSearchUrl
+
+    private fun scanForMagnets(view: WebView?, query: String, profile: SearchProviderProfile?, force: Boolean = false) {
         if (view == null) return
         val currentUrl = view.url.orEmpty()
         val now = android.os.SystemClock.uptimeMillis()
@@ -1028,9 +1011,9 @@ class MainActivity : ComponentActivity() {
         lastScanUrl = currentUrl
         lastScanAt = now
         val quotedQuery = JSONObject.quote(query)
-        val quotedProvider = JSONObject.quote(Uri.parse(providerUrl).host.orEmpty())
-        val template = magnetScanScript ?: assets.open("magnet-search.js").bufferedReader().use { it.readText() }.also { magnetScanScript = it }
-        val script = template.replace("__QUERY_JSON__", quotedQuery).replace("__PROVIDER_JSON__", quotedProvider)
+        val profileJson = profile?.toScannerJson()?.toString() ?: JSONObject().toString()
+        val template = magnetScanScript ?: assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }.also { magnetScanScript = it }
+        val script = template.replace("__QUERY_JSON__", quotedQuery).replace("__PROFILE_JSON__", profileJson)
         view.evaluateJavascript(script, null)
     }
     private fun openTorrent(item: MagnetResult, mode: String) {
@@ -1063,6 +1046,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HomeFeatureCard(
     title: String,
+    subtitle: String,
     icon: ImageVector?,
     accent: Color,
     modifier: Modifier = Modifier,
@@ -1081,32 +1065,36 @@ private fun HomeFeatureCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)
+        Column(
+            modifier = Modifier.fillMaxSize().padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 42.dp else 50.dp)
-                    .background(
-                        accent.copy(alpha = 0.12f),
-                        RoundedCornerShape(14.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (symbol != null) {
-                    Text(symbol, fontSize = if (compact) 16.sp else 18.sp)
-                } else {
-                    icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 23.dp else 27.dp)) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 40.dp else 46.dp)
+                        .background(accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (symbol != null) Text(symbol, fontSize = 12.sp)
+                    else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 22.dp else 24.dp)) }
                 }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     title,
                     style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!compact) Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

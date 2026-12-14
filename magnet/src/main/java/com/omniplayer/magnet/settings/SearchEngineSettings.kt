@@ -24,53 +24,68 @@ import org.json.JSONObject
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
     private const val NAME_MIGRATION_KEY = "search-engine-names-canonicalized-v1"
-    private const val DEFAULT_NAME = "BD\u7535\u5f71\u9996\u53d1\u7ad9"
 
-    fun defaultName() = DEFAULT_NAME
+    fun defaultName(context: Context): String = SearchProviderCatalog.load(context).defaultProvider.name
+
+    fun profile(context: Context, provider: SearchProvider): SearchProviderProfile? =
+        SearchProviderCatalog.load(context).profileFor(provider)
 
     @Synchronized
     fun load(context: Context): List<SearchProvider> {
+        val catalog = SearchProviderCatalog.load(context)
         val prefs = SettingsStore.prefs(context)
         val raw = prefs.getString(KEY, null)
         if (raw != null) {
             val loaded = runCatching {
                 val rows = JSONArray(raw)
-                (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row ->
-                    SearchProvider(row.optString("name"), row.optString("homepage"), row.optString("queryUrl").takeIf(String::isNotBlank))
-                } }
-            }.getOrDefault(emptyList()).filter(::valid).map(::migrateLegacySearchProvider).filterNot { isRemovedEngine(it.homepage) }.distinctBy { canonicalHomepage(it.homepage) }.take(10)
+                (0 until rows.length()).mapNotNull { index ->
+                    rows.optJSONObject(index)?.let { row ->
+                        SearchProvider(
+                            row.optString("name"),
+                            row.optString("homepage"),
+                            row.optString("queryUrl").takeIf(String::isNotBlank)
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList()).filter(::valid)
+                .mapNotNull { migrateLegacySearchProvider(it, catalog) }
+                .distinctBy { canonicalHomepage(it.homepage) }
+                .take(10)
             if (loaded.isNotEmpty()) {
-                // Repair bundled names once for installs upgraded from versions
-                // that saved mojibake. Later loads must preserve user edits to
-                // built-in names and query templates.
-                val shouldRepairLegacyNames = !prefs.getBoolean(NAME_MIGRATION_KEY, false)
-                val normalizedLoaded = if (shouldRepairLegacyNames) loaded.map { row ->
-                    builtInProviders.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(row.homepage) } ?: row
+                val repairBundledNames = !prefs.getBoolean(NAME_MIGRATION_KEY, false)
+                val normalized = if (repairBundledNames) loaded.map { provider ->
+                    catalog.definitionForHomepage(provider.homepage)?.profile?.provider ?: provider
                 } else loaded
-                val missingClg = builtInProviders.filter { it.name == "clg.im" && normalizedLoaded.none { row -> canonicalHomepage(row.homepage) == canonicalHomepage(it.homepage) } }
-                val upgraded = (normalizedLoaded + missingClg).take(10)
-                val hadRemovedEngine = runCatching {
+                val required = catalog.definitions.filter { it.alwaysInclude }
+                    .map { it.profile.provider }
+                    .filterNot { builtin -> normalized.any { canonicalHomepage(it.homepage) == canonicalHomepage(builtin.homepage) } }
+                val upgraded = (normalized + required).take(10)
+                val hadRetiredSource = runCatching {
                     val rows = JSONArray(raw)
-                    (0 until rows.length()).any { isRemovedEngine(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
+                    (0 until rows.length()).any { catalog.isRetired(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
                 }.getOrDefault(false)
-                val savedDefault = prefs.getString("search-name", DEFAULT_NAME) ?: DEFAULT_NAME
-                val migratedDefault = upgraded.firstOrNull {
-                    it.name == savedDefault ||
-                        (savedDefault == "clg63.top" && it.name == "clg.im") ||
-                        (savedDefault == "BT搜索（dobt）" && it.name == "磁力狗")
-                }?.name
-                    ?: upgraded.firstOrNull { it.name == DEFAULT_NAME }?.name
+                val savedDefault = prefs.getString("search-name", catalog.defaultProvider.name) ?: catalog.defaultProvider.name
+                val migratedName = catalog.definitions.firstOrNull { savedDefault in it.legacyNames }?.profile?.provider?.name
+                val selected = upgraded.firstOrNull { it.name == savedDefault }?.name
+                    ?: migratedName?.takeIf { name -> upgraded.any { it.name == name } }
+                    ?: upgraded.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(catalog.defaultProvider.homepage) }?.name
                     ?: upgraded.first().name
-                if (upgraded != loaded || hadRemovedEngine || migratedDefault != savedDefault || shouldRepairLegacyNames) save(context, upgraded, migratedDefault)
+                if (upgraded != loaded || hadRetiredSource || selected != savedDefault || repairBundledNames) {
+                    save(context, upgraded, selected)
+                }
                 return upgraded
             }
         }
+
         val legacyName = prefs.getString("custom-name", "")?.trim().orEmpty()
         val legacyUrl = prefs.getString("custom-url", "")?.trim().orEmpty()
-        val migrated = (builtInProviders + if (legacyName.isNotBlank() && !isRemovedEngine(legacyUrl) && (legacyUrl.startsWith("https://") || legacyUrl.startsWith("http://")))
-            listOf(SearchProvider(legacyName, legacyUrl, legacyUrl.takeIf { it.contains("%s") })) else emptyList()).distinctBy { it.name }.take(10)
-        save(context, migrated, migrated.firstOrNull { it.name == DEFAULT_NAME }?.name ?: migrated.first().name)
-        return migrated
+        val custom = SearchProvider(legacyName, legacyUrl, legacyUrl.takeIf { it.contains("%s") })
+            .takeIf { legacyName.isNotBlank() && valid(it) && !catalog.isRetired(legacyUrl) }
+        val initial = (catalog.providers + listOfNotNull(custom))
+            .distinctBy { canonicalHomepage(it.homepage) }
+            .take(10)
+        save(context, initial, catalog.defaultProvider.name)
+        return initial
     }
 
     @Synchronized
@@ -87,7 +102,7 @@ object SearchEngineStore {
     }
 
     fun saveValidation(engine: SearchProvider) {
-        require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u7f51\u7ad9\u5730\u5740" }
+        require(valid(engine)) { "\u9700\u8981\u6709\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u5730\u5740" }
     }
 
     fun select(context: Context, engine: SearchProvider) {
@@ -100,34 +115,22 @@ object SearchEngineStore {
             .apply()
     }
 
-    private fun canonicalHomepage(url: String) = runCatching {
-        val uri = Uri.parse(url)
-        "${uri.scheme?.lowercase()}://${uri.host?.lowercase()}/"
+    private fun canonicalHomepage(url: String): String = runCatching {
+        "${Uri.parse(url).scheme?.lowercase()}://${Uri.parse(url).host?.lowercase()}/"
     }.getOrDefault(url.trim().trimEnd('/').lowercase())
 
-    private fun migrateLegacySearchProvider(engine: SearchProvider): SearchProvider {
-        val host = runCatching { Uri.parse(engine.homepage).host.orEmpty().lowercase() }.getOrDefault("")
-        if (host == "clg63.top" || host.endsWith(".clg63.top")) {
-            val newName = if (engine.name == "clg63.top") "clg.im" else engine.name
-            return engine.copy(name = newName, homepage = "https://clg.im/", queryUrl = null)
-        }
-        if (host == "mg.dobt.cc" || host.endsWith(".mg.dobt.cc")) {
-            val newName = if (engine.name == "BT搜索（dobt）") "磁力狗" else engine.name
-            return engine.copy(name = newName, homepage = "https://ciliduo.org/", queryUrl = null)
-        }
-        return engine
+    private fun migrateLegacySearchProvider(engine: SearchProvider, catalog: SearchProviderCatalog): SearchProvider? {
+        if (catalog.isRetired(engine.homepage)) return null
+        val definition = catalog.definitionForHomepage(engine.homepage) ?: return engine
+        return if (definition.legacyHomepages.any { canonicalHomepage(it) == canonicalHomepage(engine.homepage) }) {
+            definition.profile.provider
+        } else engine
     }
 
-    private fun isRemovedEngine(url: String): Boolean = runCatching {
-        val host = Uri.parse(url).host.orEmpty().lowercase()
-        host == "mjf2020.com" || host.endsWith(".mjf2020.com")
-    }.getOrDefault(false)
-
-    private fun valid(engine: SearchProvider) = engine.name.isNotBlank() &&
+    private fun valid(engine: SearchProvider): Boolean = engine.name.isNotBlank() &&
         (engine.homepage.startsWith("https://", true) || engine.homepage.startsWith("http://", true)) &&
         (engine.queryUrl.isNullOrBlank() || engine.queryUrl.startsWith("https://", true) || engine.queryUrl.startsWith("http://", true))
 }
-
 @Composable
 fun SearchEngineManagementPanel(
     context: Context,
@@ -212,7 +215,7 @@ class SearchEngineSettingsActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
                 var engines by remember { mutableStateOf(SearchEngineStore.load(this@SearchEngineSettingsActivity)) }
-                var selectedName by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
+                var selectedName by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName(this@SearchEngineSettingsActivity)) ?: SearchEngineStore.defaultName(this@SearchEngineSettingsActivity)) }
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) {

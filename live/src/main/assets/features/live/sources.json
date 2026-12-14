@@ -1,0 +1,17 @@
+{
+  "initialSelectedName": "IPTV_ALL",
+  "sources": [
+    {
+      "id": "iptv-all",
+      "name": "IPTV_ALL",
+      "url": "https://testingcf.jsdelivr.net/gh/liao-zc/iptv-live@main/IPTV_ALL.m3u",
+      "optimizeChannelList": true
+    },
+    {
+      "id": "iptv-org",
+      "name": "IPTV Org",
+      "url": "https://iptv-org.github.io/iptv/index.m3u",
+      "optimizeChannelList": true
+    }
+  ]
+}

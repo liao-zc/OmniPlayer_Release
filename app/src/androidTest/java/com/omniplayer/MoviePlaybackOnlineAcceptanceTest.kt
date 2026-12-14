@@ -21,7 +21,7 @@ class MoviePlaybackOnlineAcceptanceTest {
     @Test fun spiderManEpisodeRendersAndAdvancesInHostPlayer() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("movieOnlineAcceptance") == "true")
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val source = MovieSources.defaults.first { it.id == "dongli" }
+        val source = MovieSources.presets(context).first { it.id == "dongli" }
         val keyword = "\u8718\u86db\u4fa0"
         val matches = MovieCatalog.fetch(source, keyword, context).filter { it.title.contains(keyword) }
         val candidates = matches.asSequence()

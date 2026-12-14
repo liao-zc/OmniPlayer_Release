@@ -29,7 +29,10 @@ class MagnetSettingsEncodingTest {
             assertNull("Settings are saved as values change; no save card remains", awaitNode(ui, "\u4fdd\u5b58\u78c1\u64ad\u8bbe\u7f6e"))
             assertNotNull("The engine list has a visible add action", awaitNodeContaining(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce"))
             val expectedPath = java.io.File(context.getExternalFilesDir(null), "Downloads/magnet").absolutePath
-            assertNotNull("Magnet downloads use the app-scoped magnet folder", awaitNode(ui, expectedPath))
+            assertNotNull(
+                "Magnet downloads use the app-scoped magnet folder",
+                scrollTo(ui, expectedPath)
+            )
             assertNotNull(
                 "The download-folder action is reachable on smaller screens by scrolling",
                 scrollTo(ui, "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939")

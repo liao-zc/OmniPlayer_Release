@@ -1,5 +1,6 @@
 """Static acceptance checks for Network Playback's native catalog and player."""
 from pathlib import Path
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda path: (ROOT / path).read_text(encoding="utf-8")
@@ -7,6 +8,7 @@ settings = read("settings.gradle.kts")
 app_gradle = read("app/build.gradle.kts")
 home = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
+settings_catalog = json.loads(read("app/src/main/assets/settings/catalog.json"))
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
@@ -37,8 +39,8 @@ expected = {
 }
 checks = {
     "network is an independent Gradle library composed by app": 'include(":app", ":core", ":magnet", ":live", ":network"' in settings and 'implementation(project(":network"))' in app_gradle,
-    "portrait home cards expose Network Playback with compact scrollable layout": "NetworkHomeActivity::class.java" in home and 'Text("网络播放"' in home and "verticalScroll(rememberScrollState())" in home and "height(if (landscape) 90.dp else 94.dp)" in home,
-    "global setting uses the requested 网播设置 label": 'SettingCategory("网播设置"' in global_settings and "NetworkSettingsActivity::class.java" in global_settings,
+    "portrait home cards expose Network Playback with a compact scrollable two-column layout": "NetworkHomeActivity::class.java" in home and "verticalScroll(rememberScrollState())" in home and "height(132.dp)" in home and "height(136.dp)" in home,
+    "global setting uses the requested label": "settingsSections.forEach" in global_settings and any(row.get("id") == "network" and row.get("title") == "\u7f51\u64ad\u8bbe\u7f6e" and row.get("route") == "feature" for row in settings_catalog.get("sections", [])),
     "exactly five default video sites retain their requested addresses": all(row in sites for row in expected) and 'NetworkSite("1905"' not in sites and 'NetworkSite("ixigua"' not in sites,
     "search query URLs are encoded and history caps at 50 recent terms with clearing": "URLEncoder.encode(" in models and "everyBuiltInSiteEncodesQueryAndReturnsItsOwnOfficialFixtureResult" in search_matrix_test and '.take(50)' in sites and "clearHistory(context" in sites,
     "network home uses native extracted cards, search/history, and management tabs": all(token in network_home for token in ("NetworkSearchAcceptance.fetch", "Icons.Default.Search", "Icons.Default.History", "NetworkTab.Playlist", "NetworkTab.Tasks", "NetworkTab.History")),
@@ -51,7 +53,7 @@ checks = {
     "network home title row is left aligned, dark, and 56dp": 'height(56.dp)' in network_home and r'Text("\u7f51\u7edc\u64ad\u653e"' in network_home and 'color = Color(0xFF263238)' in network_home and "Modifier.weight(1f)" in network_home,
     "network home search field matches Magnet sizing and teal search toolbar": "heightIn(min = 58.dp)" in network_home and "background(Color(0xFF087F79))" in network_home and "OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White" in network_home,
     "network search action remains an icon button in the unified toolbar": r'Icon(Icons.Default.Search, "\u641c\u7d22", tint = Color.White)' in network_home and r'Icon(Icons.Default.History, "\u641c\u7d22\u5386\u53f2", tint = Color.White)' in network_home,
-    "website selector omits duplicate network settings while global settings retain the entry": r'Text("\u7f51\u64ad\u8bbe\u7f6e")' not in network_home and 'SettingCategory("\u7f51\u64ad\u8bbe\u7f6e"' in global_settings,
+    "website selector omits duplicate network settings while global settings retain the entry": r'Text("\u7f51\u64ad\u8bbe\u7f6e")' not in network_home and any(row.get("id") == "network" and row.get("route") == "feature" for row in settings_catalog.get("sections", [])),
     "network header has dark back/title styling": 'Icon(Icons.Default.ArrowBack' in network_home and 'tint = Color(0xFF263238)' in network_home and r'Text("\u7f51\u7edc\u64ad\u653e"' in network_home,
     "network header opens its own Network settings page": r'contentDescription = "\u7f51\u64ad\u8bbe\u7f6e"' in network_home and 'NetworkSettingsActivity::class.java' in network_home and 'putExtra("section", "magnet")' not in network_home,
     "script and parser preferences use a nested settings page": all(token in network_settings for token in ("showScriptParseSettings", "parse-actions", "BackHandler(enabled = showScriptParseSettings", "\\u6253\\u5f00\\u811a\\u672c\\u914d\\u7f6e")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
@@ -63,7 +65,7 @@ checks = {
     "ad frames and download-app prompts are not displayed": "AndroidView" not in network_home and "WebView" not in network_home and "DownloadListener" not in network_home,
     "playlist, favorites, download tasks, and playback history have independent persisted stores": all(token in library for token in ("PLAYLIST_KEY", "FAVORITES_KEY", "HISTORY_KEY", "fun addFavorite")) and "network-player-downloads" in downloads,
     "network home shares the four-item bottom navigation and supports favorite toggle": all(token in network_home for token in ("height(56.dp)", "OmniBottomNavigation", "OmniNavigationIcons.Play", "OmniNavigationIcons.Tasks", "OmniNavigationIcons.Favorites", "OmniNavigationIcons.History", "Icons.Default.FavoriteBorder", "Icons.Default.MoreVert", "onFavorite")),
-    "website settings cards use compact two-line layout": 'OmniManagedEntryCard' in network_settings and 'Modifier.fillMaxWidth().height(58.dp)' in read('core/src/main/java/com/omniplayer/core/ui/OmniActions.kt') and 'maxLines = 1' in read('core/src/main/java/com/omniplayer/core/ui/OmniActions.kt'),
+    "website settings cards use compact two-line layout": "OmniManagedEntryCard" in network_settings and "Modifier.fillMaxWidth().height(64.dp)" in read("core/src/main/java/com/omniplayer/core/ui/OmniActions.kt") and "maxLines = 1" in read("core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"),
     "network management lists support separate task and content delete/clear actions": all(token in network_home for token in ("onDeleteRecord", "onClearRecords", "onDeleteTask", "onClearTasks", "onPauseTask", "onResumeTask")),
     "network video uses the in-app Media3 player and shared transport controls": all(token in network_player for token in ("ExoPlayer", "PlayerView", "PlayerGestureLayer(", "TrackPickerDialog", "PlaybackCommands", "PlayerControlsOverlay", "changeFullScreen", "playAdjacent")),
     "network activities remain declared in the feature library": all(activity in manifest for activity in ("NetworkHomeActivity", "NetworkDetailActivity", "NetworkSettingsActivity", "NetworkPlayerActivity")),

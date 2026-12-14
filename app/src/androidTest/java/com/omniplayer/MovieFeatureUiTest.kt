@@ -33,6 +33,7 @@ import org.junit.runner.RunWith
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class MovieFeatureUiTest {
@@ -102,7 +103,7 @@ class MovieFeatureUiTest {
     }
 
     @Test fun defaultMovieSourceUsesThePresetThatPassedPlaybackAcceptance() {
-        assertEquals("dongli", MovieSources.selected(context, MovieSources.defaults)?.id)
+        assertEquals("dongli", MovieSources.selected(context, MovieSources.presets(context))?.id)
     }
 
     @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
@@ -116,7 +117,9 @@ class MovieFeatureUiTest {
             assertNull("Movie search field has no sample placeholder", findNode(ui.rootInActiveWindow, "搜索影视，如：蜘蛛侠"))
             setText(ui, "蜘蛛侠")
             clickNode(ui, "搜索")
-            awaitNode(ui, title, 15_000) ?: throw AssertionError("Movie search result did not render")
+            awaitNode(ui, title, 15_000) ?: throw AssertionError(
+                "Movie search result did not render; selected=${MovieSources.selected(context)?.id}; request=${lastFixtureRequest.get()}; visible=${visibleLabels(ui.rootInActiveWindow)}"
+            )
             clickNode(ui, title)
             clickNode(ui, "本地线路 · 正片")
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -289,10 +292,20 @@ class MovieFeatureUiTest {
         return null
     }
 
+    private fun visibleLabels(root: AccessibilityNodeInfo?): List<String> {
+        if (root == null) return emptyList()
+        return buildList {
+            root.text?.toString()?.takeIf(String::isNotBlank)?.let(::add)
+            root.contentDescription?.toString()?.takeIf(String::isNotBlank)?.let(::add)
+            for (index in 0 until root.childCount) addAll(visibleLabels(root.getChild(index)))
+        }.distinct().take(80)
+    }
+
     companion object {
         private lateinit var server: ServerSocket
         private lateinit var worker: Thread
         private lateinit var running: AtomicBoolean
+        private lateinit var lastFixtureRequest: AtomicReference<String>
         private lateinit var context: Context
         private lateinit var previousSources: List<MovieSource>
 
@@ -302,12 +315,14 @@ class MovieFeatureUiTest {
                 previousSources = MovieSources.load(context)
                 server = ServerSocket(0)
                 running = AtomicBoolean(true)
+                lastFixtureRequest = AtomicReference("")
                 val port = server.localPort
                 worker = Thread {
                     while (running.get()) runCatching {
                         server.accept().use { socket ->
                             val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
                             val request = input.readLine().orEmpty()
+                            lastFixtureRequest.set(request)
                             val headers = mutableMapOf<String, String>()
                             while (true) {
                                 val line = input.readLine().orEmpty()
@@ -332,6 +347,7 @@ class MovieFeatureUiTest {
                     }
                 }.apply { isDaemon = true; start() }
                 MovieSources.save(context, listOf(MovieSource("ui-fixture", "本地影视源", "http://127.0.0.1:$port/config")))
+                MovieSources.select(context, "ui-fixture")
             }
 
             override fun after() {

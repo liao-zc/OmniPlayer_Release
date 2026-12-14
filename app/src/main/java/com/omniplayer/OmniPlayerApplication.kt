@@ -46,6 +46,8 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        com.omniplayer.network.NetworkSites.initialize(this)
+        com.omniplayer.network.NetworkParseSources.initialize(this)
         PlaybackGatewayRegistry.register(PlaybackGateway { context, request ->
             context.startActivity(Intent(context, NetworkPlayerActivity::class.java)
                 .putExtra(NetworkPlayerActivity.EXTRA_URL, request.url)

@@ -5,6 +5,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda path: (ROOT / path).read_text(encoding="utf-8-sig")
 sites = read("network/src/main/java/com/omniplayer/network/NetworkSites.kt")
+sites_config = read("network/src/main/assets/features/network/sites.json")
 catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 adapters = read("network/src/main/java/com/omniplayer/network/NetworkSiteAdapters.kt")
 search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAdapters.kt") + "\n" + "\n".join(
@@ -25,7 +26,7 @@ ci_plan = read("scripts/ci_plan.py")
 ids = re.findall(r'NetworkSite\("([a-z0-9]+)"', sites.split("fun load(context", 1)[0])
 expected = {"youku", "iqiyi", "tencent", "mango", "bilibili", "wsyzy"}
 assert set(ids) == expected, f"Preset site set mismatch: {ids}"
-assert '.sortedBy { if (it.id == "wsyzy") 0 else 1 }' in sites, "全网视频 is not sorted to the first position"
+assert '.sortedByDescending { it.defaultSelected }' in sites and '"id": "wsyzy"' in sites_config and '"defaultSelected": true' in sites_config, "wsyzy default site is not sorted first from the bundled catalog"
 assert 'it.id == "1905" || it.id == "ixigua"' in sites, "Old saved site entries are not migrated out"
 for endpoint in (
     "search.youku.com/api/search", "mesh.if.iqiyi.com/portal/lw/search/homePage",

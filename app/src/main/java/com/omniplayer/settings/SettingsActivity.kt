@@ -69,7 +69,7 @@ class SettingsActivity : ComponentActivity() {
             source.inputStream().use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
             android.graphics.Typeface.createFromFile(temp)
             val target = java.io.File(filesDir, "custom-font.ttf")
-            if (target.exists()) check(target.delete()) { "无法替换旧字体" }
+            if (target.exists()) check(target.delete()) { "无法替换旧字体文件" }
             check(temp.renameTo(target)) { "无法保存字体文件" }
             SettingsStore.prefs(this).edit().putString("font-face", "自定义").apply()
         }.onFailure { android.widget.Toast.makeText(this, "字体导入失败：${it.localizedMessage}", android.widget.Toast.LENGTH_LONG).show() }
@@ -80,12 +80,13 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val prefs = SettingsStore.prefs(this)
+        val settingsSections = SettingsCatalog.sections(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
                 var updateRelease by remember { mutableStateOf<AppUpdater.Release?>(null) }
                 var updateStatus by remember { mutableStateOf("") }
                 var checkingUpdate by remember { mutableStateOf(false) }
-                var autoUpdate by remember { mutableStateOf(prefs.getBoolean("auto-update-check", true)) }
+                var autoUpdate by remember { mutableStateOf(prefs.getBoolean("auto-update-check", SettingsCatalog.defaultBoolean(this@SettingsActivity, "autoUpdateCheck", true))) }
                 val updateScope = rememberCoroutineScope()
                 val entrySection = intent.getStringExtra("section") ?: "menu"
                 // 旋转屏幕会重建 Activity，必须用 rememberSaveable 保留当前分类，
@@ -95,7 +96,7 @@ class SettingsActivity : ComponentActivity() {
                 var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
                 var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }
                 var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
-                var engine by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()) }
+                var engine by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)) }
                 var message by remember { mutableStateOf("") }
                 var directoryMessage by remember { mutableStateOf("") }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
@@ -114,7 +115,7 @@ class SettingsActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
                         providers = SearchEngineStore.load(this@SettingsActivity)
-                        engine = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+                        engine = prefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)
                     } }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -150,12 +151,40 @@ class SettingsActivity : ComponentActivity() {
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SettingCategory("直播设置", Icons.Default.Tv, Color(0xFF087F79)) { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) }
-                            SettingCategory("磁播设置", null, Color(0xFF7B61A8), symbol = "🧲") { section = "magnet" }
-                            SettingCategory("网播设置", Icons.Default.Language, Color(0xFF2878A8)) { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) }
-                            SettingCategory("影播设置", Icons.Default.Movie, Color(0xFFB46B2A)) { startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java)) }
-                            SettingCategory("通用设置", Icons.Default.Tune, Color(0xFF526475)) { section = "general" }
-                            SettingCategory("软件说明", Icons.Default.Info, Color(0xFF526475)) { section = "about" }
+                            settingsSections.forEach { item ->
+                                val icon = when (item.icon) {
+                                    "live" -> Icons.Default.Tv
+                                    "network" -> Icons.Default.Language
+                                    "movie" -> Icons.Default.Movie
+                                    "general" -> Icons.Default.Tune
+                                    "about" -> Icons.Default.Info
+                                    else -> null
+                                }
+                                val accent = when (item.id) {
+                                    "live" -> Color(0xFF087F79)
+                                    "magnet" -> Color(0xFF7B61A8)
+                                    "network" -> Color(0xFF2878A8)
+                                    "movie" -> Color(0xFFB46B2A)
+                                    else -> Color(0xFF526475)
+                                }
+                                val description = when (item.id) {
+                                    "live" -> "频道、直播源与收藏管理"
+                                    "magnet" -> "搜索引擎、任务数量与保存位置"
+                                    "network" -> "网络视频搜索与播放设置"
+                                    "movie" -> "影视源与播放记录设置"
+                                    "general" -> "字体、背景与通用选项"
+                                    else -> "版本信息与更新管理"
+                                }
+                                SettingCategory(item.title, description, icon, accent, symbol = if (item.icon == "magnet") "🧲" else null) {
+                                    if (item.route == "section") section = item.id
+                                    else when (item.id) {
+                                        "live" -> startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java))
+                                        "network" -> startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java))
+                                        "movie" -> startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java))
+                                        else -> section = item.id
+                                    }
+                                }
+                            }
                         }
                         "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             FontSettings(onImport = {
@@ -192,7 +221,7 @@ class SettingsActivity : ComponentActivity() {
                                     checkingUpdate = false
                                     result.onSuccess { release ->
                                         updateRelease = release
-                                        updateStatus = if (release == null) "已是最新版本，或暂无可用更新。" else "发现版本 ${release.version}。"
+                                        updateStatus = if (release == null) "当前已是最新版本，或暂无可用更新。" else "发现版本 ${release.version}。"
                                     }.onFailure { updateStatus = "检查失败：${it.localizedMessage}" }
                                 }
                             }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(if (checkingUpdate) "检查中…" else "立即检查更新") }
@@ -263,7 +292,7 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                 },
                                 singleLine = true,
-                                modifier = Modifier.width(128.dp)
+                                modifier = Modifier.width(128.dp).height(48.dp)
                             )
                             Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                             Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -354,6 +383,7 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun SettingCategory(
     title: String,
+    subtitle: String,
     icon: ImageVector?,
     accent: Color,
     modifier: Modifier = Modifier,
@@ -369,7 +399,7 @@ private fun SettingCategory(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().height(78.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -380,13 +410,10 @@ private fun SettingCategory(
                 if (symbol != null) Text(symbol, fontSize = 19.sp)
                 else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp)) }
             }
-            Text(
-                title,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

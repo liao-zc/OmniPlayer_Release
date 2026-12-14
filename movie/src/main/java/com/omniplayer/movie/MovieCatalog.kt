@@ -17,6 +17,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeoutException
 import com.omniplayer.movie.runtime.MovieScriptRuntime
 import com.omniplayer.movie.runtime.MovieExtensionProvider
 import com.omniplayer.movie.runtime.MovieExtensionRuntime
@@ -53,7 +54,7 @@ data class MovieItem(
 }
 
 data class MovieMedia(val url: String, val headers: Map<String, String> = emptyMap())
-data class MovieSourceCheckResult(val available: Boolean, val message: String)
+data class MovieSourceCheckResult(val available: Boolean?, val message: String)
 
 object MovieCatalog {
     private data class ProviderCacheEntry(val checkedAtMs: Long, val providers: List<MovieApiProvider>)
@@ -61,11 +62,15 @@ object MovieCatalog {
     private val playbackCheckExecutor = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "movie-source-playback-check").apply { isDaemon = true }
     }
+    private val extensionCallExecutor = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "movie-source-extension-call").apply { isDaemon = true }
+    }
 
     fun providers(source: MovieSource): List<MovieApiProvider> {
         val cached = providerCache[source.url]
         if (cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
-        return collectProviders(source.url, source.name, linkedSetOf(), 0).take(64).also { providers ->
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROVIDER_DISCOVERY_TIMEOUT_SECONDS)
+        return collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(64).also { providers ->
             providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), providers)
         }
     }
@@ -80,7 +85,14 @@ object MovieCatalog {
             returnAfterFirstResults = query.isBlank()
         )
 
-    fun checkSource(source: MovieSource, context: Context? = null): MovieSourceCheckResult {
+    fun checkSource(source: MovieSource, context: Context? = null): MovieSourceCheckResult =
+        checkSource(source, context, emptyList())
+
+    internal fun checkSource(
+        source: MovieSource,
+        context: Context?,
+        recentSearchQueries: List<String>
+    ): MovieSourceCheckResult {
         providerCache.remove(source.url)
         val availableProviders = runCatching { providers(source) }.getOrElse {
             return MovieSourceCheckResult(false, describeFailure(it))
@@ -97,11 +109,30 @@ object MovieCatalog {
             return MovieSourceCheckResult(true, "可用 · 推荐内容和播放线路正常")
         }
 
+        val searchQueries = recentSearchQueries.filter(String::isNotBlank).distinct().take(2)
+        var searchedRows = emptyList<MovieItem>()
+        for (query in searchQueries) {
+            val matches = runCatching {
+                fetch(source, query, context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS)
+            }.onFailure { failures += describeFailure(it) }.getOrDefault(emptyList())
+            if (matches.isNotEmpty()) searchedRows = (searchedRows + matches).distinctBy { it.recordKey }
+            if (hasPlayableEpisodeWithinLimit(matches, context)) {
+                return MovieSourceCheckResult(true, "可用 · 搜索结果和播放线路正常")
+            }
+        }
+
         val detail = failures.distinct().take(2).joinToString("；")
-        val hasResults = recommendations.isNotEmpty()
-        return MovieSourceCheckResult(false, detail.ifBlank {
-            if (hasResults) "能搜索到内容，但没有解析出可播放线路" else "接口有响应，但没有可解析的影视数据"
-        })
+        if (recommendations.isNotEmpty() && searchQueries.isEmpty()) {
+            return MovieSourceCheckResult(null, detail.ifBlank { "首页内容已显示，搜索和播放能力待验证" })
+        }
+        if (recommendations.isNotEmpty() || searchedRows.isNotEmpty()) {
+            return MovieSourceCheckResult(false, detail.ifBlank { "能搜索到内容，但没有解析出可播放线路" })
+        }
+        if (searchQueries.isNotEmpty()) {
+            return MovieSourceCheckResult(false, detail.ifBlank { "首页和最近搜索词均无可解析的影视数据" })
+        }
+        if (failures.isNotEmpty()) return MovieSourceCheckResult(false, detail)
+        return MovieSourceCheckResult(null, "接口可连接，但没有首页推荐；搜索和播放能力待验证")
     }
 
     private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean = items.take(4).any { item ->
@@ -187,22 +218,27 @@ object MovieCatalog {
     }
 
     fun searchProvider(provider: MovieApiProvider, query: String, context: Context? = null): List<MovieItem> {
-        if (provider.api.startsWith("csp_") || provider.javaExtensionJar.isNotBlank()) {
-            val host = context ?: error("Java provider requires Android context")
-            val body = if (query.isBlank()) MovieExtensionRuntime.recommendations(host, provider.extensionProvider())
-            else MovieExtensionRuntime.search(host, provider.extensionProvider(), query)
-            return parseRows(body, provider)
+        fun fetchResponse(): String {
+            if (provider.api.startsWith("csp_") || provider.javaExtensionJar.isNotBlank()) {
+                val host = context ?: error("Java provider requires Android context")
+                return if (query.isBlank()) MovieExtensionRuntime.recommendations(host, provider.extensionProvider())
+                else MovieExtensionRuntime.search(host, provider.extensionProvider(), query)
+            }
+            if (provider.type == 3 && provider.api.substringBefore('?').endsWith(".js", true)) {
+                return if (query.isBlank()) MovieScriptRuntime.recommendations(provider.extensionProvider())
+                else MovieScriptRuntime.search(provider.extensionProvider(), query)
+            }
+            return request(
+                withQuery(provider.api, "videolist", if (query.isBlank()) emptyMap() else mapOf("wd" to query)),
+                provider.headers
+            )
         }
-        if (provider.type == 3 && provider.api.substringBefore('?').endsWith(".js", true)) {
-            val body = if (query.isBlank()) MovieScriptRuntime.recommendations(provider.extensionProvider())
-            else MovieScriptRuntime.search(provider.extensionProvider(), query)
-            return parseRows(body, provider)
-        }
-        val body = request(
-            withQuery(provider.api, "videolist", if (query.isBlank()) emptyMap() else mapOf("wd" to query)),
-            provider.headers
-        )
-        return parseRows(body, provider)
+
+        val response = fetchResponse()
+        val results = parseRows(response, provider)
+        if (results.isNotEmpty() || !containsTransientStatus(response)) return results
+        Thread.sleep(TRANSIENT_STATUS_RETRY_DELAY_MS)
+        return parseRows(fetchResponse(), provider)
     }
 
     fun details(item: MovieItem, context: Context? = null): MovieItem {
@@ -210,11 +246,14 @@ object MovieCatalog {
         if (item.provider?.let { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() } == true) {
             val provider = item.provider ?: return item
             val host = context ?: error("Java provider requires Android context")
-            val detailed = parseRows(MovieExtensionRuntime.detail(host, provider.extensionProvider(), item.id), provider).firstOrNull()
+            val response = runExtensionCall { MovieExtensionRuntime.detail(host, provider.extensionProvider(), item.id) }
+            val detailed = parseRows(response, provider).firstOrNull()
             return detailed ?: item
         }
         if (item.provider?.type == 3 && item.provider.api.substringBefore('?').endsWith(".js", true)) {
-            val detailed = parseRows(MovieScriptRuntime.detail(item.provider.extensionProvider(), item.id), item.provider)
+            val provider = item.provider
+            val response = runExtensionCall { MovieScriptRuntime.detail(provider.extensionProvider(), item.id) }
+            val detailed = parseRows(response, provider)
                 .firstOrNull()
             return detailed ?: item
         }
@@ -230,14 +269,76 @@ object MovieCatalog {
         if (item.provider?.let { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() } == true) {
             val provider = item.provider ?: return MovieMedia(url)
             val host = context ?: error("Java provider requires Android context")
-            val response = MovieExtensionRuntime.player(host, provider.extensionProvider(), line, url)
+            val response = runExtensionCall { MovieExtensionRuntime.player(host, provider.extensionProvider(), line, url) }
             return parseMediaResponse(response, url)
         }
         val provider = item.provider?.takeIf { it.type == 3 && it.api.substringBefore('?').endsWith(".js", true) }
-            ?: return MovieMedia(url, item.provider?.headers.orEmpty())
-        val response = MovieScriptRuntime.player(provider.extensionProvider(), line, url)
-        return parseMediaResponse(response, url)
+        if (provider != null) {
+            val response = runExtensionCall { MovieScriptRuntime.player(provider.extensionProvider(), line, url) }
+            return parseMediaResponse(response, url)
+        }
+        val headers = item.provider?.headers.orEmpty()
+        return resolveEmbeddedMedia(url, headers)
     }
+
+    private fun resolveEmbeddedMedia(address: String, headers: Map<String, String>): MovieMedia {
+        if (isMediaAddress(address)) return MovieMedia(address, headers)
+        val page = runCatching { readPlaybackPage(address, headers) }.getOrNull() ?: return MovieMedia(address, headers)
+        val mediaAddress = extractEmbeddedMediaAddress(address, page.body) ?: return MovieMedia(address, headers)
+        val playbackHeaders = headers.toMutableMap()
+        if (playbackHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+            playbackHeaders["Referer"] = page.finalAddress
+        }
+        return MovieMedia(mediaAddress, playbackHeaders)
+    }
+
+    private data class PlaybackPage(val finalAddress: String, val body: String)
+
+    private fun readPlaybackPage(address: String, headers: Map<String, String>, redirectsRemaining: Int = MAX_REDIRECTS): PlaybackPage? {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 8_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
+        headers.forEach(connection::setRequestProperty)
+        return try {
+            val status = connection.responseCode
+            if (status in 300..399) {
+                val location = connection.getHeaderField("Location")?.takeIf(String::isNotBlank) ?: return null
+                if (redirectsRemaining <= 0) return null
+                val nextAddress = URL(URL(address), location).toExternalForm()
+                connection.disconnect()
+                return readPlaybackPage(nextAddress, headers, redirectsRemaining - 1)
+            }
+            if (status !in 200..299 || !connection.contentType.orEmpty().contains("html", ignoreCase = true)) {
+                return null
+            }
+            val charset = Regex("(?i)charset=([^;\\s]+)").find(connection.contentType.orEmpty())
+                ?.groupValues?.getOrNull(1)?.trim('"', '\'')?.let { runCatching { Charset.forName(it) }.getOrNull() }
+                ?: Charsets.UTF_8
+            val body = connection.inputStream.bufferedReader(charset).use { reader ->
+                val result = StringBuilder()
+                val buffer = CharArray(4096)
+                var remaining = MAX_PLAYBACK_PAGE_CHARS
+                while (remaining > 0) {
+                    val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
+                    if (count < 0) break
+                    result.append(buffer, 0, count)
+                    remaining -= count
+                }
+                result.toString()
+            }
+            PlaybackPage(connection.url.toExternalForm(), body)
+        } finally { connection.disconnect() }
+    }
+
+    internal fun extractEmbeddedMediaAddress(pageAddress: String, body: String): String? =
+        QUOTED_VALUE_PATTERN.findAll(body)
+            .mapNotNull { it.groupValues.getOrNull(1)?.replace("\\/", "/")?.replace("\\u0026", "&", true) }
+            .firstOrNull { isMediaAddress(it) }
+            ?.let { runCatching { URL(URL(pageAddress), it).toExternalForm() }.getOrNull() }
+
+    private fun isMediaAddress(address: String): Boolean = MEDIA_EXTENSION_PATTERN.containsMatchIn(address)
 
     fun episodes(item: MovieItem): List<Pair<String, String>> = item.playFrom.zip(item.playUrls).flatMap { (line, from) ->
         from.split("#").mapNotNull { part ->
@@ -266,7 +367,7 @@ object MovieCatalog {
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
             val id = firstText(row, "vod_id", "id", "url", "vodId", "vodid", "video_id", "videoId", "movie_id")
             val title = firstText(row, "vod_name", "name", "title", "vodName", "vod_title", "video_name", "videoName", "movie_name")
-            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            if (id.isBlank() || title.isBlank() || isTransientStatusTitle(title)) return@mapNotNull null
             MovieItem(
                 id, title, firstText(row, "vod_pic", "pic", "pic_url", "img", "cover", "cover_url", "poster"), provider.name, provider.api,
                 firstText(row, "vod_play_from", "play_from", "playfrom", "playFrom").split("$$$"),
@@ -324,7 +425,9 @@ object MovieCatalog {
         val type = site.optInt("type", 1)
         val api = site.optString("api")
         if (type !in setOf(1, 3) || api.isBlank()) return null
-        val configuredJar = spiderSpec.takeIf { type == 3 && api.startsWith("csp_") && isJarSpec(it) }.orEmpty()
+        val configuredJar = spiderSpec.takeIf {
+            type == 3 && api.startsWith("csp_") && isExtensionArtifactSpec(it)
+        }.orEmpty()
         val jarUrl = configuredJar.takeIf(String::isNotBlank)?.let { spec ->
             val parts = spec.split(';')
             val extensionUrl = if (parts.first().startsWith("http://", true) || parts.first().startsWith("https://", true)) {
@@ -357,18 +460,35 @@ object MovieCatalog {
         )
     }
 
-    private fun isJarSpec(spec: String): Boolean =
-        spec.substringBefore(';').substringBefore('?').substringBefore('#').endsWith(".jar", ignoreCase = true)
+    private fun isExtensionArtifactSpec(spec: String): Boolean =
+        spec.substringBefore(';').trim().isNotBlank()
+
+    private fun containsTransientStatus(response: String): Boolean =
+        TRANSIENT_STATUS_MARKERS.any { response.contains(it, ignoreCase = true) }
+
+    private fun <T> runExtensionCall(call: () -> T): T {
+        val future = extensionCallExecutor.submit(Callable(call))
+        return try {
+            future.get(EXTENSION_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (error: TimeoutException) {
+            future.cancel(true)
+            throw IllegalStateException("接口扩展响应超时", error)
+        }
+    }
+
+    private fun isTransientStatusTitle(title: String): Boolean =
+        TRANSIENT_STATUS_MARKERS.any { title.contains(it, ignoreCase = true) }
 
     private fun collectProviders(
         address: String,
         sourceName: String,
         visited: MutableSet<String>,
         depth: Int,
+        deadlineNanos: Long,
         parallelChildren: Boolean = true
     ): List<MovieApiProvider> {
-        if (depth > 3 || !visited.add(address) || visited.size > 40) return emptyList()
-        val configBody = request(address)
+        if (System.nanoTime() >= deadlineNanos || depth > 3 || !visited.add(address) || visited.size > 40) return emptyList()
+        val configBody = request(address, deadlineNanos)
         val root = parseConfigObject(configBody) ?: return listOf(MovieApiProvider(sourceName, sourceName, address, address, type = 1))
         val data = root.opt("data").asJsonObject()
         val sites = root.optJSONArray("sites") ?: root.opt("sites").asJsonArray()
@@ -397,20 +517,25 @@ object MovieCatalog {
                     val calls = selectedChildren.map { child ->
                         Callable {
                             runCatching {
-                                collectProviders(child, sourceName, LinkedHashSet(visited), depth + 1, parallelChildren = false)
+                                collectProviders(child, sourceName, LinkedHashSet(visited), depth + 1, deadlineNanos, parallelChildren = false)
                             }.getOrDefault(emptyList())
                         }
                     }
-                    childExecutor.invokeAll(calls, 35, TimeUnit.SECONDS).mapNotNull { future ->
+                    val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0)
+                    childExecutor.invokeAll(calls, remainingMs, TimeUnit.MILLISECONDS).mapNotNull { future ->
                         runCatching { future.get() }.getOrNull()?.takeIf { it.isNotEmpty() }
                     }
                 } finally {
                     childExecutor.shutdownNow()
                 }
             } else {
-                selectedChildren.map { child ->
-                    runCatching { collectProviders(child, sourceName, visited, depth + 1, parallelChildren = false) }.getOrDefault(emptyList())
-                }.filter { it.isNotEmpty() }
+                val group = mutableListOf<List<MovieApiProvider>>()
+                for (child in selectedChildren) {
+                    if (System.nanoTime() >= deadlineNanos) break
+                    runCatching { collectProviders(child, sourceName, visited, depth + 1, deadlineNanos, parallelChildren = false) }
+                        .getOrNull()?.takeIf { it.isNotEmpty() }?.let(group::add)
+                }
+                group
             }
             val perChild = 8
             return (0 until perChild).flatMap { index -> groups.mapNotNull { it.getOrNull(index) } }.distinct()
@@ -424,12 +549,22 @@ object MovieCatalog {
     }
 
     private fun request(address: String, headers: Map<String, String> = emptyMap()): String =
-        request(address, headers, MAX_REDIRECTS)
+        request(address, headers, MAX_REDIRECTS, null)
+
+    private fun request(address: String, deadlineNanos: Long): String =
+        request(address, emptyMap(), MAX_REDIRECTS, deadlineNanos)
 
     private fun request(address: String, headers: Map<String, String>, redirectsRemaining: Int): String {
+        return request(address, headers, redirectsRemaining, null)
+    }
+
+    private fun request(address: String, headers: Map<String, String>, redirectsRemaining: Int, deadlineNanos: Long?): String {
+        val remainingMs = deadlineNanos?.let { TimeUnit.NANOSECONDS.toMillis(it - System.nanoTime()).coerceAtLeast(0) }
+            ?: REQUEST_TIMEOUT_MS
+        require(remainingMs > 0) { "接口源发现超时" }
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 8_000
+        connection.connectTimeout = minOf(REQUEST_TIMEOUT_MS, remainingMs).toInt()
+        connection.readTimeout = minOf(REQUEST_TIMEOUT_MS, remainingMs).toInt()
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
         headers.forEach(connection::setRequestProperty)
@@ -442,7 +577,7 @@ object MovieCatalog {
                 require(redirectsRemaining > 0) { "接口重定向次数过多" }
                 val nextAddress = URL(URL(address), location).toExternalForm()
                 connection.disconnect()
-                return request(nextAddress, headers, redirectsRemaining - 1)
+                return request(nextAddress, headers, redirectsRemaining - 1, deadlineNanos)
             }
             require(status in 200..299) { "接口返回 HTTP $status" }
             val charset = Regex("(?i)charset=([^;\\s]+)").find(connection.contentType.orEmpty())
@@ -453,6 +588,7 @@ object MovieCatalog {
                 val buffer = CharArray(8192)
                 var remaining = 8 * 1024 * 1024
                 while (remaining > 0) {
+                    require(deadlineNanos == null || System.nanoTime() < deadlineNanos) { "接口源发现超时" }
                     val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
                     if (count < 0) break
                     result.append(buffer, 0, count)
@@ -555,9 +691,17 @@ object MovieCatalog {
     private class ProviderFailure(name: String, reason: String, cause: Throwable) : IllegalStateException("$name：$reason", cause)
 
     private const val PROVIDER_CACHE_TTL_MS = 15 * 60 * 1000L
+    private const val PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 35L
+    private const val REQUEST_TIMEOUT_MS = 8_000L
+    private const val EXTENSION_CALL_TIMEOUT_MS = 12_000L
     private const val FETCH_TIMEOUT_MS = 75_000L
     private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
     private const val FETCH_CONCURRENCY = 16
+    private const val TRANSIENT_STATUS_RETRY_DELAY_MS = 250L
+    private val TRANSIENT_STATUS_MARKERS = listOf("加载中", "请稍候", "请等待", "初始化中")
+    private const val MAX_PLAYBACK_PAGE_CHARS = 256 * 1024
+    private val QUOTED_VALUE_PATTERN = Regex("""["']([^"']+)["']""")
+    private val MEDIA_EXTENSION_PATTERN = Regex("""(?i)\.(?:m3u8|mpd|mp4|m4v|mkv|webm|flv|ts|mov|wmv|avi|mp3|aac)(?:$|[?#&])""")
     private const val CHECK_TIMEOUT_MS = 6_000L
     private const val PLAYBACK_CHECK_TIMEOUT_MS = 12_000L
     private const val MAX_REDIRECTS = 5

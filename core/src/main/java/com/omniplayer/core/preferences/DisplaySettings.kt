@@ -24,7 +24,13 @@ object DisplaySettings {
     )
     private val faces=android.util.LruCache<String,Typeface>(4)
     fun scale(c: Context) = SettingsStore.prefs(c).getFloat("font-scale", 1f).coerceIn(.75f, 1.75f)
-    fun face(c: Context) = SettingsStore.prefs(c).getString("font-face", "黑体") ?: "黑体"
+    fun face(c: Context): String {
+        val defaultFace = runCatching {
+            com.omniplayer.core.config.FeatureConfigStore.readObject(c, "settings/catalog.json")
+                .optJSONObject("globalDefaults")?.optString("fontFace", "黑体") ?: "黑体"
+        }.getOrDefault("黑体")
+        return SettingsStore.prefs(c).getString("font-face", defaultFace) ?: defaultFace
+    }
     fun background(c: Context) = backgroundColor(
         backgroundChoices[SettingsStore.prefs(c).getString("background-preset", "雾蓝")] ?: backgroundChoices.getValue("雾蓝")
     )

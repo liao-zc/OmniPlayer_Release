@@ -66,22 +66,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
-data class SearchProvider(
-    val name: String,
-    val homepage: String,
-    val queryUrl: String? = null
-)
-
-
 data class MagnetResult(val title: String, val magnet: String, val bytes: Long = 0, val sizeText: String = "", val type: String = "视频", val heat: String = "", val publishedAt: String = "", val format: String = "", val fileCount: Int = 0)
-
-val builtInProviders = listOf(
-    SearchProvider("clg.im", "https://clg.im/"),
-    SearchProvider("磁力狗", "https://ciliduo.org/"),
-    SearchProvider("BD电影首发站", "https://www.bdflixs.com/", "https://www.bdflixs.com/?s=%s"),
-    SearchProvider("Pomo", "https://pomo.mom/", "https://pomo.mom/?keyword=%s"),
-    SearchProvider("高清族", "https://hdzu.org/", "https://hdzu.org/movie/filter?act=title&wd=%s")
-)
 
 private val teal = Color(0xFF087F79)
 
@@ -161,6 +146,25 @@ fun SearchHome(
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }
+            if (magnet.isBlank() && error.isBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("从这里开始", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "搜索资源名称，或粘贴磁力链接后点“解析资源”。解析后可选择文件播放或下载。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -216,9 +220,11 @@ fun SearchResultsScreen(
         } else if (state != "loading") {
             Text(if (state == "empty") "没有搜索结果" else "搜索未完成", Modifier.padding(16.dp))
             Button(onClick = onRetry) { Text("重试搜索") }
+            TextButton(onClick = onOpenWeb) { Text("打开网页完成验证或继续搜索") }
         } else {
             Text("正在加载第 $page 页…", Modifier.padding(16.dp))
             TextButton(onClick = onCancel) { Text("取消搜索并返回") }
+            TextButton(onClick = onOpenWeb) { Text("打开网页完成验证") }
         }
     }
     if (jumpDialog) {

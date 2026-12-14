@@ -16,14 +16,14 @@ class SearchEngineStoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
-        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
             val legacy = original + SearchProvider("Legacy MJF", "https://www.mjf2020.com/", "https://www.mjf2020.com/ss/?s=%s")
             SearchEngineStore.save(context, legacy, "Legacy MJF")
             val upgraded = SearchEngineStore.load(context)
             org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("mjf2020.com", true) })
-            assertEquals(SearchEngineStore.defaultName(), prefs.getString("search-name", null))
-            assertEquals(upgraded.firstOrNull { it.name == SearchEngineStore.defaultName() }?.homepage, prefs.getString("search-url", null))
+            assertEquals(SearchEngineStore.defaultName(context), prefs.getString("search-name", null))
+            assertEquals(upgraded.firstOrNull { it.name == SearchEngineStore.defaultName(context) }?.homepage, prefs.getString("search-url", null))
         } finally {
             SearchEngineStore.save(context, original, originalDefault)
         }
@@ -33,7 +33,7 @@ class SearchEngineStoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
-        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
             val legacy = original.mapNotNull { it.takeUnless { engine -> engine.name == "clg.im" } } +
                 SearchProvider("clg63.top", "https://clg63.top/")
@@ -53,7 +53,7 @@ class SearchEngineStoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
-        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
             val legacy = original.filterNot { it.name == "磁力狗" } + SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/")
             SearchEngineStore.save(context, legacy, "BT搜索（dobt）")
@@ -72,7 +72,7 @@ class SearchEngineStoreTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
-        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName()) ?: SearchEngineStore.defaultName()
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
             org.junit.Assert.assertTrue(original.size >= 5)
             org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("clg.im", true) })
@@ -80,9 +80,9 @@ class SearchEngineStoreTest {
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mg.dobt.cc", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("clg63.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })
-            assertEquals("BD电影首发站", SearchEngineStore.defaultName())
+            assertEquals("BD电影首发站", SearchEngineStore.defaultName(context))
             val edited = original.map { if (it.name == "clg.im") it.copy(name = "clg edited") else it }
-            val engineToDelete = edited.first { it.name != SearchEngineStore.defaultName() && it.name != "clg edited" }
+            val engineToDelete = edited.first { it.name != SearchEngineStore.defaultName(context) && it.name != "clg edited" }
             val withoutOne = edited.filterNot { it.name == engineToDelete.name }
             SearchEngineStore.save(context, withoutOne, "BD电影首发站")
             assertEquals(original.size - 1, SearchEngineStore.load(context).size)

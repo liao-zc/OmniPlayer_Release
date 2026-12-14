@@ -1,0 +1,60 @@
+{
+  "sources": [
+    {
+      "id": "cloud-wsyzy",
+      "name": "无损云解析",
+      "kind": "CLOUD",
+      "endpoint": "https://go.88lin.eu.org/vip/",
+      "enabled": true
+    },
+    {
+      "id": "jx-aibox",
+      "name": "爱享解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://aibox.eu.org/?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-lxyy",
+      "name": "LX解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://jx.lxyy.club/index.php?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-qige",
+      "name": "七哥解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://jx.202617.xyz/tv.php?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-txnq",
+      "name": "TXNP解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://bfq.txnp.cn/player?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-789",
+      "name": "789解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://jiexi.789jiexi.com/?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-bingdou",
+      "name": "冰豆解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://bd.jx.cn/?url={url}",
+      "enabled": true
+    },
+    {
+      "id": "jx-qilin",
+      "name": "麒麟解析",
+      "kind": "WEB_PAGE",
+      "endpoint": "https://free.maccms.xyz/?url={url}",
+      "enabled": true
+    }
+  ]
+}

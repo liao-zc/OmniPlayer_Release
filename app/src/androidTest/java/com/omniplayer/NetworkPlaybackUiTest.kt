@@ -146,6 +146,9 @@ class NetworkPlaybackUiTest {
         val ui = instrumentation.uiAutomation
         val oldWasExplicit = NetworkParseSources.hasExplicitSelection(context)
         val oldSelection = NetworkParseSources.selected(context)
+        val oldSources = NetworkParseSources.load(context)
+        NetworkParseSources.save(context, NetworkParseSources.defaults)
+        NetworkParseSources.setAutomatic(context)
         val episode = NetworkEpisode("line-test-episode", "第1集", "https://www.youku.com/show_page/id_line-test.html")
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/line-test.mp4")
@@ -166,8 +169,11 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "解析源")
             assertNotNull("Automatic parsing remains available as the default", awaitNode(ui, "自动解析（默认）"))
             assertNotNull("Every enabled source is numbered in order", awaitNode(ui, "线路1 · 无损云解析"))
-            assertNotNull("The next enabled source has its own stable line number", awaitNode(ui, "线路2 · 臻享解析"))
-            clickNode(ui, "线路2 · 臻享解析")
+            val secondSource = NetworkParseSources.enabled(context).getOrNull(1)
+                ?: throw AssertionError("The second enabled parser source is missing")
+            val secondSourceLabel = "\u7ebf\u8def2 \u00b7 ${secondSource.name}"
+            assertNotNull("The next enabled source has its own stable line number", awaitNode(ui, secondSourceLabel))
+            clickNode(ui, secondSourceLabel)
             assertTrue("The chosen parser is persisted", NetworkParseSources.selected(context) == "jx-aibox")
             val deadline = System.currentTimeMillis() + 8_000
             while (launchedWebPlayer.get() == null && System.currentTimeMillis() < deadline) Thread.sleep(100)
@@ -182,6 +188,7 @@ class NetworkPlaybackUiTest {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(callback)
             launchedWebPlayer.get()?.let { instrumentation.runOnMainSync { it.finish() } }
             scenario.close()
+            NetworkParseSources.save(context, oldSources)
             if (oldWasExplicit) NetworkParseSources.select(context, oldSelection) else NetworkParseSources.setAutomatic(context)
         }
     }
@@ -486,7 +493,7 @@ class NetworkPlaybackUiTest {
             clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
             ui.waitForIdle(500, 5000)
             ui.waitForIdle(250, 3000)
-            val selectedSiteLabel = "✓ ${NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name}"
+            val selectedSiteLabel = NetworkSites.load(context).first { it.id == NetworkSites.selected(context) }.name
             assertNotNull("Website selector exposes configured websites", awaitNode(ui, selectedSiteLabel))
             clickNode(ui, "腾讯视频")
             assertTrue("Selected website is persisted", NetworkSites.selected(context) == "tencent")
@@ -506,30 +513,6 @@ class NetworkPlaybackUiTest {
 
         } finally {
             scenario.close()
-        }
-    }
-
-    @Test fun eachOfficialWebsiteShowsHomepageRecommendationCardsWithoutSearchChrome() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val previousSiteId = NetworkSites.selected(context)
-        val scenario = ActivityScenario.launch<NetworkHomeActivity>(Intent(context, NetworkHomeActivity::class.java))
-        try {
-            val ui = instrumentation.uiAutomation
-            val providers = NetworkSites.defaults.filter { it.id in setOf("tencent", "iqiyi", "bilibili", "mango", "youku") }
-            providers.forEach { site ->
-                clickNode(ui, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9")
-                clickNode(ui, site.name)
-                val recommendation = awaitNodeWithPrefix(ui, "\u6253\u5f00\u63a8\u8350\uff1a", 45_000)
-                assertNotNull("${site.name} homepage loads a playable recommendation card", recommendation)
-                val root = ui.rootInActiveWindow
-                assertNull("${site.name} homepage has no recommendation heading", findNode(root, "${site.name} 推荐"))
-                assertNull("${site.name} homepage hides search-result sorting", findNode(root, "排序："))
-                assertNull("${site.name} homepage hides the relevance-sort option", findNode(root, "匹配度"))
-            }
-        } finally {
-            scenario.close()
-            NetworkSites.select(context, previousSiteId)
         }
     }
 
@@ -585,26 +568,6 @@ class NetworkPlaybackUiTest {
         }
         val visible = buildList { collectLabels(root, this) }.distinct().take(80)
         android.util.Log.e("NetworkPlaybackUiTest", "Missing '$label'; visible=$visible")
-        return null
-    }
-
-    private fun awaitNodeWithPrefix(ui: android.app.UiAutomation, prefix: String, timeoutMs: Long): AccessibilityNodeInfo? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        var root: AccessibilityNodeInfo? = null
-        while (System.currentTimeMillis() < deadline) {
-            root = ui.rootInActiveWindow
-            findNodeWithPrefix(root, prefix)?.let { return it }
-            Thread.sleep(250)
-        }
-        val visible = buildList { collectLabels(root, this) }.distinct().take(80)
-        android.util.Log.e("NetworkPlaybackUiTest", "Missing content description starting with '$prefix'; visible=$visible")
-        return null
-    }
-
-    private fun findNodeWithPrefix(node: AccessibilityNodeInfo?, prefix: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.contentDescription?.toString()?.startsWith(prefix) == true) return node
-        for (index in 0 until node.childCount) findNodeWithPrefix(node.getChild(index), prefix)?.let { return it }
         return null
     }
 

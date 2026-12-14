@@ -1,5 +1,6 @@
 package com.omniplayer.core
 import android.content.Context
+import com.omniplayer.core.config.FeatureConfigStore
 import android.os.Build
 import android.os.Environment
 import java.io.File
@@ -183,7 +184,13 @@ object SettingsStore {
         return digest(left).contentEquals(digest(right))
     }
 
-    fun maxDownloads(c: Context) = prefs(c).getInt("max-downloads", 5).coerceIn(1, 20)
+    fun maxDownloads(c: Context): Int {
+        val configuredDefault = runCatching {
+            FeatureConfigStore.readObject(c, "settings/catalog.json")
+                .optJSONObject("globalDefaults")?.optInt("maxConcurrentDownloads", 5) ?: 5
+        }.getOrDefault(5)
+        return prefs(c).getInt("max-downloads", configuredDefault).coerceIn(1, 20)
+    }
     fun maxCaches(c: Context) = prefs(c).getInt("max-caches", 10).coerceIn(1, 100)
     fun validateRoot(path: String): File {
         require(path.startsWith("/")) { "请输入绝对路径" }

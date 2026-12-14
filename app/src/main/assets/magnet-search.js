@@ -1,13 +1,25 @@
 (function () {
   if (window.__fmpScan) { window.__fmpScan(); return; }
   const visited = new Set(), emitted = new Set(), failed = new Set();
-  const provider = __PROVIDER_JSON__;
+  const profile = __PROFILE_JSON__;
   const searchQuery = __QUERY_JSON__;
-  const articleProvider = /(bdflixs\.com|pomo\.mom|hdzu\.org)/i.test(provider);
-  const sourceNativeProvider = /(mg\.dobt\.cc|clg\.im|ciliduo\.(?:org|cyou|de))/i.test(provider);
-  const directProvider = /(dobt\.cc|ciliduo\.(?:org|cyou|de))/i.test(provider);
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
+  let verificationAttempted=false;
+  function continueGenericVerification(){
+    if(verificationAttempted)return;
+    const pageText=clean(document.body?.innerText||'');
+    const verificationPage=/(?:verification page|please click (?:the )?button below to continue|请点击.{0,30}(?:继续|访问)|验证页面)/i.test(pageText);
+    if(!verificationPage)return;
+    const button=[...document.querySelectorAll('button,a,[role="button"]')].find(element=>{
+      const style=getComputedStyle(element);
+      const label=clean(element.innerText||element.getAttribute('aria-label')||element.title||'');
+      return element.offsetWidth>0&&style.visibility!=='hidden'&&style.display!=='none'&&
+        /^(?:click(?:\s*\/\s*\S+)?|click\s+(?:here|to\s+(?:continue|visit))|continue(?:\s+to\s+visit)?|verify|继续(?:访问|进入)?|点击(?:继续|访问)?)$/i.test(label);
+    });
+    if(button){verificationAttempted=true;button.click();}
+  }
   function dismissAds() {
+    continueGenericVerification();
     const closeLabel = /^(close|dismiss|skip(?:\s+ad)?|×|✕|✖|关闭|關閉|跳过广告|跳過廣告|关闭广告|關閉廣告)$/i;
     const adHint = /(^|[\s_-])(ad|ads|advert|advertisement|popup|popunder)([\s_-]|$)|广告|廣告/i;
     for (const button of document.querySelectorAll('button,a,[role="button"],[aria-label],[title]')) {
@@ -29,7 +41,8 @@
     }
   }
   const genericResourceName=/^(?:(?:磁力(?:链接|地址)?|magnet(?:\s*link)?|下载(?:链接)?|复制(?:下载链接|磁力链接|链接)?|播放|云播|在线观看|复制下载链接)(?:\s*[·:：|—-]\s*(?:格式待解析|待解析|未知格式))?|格式待解析|待获取文件名|待获取资源名|磁力资源|link_blocked|\[\s*\]|\(\s*\)|（\s*）)$/i;
-  const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$/i.test(t)||genericResourceName.test(t)?'':t;};
+  const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$|^(?:\u00f8\s*)?magnet(?:\s*(?:search|torrent))?$|^torrent search$/i.test(t)||genericResourceName.test(t)?'':t;};
+  function matchesSearchText(value){const query=clean(searchQuery).toLocaleLowerCase();return !!query&&clean(value).toLocaleLowerCase().includes(query);}
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
   const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
   function magnetFrom(value){const text=decode(String(value||''));const match=magnetPattern.exec(text);return match?match[0].replace(/[),.;\]}]+$/,''):'';}
@@ -74,7 +87,7 @@
     const structural=element.closest('tr,li,dd,.magnet-item,.torrent-item,.download-item,.resource-item,.file-item,[class*="magnet"],[class*="torrent"],[class*="resource"],[class*="download"],[class*="file"]');
     return structural&&magnetCount(structural)<=1?structural:(element.parentElement||element);
   }
-  function providerFilename(node,uri){
+  function resourceFilename(node,uri){
     if(!node)return '';
     // Prefer fields that explicitly describe a file. Generic title attributes often
     // belong to copy buttons (for example title="[]") and are not resource names.
@@ -94,7 +107,7 @@
     const uriName=(()=>{const match=/(?:[?&])dn=([^&]+)/i.exec(uri||'');if(!match)return '';try{return resourceName(decodeURIComponent(match[1].replace(/\+/g,' ')));}catch(_){return '';}})();
     return filenameText(clone.textContent)||uriName;
   }
-  let running = false, pending = 0; const linkErrors=[]; const metadata = new Map();
+  let running = false, pending = 0, completedLinks = 0; const linkErrors=[]; const metadata = new Map();
   const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar,.layui-laypage,.laypage,.pagination-container,.page-navigator';
   function activeNumericPageNumber(includeLayui) {
     const selectors = includeLayui
@@ -158,80 +171,53 @@
     const totalMatch=/(?:total\s*)(\d+)\s*pages?/i.exec(totalText);
     const last=pagerAnchors.find(a=>/^last(?:\s*page)?$|末页|最后一页/i.test(clean(a.textContent||a.getAttribute('aria-label'))));
     const lastParam=last&&(()=>{const params=new URL(last.href,location.href).searchParams;for(const key of ['page','p','pg','pageNo','pageNum']){const n=parseInt(params.get(key)||'',10);if(Number.isFinite(n)&&n>0)return n;}return 0;})();
-    const current=currentPageNumber();
-    let next=nextUrl(), mappedPages=pages, mappedTotal=0;
-    if(articleProvider){
-      const articles=siteArticleLinks(document), sourcePage=Math.floor((current-1)/10)+1, pagerNext=nextUrl();
-      mappedPages=articles.map((a,i)=>({page:(sourcePage-1)*10+i+1,url:withAppPage(location.href,(sourcePage-1)*10+i+1)}));
-      const countMatch=/(\d+)\s*(?:\u7bc7|\u6761|\u4e2a\u7ed3\u679c|results)/i.exec(totalText);
-      mappedTotal=countMatch?parseInt(countMatch[1],10):(pagerNext?sourcePage*10+1:Math.max(0,...mappedPages.map(p=>p.page)));
-      if((current-1)%10+1<articles.length) next=withAppPage(location.href,current+1);
-      else if(pagerNext) next=withAppPage(pagerNext,current+1);
-      else next='';
-    }
+    const current=currentPageNumber(), next=nextUrl();
     const localizedTotal=/(?:共\s*)(\d+)\s*页/.exec(totalText)||/(\d+)\s*页(?:共|\/|$)/.exec(totalText);
-    const explicitTotal=totalMatch?+(totalMatch[1]||totalMatch[2]):localizedTotal?+localizedTotal[1]:0;
+    const explicitValue=totalMatch?Number(totalMatch[1]||totalMatch[2]||0):localizedTotal?Number(localizedTotal[1]||localizedTotal[2]||0):0;
+    const explicitTotal=Number.isFinite(explicitValue)?explicitValue:0;
     const visibleLastPage=Math.max(0,...pages.map(p=>p.page));
-    // For source-native search pages, the site's live next link is authoritative.
-    // Some pages advertise a stale/fixed total (dobt currently shows five while
-    // returning a usable next link), so expose the next page instead of locking
-    // navigation to that stale total.
-    const sourceTotal = sourceNativeProvider
-      ? Math.max(explicitTotal,lastParam,visibleLastPage,current+(next?1:0))
-      : 0;
-    const totalPages=mappedTotal||sourceTotal||explicitTotal||lastParam||(next?Math.max(visibleLastPage,current+1):visibleLastPage||current);
-    const waitingForDobtFrame=directProvider&&location.hostname.toLowerCase().includes('mg.dobt.cc');
-    const waitingForCiliduoRoute=/ciliduo\.org/i.test(provider)&&
-      (['ciliduo.org','ciliduo.cyou'].includes(location.hostname.toLowerCase())||/加载中/i.test(document.title));
-    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:mappedPages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,candidates:[...document.querySelectorAll('a[href]')].filter(a=>a.href.indexOf('detail')>=0).map(a=>({href:a.href,text:clean(a.textContent),origin:a.origin,locOrigin:location.origin,protocol:a.protocol,pagination:!!a.closest(pagerSelector),rel:a.rel})),complete:document.readyState==="complete"&&!running&&pending===0&&!waitingForDobtFrame&&!waitingForCiliduoRoute}));
+    const totalPages=Math.max(explicitTotal,lastParam||0,visibleLastPage,current+(next?1:0),1);
+    const normalizeHost=value=>String(value||'').toLowerCase().replace(/^www\./,'');
+    const routeHosts=(profile.routeHosts||[]).map(normalizeHost), currentHost=normalizeHost(location.hostname);
+    const waitingForPublishedRoute=profile.resolvePublishedRoute&&routeHosts.includes(currentHost);
+    const frameSelectors=profile.frameSelectors||[];
+    const waitingForConfiguredFrame=frameSelectors.length>0&&[...document.querySelectorAll(frameSelectors.join(','))].some(frame=>
+      /^https?:/.test(frame.src)&&!/banner|advert|tracking|analytics|popunder/i.test([frame.id,frame.className,frame.title,frame.src].join(' '))
+    );
+    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,completedLinks:completedLinks,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:pages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,complete:document.readyState==='complete'&&!running&&pending===0&&!waitingForConfiguredFrame&&!waitingForPublishedRoute}));
   }
-  function ciliduoAddressPageUrl(){
-    const normalizeHost=host=>host.toLowerCase().replace(/^www\./,'');
-    const host=normalizeHost(location.hostname);
-    if(!provider.toLowerCase().includes('ciliduo.org')||!['ciliduo.org','ciliduo.cyou'].includes(host))return '';
+  function publishedRouteUrl(){
+    if(!profile.resolvePublishedRoute)return '';
+    const normalizeHost=value=>String(value||'').toLowerCase().replace(/^www\./,'');
+    const host=normalizeHost(location.hostname), routeHosts=(profile.routeHosts||[]).map(normalizeHost);
+    if(!routeHosts.includes(host))return '';
+    const intermediate=(profile.intermediateHosts||[]).map(normalizeHost);
     const links=[...document.querySelectorAll('a[href]')];
-    // Follow the address published by each entry page in order. The domain
-    // changes over time, so never hard-code the final search host.
-    if(host==='ciliduo.org'){
-      const intermediate=links.map(link=>link.href).find(raw=>{
-        try{return normalizeHost(new URL(raw,location.href).hostname)==='ciliduo.cyou';}catch(_){return false;}
-      });
-      if(intermediate)return intermediate;
-    }
-    const publishedLink=links.find(link=>{
+    const selected=links.find(link=>{
       try{
-        const target=new URL(link.href,location.href);
-        const nextHost=normalizeHost(target.hostname);
+        const target=new URL(link.href,location.href), nextHost=normalizeHost(target.hostname);
         const label=clean(link.textContent||link.title);
-        return target.protocol==='https:' && nextHost!==host &&
-          !['ciliduo.org','ciliduo.cyou'].includes(nextHost) &&
-          (/^https?:\/\//i.test(label)||/最新|备用网址|最新地址|点击进入|访问网站/.test(label)||link.matches('a.jump'));
+        const labelHost=/^https:\/\//i.test(label)?normalizeHost(new URL(label).hostname):'';
+        const addressLabel=labelHost===nextHost||intermediate.includes(nextHost);
+        return target.protocol==='https:'&&nextHost!==host&&addressLabel&&(intermediate.includes(nextHost)||!routeHosts.includes(nextHost));
       }catch(_){return false;}
     });
-    if(publishedLink)return publishedLink.href;
-    const encoded=[...document.scripts].map(script=>/\bvar\s+spans\s*=\s*['"]([A-Za-z0-9+/=]+)['"]/.exec(script.textContent||'')?.[1]).find(Boolean);
-    if(encoded){
-      try{
-        const target=new URL('https://'+atob(encoded));
-        if(!['ciliduo.org','ciliduo.cyou'].includes(normalizeHost(target.hostname)))return target.href;
-      }catch(_){}
-    }
+    if(selected)return selected.href;
+    const variable=String(profile.encodedAddressVariable||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const encoded=variable&&[...document.scripts].map(script=>new RegExp('\\bvar\\s+'+variable+'\\s*=\\s*[\'\"]([A-Za-z0-9+/=]+)[\'\"]').exec(script.textContent||'')?.[1]).find(Boolean);
+    if(encoded){try{const target=new URL('https://'+atob(encoded));if(target.protocol==='https:'&&normalizeHost(target.hostname)!==host)return target.href;}catch(_){}}
     return '';
   }
-  function withAppPage(raw,page){const u=new URL(raw,location.href);u.searchParams.set('__fmp_app_page',String(page));return u.href;}
-  function siteArticleLinks(doc){
-    let rows=[];
-    if(/bdflixs\.com/i.test(provider)) rows=[...doc.querySelectorAll('article.post-item-list h2.entry-title a[href],article.post-item-list h2 a[href]')];
-    else if(/pomo\.mom/i.test(provider)) {
-      const q=clean(searchQuery).toLowerCase();
-      rows=[...doc.querySelectorAll('.topic-item .topic-title a[href],.topic-item h2 a[href],main h1 a[href],main a[href]')]
-        .filter(a=>!q||clean([a.textContent,a.title,a.closest('article,.card,.movie-item,.topic-item')?.textContent].join(' ')).toLowerCase().includes(q));
-    }
-    else if(/hdzu\.org/i.test(provider)) rows=[...doc.querySelectorAll('a[href^="/t/"],a[href*="/t/"]')]
-      .filter(a=>/^\/t\/\d+(?:\/|$)/.test(new URL(a.href,doc.baseURI).pathname)&&!a.closest(pagerSelector)&&a.rel!=='next'&&a.rel!=='prev'&&clean(a.textContent||a.title).length>0);
-    return [...new Map(rows.map(a=>[new URL(a.href,doc.baseURI).href,a])).values()];
-  }
-  function resourceTime(node, count) {
+  function configuredDetailLinks(doc){
+    const selectors=profile.detailLinkSelectors||[];
+    if(!selectors.length)return [];
+    const query=clean(searchQuery).toLowerCase();
+    const links=[...new Set(selectors.flatMap(selector=>[...doc.querySelectorAll(selector)]))];
+    return [...new Map(links.filter(link=>{
+      const text=clean([link.textContent,link.title,link.closest('article,.card,.movie-item,.topic-item,.result,.item,li')?.textContent].join(' '));
+      return !profile.detailLinksMustMatchQuery||!query||text.toLowerCase().includes(query);
+    }).map(link=>[new URL(link.href,doc.baseURI).href,link])).values()];
+  }  function resourceTime(node, count) {
     if(!node)return '';
     const doc=node.ownerDocument;
     const time=node.querySelector('time[datetime],time')||(doc&&doc.querySelector('time[datetime],time'));
@@ -281,14 +267,15 @@
     let dn=''; const m=/(?:[?&])dn=([^&]+)/i.exec(uri);
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
     const data=details(node,uri), old=metadata.get(uri);
-    const siteTitle=articleProvider||sourceNativeProvider?providerFilename(node,uri):'';
-    const validTitle=resourceName(siteTitle)||resourceName(dn)||(!articleProvider?resourceName(title):'');
+    const siteTitle=resourceFilename(node,uri);
+    const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?resourceName(dn):'';
+    const validTitle=magnetFilename||resourceName(siteTitle)||resourceName(dn)||resourceName(title);
     const value={title:validTitle||resourceName(dn)||'待获取文件名',source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
     if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title==='待获取文件名')value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
     if(old && JSON.stringify(old)===JSON.stringify(value))return;
     emitted.add(uri);metadata.set(uri,value);window.FreeMagnetResults.onResultsFrom(location.href,JSON.stringify([value]));
   }
-  function parse(doc, fallback) {
+  function parse(doc, fallback, matchedSearchResult=false) {
     [...doc.querySelectorAll('a[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick],input[value],textarea')].forEach(a=>{
       const values=['data-magnet','data-url','data-clipboard-text','data-clipboard','href','onclick','value'].map(key=>a.getAttribute&&a.getAttribute(key)).filter(Boolean);
       if(a.value)values.push(a.value);
@@ -296,52 +283,60 @@
       if(!uri)return;
       const row=resourceRow(a);
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
-      const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.textContent,fallback].map(resourceName).find(Boolean)||'';
-      emit(uri,name,row || (doc!==document?doc.body:null),doc===document||articleProvider||sourceNativeProvider);
+      const detailHeading=doc!==document?doc.querySelector('.magnet-title,.file-title,.filename,.file-name,.torrent-title,.resource-title'):null;
+      const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,fallback].map(resourceName).find(Boolean)||'';
+      emit(uri,name,row || (doc!==document?doc.body:null),doc===document||matchedSearchResult);
     });
     const pattern=/magnet:\?[^"'<>\s]+/ig; let m;
     const html=doc.documentElement?doc.documentElement.outerHTML:'';
-    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document||articleProvider||sourceNativeProvider);}}
+    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document);}}
   }
   window.__fmpScan=function(){
     if(window.__fmpStopped)return;
-    const addressPage=ciliduoAddressPageUrl();
+    const addressPage=publishedRouteUrl();
     if(addressPage){window.location.replace(addressPage);return;}
-    dismissAds();parse(document,directProvider?'':document.title); if(running&&pending>0){info();return;} running=true;
-    if(articleProvider){
-      const appPage=parseInt(new URL(location.href).searchParams.get('__fmp_app_page')||'1',10)||1;
-      const articles=siteArticleLinks(document), index=(appPage-1)%10, selected=articles[index];
-      if(!selected){running=false;info();return;}
-      const target=new URL(selected.href,location.href).href;pending=1;info();
-      fetch(target,{credentials:'include'}).then(r=>{if(!r.ok)throw Error(r.status);return r.text();}).then(html=>{if(!window.__fmpStopped)parse(new DOMParser().parseFromString(html,'text/html'),clean(selected.textContent));})
-        .catch(()=>failed.add(target)).finally(()=>{pending=0;running=false;info();});
-      return;
-    }
-    if(directProvider){running=false;info();return;}
-    const links=[...document.querySelectorAll('a[href]')].filter(a=>{
+    dismissAds();parse(document,profile.scanListingOnly?'':document.title,true);
+    if(running){info();return;}
+    running=true;
+    if(profile.scanListingOnly){running=false;info();return;}
+    const configured=configuredDetailLinks(document);
+    const anchors=configured.length?configured:[...document.querySelectorAll('a[href]')];
+    anchors.forEach(anchor=>{
       try{
-        const tests={protocol:/^https?:$/.test(a.protocol),origin:a.origin===location.origin,
-          different:a.href!==location.href,unvisited:!visited.has(a.href),
-          notPager:!a.closest('.pagination,.pager,.pages,.page-numbers')&&!inPager(a),
-          notNext:a.rel!=='next'&&a.rel!=='prev',
-          name:!/^(首页|上一页|下一页|上页|下页|返回|登录|注册|next|previous|\d+)$/i.test(clean(a.textContent)),
-          text:clean(a.textContent||a.title).length>0};
-        if(a.href.indexOf('detail')>=0)linkErrors.push(JSON.stringify({href:a.href,tests:tests}));
-        return Object.values(tests).every(Boolean);
-      }catch(e){linkErrors.push(String(e));return false;}
+        const address=new URL(anchor.href,location.href);
+        if(address.protocol==='http:'&&address.hostname===location.hostname&&(!address.port||address.port==='80')){
+          address.protocol='https:';address.port='';anchor.href=address.href;
+        }
+      }catch(_){}
     });
-    const urls=[...new Map(links.map(a=>[a.href,a])).values()]; pending=urls.length; linkErrors.push('detail-candidates='+urls.length); if(!pending){running=false;info();return;} info();
+    const links=anchors.filter(a=>{
+      try{
+        return /^https?:$/.test(a.protocol)&&a.origin===location.origin&&a.href!==location.href&&!visited.has(a.href)&&
+          !a.closest('.pagination,.pager,.pages,.page-numbers')&&!inPager(a)&&a.rel!=='next'&&a.rel!=='prev'&&
+          !/^(?:首页|上一页|下一页|上页|下页|返回|登录|注册|next|previous|\d+)$/i.test(clean(a.textContent))&&
+          clean(a.textContent||a.title).length>0;
+      }catch(_){return false;}
+    });
+    const urls=[...new Map(links.map(a=>[a.href,a])).values()];
+    pending=urls.length;
+    linkErrors.push('detail-candidates='+urls.length);
+    if(!pending){running=false;info();return;}
+    info();
     async function worker(){
       while(urls.length){
-        const a=urls.shift();visited.add(a.href);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
-        try{const response=await fetch(a.href,{credentials:'include',signal:controller.signal});if(!response.ok)throw Error(response.status);
-          if(!window.__fmpStopped)parse(new DOMParser().parseFromString(await response.text(),'text/html'),[a.title,a.textContent,a.closest('article,.result,.item,li,.card')?.querySelector('h1,h2,h3,h4,.title,.entry-title')?.textContent].map(resourceName).find(Boolean)||'');failed.delete(a.href);
-        }catch(_){failed.add(a.href);}finally{clearTimeout(timer);pending--;info();}
+        const link=urls.shift();visited.add(link.href);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
+        try{
+          const response=await fetch(link.href,{credentials:'include',signal:controller.signal});
+          if(!response.ok)throw Error(response.status);
+          const fallback=[link.title,link.innerText||link.textContent,link.closest('article,.result,.item,li,.card,tr')?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(resourceName).find(Boolean)||'';
+          if(!window.__fmpStopped)parse(new DOMParser().parseFromString(await response.text(),'text/html'),fallback,matchesSearchText(fallback));
+          failed.delete(link.href);
+        }catch(_){failed.add(link.href);}
+        finally{clearTimeout(timer);completedLinks++;pending--;info();}
       }
     }
-    Promise.all(Array.from({length:6},worker)).then(()=>{running=false;info();},e=>{linkErrors.push('worker:'+String(e));running=false;info();});
-  };
-  window.__fmpNavigateSourcePage=function(targetPage){
+    Promise.all(Array.from({length:6},worker)).then(()=>{running=false;info();},error=>{linkErrors.push('worker:'+String(error));running=false;info();});
+  };  window.__fmpNavigateSourcePage=function(targetPage){
     const target=Math.max(1,parseInt(targetPage,10)||1), current=sourcePageNumber();
     const anchors=[...document.querySelectorAll('a[href]')].filter(inPager);
     const numeric=anchors.find(a=>parseInt(clean(a.textContent),10)===target);

@@ -48,11 +48,16 @@ class MovieSourceRefreshService : Service() {
         refreshJob = serviceScope.launch {
             try {
                 val sources = MovieSources.load(this@MovieSourceRefreshService)
+                val recentSearchQueries = MovieLibrary.searchHistory(this@MovieSourceRefreshService).take(2)
                 var completed = 0
                 sources.forEach { source ->
                     val result = try {
                         withContext(Dispatchers.IO) {
-                            MovieCatalog.checkSource(source, this@MovieSourceRefreshService)
+                            MovieCatalog.checkSource(
+                                source,
+                                this@MovieSourceRefreshService,
+                                recentSearchQueries
+                            )
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -67,7 +72,7 @@ class MovieSourceRefreshService : Service() {
                             current.map {
                                 if (it.id == source.id && it.url == source.url) {
                                     it.copy(
-                                        enabled = it.enabled && result.available,
+                                        enabled = it.enabled && result.available != false,
                                         available = result.available,
                                         checkMessage = result.message
                                     )

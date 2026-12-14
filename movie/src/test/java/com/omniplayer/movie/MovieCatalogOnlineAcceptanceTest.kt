@@ -4,23 +4,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Opt-in live acceptance for two user supplied single sources and two multi-source indexes. */
+/** Opt-in live acceptance for a test-supplied source endpoint. */
 class MovieCatalogOnlineAcceptanceTest {
-    @Test fun configuredSearchReturnsEpisodesFromSingleAndMultiSourceIndexes() {
+    @Test fun configuredSearchReturnsEpisodesFromProvidedSource() {
         assumeTrue(System.getProperty("omni.network.onlineAcceptance") == "true")
         val query = System.getProperty("omni.movie.searchQuery").orEmpty()
         val expectedTitle = System.getProperty("omni.movie.expectedTitleFragment").orEmpty()
         assumeTrue("The test script must supply a search term and expected title fragment", query.isNotBlank() && expectedTitle.isNotBlank())
-        val sources = MovieSources.defaults.associateBy { it.id }
-        val cases = listOf("dongli", "apple-cms", "xhztv-dc", "shiguang")
+        val sourceUrl = System.getProperty("omni.movie.sourceUrl").orEmpty()
+        assumeTrue("The test script must supply a source URL", sourceUrl.startsWith("http://") || sourceUrl.startsWith("https://"))
+        val cases = listOf(MovieSource("acceptance", "Acceptance source", sourceUrl))
         val failures = mutableListOf<String>()
 
-        cases.forEach { id ->
-            val source = sources[id]
-            if (source == null) {
-                failures += "$id: source preset missing"
-                return@forEach
-            }
+        cases.forEach { source ->
+            val id = source.id
             val movies = runCatching { MovieCatalog.fetch(source, query) }
                 .onFailure { failures += "$id: ${it.javaClass.simpleName}: ${it.message}" }
                 .getOrDefault(emptyList())

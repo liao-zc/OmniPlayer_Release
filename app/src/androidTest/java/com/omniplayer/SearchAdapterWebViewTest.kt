@@ -5,9 +5,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.magnet.SearchProvider
+import com.omniplayer.magnet.SearchProviderCatalog
+import com.omniplayer.magnet.SearchProviderProfile
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,8 +24,135 @@ class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
     private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null, val expectedScanComplete: Boolean = false)
 
+    @Test fun catalogProfilesMatchConfiguredWildcardHosts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = SearchProviderCatalog.load(context).definitions
+            .asSequence().map { it.profile }
+            .first { candidate -> candidate.hosts.any { '*' in it } }
+        val pattern = profile.hosts.first { '*' in it }
+        val matchingHost = pattern.replace("*", "probe")
+        assertTrue("configured wildcard did not match $matchingHost", profile.matchesHost(matchingHost))
+        assertFalse("wildcard profile matched an unrelated host", profile.matchesHost("unrelated.invalid"))
+    }
+
+    @Test fun genericScannerDismissesMarkedAdOverlayAndKeepsPlayerUi() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val pageInfo = CountDownLatch(1)
+        val checked = CountDownLatch(1)
+        val checkResult = java.util.concurrent.atomic.AtomicReference<String>()
+        val web = arrayOfNulls<WebView>(1)
+        val bridge = object {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) = Unit
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) { pageInfo.countDown() }
+        }
+        val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("demo"))
+            .replace("__PROFILE_JSON__", scannerProfile(context, "https://custom.example/").toScannerJson().toString())
+        val html = """<html><meta charset="utf-8"><body>
+            <div id="ad-layer" class="advertisement-popup" style="position:fixed;z-index:9999">
+              <button onclick="this.parentElement.remove()">Close</button><span>Sponsored message</span>
+            </div>
+            <div id="player-surface" class="player-surface" style="position:fixed;z-index:9000">Video controls</div>
+            <div id="confirm-dialog" role="dialog"><button>Close</button><span>Confirm download</span></div>
+            </body></html>"""
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(script, null) }
+                }
+                view.loadDataWithBaseURL("https://custom.example/", html, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("scanner did not inspect the fixture", pageInfo.await(3, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                web[0]?.evaluateJavascript(
+                    "document.getElementById('ad-layer')===null && !!document.getElementById('player-surface') && !!document.getElementById('confirm-dialog')"
+                ) { value -> checkResult.set(value); checked.countDown() }
+            }
+            assertTrue("overlay check timed out", checked.await(3, TimeUnit.SECONDS))
+            assertEquals("true", checkResult.get())
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
+    }
+
+    @Test fun genericScannerClicksOnlyExplicitVerificationContinueControl() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val completed = CountDownLatch(1)
+        val web = arrayOfNulls<WebView>(1)
+        val bridge = object {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) = Unit
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) { completed.countDown() }
+        }
+        val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("demo"))
+            .replace("__PROFILE_JSON__", SearchProviderProfile(SearchProvider("Custom", "https://custom.example/")).toScannerJson().toString())
+        val html = """<html><body><h1>Verification Page</h1><p>Please click the button below to continue to visit</p>
+            <a href="javascript:void(0)" onclick="window.__verificationClicks=(window.__verificationClicks||0)+1">click/访问</a>
+            <button onclick="window.__ordinaryClicks=(window.__ordinaryClicks||0)+1">Click here</button>
+            <script>window.__verificationClicks=0;window.__ordinaryClicks=0</script></body></html>"""
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(script, null) }
+                }
+                view.loadDataWithBaseURL("https://custom.example/", html, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("scanner did not inspect verification fixture", completed.await(3, TimeUnit.SECONDS))
+            val checked = CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                web[0]?.evaluateJavascript("JSON.stringify([window.__verificationClicks,window.__ordinaryClicks])") { value ->
+                    result.set(value)
+                    checked.countDown()
+                }
+            }
+            assertTrue("verification click check timed out", checked.await(3, TimeUnit.SECONDS))
+            val values = JSONObject("{\"value\":${result.get()}}").getString("value")
+            assertEquals("[1,0]", values)
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
+    }
+
     @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
         val fixtures = listOf(
+            Fixture(
+                "Custom", "https://custom.example/search?q=demo",
+                """<main><section><h2>Independent.Movie.2024.1080p.mkv</h2><p>Size: 1.25 GB</p><a href="magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd">Magnet</a></section></main>""",
+                "", listOf(Expected("Independent.Movie.2024.1080p.mkv", "1.25GB"))
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=demo",
+                """<table><tr><td><a href="http://custom.example/!result">Ubuntu desktop image</a></td></tr></table>""",
+                """<h2>Ubuntu-24.04-desktop-amd64.iso</h2><p>Size: 3.7 GB</p><input value="magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee">""",
+                listOf(Expected("Ubuntu-24.04-desktop-amd64.iso", "3.7GB"))
+            ),
             Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
                 """<div class="fenye"><a class="current" href="?wd=x&page=1">1</a><a rel="next" href="?wd=x&page=2">Next</a></div><div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div><div class="result-card"><a class="action" title="[]" href="magnet:?xt=urn:btih:8888888888888888888888888888888888888888">磁力链接</a><span>文件名：中文字幕.第二集.1080p.mkv</span><span>大小：1.20GB</span></div>""",
@@ -120,7 +251,7 @@ class SearchAdapterWebViewTest {
         }
         val scanner = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
-            .replace("__PROVIDER_JSON__", JSONObject.quote("clg.im"))
+            .replace("__PROFILE_JSON__", scannerProfile(context, "https://clg.im/search?q=demo").toScannerJson().toString())
         val html = """
             <html><meta charset="utf-8"><body>
               <div>Total 5 pages</div><nav id="pager" class="layui-laypage"></nav><main id="results"></main>
@@ -176,6 +307,18 @@ class SearchAdapterWebViewTest {
         }
     }
 
+    private fun scannerProfile(context: android.content.Context, url: String): SearchProviderProfile {
+        val catalog = SearchProviderCatalog.load(context)
+        val host = android.net.Uri.parse(url).host
+        catalog.definitions.firstOrNull { definition ->
+            definition.profile.matchesHost(host) || definition.legacyHomepages.any {
+                android.net.Uri.parse(it).host.equals(host, ignoreCase = true)
+            }
+        }?.let { return it.profile }
+        val provider = SearchProvider("Custom", "${android.net.Uri.parse(url).scheme}://$host/")
+        return SearchProviderProfile(provider)
+    }
+
     private fun scan(fixture: Fixture): List<JSONObject> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -207,7 +350,7 @@ class SearchAdapterWebViewTest {
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
-            .replace("__PROVIDER_JSON__", JSONObject.quote(fixture.provider))
+            .replace("__PROFILE_JSON__", scannerProfile(context, fixture.baseUrl).toScannerJson().toString())
         val fetchStub = "window.fetch=function(){return Promise.resolve({ok:true,text:function(){return Promise.resolve(${JSONObject.quote(fixture.detailHtml)})}})};"
         instrumentation.runOnMainSync {
             WebView(context).also { view ->
@@ -249,7 +392,7 @@ class SearchAdapterWebViewTest {
                 val info = pageInfo.get()
                 assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
                 assertEquals("${fixture.provider} app page must match source page; info=$info", 1, info?.optInt("page"))
-                assertTrue("${fixture.provider} page count must include the next source page", (info?.optInt("totalPages") ?: 0) >= 2)
+                assertTrue("${fixture.provider} page count must include the next source page: $info", (info?.optInt("totalPages") ?: 0) >= 2)
             }
             if (fixture.expectedNativeClick) {
                 assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))

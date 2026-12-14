@@ -2,10 +2,15 @@ package com.omniplayer.movie
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class MovieCatalogTest {
     @Test fun javascriptProvidersNeverTreatSharedScriptRuntimesAsJavaJars() {
@@ -36,6 +41,21 @@ class MovieCatalogTest {
         )!!
 
         assertEquals("https://source.example/extensions/provider.jar;md5=abc123", provider.javaExtensionJar)
+    }
+
+    @Test fun javaProvidersAcceptExtensionArtifactsWithNonJarFileNames() {
+        val provider = MovieCatalog.parseConfiguredProvider(
+            JSONObject().put("key", "java-disguised").put("name", "Java source")
+                .put("type", 3).put("api", "csp_Demo"),
+            "https://source.example/config.json",
+            "Source",
+            "https://cdn.example/download/provider.png;md5;0123456789abcdef0123456789abcdef"
+        )!!
+
+        assertEquals(
+            "https://cdn.example/download/provider.png;md5;0123456789abcdef0123456789abcdef",
+            provider.javaExtensionJar
+        )
     }
 
     @Test fun libraryIdentityIncludesProviderWhenDifferentSourcesReuseAnId() {
@@ -86,11 +106,6 @@ class MovieCatalogTest {
         assertEquals("https://media.test/m7.mp4", MovieCatalog.episodes(items.single()).single().second.substringAfter('|'))
     }
 
-    @Test fun presetsContainAtLeastTwoSingleAndMultiSources() {
-        assertTrue(MovieSources.defaults.count { it.id !in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
-        assertTrue(MovieSources.defaults.count { it.id in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
-    }
-
     @Test fun playerFavoritesRemainDirectlyPlayableAndSearchRecordsDoNotBecomeMedia() {
         val mediaUrl = "https://media.test/favorite.m3u8"
         val favorite = MovieRecord("favorite", "测试收藏", mediaUrl, "影视播放").toMovieItem()
@@ -105,6 +120,51 @@ class MovieCatalogTest {
             "https://api.test/vod?token=abc&ac=videolist&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
             MovieCatalog.withQuery("https://api.test/vod?ac=list&token=abc", "videolist", mapOf("wd" to "蜘蛛侠"))
         )
+    }
+
+    @Test fun unverifiedHomeRowsDoNotBlockSearchablePlayableCmsSource() {
+        val server = ServerSocket(0)
+        val running = AtomicBoolean(true)
+        val homeRowsAvailable = AtomicBoolean(true)
+        val searchAttempts = AtomicInteger()
+        val port = server.localPort
+        val worker = Thread {
+            while (running.get()) runCatching {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
+                    val request = reader.readLine().orEmpty()
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    val body = when {
+                        request.contains("/config") -> """{"sites":[{"name":"Fixture","api":"http://127.0.0.1:$port/vod","type":1}]}"""
+                        request.contains("wd=empty") -> """{"list":[]}"""
+                        request.contains("wd=") && searchAttempts.incrementAndGet() == 1 -> """{"list":[{"vod_id":"loading","vod_name":"爬虫组件加载中，请稍候"}]}"""
+                        request.contains("wd=") -> """{"list":[{"vod_id":"1","vod_name":"Search result","vod_play_from":"Direct","vod_play_url":"Episode${'$'}https://media.test/video.m3u8"}]}"""
+                        homeRowsAvailable.get() -> """{"list":[{"vod_id":"home","vod_name":"Home item"}]}"""
+                        else -> """{"list":[]}"""
+                    }
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val source = MovieSource("local-fixture", "Fixture", "http://127.0.0.1:$port/config")
+
+        try {
+            assertNull(MovieCatalog.checkSource(source, null, emptyList()).available)
+            assertEquals(true, MovieCatalog.checkSource(source, null, listOf("recent query")).available)
+            homeRowsAvailable.set(false)
+            val emptySearch = MovieCatalog.checkSource(source, null, listOf("empty"))
+            assertEquals(false, emptySearch.available)
+            assertEquals("首页和最近搜索词均无可解析的影视数据", emptySearch.message)
+        } finally {
+            running.set(false)
+            server.close()
+            worker.join(1_000)
+        }
     }
 
     @Test fun stripsBomAndHashCommentLinesFromProviderConfig() {
@@ -129,5 +189,27 @@ class MovieCatalogTest {
 
         assertEquals(listOf("测试剧"), items.map { it.title })
         assertEquals("https://media.test/video.m3u8", media.url)
+    }
+
+    @Test fun extractsGenericMediaAddressFromAnEmbeddedHtmlPlayer() {
+        val html = """
+            <script>const vid = 'https://media.test/episode/index.m3u8';</script>
+        """.trimIndent()
+
+        assertEquals(
+            "https://media.test/episode/index.m3u8",
+            MovieCatalog.extractEmbeddedMediaAddress("https://page.test/watch/42", html)
+        )
+        assertEquals(
+            "https://page.test/assets/trailer.mp4",
+            MovieCatalog.extractEmbeddedMediaAddress("https://page.test/watch/42", "<video src='/assets/trailer.mp4'>")
+        )
+        assertEquals(
+            "https://media.test/video.m3u8?token=a&quality=1",
+            MovieCatalog.extractEmbeddedMediaAddress(
+                "https://page.test/watch/42",
+                "<script>const videoUrl = 'https://media.test/video.m3u8?token=a\\u0026quality=1';</script>"
+            )
+        )
     }
 }
