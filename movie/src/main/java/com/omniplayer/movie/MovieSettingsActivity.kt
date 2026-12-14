@@ -64,18 +64,14 @@ class MovieSettingsActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
                         Text("影播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("接口源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        IconButton(
+                            enabled = sources.isNotEmpty(),
+                            onClick = { MovieSourceRefreshService.start(this@MovieSettingsActivity) }
+                        ) { Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源") }
+                    }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        item(key = "movie-source-heading") {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("接口源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                IconButton(
-                                    enabled = sources.isNotEmpty(),
-                                    onClick = {
-                                        MovieSourceRefreshService.start(this@MovieSettingsActivity)
-                                    }
-                                ) { Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源") }
-                            }
-                        }
                         items(sources, key = { it.id }) { source ->
                             Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                 Row(
@@ -128,13 +124,11 @@ class MovieSettingsActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        item(key = "movie-add-source") {
-                            OmniActionButton(
-                                onClick = { adding = true },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("\u6dfb\u52a0\u63a5\u53e3\u6e90") }
-                        }
                     }
+                    OmniActionButton(
+                        onClick = { adding = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("添加接口源") }
                     Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                     Text(downloadPath, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                     OmniActionButton(onClick = {

@@ -23,7 +23,6 @@ class MagnetSettingsEncodingTest {
                 "\u6700\u5927\u4efb\u52a1\u6570\uff081\u201320\uff09",
                 "\u641c\u7d22\u5f15\u64ce",
                 "\u4e0b\u8f7d\u4f4d\u7f6e",
-                "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939",
             ).forEach { label ->
                 assertNotNull("Magnet settings label is missing: $label", awaitNode(ui, label))
             }
@@ -31,6 +30,10 @@ class MagnetSettingsEncodingTest {
             assertNotNull("The engine list has a visible add action", awaitNodeContaining(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce"))
             val expectedPath = java.io.File(context.getExternalFilesDir(null), "Downloads/magnet").absolutePath
             assertNotNull("Magnet downloads use the app-scoped magnet folder", awaitNode(ui, expectedPath))
+            assertNotNull(
+                "The download-folder action is reachable on smaller screens by scrolling",
+                scrollTo(ui, "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939")
+            )
             assertNull("The separate default-engine control is removed", findNode(ui.rootInActiveWindow) { it == "\u9ed8\u8ba4\u641c\u7d22\u5f15\u64ce" })
         } finally {
             scenario.close()
@@ -71,6 +74,19 @@ class MagnetSettingsEncodingTest {
 
     private fun awaitNode(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? = awaitNodeMatching(ui) { it == label }
     private fun awaitNodeContaining(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? = awaitNodeMatching(ui) { it.contains(label) }
+
+    private fun scrollTo(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? {
+        repeat(5) {
+            findNode(ui.rootInActiveWindow) { it == label }?.let { return it }
+            val bounds = android.graphics.Rect()
+            ui.rootInActiveWindow?.getBoundsInScreen(bounds)
+            if (bounds.height() <= 0) return null
+            val x = bounds.centerX()
+            ui.executeShellCommand("input swipe $x ${bounds.bottom - bounds.height() / 6} $x ${bounds.top + bounds.height() / 4} 300").close()
+            ui.waitForIdle(150, 2000)
+        }
+        return findNode(ui.rootInActiveWindow) { it == label }
+    }
 
     private fun awaitNodeMatching(ui: android.app.UiAutomation, matches: (String) -> Boolean): AccessibilityNodeInfo? {
         val deadline = System.currentTimeMillis() + 90_000

@@ -80,6 +80,7 @@ class MovieFeatureUiTest {
         try {
             checkNode(ui, "接口源")
             checkNode(ui, "刷新所有接口源")
+            checkNode(ui, "添加接口源")
             clickNode(ui, "\u68c0\u67e5\u63a5\u53e3")
             val deadline = System.currentTimeMillis() + 8_000
             while (System.currentTimeMillis() < deadline && MovieSources.load(context).single().available != false) Thread.sleep(100)

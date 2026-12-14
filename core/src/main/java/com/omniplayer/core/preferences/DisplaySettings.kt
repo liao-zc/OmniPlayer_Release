@@ -16,11 +16,11 @@ import java.io.File
 object DisplaySettings {
     fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
     val backgroundChoices = linkedMapOf(
-        "雾蓝" to 0xFFE4F0F7,
-        "暖白" to 0xFFFFF4DF,
-        "浅绿" to 0xFFE5F4E8,
-        "浅灰" to 0xFFECEFF3,
-        "淡紫" to 0xFFF0E7F8
+        "雾蓝" to 0xFFDCEBFA,
+        "暖白" to 0xFFFFEFD1,
+        "浅绿" to 0xFFDDF1DF,
+        "浅灰" to 0xFFE5E8EE,
+        "淡紫" to 0xFFEBDDF7
     )
     private val faces=android.util.LruCache<String,Typeface>(4)
     fun scale(c: Context) = SettingsStore.prefs(c).getFloat("font-scale", 1f).coerceIn(.75f, 1.75f)

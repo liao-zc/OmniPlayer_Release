@@ -263,7 +263,7 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                 },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.width(128.dp)
                             )
                             Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
                             Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)

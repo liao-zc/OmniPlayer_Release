@@ -528,18 +528,21 @@ class MainActivity : ComponentActivity() {
                                 Text("OmniPlayer", style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = teal)
                                 Text("万能播放器", style = MaterialTheme.typography.bodyLarge, color = ink)
                                 Spacer(Modifier.height(if (landscape) 0.dp else 12.dp))
-                                val cardModifier = if (landscape) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxWidth().height(148.dp)
-                                if (landscape) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    HomeFeatureCard("电视直播", "频道直播 · 收藏常看频道", Icons.Default.Tv, teal, cardModifier, compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                    HomeFeatureCard("磁力播放", "搜索 · 解析 · 下载 · 播放", null, Color(0xFF7B61A8), cardModifier, compact = true, symbol = "🧲") { selectedTab = "搜索" }
-                                    HomeFeatureCard("网络播放", "浏览 · 搜索视频网站", Icons.Default.Language, Color(0xFF2878A8), cardModifier, compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                    HomeFeatureCard("影视播放", "搜索 · 推荐 · 收藏 · 历史", Icons.Default.Movie, Color(0xFFB46B2A), cardModifier, compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                if (landscape) Row(
+                                    Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.weight(1f).height(108.dp), compact = true, symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网络播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(108.dp), compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                                 else {
-                                    HomeFeatureCard("电视直播", "频道直播 · 收藏常看频道", Icons.Default.Tv, teal, Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                    HomeFeatureCard("磁力播放", "搜索 · 解析 · 下载 · 播放", null, Color(0xFF7B61A8), Modifier.fillMaxWidth().height(76.dp), symbol = "🧲") { selectedTab = "搜索" }
-                                    HomeFeatureCard("网络播放", "浏览 · 搜索视频网站", Icons.Default.Language, Color(0xFF2878A8), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                    HomeFeatureCard("影视播放", "搜索 · 推荐 · 收藏 · 历史", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                    HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.fillMaxWidth().height(76.dp), symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网络播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                             }
                             }
@@ -1060,7 +1063,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HomeFeatureCard(
     title: String,
-    description: String,
     icon: ImageVector?,
     accent: Color,
     modifier: Modifier = Modifier,
@@ -1088,7 +1090,7 @@ private fun HomeFeatureCard(
                 modifier = Modifier
                     .size(if (compact) 42.dp else 50.dp)
                     .background(
-                        if (symbol == null) accent.copy(alpha = 0.12f) else Color.Transparent,
+                        accent.copy(alpha = 0.12f),
                         RoundedCornerShape(14.dp)
                     ),
                 contentAlignment = Alignment.Center
@@ -1102,17 +1104,10 @@ private fun HomeFeatureCard(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    description,
-                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (compact) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
