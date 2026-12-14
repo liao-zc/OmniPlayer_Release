@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.ui.OmniManagedEntryCard
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 class IptvSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = iptvTeal)) {
                 var entries by remember { mutableStateOf(mutableListOf<IptvSource>()) }

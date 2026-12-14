@@ -2,6 +2,7 @@ package com.omniplayer.live
 
 import com.omniplayer.live.model.*
 import com.omniplayer.core.*
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.source.IptvRefreshProgressEstimator
 import android.content.Intent
 import android.os.Bundle
@@ -81,6 +82,7 @@ val iptvTeal = Color(0xFF087F79)
 class IptvActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = iptvTeal)) {
                 val context = LocalContext.current

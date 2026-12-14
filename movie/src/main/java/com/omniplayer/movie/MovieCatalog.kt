@@ -70,9 +70,13 @@ object MovieCatalog {
         val cached = providerCache[source.url]
         if (cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
         val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROVIDER_DISCOVERY_TIMEOUT_SECONDS)
-        return collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(64).also { providers ->
-            providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), providers)
+        val discovered = collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(64)
+        if (System.nanoTime() < deadlineNanos) {
+            providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), discovered)
+        } else {
+            providerCache.remove(source.url)
         }
+        return discovered
     }
 
     fun fetch(source: MovieSource, query: String = "", context: Context? = null): List<MovieItem> =
@@ -266,18 +270,23 @@ object MovieCatalog {
     }
 
     fun resolveEpisode(item: MovieItem, line: String, url: String, context: Context? = null): MovieMedia {
+        val headers = item.provider?.headers.orEmpty()
+        if (isMediaAddress(url)) return MovieMedia(url, headers)
         if (item.provider?.let { it.api.startsWith("csp_") || it.javaExtensionJar.isNotBlank() } == true) {
             val provider = item.provider ?: return MovieMedia(url)
             val host = context ?: error("Java provider requires Android context")
-            val response = runExtensionCall { MovieExtensionRuntime.player(host, provider.extensionProvider(), line, url) }
+            val response = runCatching {
+                runExtensionCall { MovieExtensionRuntime.player(host, provider.extensionProvider(), line, url) }
+            }.getOrElse { return resolveEmbeddedMedia(url, headers) }
             return parseMediaResponse(response, url)
         }
         val provider = item.provider?.takeIf { it.type == 3 && it.api.substringBefore('?').endsWith(".js", true) }
         if (provider != null) {
-            val response = runExtensionCall { MovieScriptRuntime.player(provider.extensionProvider(), line, url) }
+            val response = runCatching {
+                runExtensionCall { MovieScriptRuntime.player(provider.extensionProvider(), line, url) }
+            }.getOrElse { return resolveEmbeddedMedia(url, headers) }
             return parseMediaResponse(response, url)
         }
-        val headers = item.provider?.headers.orEmpty()
         return resolveEmbeddedMedia(url, headers)
     }
 

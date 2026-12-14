@@ -1,6 +1,7 @@
 package com.omniplayer.movie
 
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import android.content.Intent
 import java.net.URL
@@ -71,6 +72,7 @@ private enum class MovieHistoryKind(val label: String, val key: String) {
 class MovieHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         MediaDownloadGatewayRegistry.resumePending(this, "movie")
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {

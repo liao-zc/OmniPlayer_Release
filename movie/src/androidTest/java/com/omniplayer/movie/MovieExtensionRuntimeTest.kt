@@ -33,6 +33,9 @@ class MovieExtensionRuntimeTest {
             assertEquals(expectedTitle, result.title)
 
             val detail = MovieCatalog.details(result)
+            val media = MovieCatalog.resolveEpisode(detail, "local", "opaque-provider-id")
+            assertEquals("https://media.fixture.test/resolved.m3u8", media.url)
+            assertEquals("https://fixture.test/", media.headers["Referer"])
             assertEquals("正片", MovieCatalog.episodes(detail).single().second.substringBefore('|'))
             assertEquals("https://media.fixture.test/movie.m3u8", MovieCatalog.episodes(detail).single().second.substringAfter('|'))
         }
@@ -137,6 +140,9 @@ class MovieExtensionRuntimeTest {
                 }
                 async function detailContent(ids) {
                   return await request(HOST + '/detail?id=' + encodeURIComponent(ids[0]));
+                }
+                async function playerContent(flag, id, flags) {
+                  return JSON.stringify({url: 'https://media.fixture.test/resolved.m3u8', header: {Referer: 'https://fixture.test/'}});
                 }
                 var rule = {
                   title: 'fixture',

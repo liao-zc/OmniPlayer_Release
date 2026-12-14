@@ -1,5 +1,7 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
+
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -211,6 +213,7 @@ fun SearchEngineManagementPanel(
 class SearchEngineSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         val prefs = SettingsStore.prefs(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {

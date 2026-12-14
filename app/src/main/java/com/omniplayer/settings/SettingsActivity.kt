@@ -1,6 +1,7 @@
 package com.omniplayer.settings
 
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
@@ -78,6 +79,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val prefs = SettingsStore.prefs(this)
         val settingsSections = SettingsCatalog.sections(this)

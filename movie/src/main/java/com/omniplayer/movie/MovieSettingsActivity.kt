@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.AppTheme
@@ -35,6 +36,7 @@ import kotlinx.coroutines.withContext
 class MovieSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sources by remember { mutableStateOf(MovieSources.load(this@MovieSettingsActivity)) }

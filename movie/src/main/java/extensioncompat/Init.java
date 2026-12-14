@@ -22,6 +22,11 @@ public final class Init {
         if (application instanceof Application) context = (Application) application;
     }
 
+    /** Legacy initialization hook used by Java spider builds compiled against older host runtimes. */
+    public static void init(Context value) {
+        initialize(value);
+    }
+
     /** Spider plugins use this hook before private app storage access; no runtime grant is needed. */
     public static void checkPermission() { }
 

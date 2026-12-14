@@ -102,8 +102,9 @@ object MovieScriptRuntime {
         }
 
         fun runPlayer(flag: String, id: String): String {
-            if (existsFunction("playerContent")) {
-                return invoke("playerContent", JSONArray().put(flag).put(id).put(JSONArray()).toString())
+            val direct = listOf("playerContent", "play", "player").firstOrNull(::existsFunction)
+            if (direct != null) {
+                return invoke(direct, JSONArray().put(flag).put(id).put(JSONArray()).toString())
             }
             val rule = readRule() ?: return JSONObject().put("url", id).toString()
             val lazy = rule.optString("lazy")
@@ -124,18 +125,42 @@ object MovieScriptRuntime {
             val safeMethod = JSONObject.quote(method)
             val safeArgs = JSONArray(argsJson).toString()
             lastRequestError = null
-            return evaluateString("""
+            val output = evaluateString("""
                 (function(){
                   var f = globalThis[$safeMethod];
                   if (typeof f !== 'function') throw new Error('TVBox JS method unavailable: ' + $safeMethod);
                   var r = f.apply(globalThis, $safeArgs);
-                  if (r && typeof r.then === 'function') throw new Error('TVBox async result was not converted to synchronous bridge calls');
+                  if (r && typeof r.then === 'function') {
+                    globalThis.__tvAsyncCall = {done:false, value:'', error:''};
+                    r.then(function(value) {
+                      globalThis.__tvAsyncCall = {done:true, value:(typeof value === 'string' ? value : JSON.stringify(value == null ? {} : value)), error:''};
+                    }, function(error) {
+                      globalThis.__tvAsyncCall = {done:true, value:'', error:String(error)};
+                    });
+                    return '__TVBOX_ASYNC_PENDING__';
+                  }
                   return typeof r === 'string' ? r : JSON.stringify(r == null ? {} : r);
                 })()
             """.trimIndent(), "omniplayer-tvbox-call.js")
-                .also { output ->
-                    if (output.isBlank() && lastRequestError != null) error("TVBox JS $method request failed: $lastRequestError")
+            val resolved = if (output == ASYNC_RESULT_PENDING) awaitAsyncResult(method) else output
+            if (resolved.isBlank() && lastRequestError != null) error("TVBox JS $method request failed: $lastRequestError")
+            return resolved
+        }
+
+        private fun awaitAsyncResult(method: String): String {
+            val deadlineNanos = System.nanoTime() + ASYNC_CALL_TIMEOUT_MS * 1_000_000L
+            while (System.nanoTime() < deadlineNanos) {
+                val state = runCatching {
+                    JSONObject(evaluateString("JSON.stringify(globalThis.__tvAsyncCall || {})", "tvbox-async-result.js"))
+                }.getOrNull()
+                if (state?.optBoolean("done") == true) {
+                    val failure = state.optString("error")
+                    if (failure.isNotBlank()) error("TVBox JS $method failed: $failure")
+                    return state.optString("value")
                 }
+                Thread.sleep(10)
+            }
+            error("TVBox JS $method timed out waiting for its async result")
         }
 
         private fun runRule(fieldName: String, value: String): String {
@@ -492,6 +517,8 @@ object MovieScriptRuntime {
     private val EXPORT_DECLARATION = Regex("\\bexport\\s+(function|class|const|let|var)\\s+([\\p{L}_$][\\w$]*)")
     private val EXPORT_DEFAULT = Regex("\\bexport\\s+default\\s+")
     private val EXPORT_LIST = Regex("\\bexport\\s*\\{([^}]+)\\}\\s*;?")
+    private val ASYNC_RESULT_PENDING = "__TVBOX_ASYNC_PENDING__"
+    private const val ASYNC_CALL_TIMEOUT_MS = 12_000L
 
     private val HELPERS = """
         var __tvResult = [];

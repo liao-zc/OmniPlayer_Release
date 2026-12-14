@@ -1,6 +1,7 @@
 package com.omniplayer
 
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,8 +21,12 @@ import org.junit.runner.RunWith
 class MovieDefaultSourcePlaybackAcceptanceTest {
     @Test fun searchesAndRendersAFrameForDefaultBundledSources() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("moviePlaybackAcceptance") == "true")
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val allSources = MovieSources.presets(context).associateBy { it.id }
+        val appContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val activityScenario = ActivityScenario.launch(com.omniplayer.movie.MovieHomeActivity::class.java)
+        var movieHome: com.omniplayer.movie.MovieHomeActivity? = null
+        activityScenario.onActivity { movieHome = it }
+        val hostContext = checkNotNull(movieHome) { "Movie home activity did not start" }
+        val allSources = MovieSources.presets(appContext).associateBy { it.id }
         val requestedIds = InstrumentationRegistry.getArguments().getString("movieSourceIds").orEmpty()
             .split(',').filter(String::isNotBlank)
         val sources = if (requestedIds.isEmpty()) {
@@ -39,7 +44,7 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
         check(sources.isNotEmpty()) { "No default movie source selected for playback acceptance" }
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val previousHistory = MovieLibrary.history(context)
+        val previousHistory = MovieLibrary.history(appContext)
         val failures = mutableListOf<String>()
         try {
             for (source in sources) {
@@ -53,13 +58,15 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                         discoveredProviders.take(8).joinToString { "${it.key}:${it.name}:${it.api}" }
                 )
                 for (query in queries) {
-                    val fetched = runCatching { MovieCatalog.fetch(source, query, context) }
+                    val fetched = runCatching { MovieCatalog.fetch(source, query, hostContext) }
                         .onFailure { diagnostics += "$query search: ${it.javaClass.simpleName}: ${it.message}" }
                         .getOrDefault(emptyList())
                     android.util.Log.i(
                         "MoviePlaybackAcceptance",
                         "${source.id} query=$query rows=${fetched.size} " +
-                            fetched.take(5).joinToString { "${it.title}[${it.provider?.key ?: it.sourceName}]" }
+                            fetched.take(5).joinToString {
+                                "${it.title}[${it.provider?.key ?: it.sourceName};${it.provider?.api};${it.provider?.type};${it.provider?.javaExtensionJar}]"
+                            }
                     )
                     val results = fetched.filter { it.title.contains(query, ignoreCase = true) }
                     if (results.isEmpty()) {
@@ -67,29 +74,41 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                     }
                     val candidates = results.take(candidateLimit).asSequence().flatMap { result ->
                         runCatching {
-                            val detail = MovieCatalog.details(result, context)
+                            android.util.Log.i(
+                                "MoviePlaybackAcceptance",
+                                "${source.id} detail=${result.title} provider=${result.provider?.key}"
+                            )
+                            val detail = MovieCatalog.details(result, hostContext)
                             val episodes = MovieCatalog.episodes(detail).take(episodeLimit)
+                            android.util.Log.i(
+                                "MoviePlaybackAcceptance",
+                                "${source.id} detail=${result.title} episodes=${episodes.size}"
+                            )
                             if (episodes.isEmpty()) diagnostics += "$query / ${result.title}: no episodes parsed from details"
                             episodes.map { episode -> Triple(detail, episode, result) }
                         }.onFailure { diagnostics += "$query / ${result.title} details: ${it.message}" }
                             .getOrDefault(emptyList()).asSequence()
                     }.mapNotNull { (detail, episode, result) ->
                         runCatching {
-                            val media = MovieCatalog.resolveEpisode(detail, episode.first, episode.second.substringAfter('|'), context)
+                            val media = MovieCatalog.resolveEpisode(detail, episode.first, episode.second.substringAfter('|'), hostContext)
                             if (media.url.startsWith("http://", true) || media.url.startsWith("https://", true)) {
+                                android.util.Log.i("MoviePlaybackAcceptance", "${source.id} resolved=${result.title} ${media.url}")
                                 Triple(result, episode, media)
-                            } else null
+                            } else {
+                                diagnostics += "$query / ${result.title}: resolved non-HTTP media ${media.url}"
+                                null
+                            }
                         }.onFailure { diagnostics += "$query / ${result.title} / ${episode.second.substringBefore('|')} resolve: ${it.message}" }
                             .getOrNull()
                     }.distinctBy { it.third.url }.take(3).toList()
 
                     for ((movie, episode, media) in candidates) {
                         MovieLibrary.addHistory(
-                            context,
+                            appContext,
                             MovieRecord(movie.id, movie.title, media.url, movie.sourceName, movie.poster, provider = movie.provider, headers = media.headers)
                         )
                         val opened = PlaybackGatewayRegistry.play(
-                            context,
+                            hostContext,
                             PlaybackRequest(
                                 media.url,
                                 episode.second.substringBefore('|'),
@@ -124,7 +143,7 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                         val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
                         val player = playerField.get(activeActivity) as ExoPlayer
                         var playback = ""
-                        val frameDeadline = System.currentTimeMillis() + 15_000
+                        val frameDeadline = System.currentTimeMillis() + 30_000
                         while (System.currentTimeMillis() < frameDeadline) {
                             instrumentation.runOnMainSync {
                                 playback = "state=${player.playbackState}, playing=${player.isPlaying}, position=${player.currentPosition}, " +
@@ -160,8 +179,9 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
                     .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
             }
-            MovieLibrary.clear(context, MovieLibrary.HISTORY_KEY)
-            previousHistory.asReversed().forEach { MovieLibrary.addHistory(context, it) }
+            MovieLibrary.clear(appContext, MovieLibrary.HISTORY_KEY)
+            previousHistory.asReversed().forEach { MovieLibrary.addHistory(appContext, it) }
+            activityScenario.close()
         }
 
         assertTrue("Bundled movie sources failed in-app playback: ${failures.joinToString("\n")}", failures.isEmpty())

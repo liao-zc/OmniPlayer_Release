@@ -3,6 +3,7 @@ import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationItem
 import com.omniplayer.core.ui.OmniNavigationIcons
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.network.NetworkHomeActivity
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         UpdateInstallNotice.clear(this)
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()
         val updateState = SettingsStore.prefs(this).getString("update-state", "")

@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import com.omniplayer.network.model.*
 
@@ -66,6 +67,7 @@ class NetworkDetailActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkSystemBarIconsOnEdgeToEdge()
         NetworkScriptLoader.preload(applicationContext)
         val video = NetworkVideo(
             id = intent.getStringExtra(EXTRA_VIDEO_ID).orEmpty(),
