@@ -158,13 +158,16 @@ class MovieHomeActivity : ComponentActivity() {
 
                 val visibleMovieTasks = if (showTrash) downloadTrash else downloadTasks
                 val sortedMovieTasks = remember(visibleMovieTasks, taskSort, taskDescending) {
+                    val displayTasks = visibleMovieTasks.map { task ->
+                        task.copy(title = MovieTaskDisplayPolicy.cleanStoredTitle(task.title))
+                    }
                     val comparator = when (taskSort) {
                         "\u6587\u4ef6\u540d\u79f0" -> compareBy<MediaDownloadTask> { it.title.lowercase() }
                         "\u6587\u4ef6\u5927\u5c0f" -> compareBy { it.total }
                         "\u4e0b\u8f7d\u901f\u5ea6" -> compareBy { it.speed }
                         else -> compareBy { it.createdAt }
                     }.thenBy { it.id }
-                    com.omniplayer.core.ui.SharedSortPolicy.sort(visibleMovieTasks, comparator, taskDescending)
+                    com.omniplayer.core.ui.SharedSortPolicy.sort(displayTasks, comparator, taskDescending)
                 }
 
                 DisposableEffect(lifecycleOwner, tab, historyKind) {

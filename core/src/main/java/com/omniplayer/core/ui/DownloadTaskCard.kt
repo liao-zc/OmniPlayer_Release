@@ -1,6 +1,7 @@
 package com.omniplayer.core.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,22 +51,6 @@ fun DownloadTaskCard(
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(selected, onSelected)
-                if (inTrash) {
-                    IconButton(onClick = onRestore) { Icon(Icons.Default.Restore, "恢复") }
-                    IconButton(onClick = onPurge) { Icon(Icons.Default.DeleteForever, "永久删除") }
-                } else {
-                    IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting") {
-                        Icon(
-                            Icons.Default.Download,
-                            if (active) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
-                            tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    IconButton(onClick = onOpen, enabled = task.status != "deleting") {
-                        Icon(Icons.Default.PlayArrow, "在线播放 ${task.title}")
-                    }
-                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除") }
-                }
                 Text(
                     task.title,
                     Modifier.weight(1f),
@@ -73,6 +58,28 @@ fun DownloadTaskCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (inTrash) {
+                    IconButton(onClick = onRestore) { Icon(Icons.Default.Restore, "恢复") }
+                    IconButton(onClick = onPurge) { Icon(Icons.Default.DeleteForever, "永久删除") }
+                } else {
+                    IconButton(onClick = onOpen, enabled = task.status != "deleting") {
+                        Icon(Icons.Default.PlayArrow, "在线播放 ${task.title}")
+                    }
+                    IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting") {
+                        Icon(
+                            Icons.Default.Download,
+                            if (active) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
+                            tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "删除") }
+                }
             }
             if (task.total > 0L) LinearProgressIndicator(
                 progress = { task.progress.coerceIn(0, 100) / 100f },

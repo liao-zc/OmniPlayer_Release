@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -57,6 +58,7 @@ object NetworkDownloads {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val paused = ConcurrentHashMap.newKeySet<String>()
     private val resumeAfterPause = ConcurrentHashMap.newKeySet<String>()
+    private val retryAttempts = ConcurrentHashMap<String, Int>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
     private val recordsLock = Any()
 
@@ -149,6 +151,7 @@ object NetworkDownloads {
 
     fun pause(context: Context, id: String) {
         resumeAfterPause -= id
+        retryAttempts.remove(id)
         paused += id
         connections.remove(id)?.disconnect()
         NetworkAdaptiveDownload.cancel(id, list(context).firstOrNull { it.id == id }?.category.orEmpty())
@@ -182,6 +185,7 @@ object NetworkDownloads {
     fun delete(context: Context, id: String, removeFile: Boolean = true) {
         val row = list(context).firstOrNull { it.id == id } ?: return
         resumeAfterPause -= id
+        retryAttempts.remove(id)
         paused += id
         connections.remove(id)?.disconnect()
         NetworkAdaptiveDownload.cancel(id, row.category)
@@ -283,13 +287,37 @@ object NetworkDownloads {
             if (completed) {
                 val finalBytes = document?.length() ?: target!!.length()
                 update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, status = "completed") }
+                retryAttempts.remove(original.id)
             }
         } catch (error: Throwable) {
-            if (!idPaused(original.id)) update(context, original.id) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            val current = list(context).firstOrNull { it.id == original.id }
+            if (!idPaused(original.id) && current?.status != "deleting" && isRetryableDownloadFailure(error)) {
+                val attempt = retryAttempts.merge(original.id, 1, Int::plus) ?: 1
+                connections.remove(original.id, connection)
+                connection?.disconnect()
+                connection = null
+                update(context, original.id) { it.copy(speed = 0, status = "queued") }
+                delay((5_000L shl (attempt - 1).coerceAtMost(4)).coerceAtMost(60_000L))
+                if (!idPaused(original.id) && list(context).any { it.id == original.id && it.status != "deleting" }) {
+                    transfer(context, original)
+                }
+            } else if (!idPaused(original.id)) update(context, original.id) {
                 val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
                 it.copy(speed = 0, status = "failed: $safeMessage".take(220))
             }
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
+    }
+
+    private fun isRetryableDownloadFailure(error: Throwable): Boolean {
+        val message = error.message.orEmpty()
+        val responseCode = Regex("HTTP (\\d{3})").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (responseCode != null) return responseCode == 408 || responseCode == 429 || responseCode >= 500
+        return generateSequence(error) { it.cause }.any {
+            it is java.net.SocketTimeoutException || it is java.net.SocketException ||
+                it is java.net.ConnectException || it is java.net.UnknownHostException ||
+                it is java.io.EOFException || it is javax.net.ssl.SSLException
+        }
     }
 
     private suspend fun transferAdaptive(context: Context, task: NetworkDownloadTask) {

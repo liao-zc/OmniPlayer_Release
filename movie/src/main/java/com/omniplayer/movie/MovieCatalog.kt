@@ -254,30 +254,41 @@ object MovieCatalog {
     private fun parseRows(body: String, provider: MovieApiProvider): List<MovieItem> {
         val trimmed = unwrapJsonPayload(body.trimStart('\uFEFF').trim())
         val root = parseJsonObject(trimmed)
-        val dataObject = root?.opt("data").asJsonObject()
-        val dataArray = root?.opt("data").asJsonArray()
+        val nestedRows = root?.let(::findMovieRows)
         val rows = when {
             trimmed.startsWith("[") -> JSONArray(trimmed)
             root == null -> JSONArray()
-            firstArray(root, "list", "vod_list", "videos", "results", "items") != null ->
-                firstArray(root, "list", "vod_list", "videos", "results", "items")!!
-            dataObject?.let { firstArray(it, "list", "vod_list", "videos", "results", "items") } != null ->
-                firstArray(dataObject, "list", "vod_list", "videos", "results", "items")!!
-            dataArray != null -> dataArray
+            nestedRows != null -> nestedRows
             hasRowIdentity(root) -> JSONArray().put(root)
-            dataObject?.let(::hasRowIdentity) == true -> JSONArray().put(dataObject)
             else -> JSONArray()
         }
         return (0 until rows.length()).mapNotNull { i ->
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
-            val id = firstText(row, "vod_id", "id", "url", "vodId", "video_id", "videoId")
-            val title = firstText(row, "vod_name", "name", "title", "vodName", "video_name", "videoName")
+            val id = firstText(row, "vod_id", "id", "url", "vodId", "vodid", "video_id", "videoId", "movie_id")
+            val title = firstText(row, "vod_name", "name", "title", "vodName", "vod_title", "video_name", "videoName", "movie_name")
             if (id.isBlank() || title.isBlank()) return@mapNotNull null
             MovieItem(
-                id, title, firstText(row, "vod_pic", "pic", "pic_url", "img", "cover", "poster"), provider.name, provider.api,
-                firstText(row, "vod_play_from", "play_from", "playfrom").split("$$$"),
-                firstText(row, "vod_play_url", "play_url", "playurl").split("$$$"), provider
+                id, title, firstText(row, "vod_pic", "pic", "pic_url", "img", "cover", "cover_url", "poster"), provider.name, provider.api,
+                firstText(row, "vod_play_from", "play_from", "playfrom", "playFrom").split("$$$"),
+                firstText(row, "vod_play_url", "play_url", "playurl", "playUrl").split("$$$"), provider
             )
+        }
+    }
+
+    private fun findMovieRows(value: Any?, depth: Int = 0): JSONArray? {
+        if (depth > 5) return null
+        return when (value) {
+            is JSONArray -> value
+            is String -> runCatching { JSONTokener(value.trim()).nextValue() }
+                .getOrNull()?.let { findMovieRows(it, depth + 1) }
+            is JSONObject -> {
+                val rowKeys = arrayOf("list", "vod_list", "video_list", "movie_list", "videos", "vods", "results", "items", "records")
+                firstArray(value, *rowKeys)
+                    ?: sequenceOf("data", "result", "payload", "response")
+                        .mapNotNull(value::opt)
+                        .firstNotNullOfOrNull { findMovieRows(it, depth + 1) }
+            }
+            else -> null
         }
     }
 

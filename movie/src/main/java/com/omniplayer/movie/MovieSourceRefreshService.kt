@@ -27,6 +27,8 @@ class MovieSourceRefreshService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // A process death can leave the last persisted UI indicator stale.
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(STATE_RUNNING, false).apply()
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(

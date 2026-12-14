@@ -69,7 +69,7 @@ class MovieSettingsActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("接口源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 IconButton(
-                                    enabled = checkingIds.isEmpty() && sources.isNotEmpty(),
+                                    enabled = sources.isNotEmpty(),
                                     onClick = {
                                         MovieSourceRefreshService.start(this@MovieSettingsActivity)
                                     }

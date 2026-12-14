@@ -13,4 +13,10 @@ class MovieTaskDisplayPolicyTest {
     fun keepsNamedEpisodeInTaskTitle() {
         assertEquals("Episode 2 · Avatar", MovieTaskDisplayPolicy.title("Episode 2", "Avatar"))
     }
+
+    @Test
+    fun removesGenericEpisodeLabelFromPreviouslySavedTitles() {
+        assertEquals("Avatar", MovieTaskDisplayPolicy.cleanStoredTitle("正片 · Avatar"))
+        assertEquals("Avatar", MovieTaskDisplayPolicy.cleanStoredTitle("正片 Avatar"))
+    }
 }

@@ -73,6 +73,19 @@ class MovieCatalogTest {
         assertEquals("https://img.test/a.jpg", items.single().poster)
     }
 
+    @Test fun parsesResultObjectWithAlternateListAndFieldNames() {
+        val items = MovieCatalog.parseRows(
+            """{"result":{"data":{"movie_list":[{"movie_id":"m7","movie_name":"Sample","cover_url":"https://img.test/m7.jpg","playFrom":"Main","playUrl":"Episode 1${'$'}https://media.test/m7.mp4"}]}}}""",
+            "Compatible", "https://api.test/vod"
+        )
+
+        assertEquals(1, items.size)
+        assertEquals("m7", items.single().id)
+        assertEquals("Sample", items.single().title)
+        assertEquals("https://img.test/m7.jpg", items.single().poster)
+        assertEquals("https://media.test/m7.mp4", MovieCatalog.episodes(items.single()).single().second.substringAfter('|'))
+    }
+
     @Test fun presetsContainAtLeastTwoSingleAndMultiSources() {
         assertTrue(MovieSources.defaults.count { it.id !in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
         assertTrue(MovieSources.defaults.count { it.id in setOf("yh", "yh-backup", "xiaosa", "xhztv-dc", "xhztv-backup", "shiguang") } >= 2)
