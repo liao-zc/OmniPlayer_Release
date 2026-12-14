@@ -183,7 +183,7 @@ class PlayerActivity : ComponentActivity() {
         fullscreen = savedInstanceState?.getBoolean("fullscreen") ?: false
         updateSystemBars()
         setContent {
-            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA))) {
+            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA)), harmonizeBrandColors = false) {
                 val current = task
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

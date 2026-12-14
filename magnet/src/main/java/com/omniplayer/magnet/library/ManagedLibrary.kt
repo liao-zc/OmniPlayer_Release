@@ -45,27 +45,38 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
         } else entries.size
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(if (showingTrash) "下载回收站（$availableCount）" else "$title（$availableCount）", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (kind == "下载") {
-                TextButton(onClick = { showingTrash = !showingTrash; selected = emptySet(); onRefresh() }) { Text(if (showingTrash) "返回下载" else "回收站") }
-                if (showingTrash && displayedEntries.isNotEmpty()) TextButton(onClick = { deleteData = true; confirm = true }) { Text("清空") }
+        }
+        if (kind == "下载") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                com.omniplayer.core.ui.ManagementSelectionActions(
+                    modifier = Modifier.weight(1f),
+                    selectedCount = selected.size,
+                    onSelectAll = { selected = displayedEntries.map { it.source }.toSet() },
+                    onClearSelection = { selected = emptySet() },
+                    onDeleteSelected = { deleteData = true; confirm = true },
+                    onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = true; confirm = true }
+                )
+                if (showingTrash && displayedEntries.isNotEmpty()) IconButton(onClick = { deleteData = true; confirm = true }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Delete, "清空回收站")
+                }
+                TextButton(onClick = { showingTrash = !showingTrash; selected = emptySet(); onRefresh() }) { Text(if (showingTrash) "任务" else "回收站") }
                 com.omniplayer.core.ui.SharedSortMenu(
                     options = TaskSortField.entries.map { it.label },
                     selected = sortField.label,
                     descending = descending,
-                    descriptionPrefix = "\u4efb\u52a1\u6392\u5e8f\uff1a",
+                    descriptionPrefix = "\u4efb\u52a1\u6392\u5e8f：",
                     onSelect = { field, isDescending ->
                         sortField = TaskSortField.entries.first { it.label == field }
                         descending = isDescending
                     }
                 )
             }
-        }
-        com.omniplayer.core.ui.ManagementSelectionActions(
+        } else com.omniplayer.core.ui.ManagementSelectionActions(
             selectedCount = selected.size,
             onSelectAll = { selected = displayedEntries.map { it.source }.toSet() },
             onClearSelection = { selected = emptySet() },
-            onDeleteSelected = { deleteData = kind == "\u4e0b\u8f7d"; confirm = true },
-            onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = kind == "\u4e0b\u8f7d"; confirm = true }
+            onDeleteSelected = { deleteData = false; confirm = true },
+            onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = false; confirm = true }
         )
         if(kind=="收藏") TextButton(onClick={
             var added=0

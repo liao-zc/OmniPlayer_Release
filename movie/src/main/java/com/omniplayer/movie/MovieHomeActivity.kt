@@ -1,5 +1,7 @@
 package com.omniplayer.movie
 
+import com.omniplayer.core.AppTheme
+
 import android.content.Intent
 import java.net.URL
 import androidx.compose.ui.layout.ContentScale
@@ -71,7 +73,7 @@ class MovieHomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         MediaDownloadGatewayRegistry.resumePending(this, "movie")
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
+            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sources by remember { mutableStateOf(MovieSources.load(this@MovieHomeActivity).filter { it.enabled && it.available != false }) }
                 var selected by remember { mutableStateOf(MovieSources.selected(this@MovieHomeActivity, sources)) }
                 var query by remember { mutableStateOf("") }
@@ -94,6 +96,12 @@ class MovieHomeActivity : ComponentActivity() {
                 var deleteTaskFiles by remember { mutableStateOf(true) }
                 val scope = rememberCoroutineScope()
                 val lifecycleOwner = LocalLifecycleOwner.current
+                val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                val moviePosterColumns = when {
+                    screenWidthDp < 360 -> 2
+                    screenWidthDp >= 700 -> 4
+                    else -> 3
+                }
 
                 fun requestTaskDelete(ids: Set<String>) {
                     selectedIds = ids
@@ -205,7 +213,7 @@ class MovieHomeActivity : ComponentActivity() {
 
                 Scaffold(
                     modifier = Modifier.safeDrawingPadding(),
-                    containerColor = Color(0xFFF3F7F8),
+                    containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         Column {
                             Row(
@@ -230,7 +238,7 @@ class MovieHomeActivity : ComponentActivity() {
                                     onValueChange = { query = it },
                                     modifier = Modifier.weight(1f).heightIn(min = 58.dp),
                                     singleLine = true,
-                                    placeholder = {},
+                                    placeholder = { Text("搜索影片名称") },
                                     shape = RoundedCornerShape(18.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         unfocusedContainerColor = Color.White,
@@ -314,7 +322,18 @@ class MovieHomeActivity : ComponentActivity() {
                         ) {
                             if (tab == MovieTab.Tasks) {
                                 item(key = "movie-task-actions") {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        com.omniplayer.core.ui.ManagementSelectionActions(
+                                            modifier = Modifier.weight(1f),
+                                            selectedCount = selectedIds.size,
+                                            onSelectAll = { selectedIds = sortedMovieTasks.map { it.id }.toSet() },
+                                            onClearSelection = { selectedIds = emptySet() },
+                                            onDeleteSelected = { deleteTaskFiles = true; requestTaskDelete(selectedIds) },
+                                            onClearAll = {
+                                                deleteTaskFiles = false
+                                                requestTaskDelete(sortedMovieTasks.map { it.id }.toSet())
+                                            }
+                                        )
                                         com.omniplayer.core.ui.SharedSortMenu(
                                             options = listOf("\u6587\u4ef6\u540d\u79f0", "\u6587\u4ef6\u5927\u5c0f", "\u4e0b\u8f7d\u65f6\u95f4", "\u4e0b\u8f7d\u901f\u5ea6"),
                                             selected = taskSort,
@@ -322,24 +341,12 @@ class MovieHomeActivity : ComponentActivity() {
                                             descriptionPrefix = "\u4efb\u52a1\u6392\u5e8f\uff1a",
                                             onSelect = { field, descending -> taskSort = field; taskDescending = descending }
                                         )
-                                        TextButton(onClick = { showTrash = !showTrash }) { Text(if (showTrash) "下载任务" else "回收站 (${downloadTrash.size})") }
+                                        TextButton(onClick = { showTrash = !showTrash }) { Text(if (showTrash) "任务" else "回收站 (${downloadTrash.size})") }
                                         if (showTrash && downloadTrash.isNotEmpty()) TextButton(onClick = {
                                             MediaDownloadGatewayRegistry.emptyTrash(this@MovieHomeActivity, "movie")
                                             downloadTrash = emptyList()
                                         }) { Text("清空回收站") }
                                     }
-                                }
-                                item(key = "movie-task-bulk-actions") {
-                                    com.omniplayer.core.ui.ManagementSelectionActions(
-                                        selectedCount = selectedIds.size,
-                                        onSelectAll = { selectedIds = sortedMovieTasks.map { it.id }.toSet() },
-                                        onClearSelection = { selectedIds = emptySet() },
-                                        onDeleteSelected = { deleteTaskFiles = true; requestTaskDelete(selectedIds) },
-                                        onClearAll = {
-                                            deleteTaskFiles = false
-                                            requestTaskDelete(sortedMovieTasks.map { it.id }.toSet())
-                                        }
-                                    )
                                 }
                                 items(sortedMovieTasks, key = { "task-${it.id}" }) { task ->
                                     com.omniplayer.core.ui.DownloadTaskCard(
@@ -402,7 +409,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 )
                             }
                             if (tab == MovieTab.Browse) {
-                                items(rows.chunked(3), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
+                                items(rows.chunked(moviePosterColumns), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                         group.forEach { movie ->
                                             MoviePosterCard(
@@ -419,10 +426,10 @@ class MovieHomeActivity : ComponentActivity() {
                                                 }
                                             }
                                         }
-                                        repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
+                                        repeat(moviePosterColumns - group.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
-                            } else {
+                            } else if (tab == MovieTab.Favorites || tab == MovieTab.History) {
                                 items(rows, key = { "${it.sourceUrl}-${it.id}" }) { movie ->
                                     val subtitle = when {
                                         movie.playUrls.isNotEmpty() -> "${movie.sourceName} · ${movie.playUrls.size} 集"

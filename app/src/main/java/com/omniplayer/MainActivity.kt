@@ -23,6 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -42,8 +43,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Sort
@@ -58,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -526,56 +530,16 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(if (landscape) 0.dp else 12.dp))
                                 val cardModifier = if (landscape) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxWidth().height(148.dp)
                                 if (landscape) Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        Text("📺", fontSize = 38.sp)
-                                        Column { Text("电视直播", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
-                                    Card(cardModifier.clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        Text("🧲", fontSize = 38.sp)
-                                        Column { Text("磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
-                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            Text("🌐", fontSize = 34.sp)
-                                            Column { Text("网络播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
-                                    Card(cardModifier.clickable { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            Icon(Icons.Default.Movie, contentDescription = "影视播放", modifier = Modifier.size(38.dp), tint = Color(0xFF087F79))
-                                            Column { Text("\u5f71\u89c6\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("\u641c\u7d22 \u00b7 \u63a8\u8350 \u00b7 \u6536\u85cf \u00b7 \u5386\u53f2", style = MaterialTheme.typography.bodyMedium) }
-                                        }
-                                    }
+                                    HomeFeatureCard("电视直播", "频道直播 · 收藏常看频道", Icons.Default.Tv, teal, cardModifier, compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", "搜索 · 解析 · 下载 · 播放", null, Color(0xFF7B61A8), cardModifier, compact = true, symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网络播放", "浏览 · 搜索视频网站", Icons.Default.Language, Color(0xFF2878A8), cardModifier, compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", "搜索 · 推荐 · 收藏 · 历史", Icons.Default.Movie, Color(0xFFB46B2A), cardModifier, compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                                 else {
-                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                            Text("📺", fontSize = 32.sp)
-                                            Column { Text("电视直播", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("频道直播 · 收藏常看频道", style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                    }
-                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { selectedTab = "搜索" }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                            Text("🧲", fontSize = 32.sp)
-                                            Column { Text("磁力播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("搜索 · 解析 · 下载 · 播放", style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                    }
-                                    Card(Modifier.fillMaxWidth().height(if (landscape) 90.dp else 94.dp).clickable { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                            Text("🌐", fontSize = 32.sp)
-                                            Column { Text("网络播放", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("浏览 · 搜索视频网站", style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                    }
-                                    Card(Modifier.fillMaxWidth().height(94.dp).clickable { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                                        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                            Icon(Icons.Default.Movie, contentDescription = "影视播放", modifier = Modifier.size(34.dp), tint = Color(0xFF087F79))
-                                            Column { Text("\u5f71\u89c6\u64ad\u653e", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("\u641c\u7d22 \u00b7 \u63a8\u8350 \u00b7 \u6536\u85cf \u00b7 \u5386\u53f2", style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                    }
+                                    HomeFeatureCard("电视直播", "频道直播 · 收藏常看频道", Icons.Default.Tv, teal, Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", "搜索 · 解析 · 下载 · 播放", null, Color(0xFF7B61A8), Modifier.fillMaxWidth().height(76.dp), symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网络播放", "浏览 · 搜索视频网站", Icons.Default.Language, Color(0xFF2878A8), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", "搜索 · 推荐 · 收藏 · 历史", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.fillMaxWidth().height(76.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                             }
                             }
@@ -1090,5 +1054,68 @@ class MainActivity : ComponentActivity() {
         }
         magnetWebView = null
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun HomeFeatureCard(
+    title: String,
+    description: String,
+    icon: ImageVector?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    symbol: String? = null,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Card(
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
+        shape = shape,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 42.dp else 50.dp)
+                    .background(
+                        if (symbol == null) accent.copy(alpha = 0.12f) else Color.Transparent,
+                        RoundedCornerShape(14.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (symbol != null) {
+                    Text(symbol, fontSize = if (compact) 16.sp else 18.sp)
+                } else {
+                    icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 23.dp else 27.dp)) }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    title,
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    description,
+                    style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (compact) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

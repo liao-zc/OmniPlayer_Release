@@ -42,7 +42,11 @@ object DisplaySettings {
 }
 
 @Composable
-fun AppTheme(colorScheme: ColorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79), background = androidx.compose.ui.graphics.Color(0xFFF3F8FA)), content: @Composable () -> Unit) {
+fun AppTheme(
+    colorScheme: ColorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79), background = androidx.compose.ui.graphics.Color(0xFFF3F8FA)),
+    harmonizeBrandColors: Boolean = true,
+    content: @Composable () -> Unit
+) {
     val c = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(c) {
@@ -61,7 +65,24 @@ fun AppTheme(colorScheme: ColorScheme = lightColorScheme(primary = androidx.comp
             bodyLarge=t.bodyLarge.adjust(),bodyMedium=t.bodyMedium.adjust(),bodySmall=t.bodySmall.adjust(),
             labelLarge=t.labelLarge.adjust(),labelMedium=t.labelMedium.adjust(),labelSmall=t.labelSmall.adjust())
     }
-    MaterialTheme(colorScheme=colorScheme.copy(background=DisplaySettings.background(c)), typography=typography, content=content)
+    val themedColorScheme = if (harmonizeBrandColors) {
+        colorScheme.copy(
+            background = DisplaySettings.background(c),
+            surface = androidx.compose.ui.graphics.Color.White,
+            surfaceTint = androidx.compose.ui.graphics.Color.White,
+            primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEFEB),
+            onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF075D58),
+            secondaryContainer = androidx.compose.ui.graphics.Color(0xFFE8F4F2),
+            onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF183B38),
+            surfaceVariant = androidx.compose.ui.graphics.Color(0xFFF1F5F5),
+            onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF59636D),
+            outline = androidx.compose.ui.graphics.Color(0xFF87939A),
+            outlineVariant = androidx.compose.ui.graphics.Color(0xFFD9E1E1)
+        )
+    } else {
+        colorScheme.copy(background = DisplaySettings.background(c))
+    }
+    MaterialTheme(colorScheme=themedColorScheme, typography=typography, content=content)
 }
 
 @Composable

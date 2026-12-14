@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import com.omniplayer.network.model.*
+import com.omniplayer.core.AppTheme
 
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationItem
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -77,7 +79,7 @@ class NetworkHomeActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
+            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkHomeActivity).filter { it.enabled }.ifEmpty { NetworkSites.defaults }) }
                 var selectedId by remember { mutableStateOf(NetworkSites.selected(this@NetworkHomeActivity)) }
                 var query by remember { mutableStateOf("") }
@@ -98,7 +100,15 @@ class NetworkHomeActivity : ComponentActivity() {
                 var activeSearchKey by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
-                val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val configuration = LocalConfiguration.current
+                val screenWidthDp = configuration.screenWidthDp
+                val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val recommendationColumns = when {
+                    screenWidthDp < 360 -> 2
+                    landscape -> 5
+                    screenWidthDp >= 700 -> 4
+                    else -> 3
+                }
                 val effectiveResultSort = when (resultSort) {
                     NetworkResultSort.Newest -> resultSort.takeIf { NetworkSearchResultPolicy.hasPublishedAt(videos) }
                         ?: NetworkResultSort.Relevance
@@ -144,7 +154,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     if (showHistoryPicker) showHistoryPicker = false else tab = NetworkTab.Browse
                 }
 
-                Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding()) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                     Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
                         Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF263238), modifier = Modifier.weight(1f), maxLines = 1)
@@ -191,7 +201,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             query.isBlank() -> LazyVerticalGrid(
-                                columns = GridCells.Fixed(if (landscape) 5 else 3),
+                                columns = GridCells.Fixed(recommendationColumns),
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -536,7 +546,19 @@ private fun NetworkManagementTab(
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(when (tab) { NetworkTab.Playlist -> "\u64ad\u653e\u5217\u8868"; NetworkTab.Tasks -> if (showRecycleBin) "\u4e0b\u8f7d\u56de\u6536\u7ad9" else "\u4e0b\u8f7d\u4efb\u52a1"; NetworkTab.Favorites -> "\u6211\u7684\u6536\u85cf"; NetworkTab.History -> "\u64ad\u653e\u5386\u53f2"; else -> "\u7f51\u64ad" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (tab == NetworkTab.Tasks) {
+        }
+        if (tab == NetworkTab.Tasks) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                com.omniplayer.core.ui.ManagementSelectionActions(
+                    modifier = Modifier.weight(1f),
+                    selectedCount = selected.size,
+                    onSelectAll = { selected = displayedTasks.map { it.id }.toSet() },
+                    onClearSelection = { selected = emptySet() },
+                    onDeleteSelected = { if (selected.isNotEmpty()) { deleteData = true; confirmDelete = true } },
+                    onClearAll = { confirmClear = true }
+                )
+                if (showRecycleBin && trashTasks.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Default.DeleteForever, "清空回收站") }
+                TextButton(onClick = { showRecycleBin = !showRecycleBin; selected = emptySet() }) { Text(if (showRecycleBin) "任务" else "回收站 (${trashTasks.size})") }
                 com.omniplayer.core.ui.SharedSortMenu(
                     options = listOf("文件名称", "文件大小", "下载时间", "下载速度"),
                     selected = taskSort,
@@ -544,21 +566,13 @@ private fun NetworkManagementTab(
                     descriptionPrefix = "任务排序：",
                     onSelect = { field, descending -> taskSort = field; taskDescending = descending }
                 )
-                TextButton(onClick = { showRecycleBin = !showRecycleBin; selected = emptySet() }) { Text(if (showRecycleBin) "\u8fd4\u56de\u4efb\u52a1" else "\u56de\u6536\u7ad9 (${trashTasks.size})") }
             }
-        }
-        com.omniplayer.core.ui.ManagementSelectionActions(
-            selectedCount = selected.size,
-            onSelectAll = { selected = when (tab) {
-                NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> rows.map { it.id }.toSet()
-                NetworkTab.Tasks -> displayedTasks.map { it.id }.toSet()
-                else -> emptySet()
-            } },
-            onClearSelection = { selected = emptySet() },
-            onDeleteSelected = {
-                if (tab == NetworkTab.Tasks) {
-                    if (selected.isNotEmpty()) { deleteData = true; confirmDelete = true }
-                } else {
+        } else {
+            com.omniplayer.core.ui.ManagementSelectionActions(
+                selectedCount = selected.size,
+                onSelectAll = { selected = rows.map { it.id }.toSet() },
+                onClearSelection = { selected = emptySet() },
+                onDeleteSelected = {
                     when (tab) {
                         NetworkTab.Playlist -> selected.forEach { onDeleteRecord(NetworkLibrary.PLAYLIST_KEY, it) }
                         NetworkTab.Favorites -> selected.forEach { onDeleteRecord(NetworkLibrary.FAVORITES_KEY, it) }
@@ -566,12 +580,9 @@ private fun NetworkManagementTab(
                         else -> Unit
                     }
                     selected = emptySet()
-                }
-            },
-            onClearAll = { confirmClear = true }
-        )
-        if (tab == NetworkTab.Tasks && showRecycleBin && trashTasks.isNotEmpty()) {
-            TextButton(onClick = { confirmClear = true }) { Text("清空回收站") }
+                },
+                onClearAll = { confirmClear = true }
+            )
         }
         when (tab) {
             NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History -> if (rows.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("暂无记录") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

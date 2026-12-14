@@ -56,6 +56,21 @@ class MovieFeatureUiTest {
         }
     }
 
+    @Test fun movieTaskTabDoesNotRenderHistoryCards() {
+        val record = MovieRecord("task-tab-isolation", "历史记录不应出现在任务", "https://media.test/history.mp4", "测试源")
+        MovieLibrary.addHistory(context, record)
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            clickNode(ui, "任务")
+            checkNode(ui, "暂无下载任务")
+            assertNull("History entry must not leak into movie task list", findNode(ui.rootInActiveWindow, record.title))
+        } finally {
+            scenario.close()
+            MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
+        }
+    }
+
     @Test fun failedSourceCheckBlocksTheHomeSourcePicker() {
         val previous = MovieSources.load(context)
         val offline = MovieSource("health-offline", "Offline fixture", "http://127.0.0.1:1/config")
@@ -136,16 +151,15 @@ class MovieFeatureUiTest {
         )
         MovieLibrary.addHistory(context, record)
         val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ui = instrumentation.uiAutomation
+        val playerMonitor = instrumentation.addMonitor(NetworkPlayerActivity::class.java.name, null, false)
         var player: NetworkPlayerActivity? = null
         try {
             clickNode(ui, "历史")
             clickNode(ui, record.title)
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                player = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
-            }
+            instrumentation.waitForIdleSync()
+            player = instrumentation.waitForMonitorWithTimeout(playerMonitor, 5_000) as? NetworkPlayerActivity
             assertNotNull("Movie history opens the shared network player", player)
             assertEquals(record.positionMs, player!!.intent.getLongExtra(NetworkPlayerActivity.EXTRA_POSITION, 0L))
             val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
@@ -156,7 +170,8 @@ class MovieFeatureUiTest {
             assertEquals(23_000L, updated.positionMs)
             assertEquals(90_000L, updated.durationMs)
         } finally {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { player?.finish() }
+            instrumentation.removeMonitor(playerMonitor)
+            instrumentation.runOnMainSync { player?.finish() }
             scenario.close()
             MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
         }

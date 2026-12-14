@@ -1,5 +1,7 @@
 package com.omniplayer.network
 
+import com.omniplayer.core.AppTheme
+
 import com.omniplayer.network.model.*
 
 import android.content.Intent
@@ -85,7 +87,7 @@ class NetworkDetailActivity : ComponentActivity() {
         if (video.url.isBlank()) { finish(); return }
         val autoDownload = intent.getBooleanExtra(EXTRA_AUTO_DOWNLOAD, false)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
+            AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var detail by remember { mutableStateOf<NetworkDetail?>(null) }
                 var loading by remember { mutableStateOf(true) }
                 var resolving by remember { mutableStateOf(false) }
@@ -120,7 +122,7 @@ class NetworkDetailActivity : ComponentActivity() {
                     }
                 }
                 BackHandler { finish() }
-                Column(Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding()) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                     Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
                         Text(displaySeriesTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,

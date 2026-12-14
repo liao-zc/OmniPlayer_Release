@@ -20,6 +20,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,15 +30,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -139,12 +150,12 @@ class SettingsActivity : ComponentActivity() {
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            SettingCategory("直播设置", onClick = { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) })
-                            SettingCategory("磁播设置", onClick = { section = "magnet" })
-                            SettingCategory("网播设置", onClick = { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) })
-                            SettingCategory("影播设置", onClick = { startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java)) })
-                            SettingCategory("通用设置", onClick = { section = "general" })
-                            SettingCategory("软件说明", onClick = { section = "about" })
+                            SettingCategory("直播设置", Icons.Default.Tv, Color(0xFF087F79)) { startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java)) }
+                            SettingCategory("磁播设置", null, Color(0xFF7B61A8), symbol = "🧲") { section = "magnet" }
+                            SettingCategory("网播设置", Icons.Default.Language, Color(0xFF2878A8)) { startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java)) }
+                            SettingCategory("影播设置", Icons.Default.Movie, Color(0xFFB46B2A)) { startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java)) }
+                            SettingCategory("通用设置", Icons.Default.Tune, Color(0xFF526475)) { section = "general" }
+                            SettingCategory("软件说明", Icons.Default.Info, Color(0xFF526475)) { section = "about" }
                         }
                         "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             FontSettings(onImport = {
@@ -341,9 +352,43 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SettingCategory(title: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), style = MaterialTheme.typography.titleMedium)
+private fun SettingCategory(
+    title: String,
+    icon: ImageVector?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    symbol: String? = null,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Card(
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = shape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                Modifier.size(42.dp).background(accent.copy(alpha = 0.11f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (symbol != null) Text(symbol, fontSize = 19.sp)
+                else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp)) }
+            }
+            Text(
+                title,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

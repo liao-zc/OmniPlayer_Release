@@ -148,16 +148,16 @@ fun SearchHome(
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = magnet,
                         onValueChange = onMagnetChange,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 108.dp).semantics { contentDescription = "磁力链接输入框" },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).semantics { contentDescription = "磁力链接输入框" },
                         label = { Text("magnet 链接") },
                         placeholder = { Text("magnet:?xt=urn:btih:…") },
                         shape = RoundedCornerShape(14.dp)
                     )
-                    Button(onClick = onParseMagnet, modifier = Modifier.fillMaxWidth().height(58.dp)) { Text("解析资源", style = MaterialTheme.typography.titleMedium) }
+                    Button(onClick = onParseMagnet, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("解析资源", style = MaterialTheme.typography.titleMedium) }
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }

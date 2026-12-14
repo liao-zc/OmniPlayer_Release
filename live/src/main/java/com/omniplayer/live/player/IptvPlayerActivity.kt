@@ -130,7 +130,7 @@ class IptvPlayerActivity : ComponentActivity() {
             hasAudio = intent.getStringExtra("channel-has-audio")?.toBooleanStrictOrNull()
         )
         setContent {
-            AppTheme(colorScheme = darkColorScheme(primary = iptvTeal)) {
+            AppTheme(colorScheme = darkColorScheme(primary = iptvTeal), harmonizeBrandColors = false) {
                 var currentChannel by remember { mutableStateOf(IptvSession.channels.firstOrNull { it.id == initial.id } ?: initial) }
                 val channelStreams = listOf(
                     IptvStreamAlternative(
