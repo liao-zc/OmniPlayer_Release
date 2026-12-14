@@ -66,6 +66,13 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                     val provider = discoveredProviders.singleOrNull { it.key == diagnosticProviderKey }
                         ?: error("${source.id} has no provider $diagnosticProviderKey")
                     for (query in queries) {
+                        if (provider.api.startsWith("csp_")) {
+                            val raw = MovieExtensionRuntime.search(hostContext, provider.extensionProvider(), query)
+                            android.util.Log.i(
+                                "MoviePlaybackAcceptance",
+                                "${source.id} provider=${provider.key} raw-length=${raw.length} raw=${raw.take(1200)}"
+                            )
+                        }
                         val rows = MovieCatalog.searchProvider(provider, query, hostContext)
                         android.util.Log.i(
                             "MoviePlaybackAcceptance",
