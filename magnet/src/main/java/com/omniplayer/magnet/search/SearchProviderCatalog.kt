@@ -67,12 +67,14 @@ data class SearchProviderDefinition(
     val isDefault: Boolean,
     val alwaysInclude: Boolean = false,
     val legacyHomepages: Set<String> = emptySet(),
-    val legacyNames: Set<String> = emptySet()
+    val legacyNames: Set<String> = emptySet(),
+    val introducedRevision: Int = 1
 )
 
 data class SearchProviderCatalog(
     val definitions: List<SearchProviderDefinition>,
-    val retiredHomepages: Set<String>
+    val retiredHomepages: Set<String>,
+    val revision: Int = 1
 ) {
     val providers: List<SearchProvider> get() = definitions.map { it.profile.provider }
     val defaultProvider: SearchProvider get() = definitions.first { it.isDefault }.profile.provider
@@ -140,14 +142,16 @@ data class SearchProviderCatalog(
                     isDefault = row.optBoolean("default"),
                     alwaysInclude = row.optBoolean("alwaysInclude"),
                     legacyHomepages = strings(row.optJSONArray("legacyHomepages")).toSet(),
-                    legacyNames = strings(row.optJSONArray("legacyNames")).toSet()
+                    legacyNames = strings(row.optJSONArray("legacyNames")).toSet(),
+                    introducedRevision = row.optInt("introducedRevision", 1).coerceAtLeast(1)
                 )
             }
             require(definitions.isNotEmpty()) { "At least one search provider is required" }
             require(definitions.count { it.isDefault } == 1) { "Exactly one default search provider is required" }
             return SearchProviderCatalog(
                 definitions = definitions,
-                retiredHomepages = strings(root.optJSONArray("retiredHomepages")).toSet()
+                retiredHomepages = strings(root.optJSONArray("retiredHomepages")).toSet(),
+                revision = root.optInt("revision", 1).coerceAtLeast(1)
             )
         }
 

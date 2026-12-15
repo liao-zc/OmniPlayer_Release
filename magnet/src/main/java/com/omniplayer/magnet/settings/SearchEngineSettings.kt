@@ -26,6 +26,8 @@ import org.json.JSONObject
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
     private const val NAME_MIGRATION_KEY = "search-engine-names-canonicalized-v1"
+    private const val CATALOG_REVISION_KEY = "search-engine-catalog-revision"
+    private const val MAX_ENGINES = 20
 
     fun defaultName(context: Context): String = SearchProviderCatalog.load(context).defaultProvider.name
 
@@ -52,7 +54,7 @@ object SearchEngineStore {
             }.getOrDefault(emptyList()).filter(::valid)
                 .mapNotNull { migrateLegacySearchProvider(it, catalog) }
                 .distinctBy { canonicalHomepage(it.homepage) }
-                .take(10)
+                .take(MAX_ENGINES)
             if (loaded.isNotEmpty()) {
                 val repairBundledNames = !prefs.getBoolean(NAME_MIGRATION_KEY, false)
                 val normalized = if (repairBundledNames) loaded.map { provider ->
@@ -61,7 +63,13 @@ object SearchEngineStore {
                 val required = catalog.definitions.filter { it.alwaysInclude }
                     .map { it.profile.provider }
                     .filterNot { builtin -> normalized.any { canonicalHomepage(it.homepage) == canonicalHomepage(builtin.homepage) } }
-                val upgraded = (normalized + required).take(10)
+                val savedCatalogRevision = prefs.getInt(CATALOG_REVISION_KEY, 1)
+                val newlyBundled = catalog.definitions
+                    .filter { it.introducedRevision > savedCatalogRevision && it.introducedRevision <= catalog.revision }
+                    .map { it.profile.provider }
+                val upgraded = (normalized + required + newlyBundled)
+                    .distinctBy { canonicalHomepage(it.homepage) }
+                    .take(MAX_ENGINES)
                 val hadRetiredSource = runCatching {
                     val rows = JSONArray(raw)
                     (0 until rows.length()).any { catalog.isRetired(rows.optJSONObject(it)?.optString("homepage").orEmpty()) }
@@ -72,9 +80,10 @@ object SearchEngineStore {
                     ?: migratedName?.takeIf { name -> upgraded.any { it.name == name } }
                     ?: upgraded.firstOrNull { canonicalHomepage(it.homepage) == canonicalHomepage(catalog.defaultProvider.homepage) }?.name
                     ?: upgraded.first().name
-                if (upgraded != loaded || hadRetiredSource || selected != savedDefault || repairBundledNames) {
+                if (upgraded != loaded || hadRetiredSource || selected != savedDefault || repairBundledNames || savedCatalogRevision != catalog.revision) {
                     save(context, upgraded, selected)
                 }
+                prefs.edit().putInt(CATALOG_REVISION_KEY, catalog.revision).apply()
                 return upgraded
             }
         }
@@ -85,14 +94,15 @@ object SearchEngineStore {
             .takeIf { legacyName.isNotBlank() && valid(it) && !catalog.isRetired(legacyUrl) }
         val initial = (catalog.providers + listOfNotNull(custom))
             .distinctBy { canonicalHomepage(it.homepage) }
-            .take(10)
+            .take(MAX_ENGINES)
         save(context, initial, catalog.defaultProvider.name)
+        prefs.edit().putInt(CATALOG_REVISION_KEY, catalog.revision).apply()
         return initial
     }
 
     @Synchronized
     fun save(context: Context, engines: List<SearchProvider>, defaultName: String) {
-        require(engines.size in 1..10) { "\u641c\u7d22\u5f15\u64ce\u6570\u91cf\u9700\u4e3a 1 \u5230 10 \u4e2a" }
+        require(engines.size in 1..MAX_ENGINES) { "\u641c\u7d22\u5f15\u64ce\u6570\u91cf\u9700\u4e3a 1 \u5230 $MAX_ENGINES \u4e2a" }
         require(engines.all(::valid)) { "\u6bcf\u4e2a\u641c\u7d22\u5f15\u64ce\u90fd\u9700\u8981\u540d\u79f0\u548c\u6709\u6548\u7684 HTTP(S) \u5730\u5740" }
         require(engines.map { it.name.trim().lowercase() }.distinct().size == engines.size) { "\u641c\u7d22\u5f15\u64ce\u540d\u79f0\u4e0d\u80fd\u91cd\u590d" }
         val rows = JSONArray()
@@ -100,7 +110,9 @@ object SearchEngineStore {
         val selected = engines.firstOrNull { it.name == defaultName } ?: engines.first()
         SettingsStore.prefs(context).edit().putString(KEY, rows.toString())
             .putString("search-name", selected.name).putString("search-url", selected.homepage)
-            .putBoolean(NAME_MIGRATION_KEY, true).apply()
+            .putBoolean(NAME_MIGRATION_KEY, true)
+            .putInt(CATALOG_REVISION_KEY, SearchProviderCatalog.load(context).revision)
+            .apply()
     }
 
     fun saveValidation(engine: SearchProvider) {
@@ -176,11 +188,11 @@ fun SearchEngineManagementPanel(
         }
         OmniActionButton(
             onClick = {
-                if (engines.size >= 10) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 10 \u4e2a\u641c\u7d22\u5f15\u64ce"
+                if (engines.size >= 20) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 20 \u4e2a\u641c\u7d22\u5f15\u64ce"
                 else { addingEngine = true; message = "" }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/10\uff09") }
+            ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/20\uff09") }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 

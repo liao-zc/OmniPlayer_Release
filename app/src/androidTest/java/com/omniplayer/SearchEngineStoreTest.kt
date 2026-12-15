@@ -68,7 +68,7 @@ class SearchEngineStoreTest {
         }
     }
 
-    @Test fun keepsEnginesAndSupportsEditDeleteAndTenEngineLimit() {
+    @Test fun keepsEnginesAndSupportsEditDeleteAndTwentyEngineLimit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
@@ -80,6 +80,9 @@ class SearchEngineStoreTest {
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mg.dobt.cc", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("clg63.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })
+            listOf("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/").forEach { homepage ->
+                org.junit.Assert.assertTrue("Missing bundled provider $homepage", original.any { it.homepage == homepage })
+            }
             assertEquals("BD电影首发站", SearchEngineStore.defaultName(context))
             val edited = original.map { if (it.name == "clg.im") it.copy(name = "clg edited") else it }
             val engineToDelete = edited.first { it.name != SearchEngineStore.defaultName(context) && it.name != "clg edited" }
@@ -89,9 +92,28 @@ class SearchEngineStoreTest {
             org.junit.Assert.assertTrue(SearchEngineStore.load(context).any { it.name == "clg edited" })
             var rejectedTooMany = false
             try {
-                SearchEngineStore.save(context, (0..10).map { SearchProvider("E$it", "https://e$it.example/") }, "E0")
+                SearchEngineStore.save(context, (0..20).map { SearchProvider("E$it", "https://e$it.example/") }, "E0")
             } catch (_: IllegalArgumentException) { rejectedTooMany = true }
             org.junit.Assert.assertTrue(rejectedTooMany)
+        } finally {
+            SearchEngineStore.save(context, original, originalDefault)
+        }
+    }
+
+    @Test fun catalogUpgradeAddsNewSourcesOnceAndKeepsUserDeletion() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val original = SearchEngineStore.load(context)
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
+        try {
+            val oldList = original.filterNot { it.homepage in setOf("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/") }
+            SearchEngineStore.save(context, oldList, originalDefault)
+            prefs.edit().putInt("search-engine-catalog-revision", 1).apply()
+            val upgraded = SearchEngineStore.load(context)
+            assertEquals(3, upgraded.count { it.homepage in setOf("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/") })
+            val afterDelete = upgraded.filterNot { it.homepage == "https://0mag.biz/" }
+            SearchEngineStore.save(context, afterDelete, originalDefault)
+            assertEquals(afterDelete, SearchEngineStore.load(context))
         } finally {
             SearchEngineStore.save(context, original, originalDefault)
         }

@@ -17,6 +17,8 @@ site_names = re.compile(r"(?:dobt|ciliduo|hdzu|pomo|bdflixs|clg\.im|0mag|btfox|c
 challenge_logic = js.split("function continueGenericVerification()", 1)[1].split("function dismissAds()", 1)[0]
 checks = {
     "built-in search provider data is valid and has one default": bool(catalog["providers"]) and sum(bool(item.get("default")) for item in catalog["providers"]) == 1,
+    "new bundled sources use generic auto-detected behavior data": all(any(item["homepage"] == url and item.get("introducedRevision") == 2 and not item.get("queryUrl") and not item.get("profile") for item in catalog["providers"]) for url in ("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/")),
+    "new source identities stay in feature data, outside shared core": not any(site_names.search(path.read_text(encoding="utf-8")) for path in (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt", ROOT / "app/src/main/assets/magnet-search.js", ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/SearchProviderCatalog.kt", ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt")),
     "provider parser reads feature configuration without site names": "features/magnet/search-providers.json" in catalog_source and not site_names.search(catalog_source),
     "settings resolve profiles through generic provider catalog": "SearchProviderCatalog.load(context)" in settings_source and "profileFor(provider)" in settings_source,
     "shared WebView core contains no provider identities": not site_names.search(main) and not site_names.search(js),
