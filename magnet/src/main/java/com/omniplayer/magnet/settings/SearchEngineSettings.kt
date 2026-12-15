@@ -169,7 +169,9 @@ fun SearchEngineManagementPanel(
     engines: List<SearchProvider>,
     selectedName: String,
     onEnginesChanged: (List<SearchProvider>) -> Unit,
-    onSelectionChanged: (SearchProvider) -> Unit
+    onSelectionChanged: (SearchProvider) -> Unit,
+    modifier: Modifier = Modifier,
+    showTitle: Boolean = true
 ) {
     var addingEngine by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SearchProvider?>(null) }
@@ -199,9 +201,10 @@ fun SearchEngineManagementPanel(
         onSelectionChanged(selected)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("\u641c\u7d22\u5f15\u64ce", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (showTitle) Text("\u641c\u7d22\u5f15\u64ce", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            else Spacer(Modifier.weight(1f))
             IconButton(onClick = {
                 SearchEngineRefreshService.start(context)
                 refreshing = true
@@ -210,8 +213,9 @@ fun SearchEngineManagementPanel(
                 else Icon(Icons.Default.Refresh, "\u5237\u65b0\u6240\u6709\u641c\u7d22\u5f15\u64ce")
             }
         }
-        engines.forEach { engine ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            engines.forEach { engine ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         Modifier.weight(1f).clickable(enabled = engine.enabled && engine.available != false) {
@@ -242,6 +246,7 @@ fun SearchEngineManagementPanel(
                             message = ""
                         }
                     }, enabled = !refreshing) { Icon(Icons.Default.Delete, "\u5220\u9664 ${engine.name}") }
+                }
                 }
             }
         }
@@ -304,15 +309,15 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                         }
                         Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleLarge)
                     }
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        SearchEngineManagementPanel(
+                    SearchEngineManagementPanel(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        showTitle = false,
                             context = this@SearchEngineSettingsActivity,
                             engines = engines,
                             selectedName = selectedName,
                             onEnginesChanged = { engines = it },
                             onSelectionChanged = { selectedName = it.name }
-                        )
-                    }
+                    )
                 }
             }
         }

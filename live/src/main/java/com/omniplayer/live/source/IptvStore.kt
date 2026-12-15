@@ -255,6 +255,14 @@ object IptvStore {
     fun savePlaylistRefresh(context: Context, url: String, timestamp: Long) {
         context.getSharedPreferences(PREFS, 0).edit().putLong("playlist-refresh-${playlistCacheKey(url)}", timestamp).apply()
     }
+
+    fun savePlaylistEpgUrl(context: Context, url: String, epgUrl: String) {
+        context.getSharedPreferences(PREFS, 0).edit()
+            .putString("playlist-epg-${playlistCacheKey(url)}", epgUrl.trim()).apply()
+    }
+
+    fun playlistEpgUrl(context: Context, url: String): String =
+        context.getSharedPreferences(PREFS, 0).getString("playlist-epg-${playlistCacheKey(url)}", "").orEmpty()
     fun playlistRefresh(context: Context, url: String): Long =
         context.getSharedPreferences(PREFS, 0).getLong("playlist-refresh-${playlistCacheKey(url)}", 0L)
     fun favoriteChannels(context: Context): List<IptvChannel> { ensureLegacyPlaylistCacheMigrated(context); return runCatching {

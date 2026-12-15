@@ -48,6 +48,12 @@ class IptvSettingsActivity : ComponentActivity() {
                         message = "每个直播源都需要名称和有效的 HTTP(S) 地址或本地文件"
                         return false
                     }
+                    val duplicateName = valid.groupBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
+                        .entries.firstOrNull { it.value.size > 1 }?.value?.firstOrNull()
+                    if (duplicateName != null) {
+                        message = "直播源名称不能重复，否则频道和刷新状态无法准确区分"
+                        return false
+                    }
                     IptvStore.saveSources(this@IptvSettingsActivity, valid)
                     entries = valid.toMutableList()
                     message = "已保存 ${valid.size} 个直播源"
@@ -108,12 +114,12 @@ class IptvSettingsActivity : ComponentActivity() {
                         title = { Text("编辑直播源") },
                         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(sourceName, { sourceName = it }, label = { Text("直播源名称") }, singleLine = true)
-                            OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("M3U / M3U8 地址") }, minLines = 2)
+                            OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("M3U / M3U8 / TXT 或在线文档地址") }, minLines = 2)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("刷新直播源时优化频道列表", Modifier.weight(1f))
                                 Switch(checked = optimizeChannelList, onCheckedChange = { optimizeChannelList = it })
                             }
-                            OmniActionButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U 文件") }
+                            OmniActionButton(onClick = { editingSourceIndex = -1; selectedSourceIndex = index; showFileBrowser = true }, modifier = Modifier.fillMaxWidth(), enabled = !parsingFile) { Text("选择手机中的 M3U / TXT 文件") }
                         } },
                         confirmButton = { TextButton(onClick = {
                             val updated = entries.toMutableList().also {
@@ -129,8 +135,8 @@ class IptvSettingsActivity : ComponentActivity() {
                     )
                 }
                 if (showFileBrowser) DeviceFileBrowserDialog(
-                    title = "选择 M3U 文件",
-                    extensions = setOf("m3u", "m3u8"),
+                    title = "选择 M3U / TXT 文件",
+                    extensions = setOf("m3u", "m3u8", "txt"),
                     initialDirectory = android.os.Environment.getExternalStorageDirectory(),
                     onDismiss = { showFileBrowser = false; selectedSourceIndex = -1 },
                     onSelected = { picked ->

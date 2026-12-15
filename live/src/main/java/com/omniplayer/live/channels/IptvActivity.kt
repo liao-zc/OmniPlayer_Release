@@ -110,7 +110,9 @@ class IptvActivity : ComponentActivity() {
                 var sourceMenu by remember { mutableStateOf(false) }
                 val speedSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
                 val lifecycleOwner = LocalLifecycleOwner.current
-                val refreshState by IptvRefreshController.state.collectAsState()
+                val refreshStates by IptvRefreshController.states.collectAsState()
+                val selectedRefreshUrl = sources.firstOrNull { it.name == selectedSource }?.url.orEmpty()
+                val refreshState = refreshStates[selectedRefreshUrl] ?: IptvRefreshSnapshot()
 
                 fun loadPlaylist(source: IptvSource? = null, replaceActive: Boolean = false) {
                     val target = source ?: sources.firstOrNull { it.name == selectedSource } ?: sources.firstOrNull() ?: return
@@ -365,8 +367,10 @@ class IptvActivity : ComponentActivity() {
                                             .putExtra("channel-name", channel.name)
                                             .putExtra("channel-url", channel.url)
                                             .putExtra("channel-id", channel.id)
+                                            .putExtra("channel-legacy-id", channel.legacyId)
                                             .putExtra("channel-logo", channel.logo)
                                             .putExtra("group", channel.group)
+                                            .putExtra("source-url", sources.firstOrNull { it.name == selectedSource }?.url.orEmpty())
                                             .putExtra("channel-mime-type", channel.streamMimeType)
                                             .putExtra("channel-has-video", channel.hasVideo?.toString())
                                             .putExtra("channel-has-audio", channel.hasAudio?.toString()))

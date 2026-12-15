@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="670" viewBox="0 0 1280 670" role="img" aria-labelledby="title desc">
+  <title id="title">OmniPlayer 四种内容体验</title>
+  <desc id="desc">在一个应用中使用电视直播、磁力播放、网站播放和影视播放，并管理播放任务、收藏和观看记录。</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EAF4FC"/>
+      <stop offset="1" stop-color="#F5F2FC"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#17324D" flood-opacity="0.09"/>
+    </filter>
+  </defs>
+  <rect width="1280" height="670" rx="34" fill="url(#background)"/>
+  <text x="640" y="82" text-anchor="middle" fill="#123044" font-family="Arial, sans-serif" font-size="42" font-weight="700">一款应用，四种播放方式</text>
+  <text x="640" y="123" text-anchor="middle" fill="#587080" font-family="Arial, sans-serif" font-size="21">按你的观看习惯选择入口，常用内容与记录都在 OmniPlayer</text>
+
+  <g filter="url(#shadow)">
+    <rect x="70" y="170" width="550" height="190" rx="26" fill="#FFFFFF"/>
+    <rect x="660" y="170" width="550" height="190" rx="26" fill="#FFFFFF"/>
+    <rect x="70" y="390" width="550" height="190" rx="26" fill="#FFFFFF"/>
+    <rect x="660" y="390" width="550" height="190" rx="26" fill="#FFFFFF"/>
+  </g>
+
+  <g font-family="Arial, sans-serif">
+    <circle cx="145" cy="245" r="43" fill="#DDF2EF"/>
+    <text x="145" y="260" text-anchor="middle" font-size="42">📺</text>
+    <text x="215" y="238" fill="#087F79" font-size="29" font-weight="700">电视直播</text>
+    <text x="215" y="280" fill="#506474" font-size="19">频道分类 · 收藏 · 线路切换 · 节目单</text>
+    <text x="215" y="316" fill="#718391" font-size="16">管理自己的直播列表，刷新可在后台继续</text>
+
+    <circle cx="735" cy="245" r="43" fill="#EEE8F8"/>
+    <text x="735" y="260" text-anchor="middle" font-size="42">🧲</text>
+    <text x="805" y="238" fill="#7556A6" font-size="29" font-weight="700">磁力播放</text>
+    <text x="805" y="280" fill="#506474" font-size="19">搜索 · 下载 · 边下边播</text>
+    <text x="805" y="316" fill="#718391" font-size="16">任务中的文件可分别选择和管理</text>
+
+    <circle cx="145" cy="465" r="43" fill="#E3F0F8"/>
+    <text x="145" y="480" text-anchor="middle" font-size="42">🌐</text>
+    <text x="215" y="458" fill="#2878A8" font-size="29" font-weight="700">网站播放</text>
+    <text x="215" y="500" fill="#506474" font-size="19">浏览 · 搜索 · 查看剧集</text>
+    <text x="215" y="536" fill="#718391" font-size="16">播放、收藏、历史和任务一处管理</text>
+
+    <circle cx="735" cy="465" r="43" fill="#F8EEE4"/>
+    <text x="735" y="480" text-anchor="middle" font-size="42">🎬</text>
+    <text x="805" y="458" fill="#B46B2A" font-size="29" font-weight="700">影视播放</text>
+    <text x="805" y="500" fill="#506474" font-size="19">推荐 · 搜索 · 选集</text>
+    <text x="805" y="536" fill="#718391" font-size="16">收藏和观看记录随时可查</text>
+  </g>
+
+  <rect x="275" y="608" width="730" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.84"/>
+  <text x="640" y="636" text-anchor="middle" fill="#526979" font-family="Arial, sans-serif" font-size="17">播放任务　 ·　 收藏　 ·　 历史记录　 ·　 个性化设置</text>
+</svg>

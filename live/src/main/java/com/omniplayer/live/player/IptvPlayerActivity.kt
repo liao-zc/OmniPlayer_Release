@@ -4,6 +4,10 @@ import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.live.source.IptvConnectionProbe
 import com.omniplayer.live.source.IptvMediaMimeType
+import com.omniplayer.live.source.IptvProgramGuideRepository
+import com.omniplayer.live.source.IptvProgrammeInfo
+import com.omniplayer.live.source.IptvM3uParser
+import com.omniplayer.live.source.formatProgrammeTime
 import com.omniplayer.live.channels.IptvChannelLogo
 import android.content.Intent
 import android.media.AudioManager
@@ -17,7 +21,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -125,6 +131,7 @@ class IptvPlayerActivity : ComponentActivity() {
             intent.getStringExtra("channel-name").orEmpty(), intent.getStringExtra("channel-url").orEmpty(),
             intent.getStringExtra("group").orEmpty(), intent.getStringExtra("channel-logo").orEmpty(),
             intent.getStringExtra("channel-id").orEmpty(),
+            legacyId = intent.getStringExtra("channel-legacy-id").orEmpty(),
             streamMimeType = intent.getStringExtra("channel-mime-type").orEmpty(),
             hasVideo = intent.getStringExtra("channel-has-video")?.toBooleanStrictOrNull(),
             hasAudio = intent.getStringExtra("channel-has-audio")?.toBooleanStrictOrNull()
@@ -162,6 +169,55 @@ class IptvPlayerActivity : ComponentActivity() {
                 var receiveSpeedBps by remember { mutableLongStateOf(0L) }
                 var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
                 var historyRecordedFor by remember { mutableStateOf("") }
+                var programmes by remember { mutableStateOf<Map<String, IptvProgrammeInfo>>(emptyMap()) }
+                val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }.distinctBy { it.id }
+                val sourceUrl = intent.getStringExtra("source-url").orEmpty()
+                var guideUrls by remember(sourceUrl) {
+                    mutableStateOf(IptvStore.playlistEpgUrl(this@IptvPlayerActivity, sourceUrl).lines().filter(String::isNotBlank))
+                }
+                LaunchedEffect(sourceUrl) {
+                    if (sourceUrl.isBlank() || guideUrls.isNotEmpty()) return@LaunchedEffect
+                    val snapshot = withContext(Dispatchers.IO) {
+                        IptvStore.cachedSubscriptionSnapshot(this@IptvPlayerActivity, sourceUrl)
+                    }
+                    val detected = snapshot?.let { IptvM3uParser.extractEpgUrls(it, sourceUrl) }.orEmpty()
+                    if (detected.isNotEmpty()) {
+                        IptvStore.savePlaylistEpgUrl(this@IptvPlayerActivity, sourceUrl, detected.joinToString("\n"))
+                        guideUrls = detected
+                    }
+                }
+                LaunchedEffect(guideUrls, channelChoices.map { it.id to (it.legacyId to it.name) }) {
+                    if (guideUrls.isEmpty()) {
+                        programmes = emptyMap()
+                        return@LaunchedEffect
+                    }
+                    while (true) {
+                        programmes = withContext(Dispatchers.IO) {
+                            var loaded = emptyMap<String, IptvProgrammeInfo>()
+                            for (url in guideUrls) {
+                                try {
+                                    loaded = IptvProgramGuideRepository.load(url, channelChoices)
+                                    if (loaded.isNotEmpty()) break
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    continue
+                                }
+                            }
+                            loaded
+                        }
+                        kotlinx.coroutines.delay(15 * 60 * 1000L)
+                    }
+                }
+                var guideClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(programmes) {
+                    if (programmes.isNotEmpty()) while (true) {
+                        kotlinx.coroutines.delay(30_000L)
+                        guideClock = System.currentTimeMillis()
+                    }
+                }
+                val channelProgrammes = programmes[currentChannel.id]?.programmes.orEmpty()
+                val currentProgrammeIndex = channelProgrammes.indexOfFirst { it.startsAt <= guideClock && it.endsAt > guideClock }
                 val switchToNextStream = {
                     val next = channelStreams.firstOrNull { it.url !in attemptedPlaybackUrls }
                     if (next == null) {
@@ -181,8 +237,9 @@ class IptvPlayerActivity : ComponentActivity() {
                 val videoTop = if (landscape) 8.dp else 90.dp
                 val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
                 val videoControlsHeight = 56.dp
-                val channelListTop = videoTop + videoHeight + videoControlsHeight + 8.dp
-                val channelChoices = IptvSession.channels.ifEmpty { listOf(initial) }.distinctBy { it.id }
+                val availableGuideHeight = (configuration.screenHeightDp - videoTop.value - videoHeight.value - videoControlsHeight.value - 8f - 72f).coerceAtLeast(0f)
+                val guideStripHeight = if (!fullScreen && channelProgrammes.isNotEmpty()) minOf(112f, availableGuideHeight).dp else 0.dp
+                val channelListTop = videoTop + videoHeight + videoControlsHeight + guideStripHeight + 8.dp
                 val channelGroups = remember(channelChoices) { listOf("全部") + channelChoices.map { it.group.ifBlank { "其他" } }.distinct().sorted() }
                 val filteredChannelChoices = remember(channelChoices, channelGroup) {
                     channelChoices.filter { channelGroup == "全部" || it.group.ifBlank { "其他" } == channelGroup }
@@ -355,6 +412,61 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                                 fullScreenControls = false
                             }, modifier = Modifier.size(40.dp)) {
                                 Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
+                            }
+                        }
+                    }
+                    if (!fullScreen && guideStripHeight > 0.dp) {
+                        val programmeListState = rememberLazyListState()
+                        LaunchedEffect(currentChannel.id, channelProgrammes.size, currentProgrammeIndex) {
+                            if (currentProgrammeIndex >= 0) programmeListState.animateScrollToItem(currentProgrammeIndex)
+                        }
+                        Column(
+                            Modifier.align(Alignment.TopCenter)
+                                .padding(top = videoTop + videoHeight + videoControlsHeight)
+                                .fillMaxWidth()
+                                .height(guideStripHeight)
+                                .background(DisplaySettings.background(this@IptvPlayerActivity))
+                        ) {
+                            Text(
+                                "节目单 · ${currentChannel.name}（${channelProgrammes.size} 条，横向滑动）",
+                                Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 12.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            LazyRow(
+                                state = programmeListState,
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(channelProgrammes, key = { "${currentChannel.id}:${it.startsAt}" }) { programme ->
+                                    val isCurrent = programme.startsAt <= guideClock && programme.endsAt > guideClock
+                                    Card(
+                                        modifier = Modifier.width(190.dp).fillMaxHeight(),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                                        )
+                                    ) {
+                                        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
+                                            Text(
+                                                "${formatProgrammeTime(programme.startsAt)}–${formatProgrammeTime(programme.endsAt)}${if (isCurrent) " · 正在播出" else ""}",
+                                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                programme.title,
+                                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

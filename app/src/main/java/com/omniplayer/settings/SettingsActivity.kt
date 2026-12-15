@@ -270,10 +270,9 @@ class SettingsActivity : ComponentActivity() {
                             Text("版本：${pkg.versionName}")
                         }
                         "magnet" -> Column(
-                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            Modifier.weight(1f).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleMedium)
                             SearchEngineManagementPanel(
                                 context = this@SettingsActivity,
                                 engines = providers,
@@ -283,8 +282,13 @@ class SettingsActivity : ComponentActivity() {
                                     engine = selected.name
                                     prefs.edit().putString("search-name", selected.name)
                                         .putString("search-url", selected.homepage).apply()
-                                }
+                                },
+                                modifier = Modifier.weight(1.25f).fillMaxWidth()
                             )
+                            Column(
+                                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                             Text("\u6700\u5927\u4efb\u52a1\u6570\uff081\u201320\uff09", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(
                                 downloads,
@@ -342,6 +346,7 @@ class SettingsActivity : ComponentActivity() {
                                         .onFailure { directoryMessage = "\u76ee\u5f55\u4e0d\u53ef\u7528\uff1a${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
                                 }
                             )
+                            }
                         }
                     }
                 }

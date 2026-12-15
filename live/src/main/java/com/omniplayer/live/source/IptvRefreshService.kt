@@ -13,8 +13,11 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.omniplayer.live.model.IptvSource
+import com.omniplayer.live.source.IptvM3uParser
+import com.omniplayer.live.source.IptvSubscriptionMirror
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -23,9 +26,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class IptvRefreshService : Service() {
+    private data class FetchedSubscription(val url: String, val body: String, val usedMirror: Boolean)
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var refreshJob: Job? = null
-    private var activeRequestId = 0L
+    private val refreshJobs = mutableMapOf<String, Job>()
+    private val activeRequestIds = mutableMapOf<String, Long>()
+    private val activeWakeLocks = mutableMapOf<String, PowerManager.WakeLock>()
+    private val sourceNames = mutableMapOf<String, String>()
+    private val sourceNotificationIds = mutableMapOf<String, Int>()
+    private val stateLock = Any()
+    private var nextSourceNotificationId = NOTIFICATION_ID + 1
+    @Volatile private var latestStartId = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +44,7 @@ class IptvRefreshService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         val requestId = intent?.getLongExtra(EXTRA_REQUEST_ID, 0L) ?: 0L
         val sourceName = intent?.getStringExtra(EXTRA_SOURCE_NAME).orEmpty()
         val sourceUrl = intent?.getStringExtra(EXTRA_SOURCE_URL).orEmpty()
@@ -41,17 +53,23 @@ class IptvRefreshService : Service() {
             IptvStore.optimizeChannelListOnRefresh(this)
         ) ?: IptvStore.optimizeChannelListOnRefresh(this)
         if (requestId == 0L || sourceUrl.isBlank()) {
-            stopSelf(startId)
+            synchronized(stateLock) { if (refreshJobs.isEmpty()) stopSelfResult(startId) }
             return START_NOT_STICKY
         }
 
         val source = IptvSource(sourceName, sourceUrl, optimizeChannelList)
         IptvRefreshController.restoreRunningRequest(requestId, source)
-        startForeground(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
-        if (activeRequestId == requestId && refreshJob?.isActive == true) return START_REDELIVER_INTENT
+        if (synchronized(stateLock) { activeRequestIds[sourceUrl] == requestId && refreshJobs[sourceUrl]?.isActive == true }) {
+            return START_REDELIVER_INTENT
+        }
 
-        refreshJob?.cancel()
-        activeRequestId = requestId
+        val replacedJob = synchronized(stateLock) {
+            sourceNames[sourceUrl] = sourceName
+            activeRequestIds[sourceUrl] = requestId
+            refreshJobs.remove(sourceUrl)
+        }
+        replacedJob?.cancel()
+        synchronized(stateLock) { activeWakeLocks.remove(sourceUrl) }?.let { if (it.isHeld) it.release() }
         val wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
             .apply {
@@ -59,7 +77,8 @@ class IptvRefreshService : Service() {
                 acquire()
             }
 
-        refreshJob = serviceScope.launch {
+        synchronized(stateLock) { activeWakeLocks[sourceUrl] = wakeLock }
+        val refreshJob = serviceScope.launch(start = CoroutineStart.LAZY) {
             val cachedChannels = withContext(Dispatchers.IO) {
                 IptvStore.cachedPlaylist(this@IptvRefreshService, sourceUrl)
                     .filter(IptvStore::isValidChannel)
@@ -70,15 +89,17 @@ class IptvRefreshService : Service() {
             try {
                 IptvRefreshController.progress(requestId, "连接直播源", 0, 0)
                 getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
+                    .notify(notificationIdFor(sourceUrl), notification(sourceName, "连接直播源", 0, 0))
 
-                val downloadedBody = runCatching {
+                val downloaded = runCatching {
                     fetchSubscriptionWithRetry(sourceUrl)
                 }.getOrElse { failure ->
                     if (failure is CancellationException) throw failure
                     null
                 }
+                var downloadedBody = downloaded?.body
                 remoteDownloadFailed = downloadedBody == null
+                var bodyBaseUrl = downloaded?.url ?: sourceUrl
                 val cachedBody = withContext(Dispatchers.IO) {
                     IptvStore.cachedSubscriptionSnapshot(this@IptvRefreshService, sourceUrl)
                 }
@@ -96,12 +117,49 @@ class IptvRefreshService : Service() {
                 } catch (_: Exception) {
                     emptyList()
                 }
+                if (downloaded?.usedMirror == true && candidates.isNotEmpty()) {
+                    fallbackNotice = "原订阅地址不可用，已从同一仓库的 jsDelivr 镜像更新。"
+                    IptvRefreshController.notice(requestId, fallbackNotice)
+                }
+                if (candidates.isEmpty() && downloaded != null && !downloaded.usedMirror) {
+                    val mirrorUrl = IptvSubscriptionMirror.candidateFor(sourceUrl)
+                    if (mirrorUrl != null) {
+                        val mirrored: String? = try {
+                            fetchUrlWithRetry(mirrorUrl)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val mirroredCandidates = try {
+                            mirrored?.let { content ->
+                                withContext(Dispatchers.Default) {
+                                    IptvStore.parseM3u(content, sourceName, includeDisabledAlternatives = optimizeChannelList)
+                                }
+                            }.orEmpty()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        if (mirrored != null && mirroredCandidates.isNotEmpty()) {
+                            downloadedBody = mirrored
+                            body = mirrored
+                            bodyBaseUrl = mirrorUrl
+                            candidates = mirroredCandidates
+                            remoteDownloadFailed = false
+                            fallbackNotice = "原订阅内容无法解析，已从同一仓库的 jsDelivr 镜像更新。"
+                            IptvRefreshController.notice(requestId, fallbackNotice)
+                        }
+                    }
+                }
                 if (candidates.isEmpty() && cachedBody != null) {
                     val cachedCandidates = withContext(Dispatchers.Default) {
                         IptvStore.parseM3u(cachedBody, sourceName, includeDisabledAlternatives = optimizeChannelList)
                     }
                     if (cachedCandidates.isNotEmpty()) {
                         body = cachedBody
+                        bodyBaseUrl = sourceUrl
                         candidates = cachedCandidates
                         fallbackNotice = if (downloadedBody == null) {
                             "远程订阅获取失败，已使用上次成功下载的订阅文件重新刷新频道。"
@@ -114,6 +172,11 @@ class IptvRefreshService : Service() {
                 if (candidates.isEmpty()) {
                     throw IllegalStateException("订阅中没有可识别的频道")
                 }
+                IptvStore.savePlaylistEpgUrl(
+                    this@IptvRefreshService,
+                    sourceUrl,
+                    body?.let { IptvM3uParser.extractEpgUrls(it, bodyBaseUrl).joinToString("\n") }.orEmpty()
+                )
                 if (downloadedBody != null && body == downloadedBody) {
                     withContext(Dispatchers.IO) {
                         IptvStore.cacheSubscriptionSnapshot(this@IptvRefreshService, sourceUrl, downloadedBody)
@@ -128,7 +191,7 @@ class IptvRefreshService : Service() {
                         if (checked - lastNotificationUpdate >= NOTIFICATION_UPDATE_STEP || checked == total) {
                             lastNotificationUpdate = checked
                             getSystemService(NotificationManager::class.java)
-                                .notify(NOTIFICATION_ID, notification(sourceName, "检测直播源", checked, total))
+                                .notify(notificationIdFor(sourceUrl), notification(sourceName, "检测直播源", checked, total))
                         }
                     }
                     Log.i(
@@ -172,19 +235,62 @@ class IptvRefreshService : Service() {
                 }
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
-                if (activeRequestId == requestId) {
-                    refreshJob = null
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(startId)
+                synchronized(stateLock) {
+                    if (activeRequestIds[sourceUrl] == requestId) {
+                        refreshJobs.remove(sourceUrl)
+                        activeRequestIds.remove(sourceUrl)
+                        activeWakeLocks.remove(sourceUrl)
+                        sourceNames.remove(sourceUrl)
+                        getSystemService(NotificationManager::class.java).cancel(sourceNotificationIds.remove(sourceUrl) ?: NOTIFICATION_ID)
+                        if (refreshJobs.isEmpty()) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelfResult(latestStartId)
+                        } else {
+                            getSystemService(NotificationManager::class.java).notify(
+                                NOTIFICATION_ID,
+                                notification(sourceNames.values.firstOrNull().orEmpty(), "正在刷新", 0, 0)
+                            )
+                        }
+                    }
                 }
             }
         }
+        synchronized(stateLock) {
+            sourceNames[sourceUrl] = sourceName
+            refreshJobs[sourceUrl] = refreshJob
+            if (refreshJobs.size == 1) startForeground(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
+            else getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ID,
+                notification(sourceName, "正在刷新 ${refreshJobs.size} 个直播源", 0, 0)
+            )
+            getSystemService(NotificationManager::class.java)
+                .notify(notificationIdFor(sourceUrl), notification(sourceName, "连接直播源", 0, 0))
+        }
+        refreshJob.start()
         return START_REDELIVER_INTENT
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private suspend fun fetchSubscriptionWithRetry(sourceUrl: String): String {
+    private suspend fun fetchSubscriptionWithRetry(sourceUrl: String): FetchedSubscription {
+        try {
+            return FetchedSubscription(sourceUrl, fetchUrlWithRetry(sourceUrl), usedMirror = false)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (originalFailure: Exception) {
+            val mirrorUrl = IptvSubscriptionMirror.candidateFor(sourceUrl) ?: throw originalFailure
+            try {
+                return FetchedSubscription(mirrorUrl, fetchUrlWithRetry(mirrorUrl), usedMirror = true)
+            } catch (mirrorFailure: CancellationException) {
+                throw mirrorFailure
+            } catch (mirrorFailure: Exception) {
+                mirrorFailure.addSuppressed(originalFailure)
+                throw mirrorFailure
+            }
+        }
+    }
+
+    private suspend fun fetchUrlWithRetry(sourceUrl: String): String {
         var attempt = 0
         while (true) {
             try {
@@ -200,7 +306,15 @@ class IptvRefreshService : Service() {
     }
 
     override fun onDestroy() {
-        refreshJob?.cancel()
+        synchronized(stateLock) {
+            refreshJobs.values.forEach(Job::cancel)
+            refreshJobs.clear()
+            activeRequestIds.clear()
+            activeWakeLocks.values.forEach { if (it.isHeld) it.release() }
+            activeWakeLocks.clear()
+            sourceNames.clear()
+            sourceNotificationIds.clear()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -223,6 +337,10 @@ class IptvRefreshService : Service() {
             .setOngoing(true)
             .setProgress(total, checked, total == 0)
             .build()
+    }
+
+    private fun notificationIdFor(sourceUrl: String): Int = synchronized(stateLock) {
+        sourceNotificationIds.getOrPut(sourceUrl) { nextSourceNotificationId++ }
     }
 
     private fun createNotificationChannel() {

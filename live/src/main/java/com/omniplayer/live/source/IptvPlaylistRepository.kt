@@ -451,6 +451,7 @@ object IptvPlaylistRepository {
         connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
         connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", PLAYLIST_USER_AGENT)
         return try {
             val status = connection.responseCode
             context?.let {
@@ -463,7 +464,11 @@ object IptvPlaylistRepository {
                 )
             }
             if (status !in 200..299) throw java.io.IOException("直播订阅返回 HTTP $status")
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val responseCharset = Regex("(?i)charset\\s*=\\s*[\\\"']?([^;\\\"'\\s]+)")
+                .find(connection.contentType.orEmpty())?.groupValues?.get(1)
+                ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() }
+                ?: Charsets.UTF_8
+            connection.inputStream.bufferedReader(responseCharset).use { reader ->
                 val out = StringBuilder()
                 val buffer = CharArray(16 * 1024)
                 var total = 0
