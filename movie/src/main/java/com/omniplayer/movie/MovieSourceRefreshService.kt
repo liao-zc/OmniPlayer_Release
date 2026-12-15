@@ -15,9 +15,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** Runs a user-requested full source check independently of the settings screen. */
 class MovieSourceRefreshService : Service() {
@@ -50,21 +53,24 @@ class MovieSourceRefreshService : Service() {
                 val sources = MovieSources.load(this@MovieSourceRefreshService)
                 val recentSearchQueries = MovieLibrary.searchHistory(this@MovieSourceRefreshService).take(2)
                 var completed = 0
-                sources.forEach { source ->
-                    val result = try {
-                        withContext(Dispatchers.IO) {
-                            MovieCatalog.checkSource(
-                                source,
-                                this@MovieSourceRefreshService,
-                                recentSearchQueries
-                            )
+                val checkSlots = Semaphore(SOURCE_CHECK_CONCURRENCY)
+                val checkResults = Channel<Pair<MovieSource, MovieSourceCheckResult>>(SOURCE_CHECK_CONCURRENCY)
+                val checks = sources.map { source ->
+                    launch(Dispatchers.IO) {
+                        val result = checkSlots.withPermit {
+                            try {
+                                MovieCatalog.checkSource(source, this@MovieSourceRefreshService, recentSearchQueries)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                MovieSourceCheckResult(null, error.localizedMessage.orEmpty())
+                            }
                         }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        MovieSourceCheckResult(null, error.localizedMessage.orEmpty())
+                        checkResults.send(source to result)
                     }
-
+                }
+                repeat(sources.size) {
+                    val (source, result) = checkResults.receive()
                     val current = MovieSources.load(this@MovieSourceRefreshService)
                     if (current.any { it.id == source.id && it.url == source.url }) {
                         MovieSources.save(
@@ -86,6 +92,8 @@ class MovieSourceRefreshService : Service() {
                         notification("已检查 $completed/${sources.size} 个接口源：${source.name}")
                     )
                 }
+                checks.joinAll()
+                checkResults.close()
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ID,
                     notification("接口源检查完成：$completed/${sources.size}", ongoing = false)
@@ -124,6 +132,7 @@ class MovieSourceRefreshService : Service() {
         private const val NOTIFICATION_ID = 7402
         private const val STATE_PREFS = "movie-source-refresh-state"
         private const val STATE_RUNNING = "running"
+        private const val SOURCE_CHECK_CONCURRENCY = 2
 
         fun isRunning(context: Context): Boolean =
             context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(STATE_RUNNING, false)

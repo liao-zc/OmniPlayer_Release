@@ -72,15 +72,26 @@ object MovieCatalog {
         Thread(runnable, "movie-source-extension-call").apply { isDaemon = true }
     }
 
-    fun providers(source: MovieSource): List<MovieApiProvider> {
+    fun providers(source: MovieSource): List<MovieApiProvider> = providers(source, forceRefresh = false)
+
+    private fun providers(source: MovieSource, forceRefresh: Boolean): List<MovieApiProvider> {
         val cached = providerCache[source.url]
-        if (cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
+        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
         val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROVIDER_DISCOVERY_TIMEOUT_SECONDS)
-        val discovered = collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(64)
-        if (System.nanoTime() < deadlineNanos) {
+        val discovered = runCatching {
+            collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(64)
+        }.getOrElse { failure ->
+            if (!cached?.providers.isNullOrEmpty()) {
+                android.util.Log.w("MovieCatalog", "Source refresh failed; using cached providers", failure)
+                return cached!!.providers
+            }
+            throw failure
+        }
+        if (discovered.isNotEmpty() && System.nanoTime() < deadlineNanos) {
             providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), discovered)
         } else {
-            providerCache.remove(source.url)
+            // A transient timeout must not erase the last usable provider directory.
+            if (cached != null) return cached.providers
         }
         return discovered
     }
@@ -103,8 +114,7 @@ object MovieCatalog {
         context: Context?,
         recentSearchQueries: List<String>
     ): MovieSourceCheckResult {
-        providerCache.remove(source.url)
-        val availableProviders = runCatching { providers(source) }.getOrElse {
+        val availableProviders = runCatching { providers(source, forceRefresh = true) }.getOrElse {
             return MovieSourceCheckResult(null, describeFailure(it))
         }
         if (availableProviders.none { it.searchable }) {
@@ -746,7 +756,7 @@ object MovieCatalog {
             }
             val selectedChildren = children.take(16)
             val groups = if (parallelChildren && selectedChildren.size > 1) {
-                val childExecutor = Executors.newFixedThreadPool(minOf(8, selectedChildren.size))
+                val childExecutor = Executors.newFixedThreadPool(minOf(4, selectedChildren.size))
                 try {
                     val calls = selectedChildren.map { child ->
                         Callable {
@@ -929,7 +939,7 @@ object MovieCatalog {
     private const val EXTENSION_CALL_TIMEOUT_MS = 45_000L
     private const val FETCH_TIMEOUT_MS = 75_000L
     private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
-    private const val FETCH_CONCURRENCY = 16
+    private const val FETCH_CONCURRENCY = 6
     private const val TRANSIENT_STATUS_RETRY_DELAY_MS = 250L
     private val TRANSIENT_STATUS_MARKERS = listOf("加载中", "请稍候", "请等待", "初始化中")
     private const val MAX_PLAYBACK_PAGE_CHARS = 256 * 1024

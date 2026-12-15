@@ -72,11 +72,10 @@ class IptvRefreshService : Service() {
                 getSystemService(NotificationManager::class.java)
                     .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
 
-                val downloadedBody = try {
-                    IptvPlaylistRepository.fetch(sourceUrl, this@IptvRefreshService)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
+                val downloadedBody = runCatching {
+                    fetchSubscriptionWithRetry(sourceUrl)
+                }.getOrElse { failure ->
+                    if (failure is CancellationException) throw failure
                     null
                 }
                 remoteDownloadFailed = downloadedBody == null
@@ -185,6 +184,21 @@ class IptvRefreshService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private suspend fun fetchSubscriptionWithRetry(sourceUrl: String): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return IptvPlaylistRepository.fetch(sourceUrl, this)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (attempt >= MAX_SUBSCRIPTION_RETRIES || !IptvRefreshRetryPolicy.isRetryable(failure)) throw failure
+                kotlinx.coroutines.delay(SUBSCRIPTION_RETRY_DELAY_MS)
+                attempt++
+            }
+        }
+    }
+
     override fun onDestroy() {
         refreshJob?.cancel()
         serviceScope.cancel()
@@ -232,5 +246,20 @@ class IptvRefreshService : Service() {
         private const val NOTIFICATION_ID = 4901
         private const val NOTIFICATION_UPDATE_STEP = 32
         private const val WAKE_LOCK_TAG = "OmniPlayer:IptvRefresh"
+        private const val MAX_SUBSCRIPTION_RETRIES = 1
+        private const val SUBSCRIPTION_RETRY_DELAY_MS = 800L
+    }
+}
+
+internal object IptvRefreshRetryPolicy {
+    fun isRetryable(error: Throwable): Boolean {
+        val status = Regex("HTTP (\\d{3})", RegexOption.IGNORE_CASE)
+            .find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (status != null) return status == 408 || status == 429 || status >= 500
+        return generateSequence(error) { it.cause }.any {
+            it is java.net.SocketTimeoutException || it is java.net.SocketException ||
+                it is java.net.ConnectException || it is java.net.UnknownHostException ||
+                it is java.io.EOFException
+        }
     }
 }

@@ -97,6 +97,7 @@ class NetworkHomeActivity : ComponentActivity() {
                 var activeSearchKey by remember { mutableStateOf("") }
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
+                val hasCurrentSiteVideos = videos.any { it.siteId.equals(site.id, ignoreCase = true) }
                 val configuration = LocalConfiguration.current
                 val screenWidthDp = configuration.screenWidthDp
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -139,7 +140,12 @@ class NetworkHomeActivity : ComponentActivity() {
                             nextSearchPageUrl = it.nextPageUrl
                             if (it.videos.isEmpty()) error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
                         }
-                            .onFailure { videos = emptyList(); error = "加载失败，请检查网络连接或稍后重试。" }
+                            .onFailure {
+                                // Keep the last usable page visible during a transient weak-network failure.
+                                if (!videos.any { it.siteId.equals(target.id, ignoreCase = true) }) {
+                                    error = "加载失败，请检查网络连接或稍后重试。"
+                                }
+                            }
                         loading = false
                     }
                 }
@@ -194,8 +200,9 @@ class NetworkHomeActivity : ComponentActivity() {
                         }
                     }
                     if (tab == NetworkTab.Browse) {
+                        if (loading && hasCurrentSiteVideos) LinearProgressIndicator(Modifier.fillMaxWidth())
                         when {
-                            loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            loading && !hasCurrentSiteVideos -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             query.isBlank() -> LazyVerticalGrid(
                                 columns = GridCells.Fixed(recommendationColumns),

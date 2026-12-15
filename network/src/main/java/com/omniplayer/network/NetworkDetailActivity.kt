@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -175,9 +176,9 @@ class NetworkDetailActivity : ComponentActivity() {
                             }
                         }
                         else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                            detail!!.groups.forEach { group ->
-                                item(key = "group-${group.title}") { Text(group.title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
-                                items(group.episodes, key = { it.id }) { episode ->
+                            detail!!.groups.forEachIndexed { groupIndex, group ->
+                                item(key = "group-$groupIndex-${group.title}") { Text(group.title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                                itemsIndexed(group.episodes, key = { episodeIndex, episode -> "episode-$groupIndex-$episodeIndex-${episode.id}" }) { _, episode ->
                                     val displayTitle = NetworkEpisodeDisplay.title(displaySeriesTitle, episode, preferSelectedSeries = site.id == "wsyzy")
                                     Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {

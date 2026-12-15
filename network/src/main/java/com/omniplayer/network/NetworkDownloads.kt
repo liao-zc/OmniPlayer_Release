@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -65,6 +67,8 @@ object NetworkDownloads {
     private val retryAttempts = ConcurrentHashMap<String, Int>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
     private val recordsLock = Any()
+    // Keep weak links usable by limiting concurrent transfers across network and movie downloads.
+    private val transferSlots = Semaphore(MAX_CONCURRENT_TRANSFERS)
 
     internal fun activeJobCount(): Int = jobs.values.count(Job::isActive)
 
@@ -183,7 +187,15 @@ object NetworkDownloads {
         resumeAfterPause -= id
         paused -= id
         update(context, id) { it.copy(status = "downloading", speed = 0L, speedSampleAtElapsedMs = 0L) }
-        jobs[id] = scope.launch { transfer(context.applicationContext, task) }
+        jobs[id] = scope.launch {
+            update(context, id) { it.copy(status = "queued", speed = 0L, speedSampleAtElapsedMs = 0L) }
+            transferSlots.withPermit {
+                if (!idPaused(id) && list(context).any { it.id == id && it.status != "deleting" }) {
+                    update(context, id) { it.copy(status = "downloading") }
+                    transfer(context.applicationContext, task)
+                }
+            }
+        }
     }
 
     fun delete(context: Context, id: String, removeFile: Boolean = true) {
@@ -214,7 +226,7 @@ object NetworkDownloads {
         }
     }
 
-    private suspend fun transfer(context: Context, original: NetworkDownloadTask) {
+    private suspend fun transfer(context: Context, original: NetworkDownloadTask, retryGeneration: Int = 0) {
         val isDocument = original.path.startsWith("content://")
         val target = if (isDocument) null else File(original.path)
         val partial = target?.let { File(it.path + ".part") }
@@ -265,7 +277,7 @@ object NetworkDownloads {
                     connections.remove(original.id, connection)
                     connection.disconnect()
                     update(context, original.id) { refreshed }
-                    transfer(context, refreshed)
+                    transfer(context, refreshed, retryGeneration + 1)
                     return
                 }
             }
@@ -343,7 +355,7 @@ object NetworkDownloads {
                 update(context, original.id) { it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "queued") }
                 delay((5_000L shl (attempt - 1).coerceAtMost(4)).coerceAtMost(60_000L))
                 if (!idPaused(original.id) && list(context).any { it.id == original.id && it.status != "deleting" }) {
-                    transfer(context, original)
+                    transfer(context, original, retryGeneration + 1)
                 }
             } else if (!idPaused(original.id)) {
                 MediaNetworkDiagnostics.logFailure(context, "$transferKind-terminal", original.url, error, retryAttempts[original.id])
@@ -352,7 +364,11 @@ object NetworkDownloads {
                     it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
                 }
             }
-        } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
+        } finally {
+            connections.remove(original.id)
+            connection?.disconnect()
+            if (retryGeneration == 0) jobs.remove(original.id)
+        }
     }
 
     private fun isRetryableDownloadFailure(error: Throwable): Boolean {
@@ -365,6 +381,8 @@ object NetworkDownloads {
                 it is java.io.EOFException || it is javax.net.ssl.SSLException
         }
     }
+
+    private const val MAX_CONCURRENT_TRANSFERS = 2
 
     private suspend fun transferAdaptive(context: Context, task: NetworkDownloadTask) {
         val rateEstimator = DownloadRateEstimator()
@@ -436,26 +454,36 @@ object NetworkDownloads {
             NetworkAdaptiveDownload.delete(context, task.id, task.rootPath, task.category)
         } else if (path.startsWith("content://")) {
             val tree = task.rootPath.ifBlank { NetworkSites.downloadPath(context) }
-            val taskFolder = tree.takeIf { it.startsWith("content://") }
-                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it))?.findFile(task.id) }
-            if (taskFolder != null && taskFolder.isDirectory && taskFolder.listFiles().any { it.uri.toString() == path }) {
-                check(taskFolder.delete()) { "无法删除任务目录" }
+            val root = tree.takeIf { it.startsWith("content://") }
+                ?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
+            val taskFolder = root?.findFile(task.id)
+            if (taskFolder != null && taskFolder.isDirectory) {
+                check(deleteDocumentTree(taskFolder)) { "无法彻底删除任务目录" }
             } else {
                 val document = DocumentFile.fromSingleUri(context, Uri.parse(path))
                 check(document == null || !document.exists() || document.delete()) { "无法删除下载文件" }
             }
         } else {
-            val file = File(path)
-            val partial = File(path + ".part")
-            check(!file.exists() || file.delete()) { "无法删除下载文件" }
-            check(!partial.exists() || partial.delete()) { "无法删除未完成文件" }
             val root = task.rootPath.takeIf { it.isNotBlank() && !it.startsWith("content://") }
                 ?.let(::File)?.canonicalFile ?: NetworkSites.downloadDirectory(context).canonicalFile
-            val folder = file.parentFile?.canonicalFile
-            if (folder?.name == task.id && folder.parentFile == root) {
-                check(!folder.exists() || folder.deleteRecursively()) { "无法删除任务目录" }
+            val taskFolder = File(root, task.id).canonicalFile
+            require(taskFolder.parentFile == root) { "任务目录路径无效" }
+            if (taskFolder.exists()) {
+                check(taskFolder.deleteRecursively()) { "无法彻底删除任务目录" }
+            } else {
+                val file = File(path).canonicalFile
+                val partial = File(path + ".part").canonicalFile
+                require(file.startsWith(root.path + File.separator)) { "下载文件路径无效" }
+                require(partial.startsWith(root.path + File.separator)) { "未完成文件路径无效" }
+                check(!file.exists() || file.delete()) { "无法删除下载文件" }
+                check(!partial.exists() || partial.delete()) { "无法删除未完成文件" }
             }
         }
+    }
+
+    private fun deleteDocumentTree(document: DocumentFile): Boolean {
+        if (document.isDirectory && document.listFiles().any { !deleteDocumentTree(it) }) return false
+        return !document.exists() || document.delete()
     }
 
     private fun idPaused(id: String) = id in paused

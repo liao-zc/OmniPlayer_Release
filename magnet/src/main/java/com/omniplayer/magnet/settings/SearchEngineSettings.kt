@@ -25,12 +25,8 @@ import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniActionButton
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
@@ -178,8 +174,22 @@ fun SearchEngineManagementPanel(
     var addingEngine by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SearchProvider?>(null) }
     var message by remember { mutableStateOf("") }
-    var refreshing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(SearchEngineRefreshService.isRunning(context)) }
+    LaunchedEffect(context, engines, selectedName) {
+        while (true) {
+            val running = SearchEngineRefreshService.isRunning(context)
+            refreshing = running
+            val latest = SearchEngineStore.load(context)
+            if (latest != engines) {
+                onEnginesChanged(latest)
+                val active = SearchEngineStore.selectable(context, latest)
+                onSelectionChanged(active.firstOrNull { it.name == selectedName }
+                    ?: active.firstOrNull()
+                    ?: latest.first())
+            }
+            delay(750)
+        }
+    }
 
     fun saveChanges(updated: List<SearchProvider>, requestedSelection: String = selectedName) {
         val selected = updated.firstOrNull { it.name == requestedSelection && it.enabled && it.available != false }
@@ -193,33 +203,8 @@ fun SearchEngineManagementPanel(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("\u641c\u7d22\u5f15\u64ce", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             IconButton(onClick = {
-                if (!refreshing) scope.launch {
-                    refreshing = true
-                    try {
-                        val queries = HistoryStore.read(context, "\u641c\u7d22").map { it.title }
-                        val checked = withContext(Dispatchers.IO) {
-                            coroutineScope {
-                                engines.map { engine -> async { engine to SearchEngineAvailability.check(engine, queries) } }.awaitAll()
-                            }
-                        }
-                        val updated = checked.map { (engine, result) ->
-                            engine.copy(
-                                enabled = SearchEngineRefreshPolicy.enabledAfterCheck(engine.enabled, result.available),
-                                available = result.available,
-                                checkMessage = result.message
-                            )
-                        }
-                        val selected = updated.firstOrNull { it.name == selectedName && it.enabled && it.available != false }
-                            ?: updated.firstOrNull { it.enabled && it.available != false }
-                            ?: updated.first()
-                        SearchEngineStore.save(context, updated, selected.name)
-                        onEnginesChanged(updated)
-                        onSelectionChanged(selected)
-                        message = "\u5df2\u5237\u65b0 ${updated.size} \u4e2a\u641c\u7d22\u5f15\u64ce"
-                    } finally {
-                        refreshing = false
-                    }
-                }
+                SearchEngineRefreshService.start(context)
+                refreshing = true
             }, enabled = engines.isNotEmpty() && !refreshing) {
                 if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Default.Refresh, "\u5237\u65b0\u6240\u6709\u641c\u7d22\u5f15\u64ce")
@@ -248,7 +233,7 @@ fun SearchEngineManagementPanel(
                         val updated = engines.map { row -> if (row == engine) row.copy(enabled = enabled) else row }
                         saveChanges(updated)
                     }, enabled = !refreshing)
-                    IconButton(onClick = { editing = engine; addingEngine = false }) { Icon(Icons.Default.Edit, "\u7f16\u8f91 ${engine.name}") }
+                    IconButton(onClick = { editing = engine; addingEngine = false }, enabled = !refreshing) { Icon(Icons.Default.Edit, "\u7f16\u8f91 ${engine.name}") }
                     IconButton(onClick = {
                         if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
                         else {
@@ -256,7 +241,7 @@ fun SearchEngineManagementPanel(
                             saveChanges(updated)
                             message = ""
                         }
-                    }) { Icon(Icons.Default.Delete, "\u5220\u9664 ${engine.name}") }
+                    }, enabled = !refreshing) { Icon(Icons.Default.Delete, "\u5220\u9664 ${engine.name}") }
                 }
             }
         }
@@ -265,7 +250,8 @@ fun SearchEngineManagementPanel(
                 if (engines.size >= 20) message = "\u6700\u591a\u53ea\u80fd\u914d\u7f6e 20 \u4e2a\u641c\u7d22\u5f15\u64ce"
                 else { addingEngine = true; message = "" }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !refreshing
             ) { Text("\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce\uff08${engines.size}/20\uff09") }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }

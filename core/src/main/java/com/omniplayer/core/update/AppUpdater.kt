@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import com.omniplayer.core.media.MediaHttpTimeouts
 import com.omniplayer.core.media.MediaNetworkDiagnostics
 import androidx.core.content.FileProvider
 import org.json.JSONObject
@@ -27,6 +26,8 @@ object AppUpdater {
     private const val FALLBACK_API = "https://api.github.com/repos/liao-zc/OmniPlayer_Release/releases/latest"
     private const val CACHE_TTL_MS = 24L * 60 * 60 * 1_000
     private const val FAILURE_RETRY_MS = 15L * 60 * 1_000
+    private const val RELEASE_CHECK_CONNECT_TIMEOUT_MS = 10_000
+    private const val RELEASE_CHECK_READ_TIMEOUT_MS = 20_000
     private const val MANIFEST_CACHE = "update-manifest-cache"
     private const val MANIFEST_FETCHED_AT = "update-manifest-fetched-at"
     private const val API_CACHE = "update-release-api-cache"
@@ -131,8 +132,8 @@ object AppUpdater {
         MediaNetworkDiagnostics.logStart(context, "update-manifest", endpoint)
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
-            connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
+            connection.connectTimeout = RELEASE_CHECK_CONNECT_TIMEOUT_MS
+            connection.readTimeout = RELEASE_CHECK_READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
@@ -176,8 +177,8 @@ object AppUpdater {
             MediaNetworkDiagnostics.logStart(context, "update-release-api", endpoint)
             val connection = URL(endpoint).openConnection() as HttpURLConnection
             try {
-                connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
-                connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
+                connection.connectTimeout = RELEASE_CHECK_CONNECT_TIMEOUT_MS
+                connection.readTimeout = RELEASE_CHECK_READ_TIMEOUT_MS
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "OmniPlayer-Android")

@@ -137,9 +137,9 @@ internal fun networkVideoFrameTimeoutMs(siteId: String, networkRoute: String = "
     else -> VIDEO_FRAME_TIMEOUT_MS
 }
 
-private const val VIDEO_FRAME_TIMEOUT_MS = 8_000L
-private const val WIFI_VIDEO_FRAME_TIMEOUT_MS = 20_000L
-private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 30_000L
+private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
+private const val WIFI_VIDEO_FRAME_TIMEOUT_MS = 30_000L
+private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 45_000L
 private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
