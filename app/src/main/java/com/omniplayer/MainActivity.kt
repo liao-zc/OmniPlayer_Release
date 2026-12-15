@@ -1072,7 +1072,7 @@ private fun HomeFeatureCard(
                     .background(accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (symbol != null) Text(symbol, fontSize = 12.sp)
+                if (symbol != null) Text(symbol, fontSize = if (compact) 18.sp else 20.sp)
                 else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 22.dp else 24.dp)) }
             }
             Text(
