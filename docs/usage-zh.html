@@ -3,46 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OmniPlayer 0.6.23 使用说明</title>
+  <meta name="description" content="OmniPlayer 电视直播、磁力播放、网站视频与影视播放使用指南。">
+  <title>OmniPlayer 使用指南</title>
+  <style>
+    :root { color-scheme: light; --ink: #183248; --muted: #5f7485; --accent: #087f79; --page: #f2f7fc; --card: #fff; --line: #dbe5ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.8 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { width: min(920px, calc(100% - 32px)); margin: 32px auto; }
+    header, section { padding: 28px; margin: 18px 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px; }
+    header { padding: 36px; background: linear-gradient(135deg, #e4f3f2, #eef3fc 70%); }
+    h1, h2, h3 { line-height: 1.35; }
+    h1 { margin: 0 0 10px; font-size: clamp(30px, 6vw, 42px); }
+    h2 { margin: 0 0 16px; font-size: 24px; }
+    h3 { margin: 20px 0 6px; font-size: 18px; }
+    p { margin: 10px 0; }
+    .muted { color: var(--muted); }
+    nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+    nav a, .tag { display: inline-block; padding: 7px 13px; border-radius: 999px; background: #fff; color: var(--accent); text-decoration: none; font-weight: 650; }
+    a { color: var(--accent); }
+    .note { margin: 16px 0 0; padding: 14px 16px; border-left: 4px solid var(--accent); border-radius: 8px; background: #edf7f6; }
+    ol, ul { padding-left: 24px; }
+    li { margin: 7px 0; }
+    footer { padding: 20px 8px 36px; color: var(--muted); text-align: center; }
+    @media (max-width: 600px) { main { width: min(100% - 20px, 920px); margin: 10px auto; } header, section { padding: 20px; border-radius: 16px; } }
+  </style>
 </head>
 <body>
-  <h1>OmniPlayer 使用说明</h1>
-  <p>当前版本：0.6.23。</p>
-  <p>在磁力设置中可一键刷新全部搜索引擎。明确失效的引擎会停用并从搜索栏隐藏；网络故障或验证页会保留原状态。</p>
+<main>
+  <header>
+    <span class="tag">OmniPlayer 使用指南</span>
+    <h1>从首页开始，找到你想看的内容</h1>
+    <p class="muted">电视直播、磁力播放、网站视频和影视播放各有入口。收藏、历史和下载任务也能在对应功能中找到。</p>
+    <nav aria-label="指南目录">
+      <a href="#live">电视直播</a><a href="#magnet">磁力播放</a><a href="#website">网站播放</a><a href="#movie">影视播放</a><a href="#settings">设置与任务</a>
+    </nav>
+  </header>
 
-  <h2>影视播放</h2>
-  <p>从首页打开“影视播放”。页面加载当前影视接口的实时推荐；输入片名可搜索并选择剧集。</p>
-  <p>点搜索框右侧的三点菜单可切换接口。打开“影播设置”可启用、停用、添加、编辑或删除接口源。</p>
-  <p>影视首页底部提供任务片单、收藏和历史。选集后由应用已配置的网络播放器播放。</p>
-  <p>当前支持标准 JSON CMS、Java 插件 JAR 和 JavaScript/Drpy 规则。扩展 runtime 在 <code>:movie</code> feature 内部隔离执行。</p>
+  <section id="live">
+    <h2>📺 电视直播</h2>
+    <ol>
+      <li>在首页打开“电视直播”。点页面上方的来源名称，可以切换已添加的直播源。</li>
+      <li>打开直播设置，添加本地列表或在线地址。支持常见的 M3U 列表，也支持 TXT 或在线文档中的频道文本。</li>
+      <li>返回频道页，可搜索频道、按分类浏览、收藏频道，或点刷新更新所选直播源。</li>
+      <li>打开频道开始播放。若一个频道有多条线路，可在播放器中切换；频道带有节目单时，播放器页面会显示节目安排。</li>
+    </ol>
+    <p class="note">每个直播源单独保存自己的频道和刷新结果。某个源更新失败时，可以切换到其他源，或稍后重试。</p>
+  </section>
 
-    <h2>电视直播</h2>
-  <p>刷新先完整下载 M3U 到应用私有缓存，再从缓存解析和检查；每次手动刷新仍会重新读取订阅地址。</p>
-  <p>每个直播源都可单独开启“刷新直播源时优化频道列表”。开启时检查启用和注释地址，选出响应最快的可访问线路；关闭时完全信任订阅中的启用频道，不执行网络筛选。旧版全局开关会迁移到每个源，新增源默认开启。</p>
-  <p>刷新不再等待 Media3 实播校验，只做短时网络访问检查。明确失效、权限限制、超时、限流和临时错误的地址不会作为可选线路保留。来源可访问不保证一定能播放。</p>
-  <p>刷新显示连接、解析和网络检查进度及预计剩余时间；频道列表显示最后刷新时间和频道数，不显示实播确认状态。“全部”筛选与其他频道筛选并列。</p>
-  <p>刷新在前台服务中继续运行，离开页面、切换全屏、旋转或锁屏都不会停止。重新进入可继续查看同一任务；用户再次点击刷新才会替换任务。</p>
-  <p>开启频道优化后，网络探测按 URL 合并重复请求，只读取少量响应数据。仅探测成功的线路会保留，并按连接耗时排序为“线路1、线路2……”；同名频道只显示一次。实际能否解码、显示画面和输出声音，需在播放时由 Media3 判断。</p>
-  <p>播放器可打开线路菜单查看每路连接耗时并手动切换；主线路播放失败、提前结束或没有音轨时，也会自动尝试下一条已探测成功的线路。</p>
-  <p>升级后，缺少线路耗时的旧缓存会触发一次刷新；关闭频道优化的直播源继续按订阅中启用的频道显示。</p>
-  <p>远程订阅无法下载或内容无法解析时，会提示并改用上次成功下载的 M3U；频道检测无可用结果或结果异常偏少时，会保留并提示上次成功刷新的频道、分类和时间。</p>
-<h2>磁力播放</h2>
-  <p>每个种子文件可单独下载、停止或删除。选择其他文件只会切换当前操作对象，不会顺带开始下载；运行中的下载任务需要点击应用按钮后，才会改为下载所选的单个文件。单文件删除和回收站清理会保留同一种子中的其他文件。文件列表默认一次显示 10 项，更多文件可滚动查看。</p>
-  <p>边下边播起播缓冲按最近有效下载速度自适应预取 1 至 4 个相邻分片。拖动定位先调度估算目标周边分片，解复用器提供实际文件偏移后会立即校正。等待提示可区分无节点持有目标 piece、等待 block 下载与校验、完整 block 等待磁盘可见。对无来源重发现逐步退避，并保留最近 12 次分片偏移诊断。</p>
-  <p>磁力播放在内嵌与全屏间切换时会重新绑定视频纹理输出；内嵌控制条保持显示；全屏控制条在最后一次操作两秒后隐藏，用户交互后重新显示并重置计时。</p>
-  <p>搜索磁力资源或粘贴磁力链接，选择文件后即可播放。下载任务可在任务列表中暂停、继续、删除或播放。</p>
-  <p>边下边播按 16 KiB block 检查安全读取状态。播放器等待时会显示任务累计有效载荷、目标文件进度、连续已校验 piece 区间、当前读取位置，以及已连接节点是否持有当前 piece。piece 暂无来源时，应用会重新发现节点。下载百分比不代表播放器所需数据已到达；BT peer 的可用性只能按 piece 判断，不能精确到某个 block。</p>
-  <p>播放等待提示只显示短状态和已下载百分比；详细分片与节点诊断仍在任务信息中查看。</p>
+  <section id="magnet">
+    <h2>🧲 磁力播放</h2>
+    <ol>
+      <li>在首页打开“磁力播放”。可以输入片名并搜索，也可以粘贴磁力链接后解析。</li>
+      <li>搜索时，点搜索栏旁的搜索引擎菜单选择来源。需要管理来源时，打开磁播设置，可添加、编辑或刷新搜索引擎。</li>
+      <li>打开搜索结果后，选择要播放或下载的文件。任务页可查看进度、暂停、继续、播放或删除任务。</li>
+      <li>删除任务时，按提示选择是否保留已经下载到本机的文件。</li>
+    </ol>
+    <p class="note">磁力资源需要其他用户提供对应内容。资源没有做种或可用线路时，App 无法保证下载完成或立即播放；可以稍后重试或换一个资源。</p>
+  </section>
 
-  <p>刷新会先缓存订阅文件，再检查线路可访问性。同时按 tvg-id 和规范化频道名归并线路，兼容同名不同 ID 和同 ID 异名的来源；标点、空格不会拆分频道。多条有效线路按响应耗时排序，线路记忆稳定不受主线调整影响。进度 ETA 按稳定采样窗口估算，不确定网络错误会在延长时限后重试一次。</p>
-  <h2>网络视频</h2>
-  <p>“全网视频”入口位于网站列表顶部。也可选择优酷、爱奇艺、腾讯视频、芒果 TV 或哔哩哔哩搜索。搜索结果提供上一页和下一页，页面内容按对应站点的分页请求加载。</p>
-  <p>选择搜索结果后打开剧集列表，再选择剧集。应用会尝试获取媒体并交给内置 Media3 播放器。页面下方显示本次使用的解析源和线路序号；线路失败时会继续尝试已启用的其他线路。</p>
-  <p>解析等待和错误提示使用短文案及精简操作，减少遮挡画面。</p>
-  <p>优酷搜索卡片缺少片段列表时，应用会按剧名回查官方搜索结果，并校验系列 ID 后展示片段。</p>
-  <p>腾讯合集剧集按分页合并；芒果、腾讯和 B 站可显示带来源标记的全网目录补充结果。</p>
-  <p>“全网视频”提供 7 个可在设置中管理的解析接口。播放和下载任务可在网络视频任务列表中查看、管理；已完成的任务可直接播放。</p>
+  <section id="website">
+    <h2>🌐 网站播放</h2>
+    <ol>
+      <li>在首页打开“网站播放”，从当前站点浏览内容，或搜索片名。</li>
+      <li>选择搜索结果，再选剧集开始播放。搜索结果较多时，可使用页面上的翻页操作。</li>
+      <li>常看的内容可收藏；已看过的内容和下载任务可在页面底部的对应入口中查看。</li>
+    </ol>
+    <p>需要更换站点时，打开网播设置管理站点。某个站点暂时打不开或没有播放线路，可以切换站点再试。</p>
+  </section>
 
-  <p><a href="architecture.html">软件架构</a> | <a href="report.html">功能点检报告</a> | <a href="requirements-checklist.html">需求与 CI 清单</a></p>
+  <section id="movie">
+    <h2>🎬 影视播放</h2>
+    <ol>
+      <li>在首页打开“影视播放”，浏览推荐内容，或输入片名搜索。</li>
+      <li>选择影片和剧集后，选择可用线路开始播放。</li>
+      <li>打开影播设置，可刷新、启用或停用接口源，也可管理自己的来源。</li>
+      <li>收藏、观看历史和下载任务可从影视页面底部的入口查看。</li>
+    </ol>
+    <p>如果首页没有推荐内容，可尝试搜索片名或切换接口源。能否找到内容和播放，取决于所选来源当前提供的内容。</p>
+  </section>
+
+  <section id="settings">
+    <h2>⚙️ 设置、播放和任务</h2>
+    <ul>
+      <li>直播源、磁力搜索引擎、视频站点和影视接口分别在各自的设置页管理。添加或关闭其中一项，不会改动其他功能的来源。</li>
+      <li>通用设置可调整应用外观等偏好；调整后会保存在本机。</li>
+      <li>播放时可使用屏幕上的控制按钮。支持手势的播放页面也可轻点暂停或继续、左右滑动调整进度、上下滑动调节音量。</li>
+      <li>长时间下载可在任务页查看。删除任务时，按提示决定是否保留本地文件。</li>
+    </ul>
+    <p class="note">如果内容加载失败，先检查网络和当前来源，再刷新来源或切换线路。App 不托管视频内容；内容可用性由所选来源和网络状况决定。</p>
+  </section>
+
+  <footer>
+    <a href="https://github.com/liao-zc/OmniPlayer/releases">查看版本与更新</a>
+    <span> · </span>
+    <a href="https://github.com/liao-zc/OmniPlayer/issues">反馈问题或建议</a>
+  </footer>
+</main>
 </body>
 </html>
