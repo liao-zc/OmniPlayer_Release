@@ -44,7 +44,9 @@ class CustomSearchSiteAcceptanceTest {
                 val retained = current.filterNot { it.name == name || it.homepage == url }.take(9)
                 SearchEngineStore.save(context, retained + SearchProvider(name, url), name)
                 val stateFile = File(context.filesDir, "search-check.json")
+                val scanFile = File(context.filesDir, "search-scan.json")
                 stateFile.delete()
+                scanFile.delete()
                 val scenario = ActivityScenario.launch<MainActivity>(
                     Intent(context, MainActivity::class.java)
                         .putExtra("test-engine", name)
@@ -53,13 +55,18 @@ class CustomSearchSiteAcceptanceTest {
                 try {
                     val deadline = SystemClock.elapsedRealtime() + 180_000L
                     var state = JSONObject()
+                    var scanner = JSONObject()
                     while (SystemClock.elapsedRealtime() < deadline) {
                         state = runCatching { JSONObject(stateFile.readText()) }.getOrDefault(JSONObject())
-                        if (state.optBoolean("complete")) break
+                        scanner = runCatching { JSONObject(scanFile.readText()) }.getOrDefault(JSONObject())
+                        val magnetCount = state.optJSONArray("results")?.length() ?: 0
+                        val pageHost = android.net.Uri.parse(state.optString("webUrl")).host.orEmpty()
+                        val scannerHost = android.net.Uri.parse(scanner.optString("url")).host.orEmpty()
+                        val scannerSettled = pageHost.isNotBlank() && pageHost.equals(scannerHost, ignoreCase = true) &&
+                            !scanner.optBoolean("running") && scanner.optInt("completedLinks") >= scanner.optInt("visited")
+                        if (state.optBoolean("complete") || (magnetCount > 0 && scannerSettled)) break
                         SystemClock.sleep(500L)
                     }
-                    val scanner = runCatching { JSONObject(File(context.filesDir, "search-scan.json").readText()) }
-                        .getOrDefault(JSONObject())
                     val case = JSONObject().put("site", url).put("state", state).put("scanner", scanner)
                     if (state.optString("next").isNotBlank() && (state.optJSONArray("results")?.length() ?: 0) > 0) {
                         assertTrue("${name} exposed next page but not its page count: $state", state.optInt("totalPages") > state.optInt("page"))
@@ -83,6 +90,7 @@ class CustomSearchSiteAcceptanceTest {
             val first = state.optJSONArray("results")?.optJSONObject(0) ?: JSONObject()
             summary.put(JSONObject().put("site", item.optString("site"))
                 .put("state", state.optString("state")).put("page", state.optInt("page"))
+                .put("landedUrl", state.optString("webUrl"))
                 .put("magnetCount", state.optJSONArray("results")?.length() ?: 0)
                 .put("firstTitle", first.optString("title")).put("firstMagnet", first.optString("magnet"))
                 .put("next", state.optString("next")).put("scanner", JSONObject()

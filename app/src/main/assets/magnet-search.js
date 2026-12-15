@@ -4,19 +4,26 @@
   const profile = __PROFILE_JSON__;
   const searchQuery = __QUERY_JSON__;
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
-  let verificationAttempted=false;
+  let verificationAttempts=0,verificationPending=false;
   function continueGenericVerification(){
-    if(verificationAttempted)return;
+    if(verificationPending||verificationAttempts>=3)return;
     const pageText=clean(document.body?.innerText||'');
-    const verificationPage=/(?:verification page|please click (?:the )?button below to continue|请点击.{0,30}(?:继续|访问)|验证页面)/i.test(pageText);
-    if(!verificationPage)return;
-    const button=[...document.querySelectorAll('button,a,[role="button"]')].find(element=>{
+    const verificationPage=/(?:verification page|please click.{0,100}(?:button|continue|visit)|human verification.{0,80}(?:continue|proceed|visit)|security check.{0,80}(?:continue|proceed|visit)|\u8bf7.{0,24}\u70b9\u51fb.{0,36}(?:\u6309\u94ae|\u7ee7\u7eed|\u8bbf\u95ee)|\u9a8c\u8bc1\u9875\u9762|\u5b89\u5168\u9a8c\u8bc1.{0,24}(?:\u7ee7\u7eed|\u8bbf\u95ee)|\u4eba\u673a\u9a8c\u8bc1.{0,36}(?:\u7ee7\u7eed|\u8bbf\u95ee)|\u8bf7\u5b8c\u6210.{0,24}\u9a8c\u8bc1.{0,36}(?:\u7ee7\u7eed|\u8bbf\u95ee))/i.test(pageText);
+    if(!verificationPage){verificationAttempts=0;return;}
+    const controls=[...document.querySelectorAll('button,a,[role="button"],input[type="button"],input[type="submit"],[onclick]')];
+    const button=controls.find(element=>{
       const style=getComputedStyle(element);
-      const label=clean(element.innerText||element.getAttribute('aria-label')||element.title||'');
-      return element.offsetWidth>0&&style.visibility!=='hidden'&&style.display!=='none'&&
-        /^(?:click(?:\s*\/\s*\S+)?|click\s+(?:here|to\s+(?:continue|visit))|continue(?:\s+to\s+visit)?|verify|继续(?:访问|进入)?|点击(?:继续|访问)?)$/i.test(label);
+      const label=clean(element.innerText||element.value||element.getAttribute('aria-label')||element.title||'').toLocaleLowerCase().replace(/[\s\u00a0/.:_-]+/g,'');
+      const explicitContinue=/^(?:click(?:here|tocontinue|tovisit)?|continue(?:tovisit|toaccess|towebsite|browsing)?|verify(?:andcontinue)?|proceed|visit(?:site|website)?|access(?:site|website)?|click\u70b9\u51fb\u8bbf\u95ee|\u70b9\u51fb(?:\u7ee7\u7eed|\u8bbf\u95ee|\u8fd9\u91cc|\u6b64\u5904|\u4e0b\u9762|\u6309\u94ae)?|\u7ee7\u7eed(?:\u8bbf\u95ee|\u8fdb\u5165|\u524d\u5f80)?|\u9a8c\u8bc1(?:\u5e76\u7ee7\u7eed)?|\u8bbf\u95ee(?:\u7f51\u7ad9|\u9875\u9762)?|\u8fdb\u5165(?:\u7f51\u7ad9|\u9875\u9762)?)$/i.test(label);
+      return explicitContinue&&element.offsetWidth>0&&element.offsetHeight>0&&element.getClientRects().length>0&&
+        style.visibility!=='hidden'&&style.display!=='none'&&!element.disabled;
     });
-    if(button){verificationAttempted=true;button.click();}
+    if(!button)return;
+    verificationPending=true;
+    verificationAttempts++;
+    button.scrollIntoView({block:'center',inline:'center'});
+    button.click();
+    setTimeout(()=>{verificationPending=false;continueGenericVerification();},1600);
   }
   function dismissAds() {
     continueGenericVerification();

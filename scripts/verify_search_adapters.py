@@ -30,6 +30,7 @@ checks = {
     "marked ad overlays are removed without removing unrelated dialogs or player UI": "function dismissAds()" in js and "adHint.test" in js and "layer !== document.body" in js,
     "generic verification click requires an explicit verification prompt": "verificationPage" in challenge_logic and "element.offsetWidth>0" in challenge_logic and "button.click()" in challenge_logic and not site_names.search(challenge_logic),
     "WebView fixture covers generic verification, HTTP detail URLs, and magnet markup": all(x in adapter_test for x in ("genericScannerClicksOnlyExplicitVerificationContinueControl", "http://custom.example/!result", "magnet:?xt=urn:btih:", "onPageFinished")),
+    "Chinese verification fixture continues into magnet extraction": all(x in adapter_test for x in ("&#x9a8c;", "&#x8bf7;", "class=\"challenge-c\"", "magnetReceived.await")),
     "live acceptance checks every requested custom source and requires magnets": all(url in live_test for url in ("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/")) and "Sites did not return real magnets" in live_test,
 }
 

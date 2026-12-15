@@ -92,18 +92,25 @@ class SearchAdapterWebViewTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val completed = CountDownLatch(1)
+        val magnetReceived = CountDownLatch(1)
         val web = arrayOfNulls<WebView>(1)
         val bridge = object {
-            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) = Unit
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) { magnetReceived.countDown() }
             @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) { completed.countDown() }
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
             .replace("__PROFILE_JSON__", SearchProviderProfile(SearchProvider("Custom", "https://custom.example/")).toScannerJson().toString())
-        val html = """<html><body><h1>Verification Page</h1><p>Please click the button below to continue to visit</p>
-            <a href="javascript:void(0)" onclick="window.__verificationClicks=(window.__verificationClicks||0)+1">click/访问</a>
+        val html = """<html><meta charset="utf-8"><body><h1>&#x9a8c;&#x8bc1;&#x9875;&#x9762;</h1><p>&#x8bf7;&#x70b9;&#x51fb;&#x4e0b;&#x9762;&#x6309;&#x94ae;&#x4ee5;&#x7ee7;&#x7eed;&#x8bbf;&#x95ee;</p>
+            <a class="challenge-c" href="javascript:void(0)">click/&#x70b9;&#x51fb;&#x8bbf;&#x95ee;</a>
             <button onclick="window.__ordinaryClicks=(window.__ordinaryClicks||0)+1">Click here</button>
-            <script>window.__verificationClicks=0;window.__ordinaryClicks=0</script></body></html>"""
+            <script>
+              window.__verificationClicks=0;window.__ordinaryClicks=0;
+              document.querySelector('.challenge-c').addEventListener('click',function(){
+                window.__verificationClicks++;
+                document.body.innerHTML='<h2>demo result</h2><a href="magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd">magnet</a>';
+              });
+            </script></body></html>"""
         instrumentation.runOnMainSync {
             WebView(context).also { view ->
                 web[0] = view
@@ -117,6 +124,7 @@ class SearchAdapterWebViewTest {
         }
         try {
             assertTrue("scanner did not inspect verification fixture", completed.await(3, TimeUnit.SECONDS))
+            assertTrue("generic challenge continue click did not reveal the result page", magnetReceived.await(3, TimeUnit.SECONDS))
             val checked = CountDownLatch(1)
             val result = java.util.concurrent.atomic.AtomicReference<String>()
             instrumentation.runOnMainSync {
