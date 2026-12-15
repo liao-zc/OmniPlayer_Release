@@ -523,19 +523,19 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    HomeFeatureCard("电视直播", "频道切换与线路选择", Icons.Default.Tv, teal, Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                    HomeFeatureCard("磁力播放", "搜索、播放与管理任务", null, Color(0xFF7B61A8), Modifier.weight(1f).height(132.dp), compact = true, symbol = "🧲") { selectedTab = "搜索" }
-                                    HomeFeatureCard("网络播放", "搜索网络视频并播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                    HomeFeatureCard("影视播放", "搜索影视与播放记录", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                    HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                    HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.weight(1f).height(132.dp), compact = true, symbol = "🧲") { selectedTab = "搜索" }
+                                    HomeFeatureCard("网站播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                    HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(132.dp), compact = true) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                 }
                                 else {
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        HomeFeatureCard("电视直播", "频道与备用线路", Icons.Default.Tv, teal, Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
-                                        HomeFeatureCard("磁力播放", "搜索与下载任务", null, Color(0xFF7B61A8), Modifier.weight(1f).height(136.dp), symbol = "🧲") { selectedTab = "搜索" }
+                                        HomeFeatureCard("电视直播", Icons.Default.Tv, teal, Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, IptvActivity::class.java)) }
+                                        HomeFeatureCard("磁力播放", null, Color(0xFF7B61A8), Modifier.weight(1f).height(136.dp), symbol = "🧲") { selectedTab = "搜索" }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        HomeFeatureCard("网络播放", "在线视频搜索与播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
-                                        HomeFeatureCard("影视播放", "影视搜索与播放记录", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
+                                        HomeFeatureCard("网站播放", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java)) }
+                                        HomeFeatureCard("影视播放", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(136.dp)) { startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java)) }
                                     }
                                 }
                             }
@@ -881,7 +881,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (showSearchBrowser) Dialog(onDismissRequest = { showSearchBrowser = false }) {
-                            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = Color.White) {
+                            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
                                 Column {
                                     Button(onClick = { showSearchBrowser = false }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("关闭网页并返回搜索结果") }
                                     Text("可在此完成网站验证；磁力链接仍由应用提取。", Modifier.padding(8.dp))
@@ -1047,7 +1047,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HomeFeatureCard(
     title: String,
-    subtitle: String,
     icon: ImageVector?,
     accent: Color,
     modifier: Modifier = Modifier,
@@ -1076,23 +1075,14 @@ private fun HomeFeatureCard(
                 if (symbol != null) Text(symbol, fontSize = 12.sp)
                 else icon?.let { Icon(it, contentDescription = null, tint = accent, modifier = Modifier.size(if (compact) 22.dp else 24.dp)) }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    title,
-                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!compact) Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                title,
+                style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

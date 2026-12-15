@@ -4,6 +4,7 @@ import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.live.source.IptvConnectionProbe
 import com.omniplayer.live.source.IptvMediaMimeType
+import com.omniplayer.live.channels.IptvChannelLogo
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
@@ -51,7 +52,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -205,8 +205,8 @@ class IptvPlayerActivity : ComponentActivity() {
                     val http = DefaultHttpDataSource.Factory()
                         .setUserAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
                         .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(10_000)
-                        .setReadTimeoutMs(15_000)
+                        .setConnectTimeoutMs(com.omniplayer.core.media.MediaHttpTimeouts.CONNECT_TIMEOUT_MS)
+                        .setReadTimeoutMs(com.omniplayer.core.media.MediaHttpTimeouts.READ_TIMEOUT_MS)
                     val exo = ExoPlayer.Builder(this@IptvPlayerActivity).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -370,10 +370,9 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             items(filteredChannelChoices, key = { it.id }) { item ->
                                 var latency by remember(item.id) { mutableStateOf("连接耗时：测速中") }
                                 LaunchedEffect(item.id) { latency = withContext(Dispatchers.IO) { measureConnection(item.url) } }
-                                Card(Modifier.fillMaxWidth().clickable { currentChannel = item }, colors = CardDefaults.cardColors(containerColor = if (item.id == currentChannel.id) Color(0xFFE0F2EF) else Color.White), shape = RoundedCornerShape(12.dp)) {
+                                Card(Modifier.fillMaxWidth().clickable { currentChannel = item }, colors = CardDefaults.cardColors(containerColor = if (item.id == currentChannel.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        if (item.logo.isNotBlank()) AsyncImage(item.logo, item.name, Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Fit)
-                                        else Box(Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFE4F4F2)), contentAlignment = Alignment.Center) { Text(item.name.take(1), color = iptvTeal, fontWeight = FontWeight.Bold) }
+                                        IptvChannelLogo(item.name, item.logo, Modifier.size(38.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                                             Text("${item.group} · $latency", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = if (latency.contains("失败")) Color(0xFFB3261E) else iptvTeal)
@@ -419,7 +418,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                         Surface(
                             Modifier.fillMaxWidth().widthIn(max = 720.dp)
                                 .heightIn(min = 260.dp, max = (LocalConfiguration.current.screenHeightDp * 0.78f).dp),
-                            color = Color(0xFFF4F7F6), shape = RoundedCornerShape(22.dp), shadowElevation = 18.dp
+                            color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(22.dp), shadowElevation = 18.dp
                         ) {
                             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -446,7 +445,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                     }
                     if (showLines) AlertDialog(
                         onDismissRequest = { showLines = false },
-                        containerColor = Color(0xFFF4F7F6),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         titleContentColor = Color(0xFF14202B),
                         textContentColor = Color(0xFF14202B),
                         title = { Text("${currentChannel.name} · 选择线路") },

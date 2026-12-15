@@ -10,6 +10,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import com.omniplayer.core.media.MediaHttpTimeouts
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -443,8 +444,8 @@ object MovieScriptRuntime {
             val options = runCatching { JSONObject(optionsJson ?: "{}") }.getOrDefault(JSONObject())
             val method = options.optString("method").uppercase().ifBlank { "GET" }
             connection.requestMethod = method
-            connection.connectTimeout = 12_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+            connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 OmniPlayer TVBoxJS")
             requestHeaders.forEach(connection::setRequestProperty)

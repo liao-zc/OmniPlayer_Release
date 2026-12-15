@@ -22,6 +22,7 @@ import com.omniplayer.movie.runtime.MovieScriptRuntime
 import com.omniplayer.movie.runtime.MovieExtensionProvider
 import com.omniplayer.movie.runtime.MovieExtensionRuntime
 import android.content.Context
+import com.omniplayer.core.media.MediaHttpTimeouts
 
 data class MovieApiProvider(
     val key: String,
@@ -313,13 +314,18 @@ object MovieCatalog {
 
     private fun readPlaybackPage(address: String, headers: Map<String, String>, redirectsRemaining: Int = MAX_REDIRECTS): PlaybackPage? {
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 8_000
+        connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+        connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
         headers.forEach(connection::setRequestProperty)
+        val requestStartedAt = android.os.SystemClock.elapsedRealtime()
         return try {
             val status = connection.responseCode
+            android.util.Log.i(
+                "MoviePlaybackResolve",
+                "response host=${safeHost(connection.url.toExternalForm())} status=$status headersMs=${android.os.SystemClock.elapsedRealtime() - requestStartedAt}"
+            )
             if (status in 300..399) {
                 val location = connection.getHeaderField("Location")?.takeIf(String::isNotBlank) ?: return null
                 if (redirectsRemaining <= 0) return null
@@ -346,8 +352,16 @@ object MovieCatalog {
                 result.toString()
             }
             PlaybackPage(connection.url.toExternalForm(), body)
+        } catch (error: java.io.IOException) {
+            android.util.Log.w(
+                "MoviePlaybackResolve",
+                "request-failed host=${safeHost(address)} cause=${error.javaClass.simpleName}"
+            )
+            throw error
         } finally { connection.disconnect() }
     }
+
+    private fun safeHost(address: String): String = runCatching { URL(address).host }.getOrDefault("")
 
     internal fun extractEmbeddedMediaAddress(pageAddress: String, body: String): String? =
         QUOTED_VALUE_PATTERN.findAll(body)
@@ -577,11 +591,11 @@ object MovieCatalog {
 
     private fun request(address: String, headers: Map<String, String>, redirectsRemaining: Int, deadlineNanos: Long?): String {
         val remainingMs = deadlineNanos?.let { TimeUnit.NANOSECONDS.toMillis(it - System.nanoTime()).coerceAtLeast(0) }
-            ?: REQUEST_TIMEOUT_MS
+            ?: MediaHttpTimeouts.READ_TIMEOUT_MS.toLong()
         require(remainingMs > 0) { "接口源发现超时" }
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = minOf(REQUEST_TIMEOUT_MS, remainingMs).toInt()
-        connection.readTimeout = minOf(REQUEST_TIMEOUT_MS, remainingMs).toInt()
+        connection.connectTimeout = minOf(MediaHttpTimeouts.CONNECT_TIMEOUT_MS.toLong(), remainingMs).toInt()
+        connection.readTimeout = minOf(MediaHttpTimeouts.READ_TIMEOUT_MS.toLong(), remainingMs).toInt()
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
         headers.forEach(connection::setRequestProperty)
@@ -709,8 +723,7 @@ object MovieCatalog {
 
     private const val PROVIDER_CACHE_TTL_MS = 15 * 60 * 1000L
     private const val PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 35L
-    private const val REQUEST_TIMEOUT_MS = 8_000L
-    private const val EXTENSION_CALL_TIMEOUT_MS = 12_000L
+    private const val EXTENSION_CALL_TIMEOUT_MS = 45_000L
     private const val FETCH_TIMEOUT_MS = 75_000L
     private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
     private const val FETCH_CONCURRENCY = 16

@@ -1,5 +1,9 @@
 package com.omniplayer.live
 
+import android.content.Context
+import android.os.SystemClock
+import com.omniplayer.core.media.MediaHttpTimeouts
+import com.omniplayer.core.media.MediaNetworkDiagnostics
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvRankedChannelCandidates
 import com.omniplayer.live.model.IptvStreamAlternative
@@ -138,6 +142,9 @@ object IptvPlaylistRepository {
         val canonicalChannelsByGroup = candidates
             .groupBy { groupKeyById[it.id] ?: channelGroupKey(it) }
             .mapValues { (_, channels) -> channels.first() }
+        val preferredLogosByGroup = candidates
+            .groupBy { groupKeyById[it.id] ?: channelGroupKey(it) }
+            .mapValues { (_, channels) -> preferredChannelLogo(channels) }
         ranked.groupBy { it.groupKey }
             .map { (groupKey, alternatives) ->
                 val canonical = canonicalChannelsByGroup[groupKey] ?: alternatives.first().channel
@@ -151,7 +158,7 @@ object IptvPlaylistRepository {
                             it.channel.copy(
                                 name = canonical.name,
                                 group = canonical.group,
-                                logo = canonical.logo,
+                                logo = canonical.logo.ifBlank { preferredLogosByGroup[groupKey].orEmpty() },
                                 legacyId = canonical.legacyId,
                                 id = canonical.id
                             )
@@ -431,31 +438,71 @@ object IptvPlaylistRepository {
         return null
     }
 
-    fun fetch(url: String): String {
+    fun fetch(url: String, context: Context? = null): String {
         if (url.startsWith("file:", true) || !url.contains("://")) {
             val file = if (url.startsWith("file:", true)) java.io.File(java.net.URI(url)) else java.io.File(url)
             require(file.isFile && file.canRead()) { "无法读取本地播放列表：$url" }
             require(file.length() <= 80L * 1024 * 1024) { "播放列表超过 80 MB" }
             return file.readText(Charsets.UTF_8)
         }
+        val startedAt = SystemClock.elapsedRealtime()
+        context?.let { MediaNetworkDiagnostics.logStart(it, "iptv-subscription", url) }
         val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 30_000
+        connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+        connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
         return try {
+            val status = connection.responseCode
+            context?.let {
+                MediaNetworkDiagnostics.logResponse(
+                    it,
+                    "iptv-subscription",
+                    url,
+                    status,
+                    SystemClock.elapsedRealtime() - startedAt
+                )
+            }
+            if (status !in 200..299) throw java.io.IOException("直播订阅返回 HTTP $status")
             connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val out = StringBuilder()
                 val buffer = CharArray(16 * 1024)
                 var total = 0
+                var lastLogAt = startedAt
+                var lastLogChars = 0
                 while (true) {
                     val count = reader.read(buffer)
                     if (count < 0) break
                     total += count
                     require(total <= 80L * 1024 * 1024) { "播放列表超过 80 MB" }
                     out.append(buffer, 0, count)
+                    val now = SystemClock.elapsedRealtime()
+                    if (context != null && now - lastLogAt >= 10_000L) {
+                        val windowChars = total - lastLogChars
+                        MediaNetworkDiagnostics.logProgress(
+                            context,
+                            "iptv-subscription",
+                            url,
+                            windowChars.toLong() * 1_000L / (now - lastLogAt),
+                            windowChars.toLong()
+                        )
+                        lastLogAt = now
+                        lastLogChars = total
+                    }
+                }
+                context?.let {
+                    MediaNetworkDiagnostics.logComplete(
+                        it,
+                        "iptv-subscription",
+                        url,
+                        total.toLong(),
+                        SystemClock.elapsedRealtime() - startedAt
+                    )
                 }
                 out.toString()
             }
+        } catch (error: Exception) {
+            context?.let { MediaNetworkDiagnostics.logFailure(it, "iptv-subscription", url, error) }
+            throw error
         } finally {
             connection.disconnect()
         }
@@ -465,3 +512,6 @@ object IptvPlaylistRepository {
         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
 }
+
+internal fun preferredChannelLogo(channels: List<IptvChannel>): String =
+    channels.firstNotNullOfOrNull { it.logo.trim().takeIf(String::isNotEmpty) }.orEmpty()

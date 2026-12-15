@@ -4,6 +4,7 @@ import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.source.IptvRefreshProgressEstimator
+import com.omniplayer.live.channels.IptvChannelLogo
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -55,7 +56,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -371,10 +371,9 @@ class IptvActivity : ComponentActivity() {
                                             .putExtra("channel-has-video", channel.hasVideo?.toString())
                                             .putExtra("channel-has-audio", channel.hasAudio?.toString()))
                                     }
-                                }, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                }, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        if (channel.logo.isNotBlank()) AsyncImage(channel.logo, channel.name, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Fit)
-                                        else Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE4F4F2)), contentAlignment = Alignment.Center) { Text(channel.name.take(1), color = iptvTeal, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                                        IptvChannelLogo(channel.name, channel.logo, Modifier.size(48.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                                             Text(channel.group, style = MaterialTheme.typography.bodySmall, color = Color.Gray)

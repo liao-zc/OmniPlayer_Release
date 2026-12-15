@@ -1,5 +1,6 @@
 package com.github.catvod.net;
 
+import com.omniplayer.core.media.MediaHttpTimeouts;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -47,8 +48,8 @@ public class Net implements AutoCloseable {
         try {
             JSONObject options = new JSONObject(optionsText == null || optionsText.isBlank() ? "{}" : optionsText);
             connection = (HttpURLConnection) new URL(address).openConnection();
-            connection.setConnectTimeout(options.optInt("timeout", 12000));
-            connection.setReadTimeout(options.optInt("timeout", 15000));
+            connection.setConnectTimeout(options.optInt("timeout", MediaHttpTimeouts.CONNECT_TIMEOUT_MS));
+            connection.setReadTimeout(options.optInt("timeout", MediaHttpTimeouts.READ_TIMEOUT_MS));
             connection.setInstanceFollowRedirects(true);
             String method = options.optString("method", "GET").toUpperCase();
             connection.setRequestMethod(method);

@@ -125,7 +125,7 @@ class NetworkDetailActivity : ComponentActivity() {
                 }
                 BackHandler { finish() }
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
                         Text(displaySeriesTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF263238))
@@ -179,7 +179,7 @@ class NetworkDetailActivity : ComponentActivity() {
                                 item(key = "group-${group.title}") { Text(group.title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
                                 items(group.episodes, key = { it.id }) { episode ->
                                     val displayTitle = NetworkEpisodeDisplay.title(displaySeriesTitle, episode, preferSelectedSeries = site.id == "wsyzy")
-                                    Surface(color = Color.White, shape = MaterialTheme.shapes.medium) {
+                                    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
                                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(displayTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             IconButton(enabled = !resolving, onClick = { scope.launch {

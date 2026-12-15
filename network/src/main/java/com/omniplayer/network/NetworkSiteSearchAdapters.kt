@@ -166,7 +166,7 @@ internal object NetworkSiteSearchAdapters {
             .userAgent(agent)
             .header("Accept-Language", "zh-CN,zh;q=0.9")
             .header("Referer", site.homepage)
-            .timeout(10_000)
+            .timeout(20_000)
             .followRedirects(true)
             .get()
         val results = NetworkCatalog.parse(site, searchUrl, document)

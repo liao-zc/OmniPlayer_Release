@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
@@ -27,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,8 @@ class MovieSettingsActivity : ComponentActivity() {
                 var adding by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
                 var checkingIds by remember { mutableStateOf(emptySet<String>()) }
+                var manualCheckingIds by remember { mutableStateOf(emptySet<String>()) }
+                var refreshingAll by remember { mutableStateOf(false) }
                 var downloadPath by remember { mutableStateOf(MovieDownloadSettings.path(this@MovieSettingsActivity)) }
                 var savedDownloadPath by remember { mutableStateOf(downloadPath) }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
@@ -53,13 +56,14 @@ class MovieSettingsActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     while (true) {
                         sources = MovieSources.load(this@MovieSettingsActivity)
-                        checkingIds = if (MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)) sources.map { it.id }.toSet() else emptySet()
+                        refreshingAll = MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)
+                        checkingIds = if (refreshingAll) sources.map { it.id }.toSet() else manualCheckingIds
                         kotlinx.coroutines.delay(1000)
                     }
                 }
 
                 Column(
-                    Modifier.fillMaxSize().background(Color(0xFFF3F7F8)).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -69,13 +73,29 @@ class MovieSettingsActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("接口源", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         IconButton(
-                            enabled = sources.isNotEmpty(),
-                            onClick = { MovieSourceRefreshService.start(this@MovieSettingsActivity) }
-                        ) { Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源") }
+                            enabled = sources.isNotEmpty() && !refreshingAll,
+                            onClick = {
+                                refreshingAll = true
+                                checkingIds = sources.map { it.id }.toSet()
+                                MovieSourceRefreshService.start(this@MovieSettingsActivity)
+                            }
+                        ) {
+                            if (refreshingAll) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp).semantics {
+                                        contentDescription = "正在刷新所有接口源"
+                                    },
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = "刷新所有接口源")
+                            }
+                        }
                     }
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(sources, key = { it.id }) { source ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                                 Row(
                                     Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 6.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -100,6 +120,7 @@ class MovieSettingsActivity : ComponentActivity() {
                                     IconButton(
                                         enabled = source.id !in checkingIds,
                                         onClick = {
+                                            manualCheckingIds = manualCheckingIds + source.id
                                             checkingIds = checkingIds + source.id
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) {
@@ -116,6 +137,7 @@ class MovieSettingsActivity : ComponentActivity() {
                                                     if (row.id == source.id) row.copy(available = result.available, checkMessage = result.message) else row
                                                 }
                                                 MovieSources.save(this@MovieSettingsActivity, sources)
+                                                manualCheckingIds = manualCheckingIds - source.id
                                                 checkingIds = checkingIds - source.id
                                             }
                                         }

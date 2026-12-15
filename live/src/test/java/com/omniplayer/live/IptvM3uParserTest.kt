@@ -28,11 +28,33 @@ class IptvM3uParserTest {
         assertEquals("http://cdn.example/live/test-tv/index.m3u8", channels[1].url)
     }
 
+    @Test fun parsesLogoAttributesWithFlexibleSpacingQuotesAndProtocolRelativeUrls() {
+        val playlist = """
+            #EXTINF:-1 tvg-logo = '//logos.example/cctv.png' ,CCTV-1
+            https://stream.example/one
+            #EXTINF:-1 tvg-logo='https://logos.example/cctv2.png',CCTV-2
+            https://stream.example/two
+            #EXTINF:-1 tvg-logo=https://logos.example/cctv3.png,CCTV-3
+            https://stream.example/three
+        """.trimIndent()
+
+        val channels = IptvM3uParser.parse(playlist)
+
+        assertEquals(
+            listOf(
+                "https://logos.example/cctv.png",
+                "https://logos.example/cctv2.png",
+                "https://logos.example/cctv3.png"
+            ),
+            channels.map { it.logo }
+        )
+    }
+
     @Test fun resetsMetadataBetweenEntriesAndDeduplicatesStableChannelIds() {
         val playlist = """
             #EXTINF:-1 tvg-id="one" group-title="News",Channel One
             https://cdn.example/one.m3u8
-            #EXTINF:-1 tvg-id="one",Channel One
+            #EXTINF:-1 tvg-id="one" tvg-logo="https://logos.example/one.png",Channel One
             https://cdn.example/one.m3u8
             #EXTINF:-1,Channel Two
             https://cdn.example/two.m3u8
@@ -42,6 +64,7 @@ class IptvM3uParserTest {
 
         assertEquals(2, channels.size)
         assertEquals("News", channels.first().group)
+        assertEquals("https://logos.example/one.png", channels.first().logo)
         assertEquals("其他", channels.last().group)
         assertEquals("https://cdn.example/two.m3u8", channels.last().url)
     }

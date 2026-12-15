@@ -451,7 +451,7 @@ class PlayerActivity : ComponentActivity() {
                         val downloadingTask = TorrentTasks.isDownloading(current)
                         val statusText = current.unplayableReason.ifBlank { current.status }
                         val compactStatus = statusText.length <= 12
-                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(activeFile?.path?.substringAfterLast('/') ?: "正在准备文件信息…", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -552,7 +552,7 @@ class PlayerActivity : ComponentActivity() {
                             Card(
                                 Modifier.fillMaxWidth().border(1.dp, Color(0xFF616161), RoundedCornerShape(4.dp)),
                                 shape = RoundedCornerShape(4.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F9F9))
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
                                 Row(Modifier.fillMaxWidth().heightIn(max = FILE_LIST_MAX_HEIGHT)) {
                                     LazyColumn(

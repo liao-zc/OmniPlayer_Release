@@ -294,6 +294,16 @@ class IptvPlaylistRepositoryTest {
     }
 
     @Test
+    fun missingCanonicalLogoFallsBackToAnotherLineInTheSameChannelGroup() {
+        val candidates = listOf(
+            channel("CCTV1", "https://example.test/primary"),
+            channel("CCTV1", "https://example.test/backup").copy(logo = "https://logos.example/cctv1.png")
+        )
+
+        assertEquals("https://logos.example/cctv1.png", preferredChannelLogo(candidates))
+    }
+
+    @Test
     fun outputsUniqueChannelWithOnlyReachableLinesAndConnectionTimes() = withServer(
         mapOf(
             "/line-a" to (200 to byteArrayOf(0x46, 0x4C, 0x56, 1, 2, 3)),

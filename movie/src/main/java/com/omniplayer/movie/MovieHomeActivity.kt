@@ -1,14 +1,11 @@
 package com.omniplayer.movie
 
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.CachedRemoteImage
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import android.content.Intent
-import java.net.URL
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.Image
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -219,7 +216,7 @@ class MovieHomeActivity : ComponentActivity() {
                     topBar = {
                         Column {
                             Row(
-                                Modifier.fillMaxWidth().height(56.dp).background(Color.White).padding(horizontal = 4.dp),
+                                Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(onClick = { if (tab == MovieTab.Browse) finish() else showLibrary(MovieTab.Browse) }) {
@@ -243,8 +240,8 @@ class MovieHomeActivity : ComponentActivity() {
                                     placeholder = { Text("搜索影片名称") },
                                     shape = RoundedCornerShape(18.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        unfocusedContainerColor = Color.White,
-                                        focusedContainerColor = Color.White
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface
                                     ),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                     keyboardActions = KeyboardActions(onSearch = { load(query.trim()) })
@@ -593,38 +590,18 @@ private fun MoviePosterCard(
     onFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = movie.poster) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                (URL(movie.poster).openConnection() as java.net.HttpURLConnection).run {
-                    connectTimeout = 5_000
-                    readTimeout = 5_000
-                    setRequestProperty("User-Agent", "OmniPlayer/1.0")
-                    inputStream.use(BitmapFactory::decodeStream)
-                }
-            }.getOrNull()
-        }
-    }
     Card(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
-                if (bitmap != null) {
-                    Image(
-                        bitmap!!.asImageBitmap(),
-                        contentDescription = movie.title,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(Color(0xFFDCE8E9)), contentAlignment = Alignment.Center) {
-                        Text("影视海报", color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
-                    }
+                Box(Modifier.fillMaxSize().background(Color(0xFFDCE8E9)), contentAlignment = Alignment.Center) {
+                    Text(movie.title.take(4), color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
                 }
+                CachedRemoteImage(movie.poster, movie.title, Modifier.fillMaxSize(), ContentScale.Crop)
                 IconButton(
                     onClick = onFavorite,
                     modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.White.copy(alpha = 0.9f), CircleShape)

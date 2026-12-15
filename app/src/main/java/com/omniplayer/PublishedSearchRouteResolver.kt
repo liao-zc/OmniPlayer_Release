@@ -1,6 +1,7 @@
 package com.omniplayer
 
 import android.util.Base64
+import com.omniplayer.core.media.MediaHttpTimeouts
 import com.omniplayer.magnet.SearchProviderProfile
 import org.jsoup.Jsoup
 import java.net.HttpURLConnection
@@ -77,8 +78,8 @@ internal object PublishedSearchRouteResolver {
     private fun fetchPage(url: String, desktopUserAgent: Boolean): String? {
         val connection = URL(url).openConnection() as? HttpURLConnection ?: return null
         return try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
+            connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+            connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
             if (desktopUserAgent) connection.setRequestProperty("User-Agent", DESKTOP_USER_AGENT)
             connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")

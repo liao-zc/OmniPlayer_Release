@@ -8,6 +8,7 @@ import com.omniplayer.magnet.engine.TaskDownloadStatePolicy
 import com.omniplayer.magnet.engine.TaskFilePathPolicy
 import com.omniplayer.magnet.engine.TorrentFileManagementPolicy
 import com.omniplayer.core.*
+import com.omniplayer.core.media.MediaHttpTimeouts
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -1659,7 +1660,8 @@ object TorrentTasks {
     private fun fetchMetadataFrom(source: String, hash: String): ByteArray? = runCatching {
         val connection = java.net.URL(source).openConnection() as java.net.HttpURLConnection
         try {
-            connection.connectTimeout = 6000; connection.readTimeout = 6000
+            connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+            connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             if (connection.responseCode != 200) return@runCatching null
             val bytes = connection.inputStream.use { input ->

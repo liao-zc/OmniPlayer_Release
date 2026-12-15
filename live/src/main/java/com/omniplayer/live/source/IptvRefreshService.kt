@@ -9,6 +9,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.omniplayer.live.model.IptvSource
 import kotlinx.coroutines.CancellationException
@@ -71,7 +73,7 @@ class IptvRefreshService : Service() {
                     .notify(NOTIFICATION_ID, notification(sourceName, "连接直播源", 0, 0))
 
                 val downloadedBody = try {
-                    IptvPlaylistRepository.fetch(sourceUrl)
+                    IptvPlaylistRepository.fetch(sourceUrl, this@IptvRefreshService)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -120,6 +122,7 @@ class IptvRefreshService : Service() {
                 }
 
                 val parsed = if (optimizeChannelList) {
+                    val probeStartedAt = SystemClock.elapsedRealtime()
                     var lastNotificationUpdate = 0
                     val ranked = IptvPlaylistRepository.rankReachableCandidates(candidates) { checked, total ->
                         IptvRefreshController.progress(requestId, "检测直播源", checked, total)
@@ -129,6 +132,10 @@ class IptvRefreshService : Service() {
                                 .notify(NOTIFICATION_ID, notification(sourceName, "检测直播源", checked, total))
                         }
                     }
+                    Log.i(
+                        TAG,
+                        "probe-complete source=${com.omniplayer.core.media.MediaNetworkDiagnostics.host(sourceUrl)} candidates=${candidates.size} elapsedMs=${SystemClock.elapsedRealtime() - probeStartedAt}"
+                    )
                     IptvPlaylistRepository.selectFastestFromRanked(ranked)
                 } else {
                     IptvRefreshController.progress(requestId, "读取频道列表", candidates.size, candidates.size)
@@ -216,6 +223,7 @@ class IptvRefreshService : Service() {
     }
 
     companion object {
+        private const val TAG = "IptvRefresh"
         internal const val EXTRA_REQUEST_ID = "iptv-refresh-request-id"
         internal const val EXTRA_SOURCE_NAME = "iptv-refresh-source-name"
         internal const val EXTRA_SOURCE_URL = "iptv-refresh-source-url"

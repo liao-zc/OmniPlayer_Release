@@ -1,6 +1,8 @@
 package com.omniplayer.network
 
 import com.omniplayer.core.media.DownloadRateEstimator
+import com.omniplayer.core.media.MediaHttpTimeouts
+import com.omniplayer.core.media.MediaNetworkDiagnostics
 import com.omniplayer.network.model.*
 
 import android.content.Context
@@ -217,16 +219,27 @@ object NetworkDownloads {
         val target = if (isDocument) null else File(original.path)
         val partial = target?.let { File(it.path + ".part") }
         var connection: HttpURLConnection? = null
+        val transferStartedAt = android.os.SystemClock.elapsedRealtime()
+        val transferKind = if (original.category == "movie") "movie-download" else "network-download"
         try {
             if (NetworkAdaptiveDownload.isAdaptiveUrl(original.url)) {
+                MediaNetworkDiagnostics.logStart(context, transferKind, original.url, original.bytes)
                 transferAdaptive(context, original)
                 return
             }
             target?.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建下载目录" } }
             val document = if (isDocument) DocumentFile.fromSingleUri(context, Uri.parse(original.path)) ?: error("下载文件不可用") else null
             val offset = if (document != null) document.length() else partial!!.length()
+            MediaNetworkDiagnostics.logStart(
+                context,
+                transferKind,
+                original.url,
+                offset
+            )
             connection = (URL(original.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+                connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+                readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
+                instanceFollowRedirects = true
                 val userAgent = original.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
                     ?: "OmniPlayer/Android"
                 setRequestProperty("User-Agent", userAgent)
@@ -237,6 +250,13 @@ object NetworkDownloads {
             }
             connections[original.id] = connection
             val code = connection.responseCode
+            MediaNetworkDiagnostics.logResponse(
+                context,
+                transferKind,
+                original.url,
+                code,
+                android.os.SystemClock.elapsedRealtime() - transferStartedAt
+            )
             if (code == 401 || code == 403 || code == 404) {
                 val refreshed = if (original.refreshAttemptCount == 0 && partial != null)
                     refreshDownloadAddress(context, original) else null
@@ -265,6 +285,8 @@ object NetworkDownloads {
             var written = start
             val rateEstimator = DownloadRateEstimator()
             var ratePublishedAt = android.os.SystemClock.elapsedRealtime()
+            var lastDiagnosticAt = ratePublishedAt
+            var lastDiagnosticBytes = written
             rateEstimator.addSample(ratePublishedAt, written)
             connection.inputStream.use { input ->
                 val output = when {
@@ -280,6 +302,11 @@ object NetworkDownloads {
                         outputStream.write(buffer, 0, count); written += count
                         val now = android.os.SystemClock.elapsedRealtime()
                         val estimate = rateEstimator.addSample(now, written)
+                        if (now - lastDiagnosticAt >= 10_000L) {
+                            MediaNetworkDiagnostics.logProgress(context, transferKind, original.url, estimate.bytesPerSecond, written - lastDiagnosticBytes)
+                            lastDiagnosticAt = now
+                            lastDiagnosticBytes = written
+                        }
                         if (now - ratePublishedAt >= 1_000L) {
                             update(context, original.id) {
                                 it.copy(
@@ -301,6 +328,7 @@ object NetworkDownloads {
             if (completed) {
                 val finalBytes = document?.length() ?: target!!.length()
                 update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed") }
+                MediaNetworkDiagnostics.logComplete(context, transferKind, original.url, finalBytes, android.os.SystemClock.elapsedRealtime() - transferStartedAt)
                 retryAttempts.remove(original.id)
             }
         } catch (error: Throwable) {
@@ -308,6 +336,7 @@ object NetworkDownloads {
             val current = list(context).firstOrNull { it.id == original.id }
             if (!idPaused(original.id) && current?.status != "deleting" && isRetryableDownloadFailure(error)) {
                 val attempt = retryAttempts.merge(original.id, 1, Int::plus) ?: 1
+                MediaNetworkDiagnostics.logFailure(context, transferKind, original.url, error, attempt)
                 connections.remove(original.id, connection)
                 connection?.disconnect()
                 connection = null
@@ -316,9 +345,12 @@ object NetworkDownloads {
                 if (!idPaused(original.id) && list(context).any { it.id == original.id && it.status != "deleting" }) {
                     transfer(context, original)
                 }
-            } else if (!idPaused(original.id)) update(context, original.id) {
-                val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
-                it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
+            } else if (!idPaused(original.id)) {
+                MediaNetworkDiagnostics.logFailure(context, "$transferKind-terminal", original.url, error, retryAttempts[original.id])
+                update(context, original.id) {
+                    val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
+                    it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
+                }
             }
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
     }
@@ -337,8 +369,11 @@ object NetworkDownloads {
     private suspend fun transferAdaptive(context: Context, task: NetworkDownloadTask) {
         val rateEstimator = DownloadRateEstimator()
         val initialElapsed = android.os.SystemClock.elapsedRealtime()
+        val transferKind = if (task.category == "movie") "movie-download" else "network-download"
         val cachedBeforeDownload = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath, task.category)
             .coerceAtLeast(task.bytes)
+        var lastDiagnosticAt = initialElapsed
+        var lastDiagnosticBytes = cachedBeforeDownload
         rateEstimator.addSample(initialElapsed, cachedBeforeDownload)
         var ratePublishedAt = initialElapsed
         try {
@@ -346,6 +381,17 @@ object NetworkDownloads {
                 if (!idPaused(task.id)) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     val estimate = rateEstimator.addSample(now, downloaded)
+                    if (now - lastDiagnosticAt >= 10_000L) {
+                        MediaNetworkDiagnostics.logProgress(
+                            context,
+                            transferKind,
+                            task.url,
+                            estimate.bytesPerSecond,
+                            (downloaded - lastDiagnosticBytes).coerceAtLeast(0L)
+                        )
+                        lastDiagnosticAt = now
+                        lastDiagnosticBytes = downloaded
+                    }
                     val estimatedTotal = when {
                         total > 0L -> total
                         percent in 0.1f..100f -> (downloaded * 100f / percent).toLong()
@@ -374,6 +420,7 @@ object NetworkDownloads {
             update(context, task.id) {
                 it.copy(bytes = downloaded, total = downloaded, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed")
             }
+            MediaNetworkDiagnostics.logComplete(context, transferKind, task.url, downloaded, android.os.SystemClock.elapsedRealtime() - initialElapsed)
         } finally {
             NetworkAdaptiveDownload.release(task.id, task.category)
         }

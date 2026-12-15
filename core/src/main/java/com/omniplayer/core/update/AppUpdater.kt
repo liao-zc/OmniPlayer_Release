@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
+import com.omniplayer.core.media.MediaHttpTimeouts
+import com.omniplayer.core.media.MediaNetworkDiagnostics
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -48,7 +51,7 @@ object AppUpdater {
         var apiFallbackEligible = false
         for (manifestUrl in listOf(MANIFEST_API, MANIFEST_FALLBACK)) {
             try {
-                val manifest = fetchManifest(prefs, manifestUrl, forceRefresh)
+                val manifest = fetchManifest(context, prefs, manifestUrl, forceRefresh)
                 if (manifest != null) {
                     apiFallbackEligible = true
                     val release = UpdateManifestParser.parseManifest(manifest, abis)
@@ -101,7 +104,7 @@ object AppUpdater {
         // do not spend another request against the same exhausted quota.
         for (api in listOf(API, FALLBACK_API)) {
             try {
-                val releaseJson = fetchReleaseApi(api, prefs)
+                val releaseJson = fetchReleaseApi(context, api, prefs)
                 if (releaseJson != null) {
                     prefs.edit().putString(API_CACHE, releaseJson)
                         .putLong(API_FETCHED_AT, System.currentTimeMillis())
@@ -121,13 +124,15 @@ object AppUpdater {
         )
     }
 
-    private fun fetchManifest(prefs: android.content.SharedPreferences, endpoint: String, forceRefresh: Boolean): String? {
+    private fun fetchManifest(context: Context, prefs: android.content.SharedPreferences, endpoint: String, forceRefresh: Boolean): String? {
         val endpointKey = endpoint.hashCode().toUInt().toString(16)
         val cached = prefs.getString("update-manifest-$endpointKey", null)
+        val startedAt = SystemClock.elapsedRealtime()
+        MediaNetworkDiagnostics.logStart(context, "update-manifest", endpoint)
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+            connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
@@ -136,6 +141,7 @@ object AppUpdater {
                 connection.setRequestProperty("If-None-Match", it)
             }
             val code = connection.responseCode
+            MediaNetworkDiagnostics.logResponse(context, "update-manifest", endpoint, code, SystemClock.elapsedRealtime() - startedAt)
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 val value = cached ?: throw IOException("Update manifest returned HTTP 304 without an endpoint cache.")
                 prefs.edit().putString(MANIFEST_CACHE, value)
@@ -145,6 +151,7 @@ object AppUpdater {
             if (code == HttpURLConnection.HTTP_NOT_FOUND) throw MissingReleaseManifestException()
             if (code !in 200..299) throw IOException("Update manifest returned HTTP $code.")
             val value = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            MediaNetworkDiagnostics.logComplete(context, "update-manifest", endpoint, value.length.toLong(), SystemClock.elapsedRealtime() - startedAt)
             prefs.edit().putString("update-manifest-$endpointKey", value)
                 .putString(MANIFEST_CACHE, value)
                 .putLong(MANIFEST_FETCHED_AT, System.currentTimeMillis())
@@ -154,22 +161,28 @@ object AppUpdater {
                 prefs.edit().putString("update-manifest-etag-$endpointKey", etag).apply()
             }
             return value
+        } catch (error: IOException) {
+            MediaNetworkDiagnostics.logFailure(context, "update-manifest", endpoint, error)
+            throw error
         } finally {
             connection.disconnect()
         }
     }
 
-    private suspend fun fetchReleaseApi(endpoint: String, prefs: android.content.SharedPreferences): String? {
+    private suspend fun fetchReleaseApi(context: Context, endpoint: String, prefs: android.content.SharedPreferences): String? {
         var lastError: IOException? = null
         for (attempt in 0..2) {
+            val startedAt = SystemClock.elapsedRealtime()
+            MediaNetworkDiagnostics.logStart(context, "update-release-api", endpoint)
             val connection = URL(endpoint).openConnection() as HttpURLConnection
             try {
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 15_000
+                connection.connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+                connection.readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
                 val code = connection.responseCode
+                MediaNetworkDiagnostics.logResponse(context, "update-release-api", endpoint, code, SystemClock.elapsedRealtime() - startedAt)
                 if (code !in 200..299) {
                     val body = runCatching {
                         connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
@@ -187,8 +200,11 @@ object AppUpdater {
                     if (code in 400..499 || attempt == 2) return null
                     throw lastError!!
                 }
-                return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                MediaNetworkDiagnostics.logComplete(context, "update-release-api", endpoint, body.length.toLong(), SystemClock.elapsedRealtime() - startedAt)
+                return body
             } catch (error: IOException) {
+                MediaNetworkDiagnostics.logFailure(context, "update-release-api", endpoint, error, attempt + 1)
                 if (prefs.getLong(API_RATE_LIMIT_UNTIL, 0L) > System.currentTimeMillis()) throw error
                 lastError = error
                 if (attempt == 2) break

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import android.webkit.URLUtil
+import com.omniplayer.core.media.MediaHttpTimeouts
 import org.libtorrent4j.*
 import org.libtorrent4j.alerts.*
 import com.masterwok.simpletorrentandroid.contracts.TorrentSessionListener
@@ -354,8 +355,8 @@ open class TorrentSession(
         val connection = (torrentUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 10_000
+            connectTimeout = MediaHttpTimeouts.CONNECT_TIMEOUT_MS
+            readTimeout = MediaHttpTimeouts.READ_TIMEOUT_MS
         }
 
         connection.connect()

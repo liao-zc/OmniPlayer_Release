@@ -153,7 +153,7 @@ class SettingsActivity : ComponentActivity() {
                     when (section) {
                         "menu" -> Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             settingsSections.forEach { item ->
                                 val icon = when (item.icon) {

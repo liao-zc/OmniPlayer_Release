@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -14,12 +13,10 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,26 +83,14 @@ fun DownloadTaskCard(
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Delete, "删除") }
                 }
-            }
-            if (task.total > 0L) LinearProgressIndicator(
-                progress = { task.progress.coerceIn(0, 100) / 100f },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(3.dp)
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${formatBytes(displayedSpeed)}/s · ${task.progress}% · ${statusLabel(task.status)}",
+                    "${formatBytes(displayedSpeed)}/s${DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)?.let { " · 剩余 ${formatDuration(it)}" }.orEmpty()} · ${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${task.progress}% · ${statusLabel(task.status)}",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val etaSeconds = DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)
-                val eta = etaSeconds?.let(::formatDuration)
-                if (eta != null) {
-                    Icon(Icons.Default.Timer, contentDescription = "预计剩余时间", modifier = Modifier.size(14.dp).padding(start = 2.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(eta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
         }
     }

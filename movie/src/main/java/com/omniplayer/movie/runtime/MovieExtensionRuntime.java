@@ -5,6 +5,7 @@ import com.github.catvod.Runtime;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.net.Net;
 import com.github.catvod.utils.Local;
+import com.omniplayer.core.media.MediaHttpTimeouts;
 import dalvik.system.DexClassLoader;
 import java.io.File;
 import java.net.URL;
@@ -105,8 +106,8 @@ public final class MovieExtensionRuntime {
                 if (temporary.exists() && !temporary.delete()) throw new IllegalStateException("Cannot reset extension download");
                 URL url = new URL(jarUrl);
                 java.net.URLConnection connection = url.openConnection();
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
+                connection.setConnectTimeout(MediaHttpTimeouts.CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(MediaHttpTimeouts.READ_TIMEOUT_MS);
                 try (java.io.InputStream input = connection.getInputStream(); java.io.FileOutputStream output = new java.io.FileOutputStream(temporary)) {
                     byte[] buffer = new byte[16384];
                     int count;

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import com.omniplayer.core.media.MediaNetworkDiagnostics
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.RandomAccessFile
@@ -50,6 +51,10 @@ class UpdateTransferService : Service() {
             while (!completed) {
                 if (prefs.getString("update-state", "") == "paused") return
                 val requestedOffset = part.length()
+                val requestStartedAt = SystemClock.elapsedRealtime()
+                var lastDiagnosticAt = requestStartedAt
+                var lastDiagnosticBytes = requestedOffset
+                MediaNetworkDiagnostics.logStart(this, "app-update-download", url, requestedOffset)
                 val request = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20_000; readTimeout = 60_000; instanceFollowRedirects = true; useCaches = false
                     setRequestProperty("User-Agent", "OmniPlayer-Android")
@@ -60,13 +65,24 @@ class UpdateTransferService : Service() {
                 try {
                     request.connect()
                     val code = request.responseCode
+                    MediaNetworkDiagnostics.logResponse(
+                        this,
+                        "app-update-download",
+                        url,
+                        code,
+                        SystemClock.elapsedRealtime() - requestStartedAt
+                    )
                     if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                        throw RetryableUpdateHttpException("更新服务器返回 HTTP $code（${request.responseMessage.orEmpty()}）", code)
+                        throw RetryableUpdateHttpException(
+                            "更新服务器返回 HTTP $code（${request.responseMessage.orEmpty()}）",
+                            code,
+                            UpdateTransferPolicy.isRetryableStatus(code)
+                        )
                     }
                     val plan = UpdateTransferPolicy.plan(code, requestedOffset, request.getHeaderField("Content-Range"), request.contentLengthLong)
                     if (plan.restartFromZero) {
                         check(part.delete() || !part.exists()) { "无法清理错误的续传数据" }
-                        throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", code)
+                        throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", code, retryable = true)
                     }
                     if (plan.writeOffset == 0L && requestedOffset > 0L) check(part.delete() || !part.exists()) { "无法重置更新下载" }
                     total = plan.totalBytes
@@ -89,6 +105,19 @@ class UpdateTransferService : Service() {
                                 if (read < 0) break
                                 file.write(buffer, 0, read)
                                 val now = SystemClock.elapsedRealtime()
+                                if (now - lastDiagnosticAt >= 10_000L) {
+                                    val windowMs = now - lastDiagnosticAt
+                                    val windowBytes = file.filePointer - lastDiagnosticBytes
+                                    MediaNetworkDiagnostics.logProgress(
+                                        this@UpdateTransferService,
+                                        "app-update-download",
+                                        url,
+                                        windowBytes * 1_000L / windowMs,
+                                        windowBytes
+                                    )
+                                    lastDiagnosticAt = now
+                                    lastDiagnosticBytes = file.filePointer
+                                }
                                 if (UpdateTransferPolicy.shouldPublishProgress(now, lastProgressAt)) {
                                     publishProgress(prefs, file.filePointer, total)
                                     lastProgressAt = now
@@ -99,8 +128,22 @@ class UpdateTransferService : Service() {
                     }
                     if (total > 0L && part.length() != total) throw IOException("下载暂时中断，已保存 ${formatBytes(part.length())}，将继续续传")
                     completed = true
+                    MediaNetworkDiagnostics.logComplete(
+                        this,
+                        "app-update-download",
+                        url,
+                        part.length(),
+                        SystemClock.elapsedRealtime() - requestStartedAt
+                    )
                 } catch (e: Exception) {
-                    val retryable = e is IOException
+                    val retryable = when (e) {
+                        is RetryableUpdateHttpException -> e.retryable
+                        is IOException -> true
+                        else -> false
+                    }
+                    if (e is IOException) {
+                        MediaNetworkDiagnostics.logFailure(this, "app-update-download", url, e, attempt + 1)
+                    }
                     if (!retryable || attempt >= 5) throw e
                     val waitMs = 1_000L shl attempt
                     attempt++
@@ -128,6 +171,8 @@ class UpdateTransferService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (e: Exception) {
             if (prefs.getString("update-state", "") != "paused") prefs.edit().putString("update-state", "failed").apply()
+            val failedUrl = prefs.getString("update-url", null).orEmpty()
+            if (failedUrl.isNotBlank()) MediaNetworkDiagnostics.logFailure(this, "app-update-terminal", failedUrl, e)
             getSystemService(NotificationManager::class.java).notify(41, notification("更新下载中断：${e.localizedMessage ?: "网络错误"}；可继续更新"))
         } finally {
             connection?.disconnect(); connection = null; running.set(false); stopSelf(startId)
@@ -149,7 +194,7 @@ class UpdateTransferService : Service() {
         }
     }
 
-    private class RetryableUpdateHttpException(message: String, val statusCode: Int) : IOException(message)
+    private class RetryableUpdateHttpException(message: String, val statusCode: Int, val retryable: Boolean) : IOException(message)
 
     private fun publishProgress(prefs: android.content.SharedPreferences, bytes: Long, total: Long) {
         prefs.edit().putLong("update-bytes", bytes).apply()

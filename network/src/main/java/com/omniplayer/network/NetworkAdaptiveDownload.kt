@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.StreamKey
 import androidx.media3.common.util.UnstableApi
+import com.omniplayer.core.media.MediaHttpTimeouts
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -179,6 +180,8 @@ internal object NetworkAdaptiveDownload {
 
     private fun httpFactory(headers: Map<String, String>): DefaultHttpDataSource.Factory =
         DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(MediaHttpTimeouts.CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(MediaHttpTimeouts.READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
 

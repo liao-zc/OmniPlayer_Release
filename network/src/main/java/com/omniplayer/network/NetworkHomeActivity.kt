@@ -2,18 +2,17 @@ package com.omniplayer.network
 
 import com.omniplayer.network.model.*
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.CachedRemoteImage
 
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationItem
 import com.omniplayer.core.ui.OmniNavigationIcons
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +58,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URL
 
 private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 
@@ -155,7 +152,7 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(Color.White).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
                         Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF263238), modifier = Modifier.weight(1f), maxLines = 1)
                         IconButton(
@@ -168,7 +165,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
                             placeholder = { Text("\u641c\u7d22${site.name}\u89c6\u9891") },
                             shape = RoundedCornerShape(18.dp),
-                            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White),
+                            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface),
                             keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value), site, 1) } })
                         )
@@ -225,7 +222,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 item(key = "search-result-sort") {
                                     Row(
-                                        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),
+                                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text("\u6392\u5e8f\uff1a", style = MaterialTheme.typography.labelLarge, color = Color(0xFF455A64))
@@ -305,7 +302,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     if (tab == NetworkTab.Browse && query.isNotBlank() && !loading &&
                         (error.isBlank() || currentSearchPage > 1)) {
                         Row(
-                            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 4.dp),
+                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -489,17 +486,11 @@ private fun RecommendationCard(
 
 @Composable
 private fun NetworkPoster(url: String, modifier: Modifier = Modifier) {
-    val bitmap by produceState<android.graphics.Bitmap?>(null, url) {
-        value = if (url.startsWith("https://")) withContext(Dispatchers.IO) {
-            runCatching { URL(url).openConnection().apply { connectTimeout = 8000; readTimeout = 8000 }.getInputStream().use(BitmapFactory::decodeStream) }.getOrNull()
-        } else null
-    }
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFE3E9EC)), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(Icons.Default.Home, null, tint = Color(0xFF9AA8AE))
+        Icon(Icons.Default.Home, null, tint = Color(0xFF9AA8AE))
+        CachedRemoteImage(url, null, Modifier.fillMaxSize(), ContentScale.Crop)
     }
 }
-
 @Composable
 private fun NetworkManagementTab(
     modifier: Modifier = Modifier,

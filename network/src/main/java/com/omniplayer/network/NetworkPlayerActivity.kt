@@ -46,6 +46,8 @@ import com.omniplayer.core.media.PlaybackCommands
 import com.omniplayer.core.media.PlaybackLibraryEntry
 import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
 import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
+import com.omniplayer.core.media.MediaHttpTimeouts
+import com.omniplayer.core.media.MediaNetworkDiagnostics
 import com.omniplayer.core.media.PlaybackPositionGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
@@ -62,6 +64,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -128,10 +131,14 @@ private fun buildNetworkMediaSource(
     return MergingMediaSource(true, video, audio)
 }
 
-internal fun networkVideoFrameTimeoutMs(siteId: String): Long =
-    if (siteId == "wsyzy") WSYZY_VIDEO_FRAME_TIMEOUT_MS else VIDEO_FRAME_TIMEOUT_MS
+internal fun networkVideoFrameTimeoutMs(siteId: String, networkRoute: String = ""): Long = when {
+    siteId == "wsyzy" -> WSYZY_VIDEO_FRAME_TIMEOUT_MS
+    networkRoute.substringBefore(',').split('+').contains("wifi") -> WIFI_VIDEO_FRAME_TIMEOUT_MS
+    else -> VIDEO_FRAME_TIMEOUT_MS
+}
 
 private const val VIDEO_FRAME_TIMEOUT_MS = 8_000L
+private const val WIFI_VIDEO_FRAME_TIMEOUT_MS = 20_000L
 private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 30_000L
 private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 
@@ -139,6 +146,7 @@ private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var trackedMediaUrl: String = ""
+    private var playbackAttemptStartedAtElapsedMs = 0L
     private var resumeKeyUrl: String = ""
     private var parserRecoveryLaunched = false
     private var parserProviderRefererRetryAttempted = false
@@ -164,6 +172,7 @@ class NetworkPlayerActivity : ComponentActivity() {
             if (parserPending) NetworkParserUiState.message.value else ""
         }
         trackedMediaUrl = rawUrl
+        playbackAttemptStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
         resumeKeyUrl = rawUrl
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
@@ -206,6 +215,8 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
         }.onFailure { error -> Log.w("NetworkPlayer", "Ignoring invalid request headers", error) }
         val defaultHttpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(MediaHttpTimeouts.CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(MediaHttpTimeouts.READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
         val acceptanceProxyPort = System.getProperty("omni.search.testProxyPort")
@@ -215,6 +226,9 @@ class NetworkPlayerActivity : ComponentActivity() {
             // Keep TLS verification on the DNS alias for signed CDN hosts.
             // The explicit proxy is acceptance-test-only for emulator egress.
             val client = OkHttpClient.Builder().apply {
+                connectTimeout(MediaHttpTimeouts.CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                readTimeout(MediaHttpTimeouts.READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                writeTimeout(MediaHttpTimeouts.READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
                 acceptanceProxyPort?.let { port ->
                     proxy(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", port)))
                 }
@@ -249,12 +263,13 @@ class NetworkPlayerActivity : ComponentActivity() {
                 renderedVideoFrame = true
                 pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
                 pendingParserRetry = null
-                if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)}")
+                if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)} network=${MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)} elapsedMs=${android.os.SystemClock.elapsedRealtime() - playbackAttemptStartedAtElapsedMs}")
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem != null) {
                     renderedVideoFrame = false
+                    playbackAttemptStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
                     mediaItemGeneration++
                 }
             }
@@ -273,7 +288,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     .firstOrNull()?.responseCode
                 val causeType = generateSequence(error.cause) { it.cause }
                     .firstOrNull()?.javaClass?.simpleName.orEmpty()
-                Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
+                Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} network=${MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
                 val providerEpisodeUrl = intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty()
                     .ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
                 if (!local && NetworkNormalVideoProcessor.shouldRetryWithOfficialEpisodeReferer(
@@ -320,6 +335,9 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
         })
         if (!parserPending) {
+            if (!local) {
+                MediaNetworkDiagnostics.logStart(this, "playback", rawUrl)
+            }
             val secondaryAudioUrl = intent.getStringExtra(EXTRA_SECONDARY_AUDIO_URL).orEmpty()
             if (secondaryAudioUrl.isNotBlank()) {
                 player.setMediaSource(buildNetworkMediaSource(
@@ -442,10 +460,11 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
                     if (local || !NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId) || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
-                    delay(networkVideoFrameTimeoutMs(siteId))
+                    val networkRoute = MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)
+                    delay(networkVideoFrameTimeoutMs(siteId, networkRoute))
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
                     val audioWithoutVideo = player.isPlaying && player.videoSize.width == 0
-                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} state=${player.playbackState} isPlaying=${player.isPlaying} audioOnly=$audioWithoutVideo video=${player.videoSize.width}x${player.videoSize.height}")
+                    Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} network=$networkRoute state=${player.playbackState} isPlaying=${player.isPlaying} audioOnly=$audioWithoutVideo video=${player.videoSize.width}x${player.videoSize.height}")
                     player.pause()
                     playbackGateMessage = if (audioWithoutVideo) {
                         "当前解析地址只有声音、没有视频画面，正在尝试下一解析线路。"

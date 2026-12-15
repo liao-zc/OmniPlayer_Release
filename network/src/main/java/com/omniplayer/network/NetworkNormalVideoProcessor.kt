@@ -146,7 +146,7 @@ class NetworkWebPlayerActivity : ComponentActivity() {
             runCatching {
                 val request = NetworkHttp.connect(manifest).userAgent(userAgent)
                     .header("Referer", activeProviderEpisodeUrl).ignoreContentType(true)
-                    .maxBodySize(512_000).timeout(8_000)
+                    .maxBodySize(512_000).timeout(20_000)
                 if (cookie.isNotBlank()) request.header("Cookie", cookie)
                 NetworkNormalVideoProcessor.isClearHlsManifest(request.execute().body())
             }.getOrDefault(false)

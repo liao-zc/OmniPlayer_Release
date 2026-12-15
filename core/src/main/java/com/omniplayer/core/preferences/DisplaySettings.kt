@@ -15,6 +15,15 @@ import java.io.File
 
 object DisplaySettings {
     fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
+    fun cardColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.72f)
+    fun cardVariantColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.42f)
+    private fun mixWithWhite(color: androidx.compose.ui.graphics.Color, whiteFraction: Float) =
+        androidx.compose.ui.graphics.Color(
+            red = color.red + (1f - color.red) * whiteFraction,
+            green = color.green + (1f - color.green) * whiteFraction,
+            blue = color.blue + (1f - color.blue) * whiteFraction,
+            alpha = color.alpha + (1f - color.alpha) * whiteFraction
+        )
     val backgroundChoices = linkedMapOf(
         "雾蓝" to 0xFFDCEBFA,
         "暖白" to 0xFFFFEFD1,
@@ -71,22 +80,30 @@ fun AppTheme(
             bodyLarge=t.bodyLarge.adjust(),bodyMedium=t.bodyMedium.adjust(),bodySmall=t.bodySmall.adjust(),
             labelLarge=t.labelLarge.adjust(),labelMedium=t.labelMedium.adjust(),labelSmall=t.labelSmall.adjust())
     }
+    val background = DisplaySettings.background(c)
+    val cardSurface = DisplaySettings.cardColor(background)
+    val cardVariant = DisplaySettings.cardVariantColor(background)
     val themedColorScheme = if (harmonizeBrandColors) {
         colorScheme.copy(
-            background = DisplaySettings.background(c),
-            surface = androidx.compose.ui.graphics.Color.White,
-            surfaceTint = androidx.compose.ui.graphics.Color.White,
+            background = background,
+            surface = cardSurface,
+            surfaceTint = cardSurface,
             primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEFEB),
             onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF075D58),
             secondaryContainer = androidx.compose.ui.graphics.Color(0xFFE8F4F2),
             onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF183B38),
-            surfaceVariant = androidx.compose.ui.graphics.Color(0xFFF1F5F5),
+            surfaceVariant = cardVariant,
             onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF59636D),
             outline = androidx.compose.ui.graphics.Color(0xFF87939A),
             outlineVariant = androidx.compose.ui.graphics.Color(0xFFD9E1E1)
         )
     } else {
-        colorScheme.copy(background = DisplaySettings.background(c))
+        colorScheme.copy(
+            background = background,
+            surface = cardSurface,
+            surfaceTint = cardSurface,
+            surfaceVariant = cardVariant
+        )
     }
     MaterialTheme(colorScheme=themedColorScheme, typography=typography, content=content)
 }

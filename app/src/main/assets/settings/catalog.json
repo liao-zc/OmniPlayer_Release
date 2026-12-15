@@ -13,7 +13,7 @@
     },
     {
       "id": "magnet",
-      "title": "磁力设置",
+      "title": "磁播设置",
       "icon": "magnet",
       "route": "section"
     },
@@ -25,7 +25,7 @@
     },
     {
       "id": "movie",
-      "title": "影视设置",
+      "title": "影播设置",
       "icon": "movie",
       "route": "feature"
     },
