@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeoutException
+import java.io.ByteArrayOutputStream
 import com.omniplayer.movie.runtime.MovieScriptRuntime
 import com.omniplayer.movie.runtime.MovieExtensionProvider
 import com.omniplayer.movie.runtime.MovieExtensionRuntime
@@ -119,7 +120,9 @@ object MovieCatalog {
             return MovieSourceCheckResult(true, "可用 · 推荐内容和播放线路正常")
         }
 
-        val searchQueries = recentSearchQueries.filter(String::isNotBlank).distinct().take(2)
+        val recentQueries = recentSearchQueries.filter(String::isNotBlank).distinct().take(2)
+        val usedGenericProbeQuery = recentQueries.isEmpty()
+        val searchQueries = recentQueries.ifEmpty { listOf(DEFAULT_SOURCE_CHECK_QUERY) }
         var searchedRows = emptyList<MovieItem>()
         var playbackCheckUnknown = recommendationPlayback == null && recommendations.isNotEmpty()
         for (query in searchQueries) {
@@ -146,30 +149,131 @@ object MovieCatalog {
         }
         if (failures.isNotEmpty()) return MovieSourceCheckResult(null, detail)
         if (searchQueries.isNotEmpty()) {
-            return MovieSourceCheckResult(null, detail.ifBlank { "首页和最近搜索词都没有返回影视数据；结果不足以判定接口失效，保留当前状态" })
+            val emptyMessage = if (usedGenericProbeQuery) {
+                "首页和自动探测关键词都没有返回影视数据；结果不足以判定接口失效，保留当前状态"
+            } else {
+                "首页和最近搜索词都没有返回影视数据；结果不足以判定接口失效，保留当前状态"
+            }
+            return MovieSourceCheckResult(null, detail.ifBlank { emptyMessage })
         }
         return MovieSourceCheckResult(null, "接口可连接，但没有首页推荐；搜索和播放能力待验证")
     }
 
     private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean? {
         var transientFailure = false
+        var routesChecked = 0
+        val checkDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLAYBACK_ROUTE_CHECK_BUDGET_MS)
         for (item in playbackProbeCandidates(items)) {
+            if (System.nanoTime() >= checkDeadlineNanos) return null
             val detail = try {
                 details(item, context)
             } catch (error: Exception) {
                 if (isTransientCheckFailure(error)) transientFailure = true
                 continue
             }
-            for ((line, episode) in episodes(detail).take(3)) {
+            for ((line, episode) in episodes(detail)) {
+                if (System.nanoTime() >= checkDeadlineNanos) return null
+                if (routesChecked >= MAX_PLAYBACK_ROUTE_CHECKS) break
+                routesChecked++
                 val address = episode.substringAfter('|')
                 try {
-                    if (resolveEpisode(detail, line, address, context).url.startsWith("http", true)) return true
+                    val media = resolveEpisode(detail, line, address, context)
+                    when (probePlayableMedia(media.url, media.headers)) {
+                        true -> return true
+                        false -> Unit
+                        null -> transientFailure = true
+                    }
                 } catch (error: Exception) {
                     if (isTransientCheckFailure(error)) transientFailure = true
                 }
             }
+            if (routesChecked >= MAX_PLAYBACK_ROUTE_CHECKS) break
         }
         return if (transientFailure) null else false
+    }
+
+    internal fun probePlayableMedia(address: String, headers: Map<String, String> = emptyMap()): Boolean? =
+        probePlayableMedia(address, headers, hlsDepth = 0)
+
+    private fun probePlayableMedia(address: String, headers: Map<String, String>, hlsDepth: Int): Boolean? {
+        if (!address.startsWith("http://", true) && !address.startsWith("https://", true)) return false
+        val connection = runCatching { URL(address).openConnection() as HttpURLConnection }.getOrNull() ?: return false
+        connection.connectTimeout = MEDIA_PROBE_TIMEOUT_MS
+        connection.readTimeout = MEDIA_PROBE_TIMEOUT_MS
+        connection.instanceFollowRedirects = true
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Range", "bytes=0-8191")
+        connection.setRequestProperty("User-Agent", "OmniPlayer/1.0")
+        headers.forEach(connection::setRequestProperty)
+        return try {
+            val status = connection.responseCode
+            when {
+                status == 404 || status == 410 -> false
+                status == 401 || status == 403 || status == 429 || status >= 500 -> null
+                status !in 200..299 -> false
+                else -> {
+                    val stream = connection.inputStream
+                    val bytes = stream.use {
+                        val output = ByteArrayOutputStream(MAX_MEDIA_PROBE_BYTES)
+                        val buffer = ByteArray(2048)
+                        var total = 0
+                        while (total < MAX_MEDIA_PROBE_BYTES) {
+                            val count = it.read(buffer, 0, minOf(buffer.size, MAX_MEDIA_PROBE_BYTES - total))
+                            if (count <= 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                        }
+                        output.toByteArray()
+                    }
+                    val contentType = connection.contentType.orEmpty()
+                    val finalAddress = connection.url.toExternalForm()
+                    if (!isPlayableMediaResponse(status, contentType, finalAddress, bytes)) {
+                        false
+                    } else if (isHlsPlaylist(contentType, finalAddress, bytes)) {
+                        if (hlsDepth >= MAX_HLS_PROBE_DEPTH) return false
+                        val resource = firstHlsResource(bytes) ?: return false
+                        val resourceAddress = runCatching { URL(URL(finalAddress), resource).toExternalForm() }.getOrNull() ?: return false
+                        probePlayableMedia(resourceAddress, headers, hlsDepth + 1)
+                    } else {
+                        true
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            if (isTransientCheckFailure(error)) null else false
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun isHlsPlaylist(contentType: String, address: String, body: ByteArray): Boolean =
+        (address.contains(".m3u8", true) || contentType.contains("mpegurl", true)) &&
+            body.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("#EXTM3U", true)
+
+    private fun firstHlsResource(body: ByteArray): String? = body.toString(Charsets.UTF_8)
+        .trimStart('\uFEFF')
+        .lineSequence()
+        .map(String::trim)
+        .firstOrNull { it.isNotEmpty() && !it.startsWith('#') }
+        ?.trim('"', '\'')
+        ?.takeIf(String::isNotBlank)
+
+    internal fun isPlayableMediaResponse(status: Int, contentType: String, address: String, body: ByteArray): Boolean {
+        if (status !in 200..299 || body.isEmpty()) return false
+        val sample = body.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (contentType.contains("text/html", true) || sample.startsWith("<!doctype html", true) || sample.startsWith("<html", true)) return false
+        val lowerAddress = address.lowercase()
+        if (lowerAddress.contains(".m3u8")) {
+            return sample.startsWith("#EXTM3U", true) &&
+                (sample.contains("#EXTINF", true) || sample.contains("#EXT-X-STREAM-INF", true) || sample.contains("#EXT-X-TARGETDURATION", true))
+        }
+        if (lowerAddress.contains(".mpd")) return sample.contains("<MPD", true) && sample.contains("<Period", true)
+        if (contentType.startsWith("video/", true) || contentType.startsWith("audio/", true)) return true
+        if (body.size >= 8 && body.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp") return true
+        if (body.size >= 4 && body[0] == 0x1a.toByte() && body[1] == 0x45.toByte() &&
+            body[2] == 0xdf.toByte() && body[3] == 0xa3.toByte()) return true
+        if (body.size > 188 && body[0] == 0x47.toByte() && body[188] == 0x47.toByte()) return true
+        return contentType.contains("mpegurl", true) && sample.startsWith("#EXTM3U", true)
     }
 
     private fun isTransientCheckFailure(error: Throwable): Boolean = generateSequence(error) { it.cause }.any {
@@ -412,44 +516,103 @@ object MovieCatalog {
 
     private fun parseRows(body: String, provider: MovieApiProvider): List<MovieItem> {
         val trimmed = unwrapJsonPayload(body.trimStart('\uFEFF').trim())
-        val root = parseJsonObject(trimmed)
-        val nestedRows = root?.let(::findMovieRows)
+        val parsed = runCatching { JSONTokener(trimmed).nextValue() }.getOrNull()
+        val root = parsed as? JSONObject
+        val nestedRows = findMovieRows(parsed)
         val rows = when {
-            trimmed.startsWith("[") -> JSONArray(trimmed)
-            root == null -> JSONArray()
             nestedRows != null -> nestedRows
-            hasRowIdentity(root) -> JSONArray().put(root)
+            root != null && hasRowIdentity(root) -> JSONArray().put(root)
             else -> JSONArray()
         }
         return (0 until rows.length()).mapNotNull { i ->
             val row = rows.optJSONObject(i) ?: return@mapNotNull null
-            val id = firstText(row, "vod_id", "id", "url", "vodId", "vodid", "video_id", "videoId", "movie_id")
-            val title = firstText(row, "vod_name", "name", "title", "vodName", "vod_title", "video_name", "videoName", "movie_name")
+            val id = firstTextDeep(row, "vod_id", "id", "url", "vodId", "vodid", "video_id", "videoId", "movie_id", "media_id", "mediaId", "item_id", "itemId", "uuid")
+            val title = firstTextDeep(row, "vod_name", "name", "title", "vodName", "vod_title", "video_name", "videoName", "movie_name", "media_name", "mediaName", "item_name", "itemName", "label")
             if (id.isBlank() || title.isBlank() || isTransientStatusTitle(title)) return@mapNotNull null
+            val playUrls = fieldList(row, "vod_play_url", "play_url", "playurl", "playUrl", "vod_play_urls", "play_urls", "playUrls", "streams", "episodes")
+            val playFrom = fieldList(row, "vod_play_from", "play_from", "playfrom", "playFrom", "source_names", "sourceNames")
             MovieItem(
                 id, title, firstText(row, "vod_pic", "pic", "pic_url", "img", "cover", "cover_url", "poster"), provider.name, provider.api,
-                firstText(row, "vod_play_from", "play_from", "playfrom", "playFrom").split("$$$"),
-                firstText(row, "vod_play_url", "play_url", "playurl", "playUrl").split("$$$"), provider
+                playFrom.ifEmpty { if (playUrls.isEmpty()) emptyList() else listOf("默认线路") },
+                playUrls, provider
             )
         }
+    }
+
+    private fun fieldList(row: JSONObject, vararg keys: String): List<String> {
+        return fieldList(row, 0, *keys)
+    }
+
+    private fun fieldList(row: JSONObject, depth: Int, vararg keys: String): List<String> {
+        val value = keys.asSequence().mapNotNull(row::opt).firstOrNull { candidate ->
+            when (candidate) {
+                is JSONArray -> candidate.length() > 0
+                is JSONObject -> candidate.length() > 0
+                else -> candidate.toString().isNotBlank() && candidate.toString() != "null"
+            }
+        }
+        if (value == null) {
+            if (depth >= MAX_ROW_FIELD_DEPTH) return emptyList()
+            return row.keys().asSequence().mapNotNull { row.opt(it) as? JSONObject }
+                .map { nested -> fieldList(nested, depth + 1, *keys) }
+                .firstOrNull { it.isNotEmpty() }.orEmpty()
+        }
+        return when (value) {
+            is JSONArray -> (0 until value.length()).mapNotNull { index -> value.opt(index).playbackText() }
+            is JSONObject -> value.keys().asSequence().mapNotNull { key ->
+                val entry = value.opt(key).playbackText() ?: return@mapNotNull null
+                if (entry.contains('$') || entry.contains('#')) entry else "$key\$$entry"
+            }.toList()
+            else -> value.toString().split("$$$").map(String::trim).filter(String::isNotBlank)
+        }
+    }
+
+    private fun Any?.scalarText(): String? = when (this) {
+        null, JSONObject.NULL -> null
+        is JSONObject, is JSONArray -> toString()
+        else -> toString().takeIf(String::isNotBlank)
+    }
+
+    private fun Any?.playbackText(): String? = when (this) {
+        is JSONObject -> {
+            val name = firstText(this, "name", "title", "label", "episode", "vod_name")
+            val address = firstText(this, "url", "playUrl", "play_url", "src", "link", "path")
+            when {
+                address.isNotBlank() -> "${name.ifBlank { "正片" }}\$$address"
+                else -> scalarText()
+            }
+        }
+        is JSONArray -> (0 until length()).mapNotNull { opt(it).playbackText() }.joinToString("#").ifBlank { null }
+        else -> scalarText()
     }
 
     private fun findMovieRows(value: Any?, depth: Int = 0): JSONArray? {
         if (depth > 5) return null
         return when (value) {
-            is JSONArray -> value
+            is JSONArray -> if (hasMovieRows(value)) value else
+                (0 until value.length()).asSequence().mapNotNull(value::opt).firstNotNullOfOrNull { findMovieRows(it, depth + 1) }
             is String -> runCatching { JSONTokener(value.trim()).nextValue() }
                 .getOrNull()?.let { findMovieRows(it, depth + 1) }
             is JSONObject -> {
-                val rowKeys = arrayOf("list", "vod_list", "video_list", "movie_list", "videos", "vods", "results", "items", "records")
-                firstArray(value, *rowKeys)
-                    ?: sequenceOf("data", "result", "payload", "response")
+                if (hasRowIdentity(value)) return JSONArray().put(value)
+                val rowKeys = arrayOf("list", "vod_list", "video_list", "movie_list", "videos", "vods", "results", "items", "records", "data", "result", "payload", "response", "content")
+                val preferred = firstArray(value, *rowKeys)
+                if (preferred?.let(::hasMovieRows) == true) preferred
+                else {
+                    val arrays = value.keys().asSequence().mapNotNull(value::optJSONArray).firstOrNull(::hasMovieRows)
+                    arrays ?: sequenceOf("data", "result", "payload", "response", "content")
                         .mapNotNull(value::opt)
                         .firstNotNullOfOrNull { findMovieRows(it, depth + 1) }
+                        ?: value.keys().asSequence().mapNotNull(value::opt)
+                            .firstNotNullOfOrNull { findMovieRows(it, depth + 1) }
+                }
             }
             else -> null
         }
     }
+
+    private fun hasMovieRows(rows: JSONArray): Boolean =
+        (0 until rows.length()).any { index -> rows.optJSONObject(index)?.let(::hasRowIdentity) == true }
 
     private fun unwrapJsonPayload(value: String): String {
         var payload = value
@@ -471,8 +634,21 @@ object MovieCatalog {
         keys.asSequence().map { objectValue.optString(it).trim() }
             .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
 
+    private fun firstTextDeep(objectValue: JSONObject, vararg keys: String): String {
+        return firstTextDeep(objectValue, 0, *keys)
+    }
+
+    private fun firstTextDeep(objectValue: JSONObject, depth: Int, vararg keys: String): String {
+        val direct = firstText(objectValue, *keys)
+        if (direct.isNotBlank() || depth >= MAX_ROW_FIELD_DEPTH) return direct
+        return objectValue.keys().asSequence().mapNotNull { objectValue.opt(it) as? JSONObject }
+            .mapNotNull { nested -> firstTextDeep(nested, depth + 1, *keys).takeIf(String::isNotBlank) }
+            .firstOrNull().orEmpty()
+    }
+
     private fun hasRowIdentity(objectValue: JSONObject): Boolean =
-        firstText(objectValue, "vod_id", "id", "url", "vodId", "video_id", "videoId").isNotBlank()
+        firstTextDeep(objectValue, "vod_id", "id", "url", "vodId", "video_id", "videoId", "movie_id", "media_id", "mediaId", "item_id", "itemId", "uuid").isNotBlank() &&
+            firstTextDeep(objectValue, "vod_name", "name", "title", "vodName", "vod_title", "video_name", "videoName", "movie_name", "media_name", "mediaName", "item_name", "itemName", "label").isNotBlank()
 
     internal fun parseConfiguredProvider(
         site: JSONObject,
@@ -760,7 +936,14 @@ object MovieCatalog {
     private val QUOTED_VALUE_PATTERN = Regex("""["']([^"']+)["']""")
     private val MEDIA_EXTENSION_PATTERN = Regex("""(?i)\.(?:m3u8|mpd|mp4|m4v|mkv|webm|flv|ts|mov|wmv|avi|mp3|aac)(?:$|[?#&])""")
     private const val CHECK_TIMEOUT_MS = 10_000L
+    private const val DEFAULT_SOURCE_CHECK_QUERY = "电影"
     private const val PLAYBACK_CHECK_TIMEOUT_MS = 30_000L
+    private const val PLAYBACK_ROUTE_CHECK_BUDGET_MS = 25_000L
     private const val MAX_PLAYBACK_PROBE_ITEMS = 12
+    private const val MAX_PLAYBACK_ROUTE_CHECKS = 36
+    private const val MAX_ROW_FIELD_DEPTH = 8
+    private const val MEDIA_PROBE_TIMEOUT_MS = 4_000
+    private const val MAX_MEDIA_PROBE_BYTES = 8 * 1024
+    private const val MAX_HLS_PROBE_DEPTH = 2
     private const val MAX_REDIRECTS = 5
 }

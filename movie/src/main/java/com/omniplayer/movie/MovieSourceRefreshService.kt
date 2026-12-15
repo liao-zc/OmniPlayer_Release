@@ -62,7 +62,7 @@ class MovieSourceRefreshService : Service() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        MovieSourceCheckResult(false, error.localizedMessage.orEmpty())
+                        MovieSourceCheckResult(null, error.localizedMessage.orEmpty())
                     }
 
                     val current = MovieSources.load(this@MovieSourceRefreshService)

@@ -95,6 +95,79 @@ class MovieCatalogTest {
         assertEquals("https://media.test/a.m3u8", MovieCatalog.episodes(items.single()).first().second.substringAfter('|'))
     }
 
+    @Test fun parsesNestedGenericRowsAndArrayBasedPlaybackEntries() {
+        val body = """{"payload":{"groups":{"records":[{"video":{"mediaId":27,"mediaName":"Generic title"},"streams":[{"name":"Episode 4","url":"https://media.test/opaque"}]}]}}}"""
+        val item = MovieCatalog.parseRows(body, "Generic", "https://api.test/catalog").single()
+
+        assertEquals("27", item.id)
+        assertEquals("Generic title", item.title)
+        assertEquals("Episode 4|https://media.test/opaque", MovieCatalog.episodes(item).single().second)
+    }
+
+    @Test fun validatesReturnedMediaInsteadOfAcceptingAnyHttpAddress() {
+        val playlist = "#EXTM3U\n#EXTINF:6,Episode\nsegment.ts\n#EXT-X-ENDLIST".toByteArray(StandardCharsets.UTF_8)
+        val html = "<html><body>Continue verification</body></html>".toByteArray(StandardCharsets.UTF_8)
+
+        assertTrue(MovieCatalog.isPlayableMediaResponse(200, "application/vnd.apple.mpegurl", "https://media.test/video.m3u8", playlist))
+        assertEquals(false, MovieCatalog.isPlayableMediaResponse(200, "text/html", "https://media.test/watch", html))
+        assertEquals(false, MovieCatalog.isPlayableMediaResponse(404, "video/mp4", "https://media.test/missing.mp4", byteArrayOf(1, 2, 3)))
+    }
+
+    @Test fun sourceRefreshFindsPlayableRouteAfterFirstThreeDeadEpisodes() {
+        val server = ServerSocket(0)
+        val running = AtomicBoolean(true)
+        val port = server.localPort
+        val worker = Thread {
+            while (running.get()) runCatching {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    val request = reader.readLine().orEmpty()
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    val status: String
+                    val type: String
+                    val body: ByteArray
+                    if (request.contains("/config")) {
+                        status = "200 OK"
+                        type = "application/json; charset=utf-8"
+                        body = """{"sites":[{"name":"Fixture","api":"http://127.0.0.1:$port/vod","type":1}]}""".toByteArray(StandardCharsets.UTF_8)
+                    } else if (request.contains("/vod")) {
+                        status = "200 OK"
+                        type = "application/json; charset=utf-8"
+                        val routes = (1..3).joinToString("#") { "Dead $it\$http://127.0.0.1:$port/dead$it.mp4" } +
+                            "#Fourth\$http://127.0.0.1:$port/good.m3u8"
+                        body = """{"list":[{"vod_id":"1","vod_name":"Fixture video","vod_play_from":"Direct","vod_play_url":${org.json.JSONObject.quote(routes)}}]}""".toByteArray(StandardCharsets.UTF_8)
+                    } else if (request.contains("/good.m3u8")) {
+                        status = "200 OK"
+                        type = "application/vnd.apple.mpegurl"
+                        body = "#EXTM3U\n#EXTINF:5,\n/good/segment.ts\n#EXT-X-ENDLIST".toByteArray(StandardCharsets.UTF_8)
+                    } else if (request.contains("/good/segment.ts")) {
+                        status = "200 OK"
+                        type = "video/mp2t"
+                        body = ByteArray(376).apply { this[0] = 0x47; this[188] = 0x47 }
+                    } else {
+                        status = "404 Not Found"
+                        type = "text/plain"
+                        body = "missing".toByteArray(StandardCharsets.UTF_8)
+                    }
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = MovieCatalog.checkSource(MovieSource("fixture", "Fixture", "http://127.0.0.1:$port/config"), null, emptyList())
+            assertEquals(true, result.available)
+        } finally {
+            running.set(false)
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
     @Test fun rejectsRowsWithoutStableIdOrTitle() {
         val items = MovieCatalog.parseRows(
             """{"list":[{"vod_id":"1","vod_name":"有效"},{"vod_id":"2"},{"vod_name":"无ID"}]}""",
@@ -156,15 +229,22 @@ class MovieCatalogTest {
                     while (reader.readLine().orEmpty().isNotEmpty()) Unit
                     val body = when {
                         request.contains("/config") -> """{"sites":[{"name":"Fixture","api":"http://127.0.0.1:$port/vod","type":1}]}"""
+                        request.contains("/video.m3u8") -> "#EXTM3U\n#EXTINF:5,\nsegment.ts\n#EXT-X-ENDLIST"
+                        request.contains("/segment.ts") -> "transport stream sample"
                         request.contains("wd=empty") -> """{"list":[]}"""
                         request.contains("wd=") && searchAttempts.incrementAndGet() == 1 -> """{"list":[{"vod_id":"loading","vod_name":"爬虫组件加载中，请稍候"}]}"""
-                        request.contains("wd=") -> """{"list":[{"vod_id":"1","vod_name":"Search result","vod_play_from":"Direct","vod_play_url":"Episode${'$'}https://media.test/video.m3u8"}]}"""
+                        request.contains("wd=") -> """{"list":[{"vod_id":"1","vod_name":"Search result","vod_play_from":"Direct","vod_play_url":"Episode${'$'}http://127.0.0.1:$port/video.m3u8"}]}"""
                         homeRowsAvailable.get() -> """{"list":[{"vod_id":"home","vod_name":"Home item"}]}"""
                         else -> """{"list":[]}"""
                     }
                     val bytes = body.toByteArray(StandardCharsets.UTF_8)
                     socket.getOutputStream().apply {
-                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        val type = when {
+                            request.contains("/video.m3u8") -> "application/vnd.apple.mpegurl"
+                            request.contains("/segment.ts") -> "video/mp2t"
+                            else -> "application/json; charset=utf-8"
+                        }
+                        write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
                         write(bytes)
                         flush()
                     }
@@ -174,7 +254,7 @@ class MovieCatalogTest {
         val source = MovieSource("local-fixture", "Fixture", "http://127.0.0.1:$port/config")
 
         try {
-            assertNull(MovieCatalog.checkSource(source, null, emptyList()).available)
+            assertEquals(true, MovieCatalog.checkSource(source, null, emptyList()).available)
             assertEquals(true, MovieCatalog.checkSource(source, null, listOf("recent query")).available)
             homeRowsAvailable.set(false)
             val emptySearch = MovieCatalog.checkSource(source, null, listOf("empty"))
