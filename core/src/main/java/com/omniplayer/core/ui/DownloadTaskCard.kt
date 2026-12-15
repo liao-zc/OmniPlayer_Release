@@ -1,5 +1,6 @@
 package com.omniplayer.core.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.omniplayer.core.media.DownloadTaskEstimate
 import com.omniplayer.core.media.MediaDownloadTask
 import java.util.Locale
 
@@ -47,6 +49,13 @@ fun DownloadTaskCard(
     actionEnabled: Boolean = true
 ) {
     val active = task.status in setOf("downloading", "queued")
+    val nowElapsedMs = SystemClock.elapsedRealtime()
+    val displayedSpeed = DownloadTaskEstimate.currentSpeed(
+        task.speed,
+        task.status,
+        task.speedSampleAtElapsedMs,
+        nowElapsedMs
+    )
     val clickableModifier = if (onClick == null) modifier else modifier.clickable(onClick = onClick)
     Card(clickableModifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -84,16 +93,15 @@ fun DownloadTaskCard(
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${formatBytes(task.speed)}/s · ${task.progress}% · ${statusLabel(task.status)}",
+                    "${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${formatBytes(displayedSpeed)}/s · ${task.progress}% · ${statusLabel(task.status)}",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val eta = if (active && task.speed > 0L && task.total > task.bytes) {
-                    formatDuration((task.total - task.bytes) / task.speed)
-                } else null
+                val etaSeconds = DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)
+                val eta = etaSeconds?.let(::formatDuration)
                 if (eta != null) {
                     Icon(Icons.Default.Timer, contentDescription = "预计剩余时间", modifier = Modifier.size(14.dp).padding(start = 2.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(eta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

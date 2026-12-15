@@ -10,6 +10,7 @@ import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
+import com.omniplayer.core.media.DownloadTaskEstimate
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -494,13 +495,26 @@ class PlayerActivity : ComponentActivity() {
                                 activeFile?.let { file ->
                                     val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
                                     val fraction = (displayedDone.toFloat() / file.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val fileRate = current.rateForFile(file.index)
+                                    val displayedRate = fileRate?.let {
+                                        DownloadTaskEstimate.currentSpeed(
+                                            it.bytesPerSecond,
+                                            "downloading",
+                                            it.lastProgressAtElapsedMs,
+                                            android.os.SystemClock.elapsedRealtime()
+                                        )
+                                    } ?: 0L
                                     val knownFacts = mediaFactsFor(StoredVideos.fileSource(current, file), current, file)
                                     val duration = player?.duration?.takeIf { it > 0 } ?: knownFacts.first
                                     val height = player?.videoSize?.height?.takeIf { it > 0 } ?: knownFacts.second
                                     // 未下载完成且仍有有效速率时才估算剩余时间；已完成任务不显示。
-                                    val remaining = if (!current.complete && current.payloadRate > 0 && displayedDone < file.size)
-                                        formatTime((file.size - displayedDone) * 1000L / current.payloadRate) else null
-                                    Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(current.payloadRate.toLong())}/秒", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = Color(0xFF444444))
+                                    val remainingSeconds = if (!current.complete && displayedDone < file.size) {
+                                        DownloadTaskEstimate.remainingSeconds(file.size, displayedDone, displayedRate)
+                                    } else null
+                                    val remaining = remainingSeconds?.let {
+                                        formatTime(it.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L)
+                                    }
+                                    Text("${bytes(displayedDone)} / ${bytes(file.size)}（${"%.1f".format(fraction * 100)}%） · 下载 ${bytes(displayedRate)}/秒", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = Color(0xFF444444))
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text("${if (duration > 0) formatTime(duration) else "时长读取中"} · ${if (height > 0) "${height}P" else "分辨率读取中"}${if (remaining != null) " · 剩余 $remaining" else ""}", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = Color(0xFF444444))
                                         if (compactStatus) Text(statusText, maxLines = 1, fontSize = 10.sp, color = if (current.unplayableReason.isBlank()) Color(0xFF607D8B) else MaterialTheme.colorScheme.error)

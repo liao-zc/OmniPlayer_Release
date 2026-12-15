@@ -607,7 +607,8 @@ private fun NetworkManagementTab(
             NetworkTab.Tasks -> if (sortedTasks.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text(if (showRecycleBin) "回收站为空" else "暂无下载任务") } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sortedTasks, key = { it.id }) { task ->
                     val mediaTask = com.omniplayer.core.media.MediaDownloadTask(
-                        task.id, task.title, task.url, task.bytes, task.total, task.speed, task.status, task.progress, task.createdAt
+                        task.id, task.title, task.url, task.bytes, task.total, task.speed, task.status, task.progress, task.createdAt,
+                        task.speedSampleAtElapsedMs
                     )
                     com.omniplayer.core.ui.DownloadTaskCard(
                         task = mediaTask,

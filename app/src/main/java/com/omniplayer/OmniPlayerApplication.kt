@@ -238,7 +238,8 @@ private fun com.omniplayer.network.NetworkDownloadTask.toMediaDownloadTask() = M
     speed = speed,
     status = status,
     progress = progress,
-    createdAt = createdAt
+    createdAt = createdAt,
+    speedSampleAtElapsedMs = speedSampleAtElapsedMs
 )
 
 private fun hasMovieDownloadRecord(context: android.content.Context, task: com.omniplayer.network.NetworkDownloadTask): Boolean =

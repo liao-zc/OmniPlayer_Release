@@ -147,8 +147,11 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     val torrent = TorrentTasks.tasks[taskId]
                     val fileIndex = Regex("[?&]so=(\\d+)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
                     val file = torrent?.files?.firstOrNull { it.index == fileIndex }
+                    val fileRate = torrent?.rateForFile(fileIndex)
                     val complete = file?.let { it.size > 0L && it.done >= it.size }
                         ?: (entry.totalBytes > 0L && entry.downloadedBytes >= entry.totalBytes)
+                    val downloadedBytes = file?.done ?: entry.downloadedBytes
+                    val totalBytes = file?.size ?: entry.totalBytes
                     val downloading = torrent != null && TorrentTasks.isDownloading(torrent) &&
                         (fileIndex == null || fileIndex in torrent.selected)
                     val status = when {
@@ -163,12 +166,13 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         id = entry.source,
                         title = entry.title,
                         url = entry.source,
-                        bytes = entry.downloadedBytes,
-                        total = entry.totalBytes,
-                        speed = torrent?.payloadRate?.toLong() ?: 0L,
+                        bytes = downloadedBytes,
+                        total = totalBytes,
+                        speed = fileRate?.bytesPerSecond ?: 0L,
                         status = status,
-                        progress = if (entry.totalBytes > 0L) (entry.downloadedBytes * 100 / entry.totalBytes).toInt().coerceIn(0, 100) else 0,
-                        createdAt = entry.time
+                        progress = if (totalBytes > 0L) (downloadedBytes * 100 / totalBytes).toInt().coerceIn(0, 100) else 0,
+                        createdAt = entry.time,
+                        speedSampleAtElapsedMs = fileRate?.lastProgressAtElapsedMs ?: 0L
                     )
                     com.omniplayer.core.ui.DownloadTaskCard(
                         task = downloadTask,

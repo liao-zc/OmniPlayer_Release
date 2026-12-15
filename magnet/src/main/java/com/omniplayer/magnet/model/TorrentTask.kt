@@ -1,6 +1,8 @@
 package com.omniplayer.magnet.model
 
 import com.omniplayer.core.MediaFormats
+import com.omniplayer.core.media.DownloadRateEstimate
+import com.omniplayer.magnet.engine.TorrentFileRateTracker
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -69,6 +71,8 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var folder by mutableStateOf(folder)
     var download by mutableStateOf(download)
     var files by mutableStateOf<List<TaskFile>>(emptyList())
+    private val fileRateTracker = TorrentFileRateTracker()
+    var fileRates by mutableStateOf<Map<Int, DownloadRateEstimate>>(emptyMap())
     private var selectedState by mutableStateOf<Set<Int>>(emptySet())
     var pendingFileSelection by mutableStateOf<Set<Int>?>(null)
     private val selectionChanges = java.util.ArrayDeque<String>()
@@ -129,6 +133,24 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
         payloadRate < 1024 -> "LOW_SUPPLY"
         else -> "TRANSFERRING"
     }
+
+    fun updateFileRates(elapsedMs: Long, progressFiles: List<TaskFile>) {
+        fileRates = fileRateTracker.update(elapsedMs, progressFiles)
+    }
+
+    fun rateForFile(index: Int?): DownloadRateEstimate? {
+        if (index != null) return fileRates[index]
+        val rates = files
+            .filter { it.index in selected || (streaming && it.index == playingIndex) }
+            .mapNotNull { fileRates[it.index] }
+            .takeIf { it.isNotEmpty() } ?: return null
+        return DownloadRateEstimate(
+            bytesPerSecond = rates.sumOf { it.bytesPerSecond },
+            lastProgressAtElapsedMs = rates.filter { it.bytesPerSecond > 0L }
+                .maxOfOrNull { it.lastProgressAtElapsedMs } ?: 0L
+        )
+    }
+
     var lastDiscovery = 0L
     @Volatile var lowSupplySince = 0L
     var outgoingUtp by mutableStateOf(false)

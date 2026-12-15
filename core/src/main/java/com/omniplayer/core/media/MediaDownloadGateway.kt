@@ -20,7 +20,8 @@ data class MediaDownloadTask(
     val speed: Long,
     val status: String,
     val progress: Int,
-    val createdAt: Long
+    val createdAt: Long,
+    val speedSampleAtElapsedMs: Long = 0L
 )
 
 interface MediaDownloadGateway {

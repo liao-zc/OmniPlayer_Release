@@ -652,6 +652,7 @@ object TorrentTasks {
                             compareByDescending<TaskFile> { it.index in task.selected }.thenByDescending { it.done >= it.size }.thenByDescending { it.size }).firstOrNull()?.index ?: -1
                         applyPriorities(task)
                     } else task.files = snapshot.first
+                    task.updateFileRates(android.os.SystemClock.elapsedRealtime(), task.files)
                     // The sequential window belongs to the demuxer's active read
                     // cursor (see prioritizeReadPosition). Rewinding it the moment
                     // the tail piece verifies pulled a trailing moov window back to

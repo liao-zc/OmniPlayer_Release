@@ -1,5 +1,6 @@
 package com.omniplayer.network
 
+import com.omniplayer.core.media.DownloadRateEstimator
 import com.omniplayer.network.model.*
 
 import android.content.Context
@@ -35,7 +36,8 @@ data class NetworkDownloadTask(
     val headers: Map<String, String> = emptyMap(),
     val refreshContext: NetworkDownloadRefreshContext? = null,
     val refreshAttemptCount: Int = 0,
-    val category: String = ""
+    val category: String = "",
+    val speedSampleAtElapsedMs: Long = 0L
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
 }
@@ -156,14 +158,14 @@ object NetworkDownloads {
         connections.remove(id)?.disconnect()
         NetworkAdaptiveDownload.cancel(id, list(context).firstOrNull { it.id == id }?.category.orEmpty())
         jobs[id]?.cancel()
-        update(context, id) { it.copy(status = "paused", speed = 0) }
+        update(context, id) { it.copy(status = "paused", speed = 0, speedSampleAtElapsedMs = 0L) }
     }
 
     fun resume(context: Context, id: String) {
         ensureService(context.applicationContext)
         jobs[id]?.takeIf { !it.isCompleted }?.let { active ->
             resumeAfterPause += id
-            update(context, id) { it.copy(status = "downloading") }
+            update(context, id) { it.copy(status = "downloading", speed = 0L, speedSampleAtElapsedMs = 0L) }
             active.invokeOnCompletion {
                 scope.launch {
                     if (resumeAfterPause.remove(id) && list(context).firstOrNull { it.id == id }?.status == "downloading" && jobs[id]?.isActive != true) {
@@ -178,7 +180,7 @@ object NetworkDownloads {
         if (task.status == "deleting") return
         resumeAfterPause -= id
         paused -= id
-        update(context, id) { it.copy(status = "downloading") }
+        update(context, id) { it.copy(status = "downloading", speed = 0L, speedSampleAtElapsedMs = 0L) }
         jobs[id] = scope.launch { transfer(context.applicationContext, task) }
     }
 
@@ -256,10 +258,14 @@ object NetworkDownloads {
             }
             if (offset > 0 && !append && partial != null) partial.delete()
             val start = if (append) offset else 0L
-            val total = (connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0 }?.plus(start) ?: 0L)
+            val rangeTotal = Regex("^bytes\\s+\\d+-\\d+/(\\d+)$", RegexOption.IGNORE_CASE)
+                .find(connection.getHeaderField("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
+            val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
+            val total = rangeTotal ?: contentLength.takeIf { it >= 0L }?.plus(start) ?: 0L
             var written = start
-            var speedStart = System.currentTimeMillis()
-            var speedBytes = written
+            val rateEstimator = DownloadRateEstimator()
+            var ratePublishedAt = android.os.SystemClock.elapsedRealtime()
+            rateEstimator.addSample(ratePublishedAt, written)
             connection.inputStream.use { input ->
                 val output = when {
                     document != null -> context.contentResolver.openOutputStream(document.uri, if (append) "wa" else "wt") ?: error("无法写入所选文件夹")
@@ -268,15 +274,23 @@ object NetworkDownloads {
                 output.buffered().use { outputStream ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        if (idPaused(original.id)) { update(context, original.id) { it.copy(bytes = written, total = total, speed = 0, status = "paused") }; return }
+                        if (idPaused(original.id)) { update(context, original.id) { it.copy(bytes = written, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "paused") }; return }
                         val count = input.read(buffer)
                         if (count < 0) break
                         outputStream.write(buffer, 0, count); written += count
-                        val now = System.currentTimeMillis()
-                        if (now - speedStart >= 1000) {
-                            val rate = ((written - speedBytes) * 1000L / (now - speedStart)).coerceAtLeast(0)
-                            update(context, original.id) { it.copy(bytes = written, total = total, speed = rate, status = "downloading") }
-                            speedStart = now; speedBytes = written
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val estimate = rateEstimator.addSample(now, written)
+                        if (now - ratePublishedAt >= 1_000L) {
+                            update(context, original.id) {
+                                it.copy(
+                                    bytes = written,
+                                    total = total,
+                                    speed = estimate.bytesPerSecond,
+                                    speedSampleAtElapsedMs = estimate.lastProgressAtElapsedMs,
+                                    status = "downloading"
+                                )
+                            }
+                            ratePublishedAt = now
                         }
                     }
                 }
@@ -286,7 +300,7 @@ object NetworkDownloads {
             }
             if (completed) {
                 val finalBytes = document?.length() ?: target!!.length()
-                update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, status = "completed") }
+                update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed") }
                 retryAttempts.remove(original.id)
             }
         } catch (error: Throwable) {
@@ -297,14 +311,14 @@ object NetworkDownloads {
                 connections.remove(original.id, connection)
                 connection?.disconnect()
                 connection = null
-                update(context, original.id) { it.copy(speed = 0, status = "queued") }
+                update(context, original.id) { it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "queued") }
                 delay((5_000L shl (attempt - 1).coerceAtMost(4)).coerceAtMost(60_000L))
                 if (!idPaused(original.id) && list(context).any { it.id == original.id && it.status != "deleting" }) {
                     transfer(context, original)
                 }
             } else if (!idPaused(original.id)) update(context, original.id) {
                 val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
-                it.copy(speed = 0, status = "failed: $safeMessage".take(220))
+                it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
             }
         } finally { connections.remove(original.id); connection?.disconnect(); jobs.remove(original.id) }
     }
@@ -321,39 +335,44 @@ object NetworkDownloads {
     }
 
     private suspend fun transferAdaptive(context: Context, task: NetworkDownloadTask) {
-        var rateWindowStarted = android.os.SystemClock.elapsedRealtime()
-        var rateWindowBytes = task.bytes
+        val rateEstimator = DownloadRateEstimator()
+        val initialElapsed = android.os.SystemClock.elapsedRealtime()
+        val cachedBeforeDownload = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath, task.category)
+            .coerceAtLeast(task.bytes)
+        rateEstimator.addSample(initialElapsed, cachedBeforeDownload)
+        var ratePublishedAt = initialElapsed
         try {
             NetworkAdaptiveDownload.download(context, task) { total, downloaded, percent ->
                 if (!idPaused(task.id)) {
                     val now = android.os.SystemClock.elapsedRealtime()
-                    val rate = if (now - rateWindowStarted >= 1000L) {
-                        ((downloaded - rateWindowBytes).coerceAtLeast(0L) * 1000L / (now - rateWindowStarted))
-                            .also { rateWindowStarted = now; rateWindowBytes = downloaded }
-                    } else task.speed
+                    val estimate = rateEstimator.addSample(now, downloaded)
                     val estimatedTotal = when {
                         total > 0L -> total
                         percent in 0.1f..100f -> (downloaded * 100f / percent).toLong()
                         else -> task.total
                     }
-                    update(context, task.id) {
-                        it.copy(
-                            bytes = downloaded.coerceAtLeast(it.bytes),
-                            total = estimatedTotal.coerceAtLeast(it.total),
-                            speed = rate,
-                            status = "downloading"
-                        )
+                    if (now - ratePublishedAt >= 1_000L) {
+                        update(context, task.id) {
+                            it.copy(
+                                bytes = downloaded.coerceAtLeast(it.bytes),
+                                total = estimatedTotal.coerceAtLeast(it.total),
+                                speed = estimate.bytesPerSecond,
+                                speedSampleAtElapsedMs = estimate.lastProgressAtElapsedMs,
+                                status = "downloading"
+                            )
+                        }
+                        ratePublishedAt = now
                     }
                 }
             }
             if (idPaused(task.id)) {
-                update(context, task.id) { it.copy(speed = 0, status = "paused") }
+                update(context, task.id) { it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "paused") }
                 return
             }
             val downloaded = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath, task.category)
             check(downloaded > 0L) { "流媒体清单没有可下载的公开视频分片" }
             update(context, task.id) {
-                it.copy(bytes = downloaded, total = downloaded, speed = 0, status = "completed")
+                it.copy(bytes = downloaded, total = downloaded, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed")
             }
         } finally {
             NetworkAdaptiveDownload.release(task.id, task.category)
@@ -394,7 +413,13 @@ object NetworkDownloads {
 
     private fun idPaused(id: String) = id in paused
     private fun update(context: Context, id: String, transform: (NetworkDownloadTask) -> NetworkDownloadTask) {
-        mutateRows(context, KEY) { rows -> rows.map { if (it.id == id) transform(it) else it } }
+        mutateRows(context, KEY) { rows -> rows.map { row ->
+            if (row.id != id) row else transform(row).let { updated ->
+                if (updated.speed <= 0L && updated.speedSampleAtElapsedMs != 0L) {
+                    updated.copy(speedSampleAtElapsedMs = 0L)
+                } else updated
+            }
+        } }
     }
 
     private fun mutateRows(context: Context, key: String, transform: (List<NetworkDownloadTask>) -> List<NetworkDownloadTask>) {
@@ -404,7 +429,8 @@ object NetworkDownloads {
     private fun saveRows(context: Context, key: String, rows: List<NetworkDownloadTask>) {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
-            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed).put("status", it.status).put("rootPath", it.rootPath)
+            .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed)
+            .put("speedSampleAtElapsedMs", it.speedSampleAtElapsedMs).put("status", it.status).put("rootPath", it.rootPath)
             .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })
             .put("refreshAttemptCount", it.refreshAttemptCount)
             .put("category", it.category)
@@ -431,7 +457,7 @@ object NetworkDownloads {
             optJSONObject("refreshContext")?.let { refresh -> NetworkDownloadRefreshContext(
                 refresh.optString("siteId"), refresh.optString("episodeId"), refresh.optString("episodeTitle"),
                 refresh.optString("episodePageUrl"), refresh.optString("seriesTitle")
-            ) }, optInt("refreshAttemptCount"), optString("category")
+            ) }, optInt("refreshAttemptCount"), optString("category"), optLong("speedSampleAtElapsedMs")
         )
     }
 
