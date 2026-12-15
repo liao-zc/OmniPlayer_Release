@@ -60,8 +60,8 @@ OmniPlayer 不托管视频文件或第三方网站内容。播放结果取决于
 ## 项目信息
 
 - **平台：** Android 7.0 及以上
-- **开源协议：** [MIT License](LICENSE)
-- **使用说明：** [中文使用指南](docs/usage-zh.html)
+- **开源协议：** [MIT License](https://github.com/liao-zc/OmniPlayer/blob/main/LICENSE)
+- **使用说明：** [中文使用指南](https://github.com/liao-zc/OmniPlayer/blob/main/docs/usage-zh.html)
 - **版本下载：** [OmniPlayer Releases](https://github.com/liao-zc/OmniPlayer_Release/releases)
 
 如果 OmniPlayer 对你有帮助，欢迎在 GitHub 点星，也欢迎提交建议和改进。
