@@ -13,6 +13,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class MovieCatalogTest {
+    @Test fun sourceRefreshEnablesVerifiedSourcesAndDisablesUnavailableOnes() {
+        assertEquals(true, MovieSourceRefreshPolicy.enabledAfterCheck(false, true))
+        assertEquals(false, MovieSourceRefreshPolicy.enabledAfterCheck(true, false))
+        assertEquals(false, MovieSourceRefreshPolicy.enabledAfterCheck(false, null))
+        assertEquals(true, MovieSourceRefreshPolicy.enabledAfterCheck(true, null))
+    }
+
     @Test fun playbackProbeCandidatesRotateAcrossProvidersBeforeCheckingNextResult() {
         fun item(providerKey: String, id: String): MovieItem {
             val provider = MovieApiProvider(providerKey, providerKey, "https://$providerKey.test/vod", "config", 1)
@@ -171,8 +178,8 @@ class MovieCatalogTest {
             assertEquals(true, MovieCatalog.checkSource(source, null, listOf("recent query")).available)
             homeRowsAvailable.set(false)
             val emptySearch = MovieCatalog.checkSource(source, null, listOf("empty"))
-            assertEquals(false, emptySearch.available)
-            assertEquals("首页和最近搜索词均无可解析的影视数据", emptySearch.message)
+            assertEquals(null, emptySearch.available)
+            assertEquals("首页和最近搜索词都没有返回影视数据；结果不足以判定接口失效，保留当前状态", emptySearch.message)
         } finally {
             running.set(false)
             server.close()

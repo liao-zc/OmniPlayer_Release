@@ -160,7 +160,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             modifier = Modifier.semantics { contentDescription = "\u7f51\u64ad\u8bbe\u7f6e" }
                         ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = Color(0xFF263238)) }
                     }
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
                             placeholder = { Text("\u641c\u7d22${site.name}\u89c6\u9891") },
@@ -170,12 +170,12 @@ class NetworkHomeActivity : ComponentActivity() {
                             keyboardActions = KeyboardActions(onSearch = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value), site, 1) } })
                         )
                         IconButton(onClick = { search(site, query) { value -> NetworkSites.addHistory(this@NetworkHomeActivity, value); loadPage(site.searchUrl(value), site, 1) } }) {
-                            Icon(Icons.Default.Search, "\u641c\u7d22", tint = Color.White)
+                            Icon(Icons.Default.Search, "\u641c\u7d22", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "\u641c\u7d22\u5386\u53f2", tint = Color.White) }
+                        IconButton(onClick = { showHistoryPicker = true }) { Icon(Icons.Default.History, "\u641c\u7d22\u5386\u53f2", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Box {
                             IconButton(onClick = { showSearchActions = true }, modifier = Modifier.size(48.dp).semantics { contentDescription = "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9" }) {
-                                Icon(Icons.Default.MoreVert, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9", tint = Color.White, modifier = Modifier.size(30.dp))
+                                Icon(Icons.Default.MoreVert, "\u9009\u62e9\u641c\u7d22\u7f51\u7ad9", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                             }
                             DropdownMenu(expanded = showSearchActions, onDismissRequest = { showSearchActions = false }) {
                                 sites.forEach { item ->

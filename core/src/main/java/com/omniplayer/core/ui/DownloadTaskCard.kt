@@ -71,20 +71,20 @@ fun DownloadTaskCard(
                     IconButton(onClick = onRestore, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Restore, "恢复") }
                     IconButton(onClick = onPurge, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.DeleteForever, "永久删除") }
                 } else {
-                    IconButton(onClick = onOpen, enabled = task.status != "deleting", modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = onOpen, enabled = task.status != "deleting", modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.PlayArrow, "在线播放 ${task.title}")
                     }
-                    IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting", modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = onPauseResume, enabled = actionEnabled && task.status != "completed" && task.status != "deleting", modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Default.Download,
                             if (active) "暂停下载 ${task.title}" else "开始或继续下载 ${task.title}",
                             tint = if (active) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Delete, "删除") }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Delete, "删除") }
                 }
                 Text(
-                    "${formatBytes(displayedSpeed)}/s${DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)?.let { " · 剩余 ${formatDuration(it)}" }.orEmpty()} · ${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} · ${task.progress}% · ${statusLabel(task.status)}",
+                    "${formatBytes(displayedSpeed)}/s${DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)?.let { " \u00b7 \u5269\u4f59 ${formatDuration(it)}" }.orEmpty()} \u00b7 ${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} \u00b7 ${task.progress}%",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -108,13 +108,4 @@ private fun formatBytes(value: Long): String {
 private fun formatDuration(seconds: Long): String = when {
     seconds >= 3600 -> String.format(Locale.US, "%d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
     else -> String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
-}
-
-private fun statusLabel(status: String): String = when (status) {
-    "queued" -> "排队中"
-    "downloading" -> "下载中"
-    "paused" -> "已暂停"
-    "completed" -> "已完成"
-    "deleting" -> "删除中"
-    else -> status.removePrefix("failed:").ifBlank { status }
 }

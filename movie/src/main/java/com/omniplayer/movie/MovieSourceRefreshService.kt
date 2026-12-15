@@ -72,7 +72,7 @@ class MovieSourceRefreshService : Service() {
                             current.map {
                                 if (it.id == source.id && it.url == source.url) {
                                     it.copy(
-                                        enabled = it.enabled && result.available != false,
+                                        enabled = MovieSourceRefreshPolicy.enabledAfterCheck(it.enabled, result.available),
                                         available = result.available,
                                         checkMessage = result.message
                                     )

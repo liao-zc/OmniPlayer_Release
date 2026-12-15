@@ -10,8 +10,15 @@ import org.json.JSONObject
 data class SearchProvider(
     val name: String,
     val homepage: String,
-    val queryUrl: String? = null
+    val queryUrl: String? = null,
+    val enabled: Boolean = true,
+    val available: Boolean? = null,
+    val checkMessage: String = ""
 )
+
+internal object SearchEngineRefreshPolicy {
+    fun enabledAfterCheck(wasEnabled: Boolean, available: Boolean?): Boolean = available ?: wasEnabled
+}
 
 data class SearchRetryPolicy(
     val statuses: Set<Int> = emptySet(),

@@ -47,8 +47,13 @@
       if ((style.position === 'fixed' || style.position === 'absolute') && adHint.test(frame.src)) frame.remove();
     }
   }
-  const genericResourceName=/^(?:(?:磁力(?:链接|地址)?|magnet(?:\s*link)?|下载(?:链接)?|复制(?:下载链接|磁力链接|链接)?|播放|云播|在线观看|复制下载链接)(?:\s*[·:：|—-]\s*(?:格式待解析|待解析|未知格式))?|格式待解析|待获取文件名|待获取资源名|磁力资源|link_blocked|\[\s*\]|\(\s*\)|（\s*）)$/i;
-  const resourceName=x=>{const t=clean(x);return /magnet:\?|^https?:|^link_blocked$|^(?:\u00f8\s*)?magnet(?:\s*(?:search|torrent))?$|^torrent search$/i.test(t)||genericResourceName.test(t)?'':t;};
+  const genericResourceName=/^(?:magnet(?:\s*(?:link|search|torrent))?|torrent search|download(?:\s*link)?|copy(?:\s*(?:link|magnet|download))?|play|online|open link|link operation|report abuse|file list|format pending|unknown format|\u78c1\u529b(?:\u94fe\u63a5|\u5730\u5740)?|\u4e0b\u8f7d(?:\u94fe\u63a5)?|\u590d\u5236(?:\u94fe\u63a5|\u78c1\u529b\u94fe\u63a5|\u4e0b\u8f7d\u94fe\u63a5)?|\u64ad\u653e|\u5728\u7ebf(?:\u89c2\u770b|\u94fe\u63a5)?|\u6253\u5f00\u94fe\u63a5|\u94fe\u63a5\u64cd\u4f5c|\u8fdd\u89c4\u4e3e\u62a5|\u6587\u4ef6\u5217\u8868|\u683c\u5f0f\u5f85\u89e3\u6790|\u5f85\u83b7\u53d6(?:\u6587\u4ef6\u540d|\u8d44\u6e90\u540d)|\u672a\u63d0\u4f9b\u6587\u4ef6\u540d|\u78c1\u529b\u8d44\u6e90|link_blocked|\[\s*\]|\(\s*\)|\uff08\s*\uff09)$/i;
+  const resourceName=x=>{
+    const t=clean(x);
+    if(!t||/magnet:\?|^https?:|^link_blocked$/i.test(t)||genericResourceName.test(t))return '';
+    if(/\u94fe\u63a5\u64cd\u4f5c|\u6536\u5f55\u65f6\u95f4|\u6536\u5f55\u65e5\u671f|\u6587\u4ef6\u5217\u8868|\u683c\u5f0f\u5f85\u89e3\u6790|\u8fdd\u89c4\u4e3e\u62a5|\bDMCA\b|\b(?:indexed|collection)\s*time\b|\bfile\s*list\b|\bformat\s*pending\b/i.test(t))return '';
+    return t;
+  };
   function matchesSearchText(value){const query=clean(searchQuery).toLocaleLowerCase();return !!query&&clean(value).toLocaleLowerCase().includes(query);}
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
   const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
@@ -64,14 +69,19 @@
     return values.size;
   }
   function filenameText(value){
-    let text=clean(value).replace(/magnet:\?[^\s<>]+/ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
-    text=text.replace(/(?:磁力链接|磁力地址|磁力|magnet\s*link|复制下载链接|复制磁力|复制链接|复制|下载链接|下载|播放|云播|在线观看|格式待解析|待解析|未知格式)/ig,' ');
-    text=text.replace(/(?:文件名|资源名|资源名称|名称)\s*[:：]\s*/ig,' ');
-    text=text.replace(/(?:文件)?大小\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B)\b/ig,' ');
-    text=text.replace(/[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]/ig,' ');
-    text=text.replace(/\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/ig,' ');
-    text=text.replace(/(?:发布时间|发布日期|上传时间|添加时间|创建时间|热度|人气|文件数|文件数量|包含文件)\s*[:：]?\s*[^|·,，;；]+/ig,' ');
-    text=text.replace(/[|·•]+/g,' ').replace(/\s+/g,' ').replace(/^[\s:：\-—()（）]+|[\s:：\-—()（）]+$/g,'').trim();
+    let text=String(value||'').replace(/magnet:\?[^\s<>]+/ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
+    text=text.replace(/(?:\u94fe\u63a5\u64cd\u4f5c|link\s*operation)\s*[:\uff1a]?/ig,' ')
+      .replace(/(?:\u6587\u4ef6\u540d|\u8d44\u6e90\u540d|\u8d44\u6e90\u540d\u79f0|file\s*name|filename|resource\s*name)\s*[:\uff1a]\s*/ig,' ')
+      .replace(/(?:\u6253\u5f00\u94fe\u63a5|open\s*link|\u5728\u7ebf\s*\u94fe\u63a5|online\s*link|\u8fdd\u89c4\u4e3e\u62a5|report\s*abuse|\u6587\u4ef6\u5217\u8868|file\s*list|\u683c\u5f0f\u5f85\u89e3\u6790|format\s*pending|unknown\s*format)/ig,' ')
+      .replace(/(?:DMCA|\u6536\u5f55(?:\u65f6\u95f4|\u65e5\u671f)|indexed\s*time|collection\s*(?:time|date))\s*[:\uff1a]?\s*\d{4}(?:[-/.\u5e74]\d{1,2}){1,2}/ig,' ')
+      .replace(/(?:\u5927\u5c0f|\u6587\u4ef6\u6570|\u70ed\u5ea6|size|file\s*count|heat)\s*[:\uff1a]?\s*(?:[-\u2014\u2013]|\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|\u5b57\u8282))?/ig,' ')
+      .replace(/(?:\u683c\u5f0f|format)\s*[:\uff1a]?\s*[-\u2014\u2013]/ig,' ')
+      .replace(/\bDMCA\b|\u8fdd\u89c4\u4e3e\u62a5|\u683c\u5f0f\s*[-\u2014\u2013]|\u6587\u4ef6\u6570\s*[-\u2014\u2013]|\u70ed\u5ea6\s*[-\u2014\u2013]/ig,' ')
+      .replace(/(?:\u78c1\u529b(?:\u94fe\u63a5|\u5730\u5740)?|magnet\s*link|\u590d\u5236|copy|\u4e0b\u8f7d|download|\u64ad\u653e|play|\u5728\u7ebf\u89c2\u770b|online\s*view)/ig,' ')
+      .replace(/\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|B)\b/ig,' ')
+      .replace(/\b20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g,' ')
+      .replace(/[\[(（]\s*[\])）]/g,' ')
+      .replace(/[|\u00b7\u2022]+/g,' ').replace(/\s+/g,' ').replace(/^[\s:：]+|[\s:：]+$/g,'');
     return resourceName(text);
   }
   function resourceRow(element){
@@ -100,14 +110,14 @@
     // belong to copy buttons (for example title="[]") and are not resource names.
     const explicit=[...node.querySelectorAll('[data-filename],[data-file-name],[data-name],[data-title]')]
       .map(el=>el.getAttribute('data-filename')||el.getAttribute('data-file-name')||el.getAttribute('data-name')||el.getAttribute('data-title'))
-      .map(resourceName).find(Boolean);
+      .map(filenameText).find(Boolean);
     if(explicit)return explicit;
     const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.file-title,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.resource-name,.result-title,.title,.name,[class*="file-title"],[class*="file-name"],[class*="filename"],[class*="resource-title"]')]
       .map(el=>filenameText(el.textContent)).find(Boolean);
     if(heading)return heading;
     const titled=[...node.querySelectorAll('[title]')]
       .filter(el=>!el.matches('button,[role="button"],.copy,[class*="copy"],[class*="action"]'))
-      .map(el=>el.getAttribute('title')).map(resourceName).find(Boolean);
+      .map(el=>el.getAttribute('title')).map(filenameText).find(Boolean);
     if(titled)return titled;
     const clone=node.cloneNode(true);
     clone.querySelectorAll('script,style,noscript,button,[role="button"],.copy,[class*="copy"],[class*="action"]').forEach(el=>el.remove());
@@ -277,8 +287,10 @@
     const siteTitle=resourceFilename(node,uri);
     const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?resourceName(dn):'';
     const validTitle=magnetFilename||resourceName(siteTitle)||resourceName(dn)||resourceName(title);
-    const value={title:validTitle||resourceName(dn)||'待获取文件名',source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
-    if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title==='待获取文件名')value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
+    const hash=(/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||[])[1]||'';
+    const unknownTitle='\u672a\u63d0\u4f9b\u6587\u4ef6\u540d'+(hash?' - '+hash.slice(0,8):'');
+    const value={title:validTitle||resourceName(dn)||unknownTitle,source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
+    if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title===unknownTitle&&resourceName(old.title))value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
     if(old && JSON.stringify(old)===JSON.stringify(value))return;
     emitted.add(uri);metadata.set(uri,value);window.FreeMagnetResults.onResultsFrom(location.href,JSON.stringify([value]));
   }
@@ -291,7 +303,7 @@
       const row=resourceRow(a);
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
       const detailHeading=doc!==document?doc.querySelector('.magnet-title,.file-title,.filename,.file-name,.torrent-title,.resource-title'):null;
-      const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,fallback].map(resourceName).find(Boolean)||'';
+      const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,(fallback&&fallback!==doc.title?'':fallback)].map(filenameText).find(Boolean)||'';
       emit(uri,name,row || (doc!==document?doc.body:null),doc===document||matchedSearchResult);
     });
     const pattern=/magnet:\?[^"'<>\s]+/ig; let m;

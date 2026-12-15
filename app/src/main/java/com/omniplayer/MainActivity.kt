@@ -227,12 +227,13 @@ class MainActivity : ComponentActivity() {
                 var showCustomDialog by remember { mutableStateOf(false) }
                 var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
                 var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
+                val selectableSearchProviders = SearchEngineStore.selectable(this@MainActivity, searchProviders)
                 val storedSearchName = requestedEngine ?: prefs.getString("search-name", null)
-                val storedProvider = searchProviders.firstOrNull { provider -> provider.name == storedSearchName || (requestedEngine != null && SearchEngineStore.profile(this@MainActivity, provider)?.matchesHost(requestedEngine) == true) }
-                val storedCustomIsValid = storedSearchName == customName && customUrl.startsWith("https://") ||
-                    storedSearchName == customName && customUrl.startsWith("http://")
-                var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else SearchEngineStore.defaultName(this@MainActivity)) }
-                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: if (storedCustomIsValid) customUrl else searchProviders.firstOrNull { it.name == SearchEngineStore.defaultName(this@MainActivity) }?.homepage.orEmpty()) }
+                val storedProvider = selectableSearchProviders.firstOrNull { provider -> provider.name == storedSearchName || (requestedEngine != null && SearchEngineStore.profile(this@MainActivity, provider)?.matchesHost(requestedEngine) == true) }
+                val storedCustomIsValid = (storedSearchName == customName && (customUrl.startsWith("https://") || customUrl.startsWith("http://"))) &&
+                    selectableSearchProviders.any { it.name == customName }
+                var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else selectableSearchProviders.firstOrNull()?.name.orEmpty()) }
+                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: if (storedCustomIsValid) customUrl else selectableSearchProviders.firstOrNull()?.homepage.orEmpty()) }
                 var error by remember { mutableStateOf("") }
                 var searchState by remember { mutableStateOf("idle") }
                 var searchMessage by remember { mutableStateOf("") }
@@ -328,8 +329,12 @@ class MainActivity : ComponentActivity() {
                             if (startupReady) reloadLibrary()
                             if (requestedEngine == null) {
                             searchProviders = SearchEngineStore.load(this@MainActivity)
-                            selectedName = prefs.getString("search-name", SearchEngineStore.defaultName(this@MainActivity)) ?: SearchEngineStore.defaultName(this@MainActivity)
-                            selectedUrl = searchProviders.firstOrNull { it.name == selectedName }?.homepage ?: prefs.getString("search-url", "") ?: ""
+                            val selectable = SearchEngineStore.selectable(this@MainActivity, searchProviders)
+                            val savedName = prefs.getString("search-name", null)
+                            val selected = selectable.firstOrNull { it.name == savedName } ?: selectable.firstOrNull()
+                            selectedName = selected?.name.orEmpty()
+                            selectedUrl = selected?.homepage.orEmpty()
+                            if (selected != null && selected.name != savedName) SearchEngineStore.select(this@MainActivity, selected)
                             }
                             customName = prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索"
                             customUrl = prefs.getString("custom-url", "") ?: ""
@@ -368,6 +373,10 @@ class MainActivity : ComponentActivity() {
                     val q = keyword.trim()
                     if (q.isEmpty()) {
                         error = "先输入要搜索的关键词"
+                        return
+                    }
+                    if (searchProviders.none { it.name == selectedName && it.enabled && it.available != false }) {
+                        error = "当前没有可用搜索引擎，请刷新或启用一个搜索引擎"
                         return
                     }
                     HistoryStore.record(this@MainActivity,"搜索",HistoryEntry(q,q,System.currentTimeMillis()))
@@ -555,9 +564,6 @@ class MainActivity : ComponentActivity() {
                                 results = results,
                                 onBack = { magnetWebView?.stopLoading(); selectedTab = "搜索" },
                                 onRetry = ::beginSearch,
-                                onOpenWeb = {
-                                    showSearchBrowser = true
-                                },
                                 onCancel = {
                                     searchState = "idle"
                                     searchMessage = ""
@@ -580,11 +586,11 @@ class MainActivity : ComponentActivity() {
                                 selectedName = selectedName,
                                 showEngineMenu = showEngineMenu,
                                 onEngineMenu = { showEngineMenu = it },
-                                builtIns = searchProviders,
+                                builtIns = SearchEngineStore.selectable(this@MainActivity, searchProviders),
                                 onSelectEngine = { provider ->
                                     selectedName = provider.name
                                     selectedUrl = provider.homepage
-                                    prefs.edit().putString("search-name", provider.name).putString("search-url", provider.homepage).apply()
+                                    SearchEngineStore.select(this@MainActivity, provider)
                                     showEngineMenu = false
                                     // 搜索栏已有内容时，切换搜索引擎后立即用新引擎重新搜索。
                                     if (keyword.isNotBlank()) beginSearch()

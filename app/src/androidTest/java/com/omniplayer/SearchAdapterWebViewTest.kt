@@ -157,6 +157,11 @@ class SearchAdapterWebViewTest {
             ),
             Fixture(
                 "Custom", "https://custom.example/search?q=demo",
+                """<div class="result-card"><div>&#x94fe;&#x63a5;&#x64cd;&#x4f5c;: &#x6253;&#x5f00;&#x94fe;&#x63a5; &#x5728;&#x7ebf; &#x94fe;&#x63a5; &#x6536;&#x5f55;&#x65f6;&#x95f4;: 2026-10-20</div><div>DMCA: &#x8fdd;&#x89c4;&#x4e3e;&#x62a5; &#x6587;&#x4ef6;&#x5217;&#x8868; · &#x683c;&#x5f0f;&#x5f85;&#x89e3;&#x6790</div><div>3.6 GB · format — · 2026-10-20 · file count — · heat —</div><a href="magnet:?xt=urn:btih:d41064661c8e07f955ba49b8bc969c5ce12f3b32">Magnet</a></div>""",
+                "", listOf(Expected("\u672a\u63d0\u4f9b\u6587\u4ef6\u540d - d4106466", "3.6GB"))
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=demo",
                 """<table><tr><td><a href="http://custom.example/!result">Ubuntu desktop image</a></td></tr></table>""",
                 """<h2>Ubuntu-24.04-desktop-amd64.iso</h2><p>Size: 3.7 GB</p><input value="magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee">""",
                 listOf(Expected("Ubuntu-24.04-desktop-amd64.iso", "3.7GB"))

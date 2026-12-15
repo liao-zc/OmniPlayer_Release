@@ -1402,7 +1402,7 @@ class PlayerActivity : ComponentActivity() {
                 PlayerGestureLayer(
                     player = active,
                     modifier = Modifier.fillMaxSize(),
-                    enabled = fullscreen,
+                    enabled = !floating,
                     onInteraction = { showEmbeddedControls() },
                     onTogglePlay = {
                         requestPlayback(active.playWhenReady != true)

@@ -675,7 +675,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                             PlayerGestureLayer(
                                 player = player,
                                 modifier = Modifier.fillMaxSize(),
-                                enabled = fullScreen,
+                                enabled = !floating,
                                 onInteraction = { revealControls() },
                                 onTogglePlay = { PlaybackCommands.toggle(player); revealControls() },
                                 onSeekTo = { PlaybackCommands.seekTo(player, it) },

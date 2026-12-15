@@ -14,6 +14,17 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MagnetSettingsEncodingTest {
+    @Test fun searchEngineSettingsShowsOneTapRefreshAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val scenario = androidx.test.core.app.ActivityScenario.launch<com.omniplayer.magnet.SearchEngineSettingsActivity>(Intent(context, com.omniplayer.magnet.SearchEngineSettingsActivity::class.java))
+        try {
+            assertNotNull("Search engine manager must expose the one-tap refresh action", awaitNode(instrumentation.uiAutomation, "\u5237\u65b0\u6240\u6709\u641c\u7d22\u5f15\u64ce"))
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun magnetSettingsScreenUsesSharedCardAndFolderLayout() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, SettingsActivity::class.java).putExtra("section", "magnet")

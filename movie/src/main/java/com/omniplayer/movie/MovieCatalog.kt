@@ -57,6 +57,10 @@ data class MovieItem(
 data class MovieMedia(val url: String, val headers: Map<String, String> = emptyMap())
 data class MovieSourceCheckResult(val available: Boolean?, val message: String)
 
+internal object MovieSourceRefreshPolicy {
+    fun enabledAfterCheck(wasEnabled: Boolean, available: Boolean?): Boolean = available ?: wasEnabled
+}
+
 object MovieCatalog {
     private data class ProviderCacheEntry(val checkedAtMs: Long, val providers: List<MovieApiProvider>)
     private val providerCache = ConcurrentHashMap<String, ProviderCacheEntry>()
@@ -100,7 +104,7 @@ object MovieCatalog {
     ): MovieSourceCheckResult {
         providerCache.remove(source.url)
         val availableProviders = runCatching { providers(source) }.getOrElse {
-            return MovieSourceCheckResult(false, describeFailure(it))
+            return MovieSourceCheckResult(null, describeFailure(it))
         }
         if (availableProviders.none { it.searchable }) {
             return MovieSourceCheckResult(false, "配置中没有可搜索的视频接口")
@@ -110,20 +114,24 @@ object MovieCatalog {
         val recommendations = runCatching { fetch(source, "", context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS) }
             .onFailure { failures += describeFailure(it) }
             .getOrDefault(emptyList())
-        if (hasPlayableEpisodeWithinLimit(recommendations, context)) {
+        val recommendationPlayback = hasPlayableEpisodeWithinLimit(recommendations, context)
+        if (recommendationPlayback == true) {
             return MovieSourceCheckResult(true, "可用 · 推荐内容和播放线路正常")
         }
 
         val searchQueries = recentSearchQueries.filter(String::isNotBlank).distinct().take(2)
         var searchedRows = emptyList<MovieItem>()
+        var playbackCheckUnknown = recommendationPlayback == null && recommendations.isNotEmpty()
         for (query in searchQueries) {
             val matches = runCatching {
                 fetch(source, query, context, maxRows = 12, timeoutMs = CHECK_TIMEOUT_MS)
             }.onFailure { failures += describeFailure(it) }.getOrDefault(emptyList())
             if (matches.isNotEmpty()) searchedRows = (searchedRows + matches).distinctBy { it.recordKey }
-            if (hasPlayableEpisodeWithinLimit(matches, context)) {
+            val playback = hasPlayableEpisodeWithinLimit(matches, context)
+            if (playback == true) {
                 return MovieSourceCheckResult(true, "可用 · 搜索结果和播放线路正常")
             }
+            if (playback == null && matches.isNotEmpty()) playbackCheckUnknown = true
         }
 
         val detail = failures.distinct().take(2).joinToString("；")
@@ -131,22 +139,41 @@ object MovieCatalog {
             return MovieSourceCheckResult(null, detail.ifBlank { "首页内容已显示，搜索和播放能力待验证" })
         }
         if (recommendations.isNotEmpty() || searchedRows.isNotEmpty()) {
+            if (playbackCheckUnknown || failures.isNotEmpty()) {
+                return MovieSourceCheckResult(null, detail.ifBlank { "播放线路验证超时或失败，保留当前状态" })
+            }
             return MovieSourceCheckResult(false, detail.ifBlank { "能搜索到内容，但没有解析出可播放线路" })
         }
+        if (failures.isNotEmpty()) return MovieSourceCheckResult(null, detail)
         if (searchQueries.isNotEmpty()) {
-            return MovieSourceCheckResult(false, detail.ifBlank { "首页和最近搜索词均无可解析的影视数据" })
+            return MovieSourceCheckResult(null, detail.ifBlank { "首页和最近搜索词都没有返回影视数据；结果不足以判定接口失效，保留当前状态" })
         }
-        if (failures.isNotEmpty()) return MovieSourceCheckResult(false, detail)
         return MovieSourceCheckResult(null, "接口可连接，但没有首页推荐；搜索和播放能力待验证")
     }
 
-    private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean = playbackProbeCandidates(items).any { item ->
-        val detail = runCatching { details(item, context) }.getOrNull() ?: return@any false
-        episodes(detail).take(3).any { (line, episode) ->
-            val address = episode.substringAfter('|')
-            runCatching { resolveEpisode(detail, line, address, context).url }
-                .getOrNull()?.startsWith("http", true) == true
+    private fun hasPlayableEpisode(items: List<MovieItem>, context: Context?): Boolean? {
+        var transientFailure = false
+        for (item in playbackProbeCandidates(items)) {
+            val detail = try {
+                details(item, context)
+            } catch (error: Exception) {
+                if (isTransientCheckFailure(error)) transientFailure = true
+                continue
+            }
+            for ((line, episode) in episodes(detail).take(3)) {
+                val address = episode.substringAfter('|')
+                try {
+                    if (resolveEpisode(detail, line, address, context).url.startsWith("http", true)) return true
+                } catch (error: Exception) {
+                    if (isTransientCheckFailure(error)) transientFailure = true
+                }
+            }
         }
+        return if (transientFailure) null else false
+    }
+
+    private fun isTransientCheckFailure(error: Throwable): Boolean = generateSequence(error) { it.cause }.any {
+        it is java.io.IOException || it is TimeoutException || it is InterruptedException
     }
 
     internal fun playbackProbeCandidates(items: List<MovieItem>): List<MovieItem> {
@@ -157,18 +184,18 @@ object MovieCatalog {
             .take(MAX_PLAYBACK_PROBE_ITEMS)
     }
 
-    private fun hasPlayableEpisodeWithinLimit(items: List<MovieItem>, context: Context?): Boolean {
-        val probe = runCatching { playbackCheckExecutor.submit<Boolean> { hasPlayableEpisode(items, context) } }
+    private fun hasPlayableEpisodeWithinLimit(items: List<MovieItem>, context: Context?): Boolean? {
+        val probe = runCatching { playbackCheckExecutor.submit<Boolean?> { hasPlayableEpisode(items, context) } }
             .getOrElse { error ->
                 android.util.Log.w("MovieSourceCheck", "Playback probe could not start", error)
-                return false
+                return null
             }
         return try {
             probe.get(PLAYBACK_CHECK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (error: Exception) {
             probe.cancel(true)
             android.util.Log.w("MovieSourceCheck", "Playback probe timed out or failed", error)
-            false
+            null
         }
     }
 

@@ -228,7 +228,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().background(Color(0xFF087F79)).padding(horizontal = 12.dp, vertical = 8.dp),
+                                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -247,11 +247,11 @@ class MovieHomeActivity : ComponentActivity() {
                                     keyboardActions = KeyboardActions(onSearch = { load(query.trim()) })
                                 )
                                 IconButton(onClick = { load(query.trim()) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Default.Search, "搜索", tint = Color.White)
+                                    Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Box {
                                     IconButton(onClick = { searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity); showSearchHistory = true }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Default.History, "搜索历史", tint = Color.White)
+                                        Icon(Icons.Default.History, "搜索历史", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     DropdownMenu(expanded = showSearchHistory, onDismissRequest = { showSearchHistory = false }) {
                                         searchHistory.forEach { value -> DropdownMenuItem(text = { Text(value, maxLines = 1) }, onClick = { query = value; showSearchHistory = false; load(value) }) }
@@ -267,7 +267,7 @@ class MovieHomeActivity : ComponentActivity() {
                                             showSources = true
                                         },
                                         modifier = Modifier.size(48.dp)
-                                    ) { Icon(Icons.Default.MoreVert, "选择影视接口源", tint = Color.White) }
+                                    ) { Icon(Icons.Default.MoreVert, "选择影视接口源", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                     DropdownMenu(expanded = showSources, onDismissRequest = { showSources = false }) {
                                         sources.forEach { source ->
                                             DropdownMenuItem(

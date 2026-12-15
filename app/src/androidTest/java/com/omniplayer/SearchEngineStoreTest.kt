@@ -12,6 +12,33 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SearchEngineStoreTest {
+    @Test fun persistsAvailabilityAndHidesDisabledEnginesFromPicker() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsStore.prefs(context)
+        val original = SearchEngineStore.load(context)
+        val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
+        try {
+            val unavailable = original.first()
+            val usable = original.last()
+            val updated = original.map { engine ->
+                when (engine) {
+                    unavailable -> engine.copy(enabled = false, available = false, checkMessage = "HTTP 404")
+                    usable -> engine.copy(enabled = true, available = true, checkMessage = "search page reachable")
+                    else -> engine
+                }
+            }
+            SearchEngineStore.save(context, updated, usable.name)
+            val loaded = SearchEngineStore.load(context)
+            assertEquals(false, loaded.first { it.homepage == unavailable.homepage }.available)
+            assertEquals("HTTP 404", loaded.first { it.homepage == unavailable.homepage }.checkMessage)
+            assertEquals(true, loaded.first { it.homepage == usable.homepage }.available)
+            org.junit.Assert.assertFalse(SearchEngineStore.selectable(context, loaded).any { it.homepage == unavailable.homepage })
+            org.junit.Assert.assertTrue(SearchEngineStore.selectable(context, loaded).any { it.homepage == usable.homepage })
+        } finally {
+            SearchEngineStore.save(context, original, originalDefault)
+        }
+    }
+
     @Test fun removesLegacyMjfEngineAndMigratesSelectedDefault() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)

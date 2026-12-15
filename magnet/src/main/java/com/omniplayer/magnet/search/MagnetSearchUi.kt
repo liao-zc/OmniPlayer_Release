@@ -89,7 +89,7 @@ fun SearchHome(
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().background(teal).padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -104,10 +104,10 @@ fun SearchHome(
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface)
             )
-            IconButton(onClick = onSearch, modifier = Modifier.size(48.dp).semantics { contentDescription = "执行关键词搜索" }) { Icon(Icons.Default.Search, "搜索", tint = Color.White) }
+            IconButton(onClick = onSearch, modifier = Modifier.size(48.dp).semantics { contentDescription = "执行关键词搜索" }) { Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             var historyMenu by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { historyMenu = true }, modifier = Modifier.size(48.dp).semantics { contentDescription = "搜索历史" }) { Icon(Icons.Default.History, "搜索历史", tint = Color.White) }
+                IconButton(onClick = { historyMenu = true }, modifier = Modifier.size(48.dp).semantics { contentDescription = "搜索历史" }) { Icon(Icons.Default.History, "搜索历史", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 DropdownMenu(expanded = historyMenu, onDismissRequest = { historyMenu = false }) {
                     if (recentSearches.isEmpty()) DropdownMenuItem(text = { Text("暂无搜索记录") }, onClick = { historyMenu = false }, enabled = false)
                     recentSearches.take(50).forEach { query -> DropdownMenuItem(text = { Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { historyMenu = false; onChooseSearchHistory(query) }) }
@@ -115,7 +115,7 @@ fun SearchHome(
             }
             Box {
                 IconButton(onClick = { onEngineMenu(true) }, modifier = Modifier.size(54.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "选择搜索引擎", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.MoreVert, contentDescription = "选择搜索引擎", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                 }
                 DropdownMenu(expanded = showEngineMenu, onDismissRequest = { onEngineMenu(false) }) {
                     DropdownMenuItem(text = { Text("搜索引擎：$selectedName") }, onClick = { onEngineMenu(false) }, enabled = false)
@@ -154,7 +154,7 @@ fun SearchResultsScreen(
     page: Int, totalPages: Int, knownPages: Set<Int>, onJump: (Int) -> Unit,
     nextAvailable: Boolean, onPrevious: () -> Unit, onNext: () -> Unit,
     keyword: String, engine: String, state: String, message: String, results: List<MagnetResult>,
-    onBack: () -> Unit, onRetry: () -> Unit, onOpenWeb: () -> Unit, onCancel: () -> Unit,
+    onBack: () -> Unit, onRetry: () -> Unit, onCancel: () -> Unit,
     onParse: (MagnetResult) -> Unit, onDownload: (MagnetResult) -> Unit
 ) {
     val context = LocalContext.current
@@ -200,11 +200,9 @@ fun SearchResultsScreen(
         } else if (state != "loading") {
             Text(if (state == "empty") "没有搜索结果" else "搜索未完成", Modifier.padding(16.dp))
             Button(onClick = onRetry) { Text("重试搜索") }
-            TextButton(onClick = onOpenWeb) { Text("打开网页完成验证或继续搜索") }
         } else {
             Text("正在加载第 $page 页…", Modifier.padding(16.dp))
             TextButton(onClick = onCancel) { Text("取消搜索并返回") }
-            TextButton(onClick = onOpenWeb) { Text("打开网页完成验证") }
         }
     }
     if (jumpDialog) {

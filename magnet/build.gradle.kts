@@ -36,6 +36,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("org.jsoup:jsoup:1.18.3")
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation(files("libs/libtorrent4j-2.1.0-39.jar"))
     implementation(files("libs/libtorrent4j-android-arm-2.1.0-39.jar"))
