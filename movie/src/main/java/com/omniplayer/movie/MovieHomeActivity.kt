@@ -216,7 +216,7 @@ class MovieHomeActivity : ComponentActivity() {
                     topBar = {
                         Column {
                             Row(
-                                Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp),
+                                Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.background).padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 IconButton(onClick = { if (tab == MovieTab.Browse) finish() else showLibrary(MovieTab.Browse) }) {
@@ -228,7 +228,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
+                                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -601,7 +601,7 @@ private fun MoviePosterCard(
                 Box(Modifier.fillMaxSize().background(Color(0xFFDCE8E9)), contentAlignment = Alignment.Center) {
                     Text(movie.title.take(4), color = Color(0xFF78909C), style = MaterialTheme.typography.labelMedium)
                 }
-                CachedRemoteImage(movie.poster, movie.title, Modifier.fillMaxSize(), ContentScale.Crop)
+                CachedRemoteImage(movie.poster, movie.title, Modifier.fillMaxSize(), ContentScale.Crop, feature = "movie")
                 IconButton(
                     onClick = onFavorite,
                     modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.White.copy(alpha = 0.9f), CircleShape)

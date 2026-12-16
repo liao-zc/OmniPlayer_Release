@@ -8,13 +8,38 @@ import com.omniplayer.live.IptvStore
 import com.omniplayer.live.model.IptvChannel
 import com.omniplayer.live.model.IptvSource
 import com.omniplayer.live.model.IptvStreamAlternative
+import com.omniplayer.core.FeatureDownloadDirectories
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class IptvPlaylistParserTest {
+    @Test fun legacySubscriptionSnapshotsMoveToTheLiveCacheFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceUrl = "https://example.test/legacy-${System.nanoTime()}.m3u"
+        val key = "playlist-cache-" + MessageDigest.getInstance("SHA-256")
+            .digest(sourceUrl.trim().toByteArray(Charsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it) }
+        val body = "#EXTM3U\n#EXTINF:-1,Legacy\nhttps://stream.example/live.m3u8\n"
+        val legacy = File(File(context.filesDir, "iptv-subscriptions"), "$key.m3u")
+        val migrated = File(File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-subscriptions"), "$key.m3u")
+
+        legacy.parentFile?.mkdirs()
+        legacy.writeText(body, Charsets.UTF_8)
+        try {
+            assertEquals(body, IptvStore.cachedSubscriptionSnapshot(context, sourceUrl))
+            assertTrue(migrated.isFile)
+            assertTrue(!legacy.exists())
+        } finally {
+            legacy.delete()
+            migrated.delete()
+        }
+    }
+
     @Test fun playlistCachePersistsAlternateStreamUrlsMimeTypesAndConnectionTimes() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val sourceUrl = "https://example.test/fallback-${System.currentTimeMillis()}.m3u"
@@ -40,7 +65,7 @@ class IptvPlaylistParserTest {
             IptvStore.savePlaylist(context, url, List(250) { channel.copy(id = "$index-$it", name = "频道 $it") })
             assertEquals(250, IptvStore.cachedPlaylist(context, url).size)
         }
-        val cacheFolder = java.io.File(context.filesDir, "iptv-playlists")
+        val cacheFolder = java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-playlists")
         assertTrue("all seven source caches should be file-backed",
             cacheFolder.listFiles()?.count { it.extension == "json" }?.let { it >= 7 } == true)
     }
@@ -60,11 +85,11 @@ class IptvPlaylistParserTest {
             assertTrue(!cleanedXml.contains("playlist-cache-fixture"))
             assertEquals(
                 "[{\"name\":\"迁移频道\",\"url\":\"https://example.test/live.m3u8\"}]",
-                java.io.File(context.filesDir, "iptv-playlists/playlist-cache-fixture.json").readText(Charsets.UTF_8)
+                java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-playlists/playlist-cache-fixture.json").readText(Charsets.UTF_8)
             )
         } finally {
             prefsXml.delete()
-            java.io.File(context.filesDir, "iptv-playlists/playlist-cache-fixture.json").delete()
+            java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-playlists/playlist-cache-fixture.json").delete()
         }
     }
 

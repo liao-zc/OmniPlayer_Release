@@ -21,6 +21,7 @@ import com.omniplayer.core.AppTheme
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.ui.OmniManagedEntryCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ class IptvSettingsActivity : ComponentActivity() {
                             creatingSource = true
                         }, modifier = Modifier.fillMaxWidth(), enabled = entriesLoaded && !parsingFile) { Text("添加直播源") }
                         Text(message)
+                        FeatureCacheManagementCard("live")
                     }
                 }
                 if (editingSourceIndex in entries.indices) {

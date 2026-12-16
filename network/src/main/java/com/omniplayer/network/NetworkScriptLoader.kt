@@ -31,6 +31,8 @@ object NetworkScriptLoader {
     private const val MIRROR_TIMEOUT_MS = 8_000
     private const val DIRECTORY = "network-scripts"
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
+    private val LEGACY_CACHE_FILE = Regex("cache-[0-9a-f]{64}\\.js")
+    @Volatile private var legacyDiskCacheMigrationAttempted = false
 
     private var cachedKey: String? = null
     private var cachedCode: String? = null
@@ -41,6 +43,14 @@ object NetworkScriptLoader {
     /** Warm the configured userscript while the user browses, before playback is requested. */
     fun preload(context: Context) {
         refreshScope.launch { runCatching { load(context.applicationContext) } }
+    }
+
+    @Synchronized
+    fun clearDiskCache(context: Context) {
+        cachedKey = null
+        cachedCode = null
+        File(com.omniplayer.core.FeatureDownloadDirectories.cacheDirectory(context, "network"), "scripts")
+            .deleteRecursively()
     }
 
     suspend fun load(context: Context): String? {
@@ -226,11 +236,34 @@ object NetworkScriptLoader {
     }
 
     private fun cacheFile(context: Context, address: String): File {
-        val directory = File(context.filesDir, DIRECTORY).apply { mkdirs() }
+        migrateLegacyDiskCache(context)
+        val directory = File(com.omniplayer.core.FeatureDownloadDirectories.cachePath(context, "network"), "scripts").apply { mkdirs() }
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(address.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         return File(directory, "cache-$digest.js")
+    }
+
+    @Synchronized
+    private fun migrateLegacyDiskCache(context: Context) {
+        if (legacyDiskCacheMigrationAttempted) return
+        val legacy = File(context.filesDir, DIRECTORY)
+        val target = File(com.omniplayer.core.FeatureDownloadDirectories.cachePath(context, "network"), "scripts")
+        legacy.listFiles().orEmpty()
+            .filter { it.isFile && LEGACY_CACHE_FILE.matches(it.name) }
+            .forEach { source ->
+                val destination = File(target, source.name)
+                runCatching {
+                    if (destination.isFile) {
+                        if (source.length() == destination.length() && source.readBytes().contentEquals(destination.readBytes())) source.delete()
+                    } else {
+                        target.mkdirs()
+                        if (source.renameTo(destination) || (source.copyTo(destination).length() == source.length() && source.delete())) Unit
+                        else destination.delete()
+                    }
+                }
+            }
+        legacyDiskCacheMigrationAttempted = true
     }
 
     private const val TAG = "NetworkScriptLoader"

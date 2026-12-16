@@ -25,6 +25,7 @@ dependencies {
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     api("androidx.media3:media3-common:1.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

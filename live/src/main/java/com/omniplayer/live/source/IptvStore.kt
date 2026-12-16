@@ -125,16 +125,29 @@ object IptvStore {
             .put(SOURCE_OPTIMIZE_CHANNEL_LIST_KEY, value.optimizeChannelList)
     }
 
-    private fun subscriptionSnapshotDirectory(context: Context) =
+    private fun legacySubscriptionSnapshotDirectory(context: Context) =
         java.io.File(context.filesDir, "iptv-subscriptions")
+
+    private fun subscriptionSnapshotDirectory(context: Context) =
+        java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-subscriptions")
 
     private fun subscriptionSnapshotFile(context: Context, url: String): java.io.File =
         java.io.File(subscriptionSnapshotDirectory(context), playlistCacheKey(url) + ".m3u")
+
+    private fun migrateLegacyCacheFiles(context: Context) {
+        val cacheRoot = FeatureDownloadDirectories.cachePath(context, "live")
+        listOf("iptv-subscriptions", "iptv-playlists").forEach { folder ->
+            val old = java.io.File(context.filesDir, folder)
+            val target = java.io.File(cacheRoot, folder)
+            if (old.exists()) runCatching { SettingsStore.relocateDirectory(old, target) }
+        }
+    }
 
     /** Store the complete downloaded playlist before parsing or probing any channel. */
     @Synchronized
     fun cacheSubscriptionSnapshot(context: Context, url: String, body: String) {
         require(url.isNotBlank()) { "订阅地址为空" }
+        migrateLegacyCacheFiles(context)
         val target = subscriptionSnapshotFile(context, url)
         target.parentFile?.mkdirs()
         val temporary = java.io.File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
@@ -146,15 +159,23 @@ object IptvStore {
         }
     }
 
-    fun cachedSubscriptionSnapshot(context: Context, url: String): String? =
-        subscriptionSnapshotFile(context, url).takeIf { it.isFile }?.readText(Charsets.UTF_8)
+    fun cachedSubscriptionSnapshot(context: Context, url: String): String? {
+        migrateLegacyCacheFiles(context)
+        val current = subscriptionSnapshotFile(context, url)
+        val legacy = java.io.File(legacySubscriptionSnapshotDirectory(context), current.name)
+        return (if (current.isFile) current else legacy.takeIf { it.isFile })
+            ?.readText(Charsets.UTF_8)
+    }
 
 
     private fun playlistCacheKey(url: String): String = PLAYLIST_CACHE_PREFIX + MessageDigest.getInstance("SHA-256")
         .digest(url.trim().toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
 
+    private fun legacyPlaylistCacheFile(context: Context, name: String) =
+        java.io.File(java.io.File(context.filesDir, "iptv-playlists"), name)
+
     private fun playlistCacheFile(context: Context, url: String): java.io.File =
-        java.io.File(java.io.File(context.filesDir, "iptv-playlists"), playlistCacheKey(url) + ".json")
+        java.io.File(java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-playlists"), playlistCacheKey(url) + ".json")
 
     /** Move old large SharedPreferences playlist strings before Android parses that XML into memory. */
     @Synchronized
@@ -183,7 +204,7 @@ object IptvStore {
                                 val key = parser.getAttributeValue(null, "name").orEmpty()
                                 if (name == "string" && key.startsWith(PLAYLIST_CACHE_PREFIX)) {
                                     val value = parser.nextText()
-                                    val destination = java.io.File(java.io.File(context.filesDir, "iptv-playlists"), "$key.json")
+                                    val destination = java.io.File(java.io.File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-playlists"), "$key.json")
                                     destination.parentFile?.mkdirs()
                                     val staged = java.io.File(destination.parentFile, destination.name + ".tmp")
                                     staged.writeText(value, Charsets.UTF_8)
@@ -223,7 +244,13 @@ object IptvStore {
     fun cachedPlaylist(context: Context, url: String): List<IptvChannel> { ensureLegacyPlaylistCacheMigrated(context); return runCatching {
         val key = playlistCacheKey(url)
         val cacheFile = playlistCacheFile(context, url)
-        val diskJson = if (cacheFile.isFile) cacheFile.readText(Charsets.UTF_8) else null
+        migrateLegacyCacheFiles(context)
+        val legacyCacheFile = legacyPlaylistCacheFile(context, cacheFile.name)
+        val diskJson = when {
+            cacheFile.isFile -> cacheFile.readText(Charsets.UTF_8)
+            legacyCacheFile.isFile -> legacyCacheFile.readText(Charsets.UTF_8)
+            else -> null
+        }
         val prefs = context.getSharedPreferences(PREFS, 0)
         val legacyJson = if (diskJson == null) prefs.getString(key, "[]") else null
         val rows = JSONArray(diskJson ?: legacyJson ?: "[]")
@@ -243,6 +270,7 @@ object IptvStore {
     fun savePlaylist(context: Context, url: String, channels: List<IptvChannel>) {
         ensureLegacyPlaylistCacheMigrated(context)
         if (url.isBlank()) return
+        migrateLegacyCacheFiles(context)
         val rows = JSONArray()
         channels.forEach { rows.put(it.toJson()) }
         val target = playlistCacheFile(context, url)

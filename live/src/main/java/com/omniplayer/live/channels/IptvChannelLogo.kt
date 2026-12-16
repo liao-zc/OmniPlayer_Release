@@ -57,6 +57,7 @@ internal fun IptvChannelLogo(name: String, logoUrl: String, modifier: Modifier) 
                 "$name 频道图标",
                 Modifier.fillMaxSize(),
                 ContentScale.Fit,
+                feature = "live",
                 onError = { error ->
                     if (logoCandidateIndex.intValue + 1 < logoCandidates.size) {
                         logoCandidateIndex.intValue++

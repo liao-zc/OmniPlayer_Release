@@ -81,6 +81,16 @@ object NetworkDownloads {
 
     fun trash(context: Context): List<NetworkDownloadTask> = readRows(context, TRASH_KEY)
 
+    fun migrateLegacyAdaptiveDownloads(context: Context) {
+        (list(context) + trash(context)).filter { it.path.startsWith("network-cache://") }.forEach { task ->
+            NetworkAdaptiveDownload.migrateLegacyDownloadCache(context, task.id, task.rootPath, task.category)
+        }
+    }
+
+    fun cleanupInterruptedPlaybackCaches(context: Context) {
+        listOf("movie", "network").forEach { NetworkAdaptiveDownload.cleanupInterruptedAutoPlayback(context, it) }
+    }
+
     /** Resume interrupted public downloads when the network playback area is opened again. */
     fun resumePending(context: Context, category: String? = null) {
         list(context).filter { category == null || it.category == category }.forEach { task ->

@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private var magnetScanScript: String? = null
     private var lastScanUrl = ""
     private var lastScanAt = 0L
+    private var magnetSearchSession = 0L
     // 丢弃 WebView 导航前一页的扫描回调。
     private var searchNavigationPending = false
     private var pendingSearchUrl = ""
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FeatureDownloadDirectories.ensureDefaults(this)
         useDarkSystemBarIconsOnEdgeToEdge()
         UpdateInstallNotice.clear(this)
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()
@@ -382,6 +384,8 @@ class MainActivity : ComponentActivity() {
                     HistoryStore.record(this@MainActivity,"搜索",HistoryEntry(q,q,System.currentTimeMillis()))
                     focus.clearFocus()
                     error = ""
+                    completionTicket++
+                    magnetSearchSession++
                     sourcePages=0;searchComplete=false;scannerReady=false;pageNumber = 1; nextPage = ""; pageUrls.clear(); pageCache.clear(); pageNext.clear()
                     searchRetryAttempts.clear(); followedSearchFrame = false
                     results.clear()
@@ -500,6 +504,7 @@ class MainActivity : ComponentActivity() {
                         if (magnetSection) TopAppBar(
                             title = { Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
                             navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else selectedTab = "门户" }) { Icon(Icons.Default.ArrowBack, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas),
                             actions = { IconButton(
                                 onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("section", "magnet")) },
                                 modifier = Modifier.semantics { contentDescription = "磁播模块设置" }
@@ -664,7 +669,7 @@ class MainActivity : ComponentActivity() {
                                             val link=normalizeMagnetUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }
-                                            if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf { it.isNotBlank() && !it.startsWith("magnet:",true) }; val oldTitle=old.title.takeIf { it.isNotBlank() && it != "待获取文件名" && !it.contains("格式待解析") && !it.equals("磁力链接",true) }; results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: old.title, bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=row.optString("type","视频"), heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
+                                            if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf(::isUsefulMagnetResultTitle); val oldTitle=old.title.takeIf(::isUsefulMagnetResultTitle); results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: magnetTitle(old.magnet), bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=row.optString("type","视频"), heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
                                         }
                                     } }, onPagination={ pageUrl, row -> runOnUiThread {
                                         if(pageUrl == magnetWebView?.url && debug) java.io.File(filesDir,"search-scan.json").writeText(row.toString())
@@ -687,8 +692,11 @@ class MainActivity : ComponentActivity() {
                                         runOnUiThread {
                                             if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
-                                                val name = title.ifBlank { magnetTitle(link) }
-                                                if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
+                                                val name = title.takeIf(::isUsefulMagnetResultTitle) ?: magnetTitle(link)
+                                                if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) {
+                                                    completionTicket++
+                                                    results.add(MagnetResult(name, link, format = detectResourceFormat(name, link)))
+                                                }
                                                 searchState = "results"
                                                 searchMessage = ""
                                             }
@@ -704,8 +712,14 @@ class MainActivity : ComponentActivity() {
                                                 if(ticket==completionTicket && !searchComplete) {
                                             searchComplete=true;searchState=if(results.isNotEmpty()) "results" else if(failures>0) "timeout" else "empty"
                                                 }
-                                            },1000)
+                                            }, if (results.isEmpty()) 2500L else 1000L)
 
+                                        }
+                                    } }, onSearchSubmittedCallback = { submittedUrl -> runOnUiThread {
+                                        if (searchNavigationPending && submittedUrl == magnetWebView?.url && selectedTab == "搜索结果") {
+                                            searchNavigationPending = false
+                                            pendingSearchUrl = ""
+                                            scanForMagnets(magnetWebView, activeQuery, activeSearchProfile, force = true)
                                         }
                                     } })
                                     settings.javaScriptEnabled = true
@@ -1002,6 +1016,13 @@ class MainActivity : ComponentActivity() {
                     if (form.requestSubmit) form.requestSubmit();
                     else form.submit();
                 } else input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+                const submittedUrl = location.href;
+                setTimeout(function() {
+                    if (location.href === submittedUrl && window.FreeMagnetResults &&
+                        typeof window.FreeMagnetResults.onSearchSubmitted === 'function') {
+                        window.FreeMagnetResults.onSearchSubmitted(location.href);
+                    }
+                }, 500);
             }, 250);
         })()"""
         view?.evaluateJavascript(script, null)
@@ -1020,7 +1041,9 @@ class MainActivity : ComponentActivity() {
         val quotedQuery = JSONObject.quote(query)
         val profileJson = profile?.toScannerJson()?.toString() ?: JSONObject().toString()
         val template = magnetScanScript ?: assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }.also { magnetScanScript = it }
-        val script = template.replace("__QUERY_JSON__", quotedQuery).replace("__PROFILE_JSON__", profileJson)
+        val script = template.replace("__QUERY_JSON__", quotedQuery)
+            .replace("__PROFILE_JSON__", profileJson)
+            .replace("__SESSION_JSON__", magnetSearchSession.toString())
         view.evaluateJavascript(script, null)
     }
     private fun openTorrent(item: MagnetResult, mode: String) {

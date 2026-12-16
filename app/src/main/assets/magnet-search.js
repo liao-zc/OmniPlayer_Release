@@ -1,8 +1,15 @@
 (function () {
-  if (window.__fmpScan) { window.__fmpScan(); return; }
+  const requestedProfile = __PROFILE_JSON__;
+  const requestedQuery = __QUERY_JSON__;
+  const requestedSession = __SESSION_JSON__;
+  if (window.__fmpConfigureScan) {
+    window.__fmpConfigureScan(requestedQuery, requestedProfile, requestedSession);
+    return;
+  }
   const visited = new Set(), emitted = new Set(), failed = new Set();
-  const profile = __PROFILE_JSON__;
-  const searchQuery = __QUERY_JSON__;
+  let profile = requestedProfile;
+  let searchQuery = requestedQuery;
+  let searchSession = requestedSession;
   const clean = x => (x || '').replace(/\s+/g, ' ').trim();
   let verificationAttempts=0,verificationPending=false;
   function continueGenericVerification(){
@@ -54,6 +61,13 @@
     if(/\u94fe\u63a5\u64cd\u4f5c|\u6536\u5f55\u65f6\u95f4|\u6536\u5f55\u65e5\u671f|\u6587\u4ef6\u5217\u8868|\u683c\u5f0f\u5f85\u89e3\u6790|\u8fdd\u89c4\u4e3e\u62a5|\bDMCA\b|\b(?:indexed|collection)\s*time\b|\bfile\s*list\b|\bformat\s*pending\b/i.test(t))return '';
     return t;
   };
+  const numericOnlyName=x=>/^[\d\s.,:：/_-]+$/.test(clean(x));
+  const descriptiveName=x=>{
+    const name=resourceName(x);
+    if(!name)return '';
+    const meaningful=name.replace(/\b(?:magnet|copy|download|play)\b/ig,' ').trim();
+    return meaningful&&!numericOnlyName(meaningful)?name:'';
+  };
   function matchesSearchText(value){const query=clean(searchQuery).toLocaleLowerCase();return !!query&&clean(value).toLocaleLowerCase().includes(query);}
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
   const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
@@ -75,6 +89,11 @@
       .replace(/(?:\u6253\u5f00\u94fe\u63a5|open\s*link|\u5728\u7ebf\s*\u94fe\u63a5|online\s*link|\u8fdd\u89c4\u4e3e\u62a5|report\s*abuse|\u6587\u4ef6\u5217\u8868|file\s*list|\u683c\u5f0f\u5f85\u89e3\u6790|format\s*pending|unknown\s*format)/ig,' ')
       .replace(/(?:DMCA|\u6536\u5f55(?:\u65f6\u95f4|\u65e5\u671f)|indexed\s*time|collection\s*(?:time|date))\s*[:\uff1a]?\s*\d{4}(?:[-/.\u5e74]\d{1,2}){1,2}/ig,' ')
       .replace(/(?:\u5927\u5c0f|\u6587\u4ef6\u6570|\u70ed\u5ea6|size|file\s*count|heat)\s*[:\uff1a]?\s*(?:[-\u2014\u2013]|\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|\u5b57\u8282))?/ig,' ')
+      .replace(/(?:\u6dfb\u52a0\u65f6\u95f4|\u521b\u5efa\u65f6\u95f4|\u66f4\u65b0\u65f6\u95f4|\u4e0a\u4f20\u65f6\u95f4|\u53d1\u5e03\u65f6\u95f4|added\s*time|created\s*time|updated\s*time|uploaded\s*time|published\s*time)\s*(?:[:\uff1a]\s*|\s+\d)[^|\u00b7\u2022,\uff0c;\uff1b\n]+/ig,' ')
+      .replace(/(?:\d+\s*(?:\u4e2a|\u9879)?\s*(?:\u6587\u4ef6|files?)|(?:\u6587\u4ef6\u6570|\u6587\u4ef6\u6570\u91cf|file\s*count)\s*[:\uff1a]?\s*\d+)/ig,' ')
+      .replace(/(?:\u70ed\u5ea6|\u4eba\u6c14|\u6d4f\u89c8\u91cf|\u4e0b\u8f7d\u6b21\u6570)\s*[:\uff1a]\s*\d+(?:[.,]\d+)?/ig,' ')
+      .replace(/(?:\u70ed\u5ea6|\u4eba\u6c14|\u6d4f\u89c8\u91cf|\u4e0b\u8f7d\u6b21\u6570)\s+\d+(?:[.,]\d+)?/ig,' ')
+      .replace(/\b(?:heat|popularity|views|downloads)\s*:\s*\d+(?:[.,]\d+)?/ig,' ')
       .replace(/(?:\u683c\u5f0f|format)\s*[:\uff1a]?\s*[-\u2014\u2013]/ig,' ')
       .replace(/\bDMCA\b|\u8fdd\u89c4\u4e3e\u62a5|\u683c\u5f0f\s*[-\u2014\u2013]|\u6587\u4ef6\u6570\s*[-\u2014\u2013]|\u70ed\u5ea6\s*[-\u2014\u2013]/ig,' ')
       .replace(/(?:\u78c1\u529b(?:\u94fe\u63a5|\u5730\u5740)?|magnet\s*link|\u590d\u5236|copy|\u4e0b\u8f7d|download|\u64ad\u653e|play|\u5728\u7ebf\u89c2\u770b|online\s*view)/ig,' ')
@@ -110,21 +129,22 @@
     // belong to copy buttons (for example title="[]") and are not resource names.
     const explicit=[...node.querySelectorAll('[data-filename],[data-file-name],[data-name],[data-title]')]
       .map(el=>el.getAttribute('data-filename')||el.getAttribute('data-file-name')||el.getAttribute('data-name')||el.getAttribute('data-title'))
-      .map(filenameText).find(Boolean);
+      .map(filenameText).map(descriptiveName).find(Boolean);
     if(explicit)return explicit;
     const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.file-title,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.resource-name,.result-title,.title,.name,[class*="file-title"],[class*="file-name"],[class*="filename"],[class*="resource-title"]')]
-      .map(el=>filenameText(el.textContent)).find(Boolean);
+      .map(el=>descriptiveName(el.textContent)).find(Boolean);
     if(heading)return heading;
     const titled=[...node.querySelectorAll('[title]')]
       .filter(el=>!el.matches('button,[role="button"],.copy,[class*="copy"],[class*="action"]'))
-      .map(el=>el.getAttribute('title')).map(filenameText).find(Boolean);
+      .map(el=>el.getAttribute('title')).map(filenameText).map(descriptiveName).find(Boolean);
     if(titled)return titled;
     const clone=node.cloneNode(true);
     clone.querySelectorAll('script,style,noscript,button,[role="button"],.copy,[class*="copy"],[class*="action"]').forEach(el=>el.remove());
-    const uriName=(()=>{const match=/(?:[?&])dn=([^&]+)/i.exec(uri||'');if(!match)return '';try{return resourceName(decodeURIComponent(match[1].replace(/\+/g,' ')));}catch(_){return '';}})();
-    return filenameText(clone.textContent)||uriName;
+    const uriName=(()=>{const match=/(?:[?&])dn=([^&]+)/i.exec(uri||'');if(!match)return '';try{return descriptiveName(decodeURIComponent(match[1].replace(/\+/g,' ')));}catch(_){return '';}})();
+    const rowName=filenameText(clone.textContent);
+    return rowName&&!numericOnlyName(rowName)?rowName:uriName;
   }
-  let running = false, pending = 0, completedLinks = 0; const linkErrors=[]; const metadata = new Map();
+  let running = false, pending = 0, completedLinks = 0, generation = 0; const linkErrors=[]; const metadata = new Map(), activeControllers = new Set();
   const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar,.layui-laypage,.laypage,.pagination-container,.page-navigator';
   function activeNumericPageNumber(includeLayui) {
     const selectors = includeLayui
@@ -285,11 +305,11 @@
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
     const data=details(node,uri), old=metadata.get(uri);
     const siteTitle=resourceFilename(node,uri);
-    const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?resourceName(dn):'';
-    const validTitle=magnetFilename||resourceName(siteTitle)||resourceName(dn)||resourceName(title);
+    const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?descriptiveName(dn):'';
+    const validTitle=magnetFilename||descriptiveName(siteTitle)||descriptiveName(dn)||descriptiveName(title);
     const hash=(/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||[])[1]||'';
     const unknownTitle='\u672a\u63d0\u4f9b\u6587\u4ef6\u540d'+(hash?' - '+hash.slice(0,8):'');
-    const value={title:validTitle||resourceName(dn)||unknownTitle,source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
+    const value={title:validTitle||descriptiveName(dn)||unknownTitle,source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
     if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title===unknownTitle&&resourceName(old.title))value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
     if(old && JSON.stringify(old)===JSON.stringify(value))return;
     emitted.add(uri);metadata.set(uri,value);window.FreeMagnetResults.onResultsFrom(location.href,JSON.stringify([value]));
@@ -342,19 +362,22 @@
     if(!pending){running=false;info();return;}
     info();
     async function worker(){
-      while(urls.length){
-        const link=urls.shift();visited.add(link.href);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
+      const workerGeneration=generation;
+      while(urls.length&&workerGeneration===generation){
+        const link=urls.shift();visited.add(link.href);const controller=new AbortController();activeControllers.add(controller);const timer=setTimeout(()=>controller.abort(),12000);
         try{
           const response=await fetch(link.href,{credentials:'include',signal:controller.signal});
           if(!response.ok)throw Error(response.status);
-          const fallback=[link.title,link.innerText||link.textContent,link.closest('article,.result,.item,li,.card,tr')?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(resourceName).find(Boolean)||'';
-          if(!window.__fmpStopped)parse(new DOMParser().parseFromString(await response.text(),'text/html'),fallback,matchesSearchText(fallback));
+          const fallback=[link.title,link.innerText||link.textContent,link.closest('article,.result,.item,li,.card,tr')?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(descriptiveName).find(Boolean)||'';
+          const detailHtml=await response.text();
+          if(!window.__fmpStopped&&workerGeneration===generation)parse(new DOMParser().parseFromString(detailHtml,'text/html'),fallback,matchesSearchText(fallback));
           failed.delete(link.href);
-        }catch(_){failed.add(link.href);}
-        finally{clearTimeout(timer);completedLinks++;pending--;info();}
+        }catch(_){if(workerGeneration===generation)failed.add(link.href);}
+        finally{clearTimeout(timer);activeControllers.delete(controller);if(workerGeneration===generation){completedLinks++;pending--;info();}}
       }
     }
-    Promise.all(Array.from({length:6},worker)).then(()=>{running=false;info();},error=>{linkErrors.push('worker:'+String(error));running=false;info();});
+    const scanGeneration=generation;
+    Promise.all(Array.from({length:6},worker)).then(()=>{if(scanGeneration===generation){running=false;info();}},error=>{if(scanGeneration===generation){linkErrors.push('worker:'+String(error));running=false;info();}});
   };  window.__fmpNavigateSourcePage=function(targetPage){
     const target=Math.max(1,parseInt(targetPage,10)||1), current=sourcePageNumber();
     const anchors=[...document.querySelectorAll('a[href]')].filter(inPager);
@@ -381,8 +404,19 @@
     // before its real results arrive.
     return true;
   };
+  window.__fmpConfigureScan=function(nextQuery,nextProfile,nextSession){
+    const changed=nextSession!==searchSession||nextQuery!==searchQuery||JSON.stringify(nextProfile)!==JSON.stringify(profile);
+    if(changed){
+      activeControllers.forEach(controller=>controller.abort());activeControllers.clear();
+      generation++;searchQuery=nextQuery;profile=nextProfile;searchSession=nextSession;window.__fmpStopped=false;
+      visited.clear();emitted.clear();failed.clear();metadata.clear();linkErrors.length=0;
+      completedLinks=0;pending=0;running=false;
+    }
+    window.__fmpScan();
+  };
   window.__fmpScan();
   const observer=new MutationObserver(()=>window.__fmpScan());
+  window.__fmpObserver=observer;
   if(document.documentElement)observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['href','data-magnet']});
   setTimeout(()=>observer.disconnect(),40000);
 })();

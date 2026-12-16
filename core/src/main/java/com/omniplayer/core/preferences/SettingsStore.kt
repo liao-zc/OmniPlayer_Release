@@ -25,7 +25,7 @@ object SettingsStore {
 
     /** Move former shared download contents into magnet while preserving sibling feature folders. */
     private fun relocateDownloadChildrenOnce(source: File, target: File): Boolean {
-        val excluded = setOf("magnet", "movie", "network")
+        val excluded = setOf("magnet", "movie", "network", "live")
         return runCatching {
             if (!target.isDirectory && !target.mkdirs()) return false
             source.listFiles().orEmpty()
@@ -38,10 +38,10 @@ object SettingsStore {
         "freemagnetplayer", "freemangnetplayer", "freemangetplayer"
     )
     fun prefs(c: Context) = c.getSharedPreferences("player-settings", Context.MODE_PRIVATE)
-    private fun legacyRoot(c: Context, download: Boolean): File = File(
-        c.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: c.filesDir,
-        if (download) "Downloads" else "Cache"
-    )
+    private fun legacyRoot(c: Context, download: Boolean): File {
+        val appFiles = c.getExternalFilesDir(null) ?: c.filesDir
+        return File(File(appFiles, "Movies"), if (download) "Downloads" else "Cache")
+    }
     /** App-owned storage resolves to Android/data/<applicationId>/files on Android. */
     fun durableRoot(c: Context, download: Boolean): File = File(
         c.getExternalFilesDir(null) ?: c.filesDir,
@@ -49,6 +49,7 @@ object SettingsStore {
     )
 
     fun root(c: Context, download: Boolean): File {
+        FeatureDownloadDirectories.removeEmptyLegacyMoviesDirectory(c)
         val key = if (download) "download-path" else "cache-path"
         val legacy = legacyRoot(c, download)
         val configured = prefs(c).getString(key, null)?.let(::File)
@@ -108,6 +109,7 @@ object SettingsStore {
         }
         if (relocateRootOnce(legacy, durable)) {
             prefs(c).edit().putString("$key-legacy", legacy.absolutePath).putString(key, durable.absolutePath).commit()
+            FeatureDownloadDirectories.removeEmptyLegacyMoviesDirectory(c)
             return durable
         }
         return durable

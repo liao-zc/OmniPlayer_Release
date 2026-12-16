@@ -3,6 +3,7 @@ package com.omniplayer.network
 import com.omniplayer.network.model.*
 
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.FeatureCacheManagementCard
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
@@ -217,6 +218,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("选择下载文件夹") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+                    FeatureCacheManagementCard("network")
                 }
                 if (showDirectoryPickerPrompt) AlertDialog(
                     onDismissRequest = { showDirectoryPickerPrompt = false },

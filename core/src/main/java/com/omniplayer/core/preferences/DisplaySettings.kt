@@ -88,6 +88,11 @@ fun AppTheme(
             background = background,
             surface = cardSurface,
             surfaceTint = cardSurface,
+            surfaceContainerLowest = cardSurface,
+            surfaceContainerLow = cardSurface,
+            surfaceContainer = cardSurface,
+            surfaceContainerHigh = cardSurface,
+            surfaceContainerHighest = cardSurface,
             primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEFEB),
             onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF075D58),
             secondaryContainer = androidx.compose.ui.graphics.Color(0xFFE8F4F2),
@@ -102,6 +107,11 @@ fun AppTheme(
             background = background,
             surface = cardSurface,
             surfaceTint = cardSurface,
+            surfaceContainerLowest = cardSurface,
+            surfaceContainerLow = cardSurface,
+            surfaceContainer = cardSurface,
+            surfaceContainerHigh = cardSurface,
+            surfaceContainerHighest = cardSurface,
             surfaceVariant = cardVariant
         )
     }

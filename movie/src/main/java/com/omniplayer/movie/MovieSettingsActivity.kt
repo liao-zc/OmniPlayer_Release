@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Refresh
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.AppTheme
 import android.os.Environment
@@ -168,6 +169,7 @@ class MovieSettingsActivity : ComponentActivity() {
                         showDirectoryPickerPrompt = true
                     }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939") }
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+                    FeatureCacheManagementCard("movie")
                 }
                 if (showDirectoryPickerPrompt) AlertDialog(
                     onDismissRequest = { showDirectoryPickerPrompt = false },

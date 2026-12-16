@@ -155,14 +155,6 @@ object TorrentTasks {
             val task = TorrentTask(id, source, row.getString("title"),
                 restoredFolder, row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
-            if (task.retainedCache) {
-                val downloadsFolder = SettingsStore.taskFolder(c, true, task.id)
-                if (restoredFolder.canonicalPath != downloadsFolder.canonicalPath) {
-                    val moved = !restoredFolder.exists() || SettingsStore.relocateDirectory(restoredFolder, downloadsFolder)
-                    task.folder = if (moved) downloadsFolder else restoredFolder
-                }
-                task.download = true
-            }
             task.downloadCreatedAt = row.optLong("downloadCreatedAt", if (task.download) task.startedAt else 0L)
             task.paused = row.optBoolean("paused")
             task.complete = row.optBoolean("complete")
@@ -850,6 +842,14 @@ object TorrentTasks {
         recordHistory(task,"下载")
         StoredVideos.sync(context, task)
         if (task.paused || task.cancelled) resume(task)
+        persist()
+        return true
+    }
+
+    fun retainAutoCache(task: TorrentTask): Boolean {
+        if (task.download || task.clearing || task.stopping) return task.download
+        task.retainedCache = true
+        StoredVideos.sync(context, task)
         persist()
         return true
     }

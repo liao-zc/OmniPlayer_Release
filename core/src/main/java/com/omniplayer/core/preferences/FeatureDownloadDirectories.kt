@@ -7,7 +7,21 @@ import java.io.File
 /** Shared per-feature download roots used by independent feature modules. */
 object FeatureDownloadDirectories {
     private const val PREFERENCES = "feature-download-directories"
-    private val features = setOf("magnet", "movie", "network")
+    private val features = setOf("magnet", "movie", "network", "live")
+
+    fun ensureDefaults(context: Context) {
+        features.forEach { feature ->
+            path(context, feature)
+            File(cachePath(context, feature), "images").let { if (!it.isDirectory) it.mkdirs() }
+        }
+        removeEmptyLegacyMoviesDirectory(context)
+    }
+
+    internal fun removeEmptyLegacyMoviesDirectory(context: Context) {
+        val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
+        val legacy = File(appFiles, "Movies")
+        if (legacy.isDirectory && legacy.list()?.isEmpty() == true) legacy.delete()
+    }
 
     fun path(context: Context, feature: String): String {
         require(feature in features) { "Unknown download feature: $feature" }
@@ -25,9 +39,14 @@ object FeatureDownloadDirectories {
     }
 
     fun cachePath(context: Context, feature: String): File {
+        val directory = cacheDirectory(context, feature)
+        return directory.apply { if (!isDirectory) mkdirs() }
+    }
+
+    fun cacheDirectory(context: Context, feature: String): File {
         require(feature in features) { "Unknown cache feature: $feature" }
         val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
-        return File(File(appFiles, "Cache"), feature).apply { if (!isDirectory) mkdirs() }
+        return File(File(appFiles, "Cache"), feature)
     }
 
     fun migrateLegacyDefault(context: Context, feature: String, path: String): String {

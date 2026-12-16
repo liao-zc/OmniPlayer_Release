@@ -112,6 +112,10 @@ class PlayerActivity : ComponentActivity() {
     private var autoPlay = true
     private var playerMessage by mutableStateOf("")
     private var savedPosition = 0L
+    private var effectivePlaybackMs = 0L
+    private var lastPlaybackSampleAt = 0L
+    private var lastPlaybackSamplePosition = -1L
+    private var autoCacheRetained = false
     // Monotonic per-media duration shown in the UI. It only grows, so a player
     // or demuxer that transiently reports 0 cannot make the timeline vanish.
     private var stableDurationMs = 0L
@@ -159,6 +163,8 @@ class PlayerActivity : ComponentActivity() {
         val title = intent.getStringExtra("title").orEmpty().ifBlank { "资源解析" }
         val result = runCatching { TorrentTasks.obtain(this, source, title, intent.getStringExtra("mode") == "download") }
         task = result.getOrNull()
+        effectivePlaybackMs = savedInstanceState?.getLong("effective-playback-ms", 0L) ?: 0L
+        autoCacheRetained = task?.retainedCache == true
         task?.let { TorrentTasks.releaseOtherTemporaryTasks(it) }
         requested = savedInstanceState?.getBoolean("play-requested") ?: (intent.getStringExtra("mode") == "play")
         // A completed retained file is already playable locally. Resuming its
@@ -197,6 +203,24 @@ class PlayerActivity : ComponentActivity() {
                         playbackUiTick++
                         val active = player
                         val file = current?.files?.firstOrNull { it.index == current.playingIndex }
+                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                        val currentPosition = active?.currentPosition ?: -1L
+                        if (current != null && active?.isPlaying == true && current.renderedFrameAt > 0L &&
+                            currentPosition >= 0L && lastPlaybackSamplePosition >= 0L && currentPosition > lastPlaybackSamplePosition
+                        ) {
+                            effectivePlaybackMs += (nowElapsed - lastPlaybackSampleAt).coerceIn(0L, 1_000L)
+                            if (!autoCacheRetained && AutoCachePolicy.shouldRetain(effectivePlaybackMs)) {
+                                autoCacheRetained = TorrentTasks.retainAutoCache(current)
+                            }
+                            lastPlaybackSampleAt = nowElapsed
+                            lastPlaybackSamplePosition = currentPosition
+                        } else if (active?.isPlaying == true && (current?.renderedFrameAt ?: 0L) > 0L && currentPosition >= 0L) {
+                            lastPlaybackSampleAt = nowElapsed
+                            lastPlaybackSamplePosition = currentPosition
+                        } else {
+                            lastPlaybackSampleAt = 0L
+                            lastPlaybackSamplePosition = -1L
+                        }
                         if (current != null && file != null && active?.isPlaying == true &&
                             System.currentTimeMillis() - lastHistoryAt > 5000) {
                             lastHistoryAt = System.currentTimeMillis()
@@ -552,7 +576,7 @@ class PlayerActivity : ComponentActivity() {
                             Card(
                                 Modifier.fillMaxWidth().border(1.dp, Color(0xFF616161), RoundedCornerShape(4.dp)),
                                 shape = RoundedCornerShape(4.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
                                 Row(Modifier.fillMaxWidth().heightIn(max = FILE_LIST_MAX_HEIGHT)) {
                                     LazyColumn(
@@ -737,6 +761,7 @@ class PlayerActivity : ComponentActivity() {
         outState.putBoolean("play-requested", requested)
         outState.putBoolean("autoplay", autoPlay)
         outState.putLong("position", player?.currentPosition ?: savedPosition)
+        outState.putLong("effective-playback-ms", effectivePlaybackMs)
         outState.putFloat("speed", speed)
         outState.putBoolean("fullscreen", fullscreen)
         super.onSaveInstanceState(outState)
@@ -1643,7 +1668,14 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         controlsHide?.let(feedbackHandler::removeCallbacks)
         controlsHide = null
-        releasePlayer(); task?.let { if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }; it.lastUsed = System.currentTimeMillis() }
+        releasePlayer(); task?.let {
+            if (attached) { it.viewers = (it.viewers - 1).coerceAtLeast(0); attached = false }
+            it.lastUsed = System.currentTimeMillis()
+            if (!isChangingConfigurations && !superseded && !it.download) {
+                if (autoCacheRetained || it.retainedCache) TorrentTasks.pause(it)
+                else TorrentTasks.cancel(it, delete = true)
+            }
+        }
         TorrentTasks.persist()
         if (activePlayer.get() === this) activePlayer.clear()
         super.onDestroy()

@@ -46,6 +46,10 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.magnet.MagnetFeatureCacheHandler)
+        com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.live.LiveFeatureCacheHandler)
+        com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.network.MediaFeatureCacheHandler("movie"))
+        com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.network.MediaFeatureCacheHandler("network"))
         com.omniplayer.network.NetworkSites.initialize(this)
         com.omniplayer.network.NetworkParseSources.initialize(this)
         PlaybackGatewayRegistry.register(PlaybackGateway { context, request ->
@@ -203,6 +207,8 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 AppUpdater.reconcileMissingUpdateArtifact(this@OmniPlayerApplication)
                 SettingsStore.root(this@OmniPlayerApplication, download = true)
                 SettingsStore.root(this@OmniPlayerApplication, download = false)
+                NetworkDownloads.migrateLegacyAdaptiveDownloads(this@OmniPlayerApplication)
+                NetworkDownloads.cleanupInterruptedPlaybackCaches(this@OmniPlayerApplication)
             } catch (error: Exception) {
                 android.util.Log.e("OmniPlayer", "Storage bootstrap failed", error)
             } finally {

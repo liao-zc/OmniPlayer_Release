@@ -1,6 +1,7 @@
 package com.omniplayer.settings
 
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
@@ -204,6 +205,7 @@ class SettingsActivity : ComponentActivity() {
                             }, importedFace = importedFontFace)
                             HorizontalDivider()
                             BackgroundSettings()
+                            FeatureCacheManagementCard()
                         }
                         "about" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text("OmniPlayer", style = MaterialTheme.typography.headlineSmall)
@@ -325,6 +327,7 @@ class SettingsActivity : ComponentActivity() {
                                 showDirectoryPickerPrompt = true
                             }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939") }
                             Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
+                            FeatureCacheManagementCard("magnet")
                             if (showDirectoryPickerPrompt) AlertDialog(
                                 onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
                                 title = { Text("\u9009\u62e9\u5b58\u50a8\u6587\u4ef6\u5939") },

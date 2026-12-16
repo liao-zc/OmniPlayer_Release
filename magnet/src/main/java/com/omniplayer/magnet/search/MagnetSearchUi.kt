@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -89,7 +90,7 @@ fun SearchHome(
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -141,7 +142,16 @@ fun SearchHome(
                         placeholder = { Text("magnet:?xt=urn:btih:…") },
                         shape = RoundedCornerShape(14.dp)
                     )
-                    Button(onClick = onParseMagnet, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("解析资源", style = MaterialTheme.typography.titleMedium) }
+                    OutlinedButton(
+                        onClick = onParseMagnet,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) { Text("解析资源", style = MaterialTheme.typography.titleMedium) }
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -199,7 +209,15 @@ fun SearchResultsScreen(
             }
         } else if (state != "loading") {
             Text(if (state == "empty") "没有搜索结果" else "搜索未完成", Modifier.padding(16.dp))
-            Button(onClick = onRetry) { Text("重试搜索") }
+            OutlinedButton(
+                onClick = onRetry,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) { Text("重试搜索") }
         } else {
             Text("正在加载第 $page 页…", Modifier.padding(16.dp))
             TextButton(onClick = onCancel) { Text("取消搜索并返回") }
@@ -254,8 +272,18 @@ private fun MagnetResultCard(item: MagnetResult, onParse: (MagnetResult) -> Unit
 
 fun magnetTitle(magnet: String): String = runCatching {
     val dn = Regex("(?:[?&])dn=([^&]+)", RegexOption.IGNORE_CASE).find(magnet)?.groupValues?.get(1)
-    if (dn.isNullOrBlank()) "磁力资源" else java.net.URLDecoder.decode(dn, "UTF-8")
+    val decoded = if (dn.isNullOrBlank()) "磁力资源" else java.net.URLDecoder.decode(dn, "UTF-8")
+    decoded.takeIf(::isUsefulMagnetResultTitle) ?: "磁力资源"
 }.getOrDefault("磁力资源")
+
+fun isUsefulMagnetResultTitle(value: String): Boolean {
+    val title = value.trim()
+    if (title.isBlank() || title == "磁力资源" || title.startsWith("未提供文件名")) return false
+    if (title.matches(Regex("^[\\d\\s.,:：/_-]+$"))) return false
+    if (title.equals("格式待解析", true) || title.equals("format pending", true)) return false
+    return !Regex("^(?:添加时间|创建时间|更新时间|上传时间|收录时间|热度|文件数|文件数量|added time|created time|updated time|uploaded time|published time|heat|popularity|views|downloads)\\s*(?:[:：]\\s*|\\s+\\d)", RegexOption.IGNORE_CASE)
+        .containsMatchIn(title)
+}
 
 fun magnetIdentity(magnet: String): String {
     val normalized = normalizeMagnetUri(magnet).orEmpty()

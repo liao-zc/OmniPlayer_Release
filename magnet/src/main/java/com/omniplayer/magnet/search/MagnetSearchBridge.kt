@@ -7,8 +7,14 @@ class MagnetSearchBridge(
     private val onResource: (String, JSONObject) -> Unit = { _, _ -> },
     private val onPagination: (String, JSONObject) -> Unit = { _, _ -> },
     private val onPage: (String, String, String, Int, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
-    private val onMagnet: (String, String, String, Boolean, Int) -> Unit
+    private val onMagnet: (String, String, String, Boolean, Int) -> Unit,
+    private val onSearchSubmittedCallback: (String) -> Unit = {}
 ) {
+    @JavascriptInterface
+    fun onSearchSubmitted(pageUrl: String) {
+        runCatching { onSearchSubmittedCallback(pageUrl) }
+    }
+
     @JavascriptInterface
     fun onPageInfoFrom(pageUrl: String, json: String) {
         runCatching { val value = JSONObject(json); onPagination(pageUrl, value); onPage(pageUrl, value.optString("url"), value.optString("next"), value.optInt("pending"), value.optInt("failures"), value.optInt("page")) }

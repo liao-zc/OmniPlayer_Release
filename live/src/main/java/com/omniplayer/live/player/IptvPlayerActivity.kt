@@ -446,7 +446,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                                     Card(
                                         modifier = Modifier.width(190.dp).fillMaxHeight(),
                                         colors = CardDefaults.cardColors(
-                                            containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                                            containerColor = MaterialTheme.colorScheme.surface
                                         )
                                     ) {
                                         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
@@ -482,7 +482,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             items(filteredChannelChoices, key = { it.id }) { item ->
                                 var latency by remember(item.id) { mutableStateOf("连接耗时：测速中") }
                                 LaunchedEffect(item.id) { latency = withContext(Dispatchers.IO) { measureConnection(item.url) } }
-                                Card(Modifier.fillMaxWidth().clickable { currentChannel = item }, colors = CardDefaults.cardColors(containerColor = if (item.id == currentChannel.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp)) {
+                                Card(Modifier.fillMaxWidth().clickable { currentChannel = item }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(12.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         IptvChannelLogo(item.name, item.logo, Modifier.size(38.dp))
                                         Column(Modifier.weight(1f)) {

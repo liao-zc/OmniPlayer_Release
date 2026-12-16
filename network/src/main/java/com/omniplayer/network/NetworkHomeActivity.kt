@@ -158,15 +158,15 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = Color(0xFF263238)) }
-                        Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF263238), modifier = Modifier.weight(1f), maxLines = 1)
+                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.background).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "\u8fd4\u56de", tint = MaterialTheme.colorScheme.onSurface) }
+                        Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
                         IconButton(
                             onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) },
                             modifier = Modifier.semantics { contentDescription = "\u7f51\u64ad\u8bbe\u7f6e" }
-                        ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = Color(0xFF263238)) }
+                        ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = MaterialTheme.colorScheme.onSurface) }
                     }
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
                             placeholder = { Text("\u641c\u7d22${site.name}\u89c6\u9891") },
@@ -425,7 +425,7 @@ class NetworkHomeActivity : ComponentActivity() {
 
 @Composable
 private fun VideoCard(video: NetworkVideo, landscape: Boolean, isFavorite: Boolean, sourceName: String = "", onPlay: () -> Unit, onDownload: () -> Unit, onFavorite: () -> Unit) {
-    com.omniplayer.core.ui.OmniCard(Modifier.fillMaxWidth().clickable(onClick = onPlay), containerColor = MaterialTheme.colorScheme.surface) {
+    com.omniplayer.core.ui.OmniCard(Modifier.fillMaxWidth().clickable(onClick = onPlay)) {
         Row(Modifier.fillMaxWidth().padding(9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(if (landscape) 126.dp else 92.dp).height(if (landscape) 76.dp else 62.dp)) {
                 NetworkPoster(video.poster, Modifier.fillMaxSize())
@@ -460,7 +460,6 @@ private fun RecommendationCard(
     com.omniplayer.core.ui.OmniCard(
         Modifier.fillMaxWidth().clickable(onClick = onOpen)
             .semantics { contentDescription = "打开推荐：${video.title}" },
-        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(0.68f)) {
@@ -495,7 +494,7 @@ private fun RecommendationCard(
 private fun NetworkPoster(url: String, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFE3E9EC)), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.Home, null, tint = Color(0xFF9AA8AE))
-        CachedRemoteImage(url, null, Modifier.fillMaxSize(), ContentScale.Crop)
+        CachedRemoteImage(url, null, Modifier.fillMaxSize(), ContentScale.Crop, feature = "network")
     }
 }
 @Composable

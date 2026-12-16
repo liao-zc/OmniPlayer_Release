@@ -2,6 +2,7 @@ package com.omniplayer
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.core.FeatureDownloadDirectories
 import com.omniplayer.live.IptvStore
 import com.omniplayer.live.model.IptvSource
 import org.json.JSONArray
@@ -68,7 +69,7 @@ class IptvSettingsPreferenceTest {
         val key = "playlist-cache-" + MessageDigest.getInstance("SHA-256")
             .digest(url.trim().toByteArray(Charsets.UTF_8))
             .take(12).joinToString("") { "%02x".format(it) }
-        val file = File(File(context.filesDir, "iptv-subscriptions"), "$key.m3u")
+        val file = File(File(FeatureDownloadDirectories.cachePath(context, "live"), "iptv-subscriptions"), "$key.m3u")
 
         try {
             IptvStore.cacheSubscriptionSnapshot(context, url, body)

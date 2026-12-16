@@ -66,7 +66,7 @@ internal object NetworkAdaptiveDownload {
             runCatching { helper.release() }
         }
         val cacheFactory = CacheDataSource.Factory()
-            .setCache(openCache(context, task.id, task.rootPath, task.category))
+            .setCache(openCache(context, task.id, task.rootPath, task.category, durableDownload = true))
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, upstream))
         val selectedItem = item.buildUpon().setStreamKeys(keys).build()
         val downloader = when (mimeType(task.url)) {
@@ -111,11 +111,69 @@ internal object NetworkAdaptiveDownload {
         rootPath: String,
         category: String = ""
     ): CacheDataSource.Factory = CacheDataSource.Factory()
-        .setCache(openCache(context, id, rootPath, category))
+        .setCache(openCache(context, id, rootPath, category, durableDownload = true))
         .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
 
+    fun openAutoPlaybackFactory(
+        context: Context,
+        id: String,
+        feature: String,
+        upstream: androidx.media3.datasource.DataSource.Factory
+    ): CacheDataSource.Factory = CacheDataSource.Factory()
+        .setCache(openCache(context, id, "", feature, autoPlayback = true))
+        .setUpstreamDataSourceFactory(upstream)
+
+    fun finishAutoPlayback(context: Context, id: String, feature: String, retain: Boolean) {
+        val key = cacheKey("auto:$id", feature)
+        synchronized(lock) {
+            caches.remove(key)?.release()
+            activeAutoCaches.remove(key)
+            val taskDirectory = File(File(cacheRoot(context, feature), "playback"), id)
+            val mediaCache = File(taskDirectory, ".media3-cache")
+            if (retain) {
+                taskDirectory.mkdirs()
+                File(taskDirectory, ".retained").writeText("1")
+            } else {
+                runCatching { SimpleCache.delete(mediaCache, database(context)) }
+                taskDirectory.deleteRecursively()
+            }
+        }
+    }
+
+    fun markAutoPlaybackRetained(context: Context, id: String, feature: String) {
+        val directory = File(File(cacheRoot(context, feature), "playback"), id)
+        directory.mkdirs()
+        File(directory, ".retained").writeText("1")
+    }
+
+    fun clearFeatureCache(context: Context, feature: String) {
+        checkFeatureCacheCanClear(feature)
+        val prefix = "$feature:auto:"
+        synchronized(lock) {
+            caches.keys.filter { it.startsWith(prefix) }.forEach { key ->
+                caches.remove(key)?.let { runCatching { it.release() } }
+            }
+            cacheRoot(context, feature).deleteRecursively()
+        }
+    }
+
+    fun checkFeatureCacheCanClear(feature: String) {
+        val prefix = "$feature:auto:"
+        check(activeAutoCaches.none { it.startsWith(prefix) }) { "请先退出正在播放的视频，再清除该功能缓存" }
+    }
+
+    fun cleanupInterruptedAutoPlayback(context: Context, feature: String) {
+        val playbackRoot = File(cacheRoot(context, feature), "playback")
+        playbackRoot.listFiles().orEmpty().filter { it.isDirectory && !File(it, ".retained").exists() }
+            .forEach { it.deleteRecursively() }
+    }
+
     fun cachedBytes(context: Context, id: String, rootPath: String, category: String = ""): Long =
-        openCache(context, id, rootPath, category).cacheSpace
+        openCache(context, id, rootPath, category, durableDownload = true).cacheSpace
+
+    fun migrateLegacyDownloadCache(context: Context, id: String, rootPath: String, category: String) {
+        cacheDirectory(context, id, rootPath, category, durableDownload = true)
+    }
 
     fun release(id: String, category: String = "") {
         caches.remove(cacheKey(id, category))?.let { runCatching { it.release() } }
@@ -123,41 +181,63 @@ internal object NetworkAdaptiveDownload {
 
     fun delete(context: Context, id: String, rootPath: String, category: String = "") {
         release(id, category)
-        val directory = cacheDirectory(context, id, rootPath, category)
+        val directory = cacheDirectory(context, id, rootPath, category, durableDownload = true)
         SimpleCache.delete(directory, database(context))
-        val base = if (rootPath.startsWith("content://")) {
-            cacheRoot(context, category).canonicalFile
-        } else {
-            runCatching { File(rootPath).canonicalFile }.getOrNull() ?: return
-        }
+        val base = downloadCacheRoot(context, rootPath, category).canonicalFile
         val taskDirectory = runCatching { File(base, id).canonicalFile }.getOrNull() ?: return
         if (taskDirectory.parentFile == base && taskDirectory.exists()) {
             check(taskDirectory.deleteRecursively()) { "无法删除流媒体下载缓存" }
         }
     }
 
-    private fun openCache(context: Context, id: String, rootPath: String, category: String): SimpleCache {
-        val key = cacheKey(id, category)
+    private fun openCache(
+        context: Context,
+        id: String,
+        rootPath: String,
+        category: String,
+        durableDownload: Boolean = false,
+        autoPlayback: Boolean = false
+    ): SimpleCache {
+        val cacheId = if (autoPlayback) "auto:$id" else id
+        val key = cacheKey(cacheId, category)
         return caches[key] ?: synchronized(lock) {
             caches[key] ?: SimpleCache(
-                cacheDirectory(context, id, rootPath, category),
+                cacheDirectory(context, id, rootPath, category, durableDownload, autoPlayback),
                 NoOpCacheEvictor(),
                 database(context)
-            ).also { caches[key] = it }
+            ).also {
+                caches[key] = it
+                if (autoPlayback) activeAutoCaches.add(key)
+            }
         }
     }
 
     private fun cacheKey(id: String, category: String): String =
         "${cacheFeature(category)}:$id"
 
-    private fun cacheDirectory(context: Context, id: String, rootPath: String, category: String): File {
-        val base = if (rootPath.startsWith("content://")) {
-            cacheRoot(context, category).canonicalFile
-        } else {
-            File(rootPath).canonicalFile
+    private val activeAutoCaches = ConcurrentHashMap.newKeySet<String>()
+
+    private fun cacheDirectory(
+        context: Context,
+        id: String,
+        rootPath: String,
+        category: String,
+        durableDownload: Boolean = false,
+        autoPlayback: Boolean = false
+    ): File {
+        val base = when {
+            autoPlayback -> File(cacheRoot(context, category), "playback").canonicalFile
+            durableDownload -> downloadCacheRoot(context, rootPath, category).canonicalFile
+            else -> cacheRoot(context, category).canonicalFile
         }
         val taskDirectory = File(base, id).canonicalFile
         require(taskDirectory.parentFile == base) { "下载任务目录无效" }
+        if (durableDownload) {
+            val legacy = File(cacheRoot(context, category), id)
+            if (legacy.isDirectory && !taskDirectory.exists()) {
+                runCatching { com.omniplayer.core.SettingsStore.relocateDirectory(legacy, taskDirectory) }
+            }
+        }
         return File(taskDirectory, ".media3-cache")
     }
 
@@ -166,6 +246,16 @@ internal object NetworkAdaptiveDownload {
             context,
             cacheFeature(category)
         )
+
+    private fun downloadCacheRoot(context: Context, rootPath: String, category: String): File {
+        val selected = rootPath.takeIf { it.isNotBlank() && !it.startsWith("content://") }
+            ?.let(::File)
+        if (selected != null) return selected
+        val configured = com.omniplayer.core.FeatureDownloadDirectories.path(context, cacheFeature(category))
+        if (!configured.startsWith("content://")) return File(configured)
+        val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(File(appFiles, "Downloads"), cacheFeature(category))
+    }
 
     private fun cacheFeature(category: String): String = if (category == "movie") "movie" else "network"
 

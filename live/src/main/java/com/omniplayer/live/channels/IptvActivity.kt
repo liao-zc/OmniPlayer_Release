@@ -190,6 +190,7 @@ class IptvActivity : ComponentActivity() {
                     TopAppBar(
                         title = { Text("电视直播", fontWeight = FontWeight.Bold) },
                         navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") } },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = DisplaySettings.background(context)),
                         actions = {
                             IconButton(onClick = { showHistory = !showHistory; managingHistory = false; selectedHistoryIds = emptySet(); group = "全部" }) { Icon(Icons.Default.History, if (showHistory) "返回频道列表" else "观看历史") }
                             IconButton(onClick = { loadPlaylist(replaceActive = true) }, enabled = initialized) { Icon(Icons.Default.Refresh, "刷新直播源") }

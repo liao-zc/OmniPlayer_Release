@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.magnet.SearchProvider
 import com.omniplayer.magnet.SearchProviderCatalog
 import com.omniplayer.magnet.SearchProviderProfile
+import com.omniplayer.magnet.isUsefulMagnetResultTitle
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
-    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null, val expectedScanComplete: Boolean = false)
+    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null, val expectedScanComplete: Boolean = false, val expectedTotalPages: Int? = null)
 
     @Test fun catalogProfilesMatchConfiguredWildcardHosts() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -49,6 +50,7 @@ class SearchAdapterWebViewTest {
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
             .replace("__PROFILE_JSON__", scannerProfile(context, "https://custom.example/").toScannerJson().toString())
+            .replace("__SESSION_JSON__", "1")
         val html = """<html><meta charset="utf-8"><body>
             <div id="ad-layer" class="advertisement-popup" style="position:fixed;z-index:9999">
               <button onclick="this.parentElement.remove()">Close</button><span>Sponsored message</span>
@@ -101,6 +103,7 @@ class SearchAdapterWebViewTest {
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
             .replace("__PROFILE_JSON__", SearchProviderProfile(SearchProvider("Custom", "https://custom.example/")).toScannerJson().toString())
+            .replace("__SESSION_JSON__", "1")
         val html = """<html><meta charset="utf-8"><body><h1>&#x9a8c;&#x8bc1;&#x9875;&#x9762;</h1><p>&#x8bf7;&#x70b9;&#x51fb;&#x4e0b;&#x9762;&#x6309;&#x94ae;&#x4ee5;&#x7ee7;&#x7eed;&#x8bbf;&#x95ee;</p>
             <a class="challenge-c" href="javascript:void(0)">click/&#x70b9;&#x51fb;&#x8bbf;&#x95ee;</a>
             <button onclick="window.__ordinaryClicks=(window.__ordinaryClicks||0)+1">Click here</button>
@@ -154,6 +157,22 @@ class SearchAdapterWebViewTest {
                 "Custom", "https://custom.example/search?q=demo",
                 """<main><section><h2>Independent.Movie.2024.1080p.mkv</h2><p>Size: 1.25 GB</p><a href="magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd">Magnet</a></section></main>""",
                 "", listOf(Expected("Independent.Movie.2024.1080p.mkv", "1.25GB"))
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=year",
+                """<section class="result-card"><h2>2024</h2><span>Size: 1 GB</span><a href="magnet:?xt=urn:btih:1212121212121212121212121212121212121212">Magnet</a></section>""",
+                "", listOf(Expected("未提供文件名 - 12121212", "1GB"))
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<div>Total 5 pages</div><nav class="pagination"><a class="current" href="?page=1">1</a><a rel="next" href="?page=2">Next</a></nav><article class="result"><a href="https://custom.example/item">SW 中文 release</a></article>""",
+                """<h2>SW 中文 release.2024.mkv</h2><span>Size: 1.2 GB</span><a href="magnet:?xt=urn:btih:1313131313131313131313131313131313131313">Magnet</a>""",
+                listOf(Expected("SW 中文 release.2024.mkv", "1.2GB")), expectedNextPage = "page=2", expectedTotalPages = 5
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<div class="result-card"><div>添加时间：9 643 · 格式待解析</div><div>999.27MB · 格式 — · 2013-05-30 · 9 个文件 · 热度 643</div><a href="magnet:?xt=urn:btih:d41064661c8e07f955ba49b8bc969c5ce12f3b32">磁力链接</a></div>""",
+                "", listOf(Expected("未提供文件名 - d4106466", "999.27MB"))
             ),
             Fixture(
                 "Custom", "https://custom.example/search?q=demo",
@@ -236,6 +255,81 @@ class SearchAdapterWebViewTest {
             }
             assertTrue("${fixture.provider} must not use article headline as file name", rows.none { it.optString("title").contains("那篇文章标题") || it.optString("title") == "蜘蛛侠相关资源" })
         }
+        assertTrue("bare numeric metadata is not a useful resource title", !isUsefulMagnetResultTitle("2024"))
+        assertTrue("numeric filename with extension remains a useful title", isUsefulMagnetResultTitle("2024.mkv"))
+    }
+
+    @Test fun scannerUsesCurrentQueryAndSessionWhenSearchRepeatsWithoutNavigation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val received = CountDownLatch(1)
+        val repeatedReceived = CountDownLatch(1)
+        val resultCount = java.util.concurrent.atomic.AtomicInteger()
+        val title = java.util.concurrent.atomic.AtomicReference("")
+        val pageInfo = java.util.concurrent.atomic.AtomicReference("")
+        val web = arrayOfNulls<WebView>(1)
+        val bridge = object {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) {
+                val row = JSONArray(json).optJSONObject(0) ?: return
+                title.set(row.optString("title"))
+                if (resultCount.incrementAndGet() >= 2) repeatedReceived.countDown()
+                received.countDown()
+            }
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) { pageInfo.set(json) }
+        }
+        val provider = SearchProvider("Custom", "https://custom.example/")
+        val profile = SearchProviderProfile(
+            provider = provider,
+            detailLinkSelectors = listOf("a.detail"),
+            detailLinksMustMatchQuery = true
+        ).toScannerJson().toString()
+        val initialScript = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("old query"))
+            .replace("__PROFILE_JSON__", profile)
+            .replace("__SESSION_JSON__", "1")
+        val secondScript = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("new query"))
+            .replace("__PROFILE_JSON__", profile)
+            .replace("__SESSION_JSON__", "2")
+        val repeatedScript = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("new query"))
+            .replace("__PROFILE_JSON__", profile)
+            .replace("__SESSION_JSON__", "3")
+        val page = """<html><body><a class="detail" href="https://custom.example/item">new query result</a></body></html>"""
+        val detail = """<h2>new query result</h2><a href="magnet:?xt=urn:btih:3434343434343434343434343434343434343434">Magnet</a>"""
+        val fetchStub = "window.fetch=function(){return Promise.resolve({ok:true,text:function(){return Promise.resolve(${JSONObject.quote(detail)})}})};"
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript(fetchStub + initialScript, null)
+                        view.postDelayed({ view.evaluateJavascript(secondScript, null) }, 300)
+                    }
+                }
+                view.loadDataWithBaseURL("https://custom.example/", page, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("second search did not scan the current query: $pageInfo", received.await(5, TimeUnit.SECONDS))
+            assertEquals("new query result", title.get())
+            instrumentation.runOnMainSync {
+                web[0]?.evaluateJavascript("window.__fmpStopped=true;" + repeatedScript, null)
+            }
+            assertTrue("repeating the same query did not reset its search session: $pageInfo", repeatedReceived.await(5, TimeUnit.SECONDS))
+            assertEquals("the same query starts a fresh scan session", 2, resultCount.get())
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true;window.__fmpObserver&&window.__fmpObserver.disconnect()", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
     }
 
     @Test fun javascriptOnlyPagerScansTheEighthPageAfterAStaleTotal() {
@@ -265,6 +359,7 @@ class SearchAdapterWebViewTest {
         val scanner = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
             .replace("__PROFILE_JSON__", scannerProfile(context, "https://clg.im/search?q=demo").toScannerJson().toString())
+            .replace("__SESSION_JSON__", "1")
         val html = """
             <html><meta charset="utf-8"><body>
               <div>Total 5 pages</div><nav id="pager" class="layui-laypage"></nav><main id="results"></main>
@@ -364,6 +459,7 @@ class SearchAdapterWebViewTest {
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
             .replace("__PROFILE_JSON__", scannerProfile(context, fixture.baseUrl).toScannerJson().toString())
+            .replace("__SESSION_JSON__", "1")
         val fetchStub = "window.fetch=function(){return Promise.resolve({ok:true,text:function(){return Promise.resolve(${JSONObject.quote(fixture.detailHtml)})}})};"
         instrumentation.runOnMainSync {
             WebView(context).also { view ->
@@ -406,6 +502,9 @@ class SearchAdapterWebViewTest {
                 assertTrue("${fixture.provider} source-page URL was not detected: $info", info?.optString("next").orEmpty().contains(expected))
                 assertEquals("${fixture.provider} app page must match source page; info=$info", 1, info?.optInt("page"))
                 assertTrue("${fixture.provider} page count must include the next source page: $info", (info?.optInt("totalPages") ?: 0) >= 2)
+            }
+            fixture.expectedTotalPages?.let { expected ->
+                assertTrue("${fixture.provider} total page count was not detected: ${pageInfo.get()}", (pageInfo.get()?.optInt("totalPages") ?: 0) >= expected)
             }
             if (fixture.expectedNativeClick) {
                 assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))

@@ -145,6 +145,14 @@ private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
+    private var renderedVideoFrame by mutableStateOf(false)
+    private var autoCacheFeature = "network"
+    private var autoCacheId = ""
+    private var autoCacheEnabled = false
+    private var autoCacheRetained = false
+    private var effectivePlaybackMs = 0L
+    private var lastCacheSampleAt = 0L
+    private var lastCacheSamplePosition = -1L
     private var trackedMediaUrl: String = ""
     private var playbackAttemptStartedAtElapsedMs = 0L
     private var resumeKeyUrl: String = ""
@@ -162,7 +170,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val rawUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         var parserPending by mutableStateOf(intent.getBooleanExtra(EXTRA_PARSER_PENDING, false) && rawUrl.isBlank())
-        var renderedVideoFrame by mutableStateOf(false)
+        renderedVideoFrame = false
         var playbackRequested by mutableStateOf(false)
         var mediaItemGeneration by mutableIntStateOf(0)
         val parserSessionId = intent.getLongExtra(EXTRA_PARSER_SESSION_ID, 0L)
@@ -177,6 +185,13 @@ class NetworkPlayerActivity : ComponentActivity() {
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
         val offlineCacheRoot = intent.getStringExtra(EXTRA_OFFLINE_CACHE_ROOT).orEmpty()
+        autoCacheFeature = if (intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") "movie" else "network"
+        autoCacheId = savedInstanceState?.getString("auto-cache-id") ?: autoCacheKey(rawUrl)
+        autoCacheEnabled = rawUrl.isNotBlank() && !local && offlineCacheTaskId.isBlank()
+        effectivePlaybackMs = savedInstanceState?.getLong("effective-playback-ms", 0L) ?: 0L
+        autoCacheRetained = savedInstanceState?.getBoolean("auto-cache-retained")
+            ?: File(File(com.omniplayer.core.FeatureDownloadDirectories.cacheDirectory(this, autoCacheFeature), "playback"), autoCacheId)
+                .resolve(".retained").isFile
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
         val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
         val requestedPosition = intent.getLongExtra(EXTRA_POSITION, 0L)
@@ -246,12 +261,42 @@ class NetworkPlayerActivity : ComponentActivity() {
                 offlineCacheRoot,
                 if (intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") "movie" else "network"
             )
+        } else if (autoCacheEnabled) {
+            NetworkAdaptiveDownload.openAutoPlaybackFactory(
+                this,
+                autoCacheId,
+                autoCacheFeature,
+                DefaultDataSource.Factory(this, httpDataSourceFactory)
+            )
         } else {
             DefaultDataSource.Factory(this, httpDataSourceFactory)
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory)
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory).build()
         exoPlayer = player
+        if (autoCacheEnabled) lifecycleScope.launch {
+            while (!isDestroyed) {
+                delay(500L)
+                val active = exoPlayer ?: break
+                val now = android.os.SystemClock.elapsedRealtime()
+                val position = active.currentPosition
+                if (renderedVideoFrame && active.isPlaying && lastCacheSamplePosition >= 0L && position > lastCacheSamplePosition) {
+                    effectivePlaybackMs += (now - lastCacheSampleAt).coerceIn(0L, 1_000L)
+                    if (!autoCacheRetained && com.omniplayer.core.AutoCachePolicy.shouldRetain(effectivePlaybackMs)) {
+                        NetworkAdaptiveDownload.markAutoPlaybackRetained(this@NetworkPlayerActivity, autoCacheId, autoCacheFeature)
+                        autoCacheRetained = true
+                    }
+                    lastCacheSampleAt = now
+                    lastCacheSamplePosition = position
+                } else if (renderedVideoFrame && active.isPlaying && position >= 0L) {
+                    lastCacheSampleAt = now
+                    lastCacheSamplePosition = position
+                } else {
+                    lastCacheSampleAt = 0L
+                    lastCacheSamplePosition = -1L
+                }
+            }
+        }
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (!local && trackedMediaUrl.isNotBlank()) {
@@ -991,7 +1036,13 @@ class NetworkPlayerActivity : ComponentActivity() {
         if (exoPlayer?.playWhenReady == true && !isFinishing) enterFloating()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", exoPlayer?.currentPosition ?: 0L); super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("position", exoPlayer?.currentPosition ?: 0L)
+        outState.putString("auto-cache-id", autoCacheId)
+        outState.putLong("effective-playback-ms", effectivePlaybackMs)
+        outState.putBoolean("auto-cache-retained", autoCacheRetained)
+        super.onSaveInstanceState(outState)
+    }
     override fun onPause() { if (!floating && !pipRequested) exoPlayer?.pause(); super.onPause() }
     override fun onDestroy() {
         pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
@@ -1011,6 +1062,10 @@ class NetworkPlayerActivity : ComponentActivity() {
         exoPlayer = null
         intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID)?.takeIf(String::isNotBlank)
             ?.let(NetworkAdaptiveDownload::release)
+        if (autoCacheEnabled && !isChangingConfigurations && autoCacheId.isNotBlank()) {
+            runCatching { NetworkAdaptiveDownload.finishAutoPlayback(this, autoCacheId, autoCacheFeature, autoCacheRetained) }
+                .onFailure { Log.e(TAG, "Could not finalize playback cache", it) }
+        }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
@@ -1020,6 +1075,9 @@ class NetworkPlayerActivity : ComponentActivity() {
         private const val TAG = "NetworkNativePlayer"
 
         private fun mediaHost(raw: String): String = runCatching { java.net.URI(raw).host.orEmpty() }.getOrDefault("")
+
+        private fun autoCacheKey(url: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it) }
 
         const val EXTRA_URL = "network-media-url"
         const val EXTRA_TITLE = "network-media-title"
