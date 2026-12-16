@@ -1,52 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="670" viewBox="0 0 1280 670" role="img" aria-labelledby="title desc">
-  <title id="title">OmniPlayer 四种内容体验</title>
-  <desc id="desc">在一个应用中使用电视直播、磁力播放、网站播放和影视播放，并管理播放任务、收藏和观看记录。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="700" viewBox="0 0 1280 700" role="img" aria-labelledby="title desc">
+  <title id="title">OmniPlayer：四种内容入口，一个播放空间</title>
+  <desc id="desc">电视直播、磁力播放、网站视频和影视资源，并支持统一的播放器、下载任务、收藏和观看记录。</desc>
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#EAF4FC"/>
-      <stop offset="1" stop-color="#F5F2FC"/>
+      <stop offset="1" stop-color="#F5F1FA"/>
     </linearGradient>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
-      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#17324D" flood-opacity="0.09"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#17324D" flood-opacity=".09"/>
     </filter>
   </defs>
-  <rect width="1280" height="670" rx="34" fill="url(#background)"/>
-  <text x="640" y="82" text-anchor="middle" fill="#123044" font-family="Arial, sans-serif" font-size="42" font-weight="700">一款应用，四种播放方式</text>
-  <text x="640" y="123" text-anchor="middle" fill="#587080" font-family="Arial, sans-serif" font-size="21">从频道直播到影视资源，按观看习惯选择入口</text>
+  <rect width="1280" height="700" rx="34" fill="url(#bg)"/>
+  <text x="640" y="78" text-anchor="middle" fill="#123044" font-family="sans-serif" font-size="42" font-weight="700">想看的内容，放在一个 App 里</text>
+  <text x="640" y="120" text-anchor="middle" fill="#587080" font-family="sans-serif" font-size="21">从发现内容到播放、下载和收藏，常用操作一处完成</text>
 
   <g filter="url(#shadow)">
-    <rect x="70" y="170" width="550" height="190" rx="26" fill="#FFFFFF"/>
-    <rect x="660" y="170" width="550" height="190" rx="26" fill="#FFFFFF"/>
-    <rect x="70" y="390" width="550" height="190" rx="26" fill="#FFFFFF"/>
-    <rect x="660" y="390" width="550" height="190" rx="26" fill="#FFFFFF"/>
+    <rect x="64" y="164" width="552" height="190" rx="26" fill="#fff"/>
+    <rect x="664" y="164" width="552" height="190" rx="26" fill="#fff"/>
+    <rect x="64" y="382" width="552" height="190" rx="26" fill="#fff"/>
+    <rect x="664" y="382" width="552" height="190" rx="26" fill="#fff"/>
   </g>
 
-  <g font-family="Arial, sans-serif">
-    <circle cx="145" cy="245" r="43" fill="#DDF2EF"/>
-    <text x="145" y="260" text-anchor="middle" font-size="42">📺</text>
-    <text x="215" y="238" fill="#087F79" font-size="29" font-weight="700">电视直播</text>
-    <text x="215" y="280" fill="#506474" font-size="19">频道分类 · 台标 · 收藏 · 节目单</text>
-    <text x="215" y="316" fill="#718391" font-size="16">管理直播列表，切换可用线路</text>
+  <g font-family="sans-serif">
+    <circle cx="140" cy="240" r="42" fill="#DDF2EF"/>
+    <path d="M119 221h42v30h-42zM130 258h20M140 251v7" fill="none" stroke="#087F79" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="210" y="232" fill="#087F79" font-size="29" font-weight="700">电视直播</text>
+    <text x="210" y="274" fill="#506474" font-size="19">频道分类 · 台标 · 节目单</text>
+    <text x="210" y="311" fill="#718391" font-size="16">导入直播列表，切换频道与线路</text>
 
-    <circle cx="735" cy="245" r="43" fill="#EEE8F8"/>
-    <text x="735" y="260" text-anchor="middle" font-size="42">🧲</text>
-    <text x="805" y="238" fill="#7556A6" font-size="29" font-weight="700">磁力播放</text>
-    <text x="805" y="280" fill="#506474" font-size="19">磁力搜索 · 下载 · 边下边播</text>
-    <text x="805" y="316" fill="#718391" font-size="16">按文件管理任务，随时暂停或继续</text>
+    <circle cx="740" cy="240" r="42" fill="#EEE8F8"/>
+    <path d="M740 211v58M711 240h58" stroke="#7556A6" stroke-width="7" stroke-linecap="round"/>
+    <text x="810" y="232" fill="#7556A6" font-size="29" font-weight="700">磁力播放</text>
+    <text x="810" y="274" fill="#506474" font-size="19">搜索结果 · 下载 · 边下边播</text>
+    <text x="810" y="311" fill="#718391" font-size="16">查看文件信息，管理下载进度</text>
 
-    <circle cx="145" cy="465" r="43" fill="#E3F0F8"/>
-    <text x="145" y="480" text-anchor="middle" font-size="42">🌐</text>
-    <text x="215" y="458" fill="#2878A8" font-size="29" font-weight="700">网站播放</text>
-    <text x="215" y="500" fill="#506474" font-size="19">浏览 · 搜索 · 查看剧集</text>
-    <text x="215" y="536" fill="#718391" font-size="16">播放、收藏、历史和任务一处管理</text>
+    <circle cx="140" cy="458" r="42" fill="#E3F0F8"/>
+    <circle cx="140" cy="458" r="25" fill="none" stroke="#2878A8" stroke-width="4"/>
+    <path d="M115 458h50M140 433c9 8 13 17 13 25s-4 17-13 25M140 433c-9 8-13 17-13 25s4 17 13 25" fill="none" stroke="#2878A8" stroke-width="3"/>
+    <text x="210" y="450" fill="#2878A8" font-size="29" font-weight="700">网站播放</text>
+    <text x="210" y="492" fill="#506474" font-size="19">浏览 · 搜索 · 查看剧集</text>
+    <text x="210" y="529" fill="#718391" font-size="16">使用应用内播放器继续观看</text>
 
-    <circle cx="735" cy="465" r="43" fill="#F8EEE4"/>
-    <text x="735" y="480" text-anchor="middle" font-size="42">🎬</text>
-    <text x="805" y="458" fill="#B46B2A" font-size="29" font-weight="700">影视播放</text>
-    <text x="805" y="500" fill="#506474" font-size="19">接口管理 · 搜索 · 选集</text>
-    <text x="805" y="536" fill="#718391" font-size="16">播放线路、收藏和历史随时可查</text>
+    <circle cx="740" cy="458" r="42" fill="#F8EEE4"/>
+    <path d="M720 434h40v48h-40zM728 434v12M740 434v12M752 434v12" fill="none" stroke="#B46B2A" stroke-width="5" stroke-linejoin="round"/>
+    <text x="810" y="450" fill="#B46B2A" font-size="29" font-weight="700">影视播放</text>
+    <text x="810" y="492" fill="#506474" font-size="19">海报推荐 · 选集 · 播放线路</text>
+    <text x="810" y="529" fill="#718391" font-size="16">收藏影片，查看观看记录</text>
   </g>
 
-  <rect x="275" y="608" width="730" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.84"/>
-  <text x="640" y="636" text-anchor="middle" fill="#526979" font-family="Arial, sans-serif" font-size="17">任务管理　 ·　 收藏　 ·　 历史记录　 ·　 个性化设置</text>
+  <rect x="246" y="612" width="788" height="48" rx="24" fill="#fff" fill-opacity=".88"/>
+  <text x="640" y="643" text-anchor="middle" fill="#526979" font-family="sans-serif" font-size="18">统一播放器　·　下载任务管理　·　收藏与历史　·　界面偏好设置</text>
 </svg>
