@@ -125,13 +125,22 @@ jobs:
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
           $files += (Join-Path $PWD 'release-assets\update-manifest.json')
           $tag = "v$version"
-          & gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $previousErrorActionPreference = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+            $releaseViewExitCode = $LASTEXITCODE
+          } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+          }
+          if ($releaseViewExitCode -eq 0) {
             & gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
             if ($LASTEXITCODE -ne 0) { throw 'Main repository release asset update failed.' }
             & gh release edit $tag --repo $env:GITHUB_REPOSITORY --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
-          } else {
+          } elseif ($releaseViewExitCode -eq 1) {
             & gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
+          } else {
+            throw "Could not check main repository release $tag; gh exited with $releaseViewExitCode."
           }
           if ($LASTEXITCODE -ne 0) { throw 'Main repository release upload failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version $env:GITHUB_REPOSITORY
@@ -152,13 +161,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Mirror update manifest generation failed.' }
           $files += (Join-Path $mirrorManifestDir 'update-manifest.json')
           $tag = "v$version"
-          & gh release view $tag --repo liao-zc/OmniPlayer_Release 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $previousErrorActionPreference = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            & gh release view $tag --repo liao-zc/OmniPlayer_Release *> $null
+            $releaseViewExitCode = $LASTEXITCODE
+          } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+          }
+          if ($releaseViewExitCode -eq 0) {
             & gh release upload $tag @files --repo liao-zc/OmniPlayer_Release --clobber
             if ($LASTEXITCODE -ne 0) { throw 'OmniPlayer_Release asset update failed.' }
             & gh release edit $tag --repo liao-zc/OmniPlayer_Release --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
-          } else {
+          } elseif ($releaseViewExitCode -eq 1) {
             & gh release create $tag @files --repo liao-zc/OmniPlayer_Release --title "OmniPlayer v$version" --notes-file (Join-Path $PWD 'release-assets\release-notes.txt')
+          } else {
+            throw "Could not check OmniPlayer_Release release $tag; gh exited with $releaseViewExitCode."
           }
           if ($LASTEXITCODE -ne 0) { throw 'OmniPlayer_Release upload failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $PWD 'release-assets\release-notes.txt') --publish $version 'liao-zc/OmniPlayer_Release'
