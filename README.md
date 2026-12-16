@@ -55,8 +55,7 @@ OmniPlayer 把常用内容入口放在首页。电视、磁力、网站和影视
     <td width="50%" valign="top">
       <h3>📺 电视直播：频道、台标与节目单</h3>
       <p>导入在线或本地直播列表，按分类浏览频道。直播源提供台标或节目单时，可在播放界面查看。</p>
-      <img src="docs/images/live-v0.6.25.png" alt="电视直播频道列表，展示分类、频道台标和频道信息" width="100%">
-      <p><a href="docs/images/live-full-screen.png">查看完整屏幕截图</a></p>
+      <img src="docs/images/live-full-screen.png" alt="电视直播完整手机屏幕，展示分类、频道台标、频道列表和页面底部" width="100%">
     </td>
     <td width="50%" valign="top">
       <h3>🌐 网站播放：浏览、搜索、追剧</h3>
