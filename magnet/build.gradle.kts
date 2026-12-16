@@ -43,5 +43,5 @@ dependencies {
     implementation(files("libs/libtorrent4j-android-arm64-2.1.0-39.jar"))
     implementation(files("libs/libtorrent4j-android-x86-2.1.0-39.jar"))
     implementation(files("libs/libtorrent4j-android-x86_64-2.1.0-39.jar"))
-    implementation(files("libs/ed2k-engine.aar"))
+    compileOnly(files("libs/ed2k-engine.aar"))
 }
