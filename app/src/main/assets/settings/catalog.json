@@ -1,0 +1,45 @@
+{
+  "globalDefaults": {
+    "autoUpdateCheck": true,
+    "maxConcurrentDownloads": 5,
+    "fontFace": "黑体"
+  },
+  "sections": [
+    {
+      "id": "live",
+      "title": "直播设置",
+      "icon": "live",
+      "route": "feature"
+    },
+    {
+      "id": "magnet",
+      "title": "磁播设置",
+      "icon": "magnet",
+      "route": "section"
+    },
+    {
+      "id": "network",
+      "title": "网播设置",
+      "icon": "network",
+      "route": "feature"
+    },
+    {
+      "id": "movie",
+      "title": "影播设置",
+      "icon": "movie",
+      "route": "feature"
+    },
+    {
+      "id": "general",
+      "title": "通用设置",
+      "icon": "general",
+      "route": "section"
+    },
+    {
+      "id": "about",
+      "title": "软件说明",
+      "icon": "about",
+      "route": "section"
+    }
+  ]
+}

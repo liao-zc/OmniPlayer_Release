@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 交付规则</title></head>
+<body>
+<h1>OmniPlayer 交付规则</h1>
+<ol>
+<li>每次任务检查所改代码的可读性，包括命名、函数职责、重复实现、错误处理和模块边界；修复本次引入或暴露的问题。</li>
+<li>按具体变更文件选择 CI：模块子目录映射到对应测试类，单个 Android 测试文件只运行该测试类，单个验证脚本只运行该脚本，文档变更只运行文档检查。没有受影响 Android 用例时，跳过 APK 构建和模拟器。</li>
+<li>复用通过记录前，必须确认该用例的源码、测试和明确依赖指纹均未变化；共享核心、构建配置、CI 规划或模块边界变更时，运行全部受影响功能回归。</li>
+<li>如果本地因内存、模拟器、网络、磁盘或其他环境限制无法完成验证，改用对应的远程 GitHub Actions CI 并等待结果。本地中断不算通过；区分环境故障与产品测试失败，必需结果失败或未知时不得发布。</li>
+<li>网播验收必须核对站点、剧集和集数身份；公开媒体须由 App 内置播放器渲染首帧并推进播放进度。VIP、登录和 DRM 限制须如实提示，不得绕过。</li>
+<li>除非用户明确缩小交付范围，验证通过后同步 GitHub，并在 OmniPlayer 与 OmniPlayer_Release 发布对应 Release；两个仓库的 APK 字节和中文更新说明必须一致。</li>
+<li>发布前检查文本编码、README 功能说明、APK 签名和哈希，以及中文更新说明。任何必需验收失败或结果未知时，不得发布。</li>
+</ol>
+<p>CI 入口：<code>scripts/ci_plan.py</code> 按改动范围选取测试并按指纹复用通过记录；<code>library.yml</code> 只运行受影响的 CI，禁止用于发布；签名 APK 和双仓 Release 统一使用 <code>local-release.yml</code>。本机运行 <code>scripts/run_local_full_ci.ps1 -PublishRelease</code> 时，脚本会在 CI 通过后调用该专用发布工作流。</p>
+</body></html>

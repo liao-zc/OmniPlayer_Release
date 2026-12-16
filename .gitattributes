@@ -1,2 +1,10 @@
 *.md text eol=lf filter=fmp-plaintext
+*.js text eol=lf filter=fmp-plaintext
+*.kt text eol=lf filter=fmp-plaintext
+*.kts text eol=lf filter=fmp-plaintext
+*.py text eol=lf filter=fmp-plaintext
 *.ps1 text eol=lf filter=fmp-plaintext
+*.xml text eol=lf filter=fmp-plaintext
+*.yml text eol=lf filter=fmp-plaintext
+*.json text eol=lf filter=fmp-plaintext
+docs/*.xlsx filter=fmp-binary-clean -text

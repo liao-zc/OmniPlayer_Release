@@ -1,0 +1,60 @@
+name: Compare reference player and search pagination
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools}
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Load stable signing key
+        env:
+          FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
+          FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
+        run: |
+          printf '%s' "$FMP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fmp.p12"
+          echo "FMP_KEYSTORE=$RUNNER_TEMP/fmp.p12" >> "$GITHUB_ENV"
+          echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
+      - run: gradle --no-daemon assembleDebug
+      - name: Prepare real format clips and BitTorrent seeds
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-libtorrent ffmpeg
+          /usr/bin/python3 scripts/video_format_fixture.py > format-fixture.log 2>&1 &
+          for i in $(seq 1 180); do test -f format-fixtures.json && break; sleep 1; done
+          test -f format-fixtures.json || (tail -80 format-fixture.log; exit 1)
+      - name: Download reference APK
+        run: curl -fL --retry 4 -o reference.apk 'https://github.com/zaidielykelee/Magnet_player/releases/download/1.5.0%2B8/st_v1.5.0_9_20260510_211803.apk'
+      - name: Start controlled search website
+        run: |
+          python3 scripts/search_page_fixture.py > search-fixture.log 2>&1 &
+          for i in $(seq 1 30); do test -f search-pages-expected.json && break; sleep 1; done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: {FMP_FAST_UI: '1'}
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 600
+          disable-animations: true
+          script: set -e; adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell appops set com.OmniPlayer MANAGE_EXTERNAL_STORAGE allow; adb install -r ui-inspector/build/outputs/apk/debug/ui-inspector-debug.apk; python3 scripts/compare_reference_player.py; python3 scripts/verify_search_pages.py; /usr/bin/python3 scripts/verify_video_formats.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-comparison
+          path: manual-shots/

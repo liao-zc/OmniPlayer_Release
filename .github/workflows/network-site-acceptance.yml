@@ -1,0 +1,511 @@
+name: Network site episode playback acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      reuse_verified_player_controls_from_run:
+        description: Prior Actions run ID whose player-control group passed and whose app/core/magnet fingerprints can be verified unchanged
+        required: false
+        type: string
+        default: ''
+      reuse_verified_network_player_ui_from_run:
+        description: Prior Actions run ID whose network-player UI group passed and whose player/UI fingerprints can be verified unchanged
+        required: false
+        type: string
+        default: ''
+      reuse_verified_module_tests_from_run:
+        description: Prior full-module-test run ID; only app/core/magnet/live tests with unchanged fingerprints are reused
+        required: false
+        type: string
+        default: ''
+      network_site:
+        description: Optional provider ID for a focused network parity run; leave blank for all five sites
+        required: false
+        type: string
+        default: ''
+      network_query:
+        description: Optional query key for a focused run (boy-detective, singer, or voice); leave blank for all three phrases
+        required: false
+        type: string
+        default: ''
+      all_network_parser_matrix:
+        description: Also test all seven 全网视频 web parser interfaces against all three queries and require in-app frame evidence
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  five-site-episodes:
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: powershell
+        working-directory: ${{ format('{0}/release-work-{1}-{2}', github.workspace, github.run_id, github.run_attempt) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the synchronized source branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: ci-source
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Use the local Python 3.12 runtime
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+          if (-not (Test-Path -LiteralPath $python)) {
+            $python = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+          }
+          if (-not $python -or -not (Test-Path -LiteralPath $python)) { throw 'Python 3.12 is not installed in the local runner environment.' }
+          & $python --version
+          if ($LASTEXITCODE -ne 0) { throw 'The local Python runtime could not start.' }
+          Split-Path -Parent $python | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Use the installed Android SDK
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $runDirectory = Join-Path $env:GITHUB_WORKSPACE "release-work-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
+          $gradleHome = Join-Path $env:RUNNER_TEMP "gradle-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
+          "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $dependencyCache = Join-Path $env:USERPROFILE '.gradle\caches'
+          if (Test-Path -LiteralPath $dependencyCache) {
+            "GRADLE_RO_DEP_CACHE=$dependencyCache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+          $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
+          $required = @(
+            (Join-Path $sdk 'platform-tools\adb.exe'),
+            (Join-Path $sdk 'platforms\android-35\android.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\aapt.exe'),
+            (Join-Path $sdk 'emulator\emulator.exe')
+          )
+          foreach ($path in $required) { if (-not (Test-Path -LiteralPath $path)) { throw "Required Android SDK package is missing: $path" } }
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $sdk 'platform-tools') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $gradle = Get-Command gradle -ErrorAction SilentlyContinue
+          if (-not $gradle) {
+            $cachedGradle = Get-ChildItem -LiteralPath (Join-Path $env:USERPROFILE '.gradle\wrapper\dists\gradle-8.13-bin') -Filter gradle.bat -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $cachedGradle) { throw 'Gradle 8.13 is not installed or cached on the acceptance runner.' }
+            $cachedGradle.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:PATH = "$($cachedGradle.DirectoryName);$env:PATH"
+            $gradle = Get-Command gradle.bat -ErrorAction SilentlyContinue
+          }
+          if (-not $gradle) { throw 'Gradle 8.13 is not available on the acceptance runner.' }
+          & $gradle.Source --version
+          if ($LASTEXITCODE -ne 0) { throw 'The installed Gradle could not start.' }
+      - name: Verify installed Android SDK packages
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $required = @(
+            (Join-Path $env:ANDROID_HOME 'platforms\android-35\android.jar'),
+            (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\aapt.exe'),
+            (Join-Path $env:ANDROID_HOME 'emulator\emulator.exe')
+          )
+          foreach ($path in $required) { if (-not (Test-Path -LiteralPath $path)) { throw "Required Android SDK package is missing: $path" } }
+      - name: Select the installed acceptance AVD
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $available = @(& $emulator -list-avds | ForEach-Object { $_.Trim() })
+          $avd = @('omniplayer-api35', 'Medium_Phone_API_37.0') | Where-Object { $_ -in $available } | Select-Object -First 1
+          if (-not $avd) { $availableText = $available -join ', '; throw "No configured acceptance AVD found. Available: $availableText" }
+          "ACCEPTANCE_AVD=$avd" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install GitHub CLI for acceptance scripts
+        shell: powershell
+        working-directory: ${{ github.workspace }}
+        run: |
+          $installed = Get-Command gh.exe -ErrorAction SilentlyContinue
+          if ($installed) {
+            & $installed.Source --version
+            if ($LASTEXITCODE -ne 0) { throw 'The installed GitHub CLI could not start.' }
+          } else {
+            $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/cli/cli/releases/latest' -Headers @{ 'User-Agent' = 'OmniPlayer-CI' }
+            $asset = $release.assets | Where-Object { $_.name -match '^gh_.*_windows_amd64\.zip$' } | Select-Object -First 1
+            if (-not $asset) { throw 'Could not find the Windows x64 GitHub CLI release archive.' }
+            $archive = Join-Path $env:RUNNER_TEMP $asset.name
+            $install = Join-Path $env:RUNNER_TEMP 'github-cli'
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+            Expand-Archive -LiteralPath $archive -DestinationPath $install -Force
+            $gh = Get-ChildItem -LiteralPath $install -Filter gh.exe -Recurse | Select-Object -First 1
+            if (-not $gh) { throw 'GitHub CLI archive did not contain gh.exe.' }
+            $gh.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Seed the exact remote source tree from the workflow checkout
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $source = Join-Path $env:GITHUB_WORKSPACE 'ci-source'
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Workflow source checkout is missing: $source" }
+          $sourceCommit = (git -C $source rev-parse HEAD).Trim()
+          if ($sourceCommit -ne $env:GITHUB_SHA) { throw "Checked-out commit $sourceCommit does not match dispatched commit $env:GITHUB_SHA." }
+          $expectedTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
+          $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace "release-work-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
+          if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a path outside the Actions workspace.' }
+          $reuseBuild = $false
+          $buildCache = Join-Path $workspace "acceptance-build-cache-$env:GITHUB_RUN_ID"
+          $priorCandidates = @((Join-Path $workspace 'release-work')) + @(Get-ChildItem -LiteralPath $workspace -Directory -Filter 'release-work-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object FullName)
+          foreach ($candidate in $priorCandidates) {
+            if (-not (Test-Path -LiteralPath (Join-Path $candidate '.git'))) { continue }
+            $oldCommit = (git -C $candidate rev-parse HEAD).Trim()
+            $changed = @(git -C $source diff --name-only $oldCommit HEAD)
+            $buildChanges = @($changed | Where-Object { $_ -match '^(app|core|magnet|live|network)/' -or $_ -match '^(build.gradle.kts|settings.gradle.kts|gradle.properties|gradlew(\.bat)?|gradle/.*)$' })
+            $mainApk = Join-Path $candidate 'app\build\outputs\apk\debug\app-debug.apk'
+            $testApk = Join-Path $candidate 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+            if ($buildChanges.Count -eq 0 -and (Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
+              New-Item -ItemType Directory -Path $buildCache -Force | Out-Null
+              Copy-Item -LiteralPath $mainApk -Destination (Join-Path $buildCache 'app-debug.apk') -Force
+              Copy-Item -LiteralPath $testApk -Destination (Join-Path $buildCache 'app-debug-androidTest.apk') -Force
+              $reuseBuild = $true
+              break
+            }
+          }
+          & git -C $source worktree add --detach $destination $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not make the exact-commit Actions worktree.' }
+          if ($reuseBuild) {
+            $mainOutput = Join-Path $destination 'app\build\outputs\apk\debug'
+            $testOutput = Join-Path $destination 'app\build\outputs\apk\androidTest\debug'
+            New-Item -ItemType Directory -Path $mainOutput,$testOutput -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $buildCache 'app-debug.apk') -Destination (Join-Path $mainOutput 'app-debug.apk') -Force
+            Copy-Item -LiteralPath (Join-Path $buildCache 'app-debug-androidTest.apk') -Destination (Join-Path $testOutput 'app-debug-androidTest.apk') -Force
+          }
+          if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Seeded checkout tree changed during clone.' }
+          Set-Content -LiteralPath (Join-Path $workspace 'acceptance-build-reusable.txt') -Value $reuseBuild -NoNewline
+      - name: Verify source and acceptance contracts
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $verificationTranscript = Join-Path $env:GITHUB_WORKSPACE "acceptance-preflight-$env:GITHUB_RUN_ID.txt"
+          Start-Transcript -LiteralPath $verificationTranscript -Force | Out-Null
+          $testedCommit = (git rev-parse HEAD).Trim()
+          if ($testedCommit -ne $env:GITHUB_SHA) { throw "Tested commit $testedCommit does not match dispatched commit $env:GITHUB_SHA." }
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing.' }
+          if (-not (Test-Path "$env:ANDROID_HOME\emulator\emulator.exe")) { throw 'Android emulator is missing.' }
+          if (-not (Get-Command gradle -ErrorAction SilentlyContinue)) { throw 'Gradle 8.9 is missing from PATH.' }
+          python scripts/check_repository.py
+          if ($LASTEXITCODE -ne 0) { throw 'Repository encoding check failed.' }
+          python scripts/verify_current_turn.py
+          if ($LASTEXITCODE -ne 0) { throw 'Current requirement regression check failed.' }
+          python scripts/verify_current_network_playback.py
+          if ($LASTEXITCODE -ne 0) { throw 'Network playback source check failed.' }
+          python scripts/verify_episode_public_media.py
+          if ($LASTEXITCODE -ne 0) { throw 'Public media routing check failed.' }
+          python scripts/verify_network_ci_contract.py
+          if ($LASTEXITCODE -ne 0) { throw 'Network CI contract check failed.' }
+          . scripts/github_fingerprints.ps1
+          $moduleTestsReusable = $false
+          $priorUnitRunId = '${{ inputs.reuse_verified_module_tests_from_run }}'
+          if (-not [string]::IsNullOrWhiteSpace($priorUnitRunId)) {
+            $priorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUnitRunId" | ConvertFrom-Json
+            $priorJobs = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUnitRunId/jobs" | ConvertFrom-Json
+            $priorUnitStep = $priorJobs.jobs | ForEach-Object { $_.steps } | Where-Object { $_.name -eq 'Compile app and run module unit tests' -and $_.conclusion -eq 'success' } | Select-Object -First 1
+            if ($priorRun.conclusion -in @('success','failure') -and $priorUnitStep) {
+              $moduleTestRoots = @('app/src/main','app/src/test','core/src/main','core/src/test','magnet/src/main','magnet/src/test','live/src/main','live/src/test','network/src/main','network/src/test')
+              $moduleTestFiles = @('app/build.gradle.kts','core/build.gradle.kts','magnet/build.gradle.kts','live/build.gradle.kts','network/build.gradle.kts','build.gradle.kts','settings.gradle.kts','gradle.properties','gradle/libs.versions.toml')
+              $priorChangedPaths = @(Get-GitHubChangedPaths $priorRun.head_sha $env:GITHUB_SHA)
+              $moduleSourceChanges = @($priorChangedPaths | Where-Object {
+                $changedPath = $_
+                ($moduleTestFiles -contains $changedPath) -or
+                    @($moduleTestRoots | Where-Object { $changedPath.StartsWith("$_/", [System.StringComparison]::Ordinal) }).Count -gt 0
+              })
+              $moduleTestsReusable = $moduleSourceChanges.Count -eq 0
+            }
+          }
+          Set-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt') -Value $moduleTestsReusable -NoNewline
+          Stop-Transcript | Out-Null
+      - name: Compile app and run module unit tests
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $reuseMarker = Join-Path $env:GITHUB_WORKSPACE 'acceptance-module-tests-reusable.txt'
+          $mainApk = Join-Path $PWD.Path 'app\build\outputs\apk\debug\app-debug.apk'
+          $testApk = Join-Path $PWD.Path 'app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk'
+          $buildExitCode = 0
+          if ((Test-Path -LiteralPath $reuseMarker) -and (Get-Content -LiteralPath $reuseMarker -Raw).Trim() -eq 'True') {
+            if ((Test-Path -LiteralPath $mainApk) -and (Test-Path -LiteralPath $testApk)) {
+              Write-Output 'Reusing the verified app APKs and unchanged app/core/magnet/live/network module tests.'
+            } else {
+              Write-Output 'Reusing unchanged app/core/magnet/live/network module test results; rebuilding missing app APKs.'
+              & gradle --no-daemon assembleDebug assembleDebugAndroidTest
+              $buildExitCode = $LASTEXITCODE
+            }
+          } else {
+            & gradle --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest
+            $buildExitCode = $LASTEXITCODE
+          }
+          if ($buildExitCode -ne 0) { throw 'Android build or required module tests failed.' }
+      - name: Run five-site episode and shared player acceptance on installed AVD
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          & gradle --stop
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $avd = $env:ACCEPTANCE_AVD
+          if (-not $avd) { throw 'No Android Virtual Device is configured on the runner.' }
+          $arguments = "-avd $avd -read-only -memory 3072 -cores 6 -no-window -gpu auto -noaudio -no-boot-anim -no-snapshot -netdelay none -netspeed full"
+          $emulatorOutput = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.out.txt"
+          $emulatorError = Join-Path $env:RUNNER_TEMP "acceptance-emulator-$env:GITHUB_RUN_ID.err.txt"
+          $proc = Start-Process -FilePath $emulator -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $emulatorOutput -RedirectStandardError $emulatorError
+          $proxy = $null
+          function Invoke-BoundedAdb([string[]]$adbArguments, [int]$timeoutMs, [string]$operation) {
+            $stdout = Join-Path $env:RUNNER_TEMP ("adb-" + [guid]::NewGuid().ToString('N') + '.out.txt')
+            $stderr = Join-Path $env:RUNNER_TEMP ("adb-" + [guid]::NewGuid().ToString('N') + '.err.txt')
+            $command = Start-Process -FilePath $adb -ArgumentList $adbArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            if (-not $command.WaitForExit($timeoutMs)) {
+              Stop-Process -Id $command.Id -Force -ErrorAction SilentlyContinue
+              throw "ADB $operation timed out after $([int]($timeoutMs / 1000)) seconds."
+            }
+            if (Test-Path -LiteralPath $stdout) { return (Get-Content -LiteralPath $stdout -Raw).Trim() }
+            if (Test-Path -LiteralPath $stderr) { return (Get-Content -LiteralPath $stderr -Raw).Trim() }
+            return ''
+          }
+          try {
+            $deviceDeadline = (Get-Date).AddSeconds(60)
+            $deviceList = ''
+            do {
+              $deviceList = Invoke-BoundedAdb @('devices','-l') 15000 'device list'
+              if ($deviceList -match '(?m)^emulator-\d+\s+device\b') { break }
+              Start-Sleep -Seconds 2
+            } while ((Get-Date) -lt $deviceDeadline)
+            if ($deviceList -notmatch '(?m)^emulator-\d+\s+device\b') {
+              $emulatorDetails = if (Test-Path -LiteralPath $emulatorError) { Get-Content -LiteralPath $emulatorError -Raw } else { '' }
+              throw "ADB did not report an online acceptance emulator within 60 seconds. $deviceList $emulatorDetails"
+            }
+            $deadline = (Get-Date).AddMinutes(10)
+            do {
+              Start-Sleep -Seconds 3
+              $boot = Invoke-BoundedAdb @('shell','getprop','sys.boot_completed') 15000 'boot status probe'
+            } while ($boot -ne '1' -and (Get-Date) -lt $deadline)
+            if ($boot -ne '1') { throw 'Android emulator did not finish booting within 10 minutes.' }
+            & $adb shell settings put global window_animation_scale 0
+            & $adb shell settings put global transition_animation_scale 0
+            & $adb shell settings put global animator_duration_scale 0
+            & $adb install -r app/build/outputs/apk/debug/app-debug.apk
+            if ($LASTEXITCODE -ne 0) { throw 'The app APK could not be installed on the acceptance emulator.' }
+            & $adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            if ($LASTEXITCODE -ne 0) { throw 'The Android instrumentation APK could not be installed on the acceptance emulator.' }
+            & $adb shell pm clear com.OmniPlayer | Out-Null
+            $proxy = Start-Process -FilePath python -ArgumentList 'scripts/search_test_proxy.py' -WorkingDirectory $PWD.Path -WindowStyle Hidden -PassThru
+            $proxyReady = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              try {
+                $probe = [System.Net.Sockets.TcpClient]::new()
+                $probe.Connect('127.0.0.1', 18888)
+                $probe.Dispose()
+                $proxyReady = $true
+                break
+              } catch { Start-Sleep -Milliseconds 300 }
+            }
+            if (-not $proxyReady) { throw 'The live-site test proxy did not start.' }
+            & $adb reverse tcp:18888 tcp:18888
+            if ($LASTEXITCODE -ne 0) { throw 'Could not expose the live-site test proxy to the emulator.' }
+            $testGroups = @(
+              'com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest',
+              'com.omniplayer.NetworkPlaybackUiTest',
+              'com.omniplayer.NetworkSearchParityAcceptanceTest',
+              'com.omniplayer.NetworkBilibiliLiveAcceptanceTest'
+            )
+            $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
+            . scripts/github_fingerprints.ps1
+            Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+            $acceptanceResults = [System.Collections.Generic.List[string]]::new()
+            $acceptanceFailed = $false
+            foreach ($testClasses in $testGroups) {
+            $requiresPublicProxy = $testClasses -in @('com.omniplayer.NetworkSearchParityAcceptanceTest','com.omniplayer.NetworkBilibiliLiveAcceptanceTest')
+            if ($requiresPublicProxy) {
+              & $adb shell settings put global http_proxy 127.0.0.1:18888
+              if ($LASTEXITCODE -ne 0) { throw 'Could not route emulator HTTP traffic through the live-site test proxy.' }
+              $emulatorProxy = (& $adb shell settings get global http_proxy).Trim()
+              if ($emulatorProxy -ne '127.0.0.1:18888') { throw "Unexpected emulator proxy setting: $emulatorProxy" }
+            } else {
+              & $adb shell settings delete global http_proxy 2>$null | Out-Null
+            }
+            $reuseControls = $false
+            $reuseNetworkPlayerUi = $false
+            $priorRunId = '${{ inputs.reuse_verified_player_controls_from_run }}'
+            $priorUiRunId = '${{ inputs.reuse_verified_network_player_ui_from_run }}'
+            $workflowId = ''
+            if ((-not [string]::IsNullOrWhiteSpace($priorRunId)) -or (-not [string]::IsNullOrWhiteSpace($priorUiRunId))) {
+              $workflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/network-site-acceptance.yml" --jq '.id').Trim()
+              if ($LASTEXITCODE -ne 0 -or -not $workflowId) { throw 'Could not verify workflow identity for requested test reuse.' }
+            }
+            if ($testClasses.StartsWith('com.omniplayer.FullscreenPlaybackControlsTest,') -and -not [string]::IsNullOrWhiteSpace($priorRunId)) {
+              $priorHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.head_sha').Trim()
+              $priorWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorRunId" --jq '.workflow_id').Trim()
+              if ($priorWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorWorkflowId / $workflowId." }
+              $priorLog = gh run view $priorRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
+              $passedTestSummary = [regex]::Match($priorLog, 'OK \((\d+) tests\)')
+              if (-not $passedTestSummary.Success -or [int]$passedTestSummary.Groups[1].Value -lt 1) { throw 'The selected prior run has no complete passing player-control group.' }
+              $controlSourcePaths = @('core/src/main/java/com/omniplayer/core/media','magnet/src/main/java/com/omniplayer/magnet/player','app/src/androidTest/java/com/omniplayer/FullscreenPlaybackControlsTest.kt','app/src/androidTest/java/com/omniplayer/FullscreenPlaybackGestureTest.kt')
+              $controlChangedPaths = @(Get-GitHubChangedPaths $priorHeadSha $env:GITHUB_SHA)
+              $controlSourceChanges = @($controlChangedPaths | Where-Object { $_ -in $controlSourcePaths })
+              if ($controlSourceChanges.Count -gt 0) { throw "Cannot reuse player-control tests; changed fingerprints: $($controlSourceChanges -join ', ')." }
+              $reuseControls = $true
+            }
+            if ($testClasses -eq 'com.omniplayer.NetworkPlaybackUiTest' -and -not [string]::IsNullOrWhiteSpace($priorUiRunId)) {
+              $priorUiHeadSha = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.head_sha').Trim()
+              $priorUiWorkflowId = (gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$priorUiRunId" --jq '.workflow_id').Trim()
+              if ($priorUiWorkflowId -ne $workflowId) { throw "The selected prior run is not the network acceptance workflow: $priorUiWorkflowId / $workflowId." }
+              $priorUiLog = gh run view $priorUiRunId --repo $env:GITHUB_REPOSITORY --log 2>&1 | Out-String
+              $uiGroup = [regex]::Match($priorUiLog, '(?s)com\.omniplayer\.NetworkPlaybackUiTest:\s*.*?INSTRUMENTATION_RESULT: stream=.*?OK \(4 tests\).*?INSTRUMENTATION_CODE: -1')
+              if (-not $uiGroup.Success) { throw 'The selected prior run has no complete passing network-player UI group.' }
+              $uiChangedPaths = @(Get-GitHubChangedPaths $priorUiHeadSha $env:GITHUB_SHA)
+              $uiSourceChanges = @($uiChangedPaths | Where-Object {
+                $_ -eq 'network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt' -or
+                $_ -eq 'app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt' -or
+                $_.StartsWith('core/src/main/java/com/omniplayer/core/media/')
+              })
+              if ($uiSourceChanges.Count -gt 0) { throw "Cannot reuse network-player UI tests; changed fingerprints: $($uiSourceChanges -join ', ')." }
+              $reuseNetworkPlayerUi = $true
+            }
+            if ($testClasses.StartsWith('com.omniplayer.FullscreenPlaybackControlsTest,') -and $reuseControls) {
+                $acceptanceResults.Add("Android acceptance group passed: reused unchanged fullscreen controls and gesture tests from run $priorRunId.")
+                Write-Output "Reused the passing player-control group from run $priorRunId; app and test tree fingerprints match."
+                continue
+              }
+              if ($testClasses -eq 'com.omniplayer.NetworkPlaybackUiTest' -and $reuseNetworkPlayerUi) {
+                $acceptanceResults.Add("Android acceptance group passed: reused unchanged network-player UI tests from run $priorUiRunId.")
+                Write-Output "Reused the passing network-player UI group from run $priorUiRunId; its player and test source fingerprints match."
+                continue
+              }
+              $targets = @(@{ Site = ''; Query = ''; Parser = ''; Test = '' })
+              if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                $siteIds = @('youku','iqiyi','tencent','mango','bilibili')
+                $queryIds = @('boy-detective','singer','voice')
+                $selectedSite = '${{ inputs.network_site }}'
+                $selectedQuery = '${{ inputs.network_query }}'
+                if (-not [string]::IsNullOrWhiteSpace($selectedSite)) { $siteIds = @($selectedSite) }
+                if (-not [string]::IsNullOrWhiteSpace($selectedQuery)) { $queryIds = @($selectedQuery) }
+                $targets = @(foreach ($siteId in $siteIds) { foreach ($queryId in $queryIds) { @{ Site = $siteId; Query = $queryId; Parser = ''; Test = '' } } })
+                if ('${{ inputs.all_network_parser_matrix }}' -eq 'true') {
+                  $parserIds = @('jx-aibox','jx-lxyy','jx-qige','jx-txnq','jx-789','jx-bingdou','jx-qilin')
+                  $targets += @(foreach ($parserId in $parserIds) { foreach ($queryId in $queryIds) { @{ Site = 'wsyzy'; Query = $queryId; Parser = $parserId; Test = '' } } })
+                }
+                if (($selectedSite -eq '' -or $selectedSite -eq 'wsyzy') -and $selectedQuery -eq '') {
+                  $targets += @{ Site = 'wsyzy'; Query = ''; Parser = ''; Test = 'NetworkSearchParityAcceptanceTest#catalogEpisodesKeepTheSelectedSeriesTitle' }
+                }
+              }
+              if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                $catalogArguments = @(
+                  'shell','am','instrument','-w','-r',
+                  '-e','class','com.omniplayer.NetworkSearchParityAcceptanceTest#configuredCatalogResultPlaysInTheSharedNativePlayer',
+                  '-e','networkProxyPort','18888',
+                  '-e','runCatalogPlayback','true',
+                  '-e','movieCatalogQuery','蜘蛛侠',
+                  '-e','movieCatalogExpectedTitle','纵横宇宙',
+                  'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
+                )
+                $catalogOutput = & $adb @catalogArguments 2>&1
+                $catalogOutput | ForEach-Object { Write-Output $_ }
+                if ($LASTEXITCODE -ne 0 -or (($catalogOutput -join "`n") -notmatch 'INSTRUMENTATION_CODE: -1')) {
+                  throw 'Shared catalog public playback did not complete successfully.'
+                }
+              }
+              foreach ($target in $targets) {
+                $testSelector = if ([string]::IsNullOrWhiteSpace($target.Test)) { $testClasses } else { $target.Test }
+                $instrumentationArguments = @('shell','am','instrument','-w','-r','-e','class',$testSelector,'-e','networkProxyPort','18888')
+                if ($testClasses -eq 'com.omniplayer.NetworkSearchParityAcceptanceTest') {
+                  $instrumentationArguments += @('-e','networkSite',$target.Site,'-e','networkQuery',$target.Query)
+                  $matrixQueries = '少年包青天|我是歌手|中国好声音'
+                  $instrumentationArguments += @('-e','networkQueries',$matrixQueries,'-e','networkCollectionQueries',$matrixQueries)
+                  if (-not [string]::IsNullOrWhiteSpace($target.Parser)) {
+                    $instrumentationArguments += @('-e','networkParserSource',$target.Parser)
+                  }
+                }
+                $instrumentationArguments += 'com.OmniPlayer.test/androidx.test.runner.AndroidJUnitRunner'
+                $stdoutFile = Join-Path $env:GITHUB_WORKSPACE "instrumentation-$($target.Site)-$($target.Query).out.txt"
+                $stderrFile = Join-Path $env:GITHUB_WORKSPACE "instrumentation-$($target.Site)-$($target.Query).err.txt"
+                Remove-Item -LiteralPath $stdoutFile,$stderrFile -Force -ErrorAction SilentlyContinue
+                $instrumentationProcess = Start-Process -FilePath $adb -ArgumentList $instrumentationArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+                if (-not $instrumentationProcess.WaitForExit(420000)) {
+                  Stop-Process -Id $instrumentationProcess.Id -Force -ErrorAction SilentlyContinue
+                  $acceptanceResults.Add("Android acceptance group timed out after 7 minutes: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
+                  $acceptanceFailed = $true
+                  $timeoutLog = Join-Path $env:RUNNER_TEMP "network-timeout-$($target.Site)-$($target.Query).log"
+                  $cleanupProcess = Start-Process -FilePath $adb -ArgumentList @('shell','am','force-stop','com.OmniPlayer') -PassThru -WindowStyle Hidden
+                  if (-not $cleanupProcess.WaitForExit(15000)) { Stop-Process -Id $cleanupProcess.Id -Force -ErrorAction SilentlyContinue }
+                  $logProcess = Start-Process -FilePath $adb -ArgumentList @('logcat','-d','-t','2000') -PassThru -WindowStyle Hidden -RedirectStandardOutput $timeoutLog
+                  if (-not $logProcess.WaitForExit(15000)) { Stop-Process -Id $logProcess.Id -Force -ErrorAction SilentlyContinue }
+                  if (Test-Path -LiteralPath $stdoutFile) {
+                    Get-Content -LiteralPath $stdoutFile | ForEach-Object { $acceptanceResults.Add($_) }
+                  }
+                  if (Test-Path -LiteralPath $timeoutLog) {
+                    Get-Content -LiteralPath $timeoutLog | Select-String -Pattern 'NetworkParityRows|NetworkEpisodeProbe|NetworkAccessRestriction|NetworkPlaybackEvidence|NetworkNativePlayer|NetworkWebPlayer|NetworkSearch' | Select-Object -Last 100 | ForEach-Object {
+                      $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      $acceptanceResults.Add($line)
+                    }
+                  }
+                  continue
+                }
+                $instrumentationOutput = @()
+                if (Test-Path -LiteralPath $stdoutFile) { $instrumentationOutput += Get-Content -LiteralPath $stdoutFile }
+                if (Test-Path -LiteralPath $stderrFile) { $instrumentationOutput += Get-Content -LiteralPath $stderrFile }
+                $instrumentationOutput | ForEach-Object { Write-Output $_ }
+                $instrumentationText = $instrumentationOutput -join "`n"
+                $successfulInstrumentation = $instrumentationText -match 'INSTRUMENTATION_CODE: -1' -and $instrumentationText -match 'OK \(\d+ tests?\)' -and $instrumentationText -notmatch 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -2'
+                if (-not $successfulInstrumentation) {
+                  $safeInstrumentationText = $instrumentationText -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                  $acceptanceResults.Add("Android acceptance group failed: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
+                  foreach ($line in $safeInstrumentationText) { $acceptanceResults.Add($line) }
+                  $diagnostics = & $adb logcat -d -t 10000 | Select-String -Pattern 'FATAL EXCEPTION|AndroidRuntime|TestRunner|Instrumentation|Process .*died|UTP|Exception|Error|NetworkEpisodeTencent|NetworkEpisodeProbe|NetworkSearchYouku|NetworkSearch|NetworkParityRows|NetworkPlayback|NetworkNativePlayer'
+                  if ($diagnostics) {
+                    $diagnostics | ForEach-Object {
+                      $line = $_.Line -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      Write-Output $line
+                      $acceptanceResults.Add($line)
+                    }
+                  }
+                  $playerTrace = & $adb logcat -d -s NetworkWebPlayer:I NetworkNativePlayer:I NetworkNativePlayer:W
+                  if ($playerTrace) {
+                    $playerTrace | ForEach-Object {
+                      $line = $_.ToString() -replace '(?i)(https?://[^\s?]+)\?[^\s]+', '$1?<redacted>'
+                      Write-Output $line
+                      $acceptanceResults.Add($line)
+                    }
+                  }
+                  $acceptanceFailed = $true
+                  continue
+                }
+                $acceptanceResults.Add("Android acceptance group passed: $testClasses site=$($target.Site) query=$($target.Query) parser=$($target.Parser)")
+              }
+            }
+            [System.IO.File]::WriteAllLines($resultFile, $acceptanceResults, [System.Text.UTF8Encoding]::new($true))
+            if ($acceptanceFailed) { throw 'One or more Android acceptance groups failed; see the complete per-group results above.' }
+          } finally {
+            try { & $adb shell settings delete global http_proxy 2>$null | Out-Null } catch { }
+            try { & $adb reverse --remove tcp:18888 2>$null | Out-Null } catch { }
+            if ($proxy -and -not $proxy.HasExited) { Stop-Process -Id $proxy.Id -Force -ErrorAction SilentlyContinue }
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+          }
+      - name: Summarize Android instrumentation results
+        if: always()
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $resultFile = Join-Path $env:GITHUB_WORKSPACE "acceptance-results-$env:GITHUB_RUN_ID.txt"
+          if (-not (Test-Path -LiteralPath $resultFile)) { Write-Output 'No device acceptance groups ran because source setup or preflight failed.'; exit 0 }
+          $summary = Get-Content -LiteralPath $resultFile -Raw
+          if ($null -eq $summary) { $summary = '' }
+          $passedGroups = [regex]::Matches($summary, 'Android acceptance group passed:').Count
+          $expectedSearchGroups = 15
+          if ('${{ inputs.network_site }}' -and '${{ inputs.network_query }}') { $expectedSearchGroups = 1 }
+          elseif ('${{ inputs.network_site }}') { $expectedSearchGroups = 3 }
+          elseif ('${{ inputs.network_query }}') { $expectedSearchGroups = 5 }
+          $expectedGroups = 3 + $expectedSearchGroups
+          if ($passedGroups -ne $expectedGroups) { throw "Expected $expectedGroups passing Android acceptance groups; found $passedGroups." }
+          if ($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $env:GITHUB_STEP_SUMMARY)) {
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
+          Write-Output "All $expectedGroups Android acceptance groups reported passing instrumentation results."

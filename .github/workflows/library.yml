@@ -1,0 +1,447 @@
+name: OmniPlayer scoped CI (release uses local-release.yml)
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Deprecated. Release requests are redirected to local-release.yml.
+        required: false
+        type: boolean
+        default: false
+      local_ci_passed:
+        description: Reuse a previously passed full CI result for packaging-only CI jobs
+        required: false
+        type: boolean
+        default: false
+      publish_after_site_acceptance_failure:
+        description: Publish despite a recorded live-site playback failure; keep the failure visible in the job summary and release notes
+        required: false
+        type: boolean
+        default: false
+      local_build:
+        description: Compile release APKs on the registered local Windows runner
+        required: false
+        type: boolean
+        default: false
+      skip_live_site_acceptance:
+        description: Leave external website acceptance pending when this runner has no route to provider sites
+        required: false
+        type: boolean
+        default: false
+      upload_ci_artifacts:
+        description: Upload CI screenshots and reports as a GitHub artifact
+        required: false
+        type: boolean
+        default: false
+      comparison_base:
+        description: Base commit for scoped CI; defaults to the parent commit for manual runs
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: write
+jobs:
+  reject_release_route:
+    if: ${{ inputs.publish_release }}
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    steps:
+      - name: Direct release requests to the dedicated workflow
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: throw 'library.yml is CI-only. Start local-release.yml to build and publish signed APKs.'
+
+  affected-ci:
+    if: ${{ !inputs.publish_release }}
+    env:
+      GIT_AUTO_PULL_POST_CHECKOUT: ${{ inputs.local_ci_passed && '0' || '1' }}
+    runs-on: ${{ inputs.local_build && fromJSON('["self-hosted","Windows","X64","omniplayer-release"]') || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ format('{0}/release-work', github.workspace) }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.local_build || inputs.local_ci_passed }}
+        with:
+          fetch-depth: ${{ inputs.local_ci_passed && 1 || 0 }}
+          fetch-tags: ${{ !inputs.local_ci_passed }}
+          path: release-work
+      - name: Verify GitHub CLI on local Windows runner
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $gh = Get-Command gh.exe -ErrorAction Stop
+          & $gh.Source --version
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI failed to start.' }
+      - name: Seed the exact local source into the isolated CI checkout
+        if: ${{ inputs.local_build && !inputs.local_ci_passed }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sourceConfig = Join-Path $env:LOCALAPPDATA 'OmniPlayer\actions-runner\omniplayer-local-source-path.txt'
+          $source = $env:OMNI_LOCAL_SOURCE_PATH
+          if ([string]::IsNullOrWhiteSpace($source) -and (Test-Path -LiteralPath $sourceConfig)) {
+            $source = (Get-Content -LiteralPath $sourceConfig -Raw).Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($source)) { throw 'Local source path is not configured. Run scripts/ensure_local_release_runner.ps1 from this checkout.' }
+          $source = (Resolve-Path -LiteralPath $source).Path
+          if (-not (Test-Path (Join-Path $source '.git'))) { throw "Local source checkout is missing: $source" }
+          $expected = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $expected) { throw 'Could not read the requested source tree.' }
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          if ($sourceTree -ne $expected) { throw "Local source tree $sourceTree does not match requested source tree $expected." }
+          $checkout = Join-Path $env:GITHUB_WORKSPACE 'release-work'
+          if (Test-Path -LiteralPath $checkout) {
+            $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+            $checkoutFull = [IO.Path]::GetFullPath($checkout)
+            if (-not $checkoutFull.StartsWith($workspace + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to replace a checkout outside the Actions workspace.' }
+            $stale = Join-Path $workspace "release-work-stale-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            Move-Item -LiteralPath $checkoutFull -Destination $stale
+          }
+          git -c core.autocrlf=false clone --shared --no-checkout $source $checkout
+          if ($LASTEXITCODE -ne 0) { throw 'Could not seed the isolated CI checkout.' }
+          git -C $checkout checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Local source does not contain the requested GitHub commit.' }
+          if ((git -C $checkout rev-parse 'HEAD^{tree}').Trim() -ne $expected) { throw 'Seeded CI checkout does not match the requested tree.' }
+      - name: Verify local source matches the requested release commit
+        if: ${{ inputs.local_build && !inputs.local_ci_passed }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $actual = (git rev-parse 'HEAD^{tree}').Trim()
+          $expected = (& gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha' | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Local source tree $actual does not match requested release tree $expected." }
+      - name: Add Git Bash tools to the Windows runner path
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $gitCommand = Get-Command git.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $gitCommand) { throw 'Git for Windows is missing on the local runner.' }
+          $gitRoot = Split-Path (Split-Path $gitCommand.Source -Parent) -Parent
+          $gitBin = Join-Path $gitRoot 'bin'
+          $gitUsrBin = Join-Path $gitRoot 'usr\bin'
+          if (-not (Test-Path (Join-Path $gitBin 'bash.exe'))) { throw 'Git Bash is missing on the local runner.' }
+          @($gitBin, $gitUsrBin) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: actions/setup-java@v5
+        if: ${{ inputs.local_build }}
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/setup-python@v5
+        if: ${{ !inputs.local_build }}
+        with: {python-version: '3.12'}
+      - name: Install Python 3.12 runtime on local Windows runner
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest' -Headers @{ 'User-Agent' = 'OmniPlayer-CI' }
+          $asset = $release.assets | Where-Object { $_.name -match '^cpython-3\.12\.[0-9]+\+[^-]+-x86_64-pc-windows-msvc-install_only\.tar\.gz$' } | Select-Object -First 1
+          if (-not $asset) { throw 'Could not find the standalone Python 3.12 x64 Windows runtime.' }
+          $archive = Join-Path $env:RUNNER_TEMP $asset.name
+          $pythonHome = Join-Path $env:RUNNER_TEMP 'python-standalone'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          if (Test-Path -LiteralPath $pythonHome) { Remove-Item -LiteralPath $pythonHome -Recurse -Force }
+          New-Item -ItemType Directory -Path $pythonHome -Force | Out-Null
+          $tar = Join-Path $env:WINDIR 'System32\tar.exe'
+          if (-not (Test-Path -LiteralPath $tar)) { throw 'Windows tar.exe is missing on the local runner.' }
+          & $tar -xzf $archive -C $pythonHome
+          if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the standalone Python runtime.' }
+          $python = Get-ChildItem -LiteralPath $pythonHome -Filter python.exe -Recurse | Select-Object -First 1
+          if (-not $python) { throw 'The standalone Python archive did not contain python.exe.' }
+          Copy-Item -LiteralPath $python.FullName -Destination (Join-Path $python.DirectoryName 'python3.exe') -Force
+          & $python.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'The standalone Python runtime could not start.' }
+          $python.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Configure local Android SDK and CI tools
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: ./scripts/configure_local_ci_environment.ps1 -ExportToGitHubActions -RequireJava
+      - name: Isolate the release Gradle transform cache
+        if: ${{ inputs.local_build }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $sharedGradleHome = Join-Path $env:USERPROFILE '.gradle'
+          $gradleHome = 'D:\OmniPlayerGradleReleaseCache'
+          New-Item -ItemType Directory -Path $gradleHome -Force | Out-Null
+          $wrapper = Join-Path $sharedGradleHome 'wrapper'
+          if (-not (Test-Path -LiteralPath (Join-Path $gradleHome 'wrapper')) -and (Test-Path -LiteralPath $wrapper)) { Copy-Item -LiteralPath $wrapper -Destination $gradleHome -Recurse -Force }
+          "GRADLE_USER_HOME=$gradleHome" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Restore successful feature CI fingerprints
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        uses: actions/cache/restore@v4
+        with:
+          path: release-work/.ci-state/passes.json
+          key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            omniplayer-ci-pass-${{ github.ref_name }}-
+      - name: Plan affected feature CI
+        id: ci_plan
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+        run: |
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py workflow --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
+      - name: Check component boundaries and repository text
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure }}
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+        run: |
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py checks --base "$BASE" --state "$OMNI_CI_STATE_DIR/passes.json"
+      - uses: actions/setup-java@v5
+        if: ${{ !inputs.local_build && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_android == 'true') }}
+        with: {distribution: temurin, java-version: '21'}
+      - uses: android-actions/setup-android@v3
+        if: ${{ !inputs.local_build && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_android == 'true') }}
+        with: {packages: platform-tools}
+      - name: Install Android SDK packages on hosted Linux
+        if: ${{ !inputs.local_build && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_android == 'true') }}
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK packages on local Windows
+        if: ${{ inputs.local_build && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+          if (-not (Test-Path -LiteralPath $sdkManager)) { throw 'Android SDK manager is missing on the local runner.' }
+          $required = @(
+            @{ Name = 'platforms;android-35'; Path = (Join-Path $env:ANDROID_HOME 'platforms\android-35\android.jar') },
+            @{ Name = 'build-tools;35.0.0'; Path = (Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\aapt.exe') }
+          )
+          $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_.Path) } | ForEach-Object { $_.Name })
+          if ($missing.Count -gt 0) {
+            $env:_JAVA_OPTIONS = '-Xmx512m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC'
+            & $sdkManager $missing
+            if ($LASTEXITCODE -ne 0) { throw ('Could not install missing Android SDK packages: ' + ($missing -join ', ')) }
+          } else {
+            Write-Host 'Required Android SDK packages are already installed; skipping sdkmanager.'
+          }
+      - name: Load stable app signing key
+        if: ${{ !inputs.local_build && steps.ci_plan.outputs.run_android == 'true' }}
+        env:
+          FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
+          FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
+        run: |
+          test -n "$FMP_KEYSTORE_B64"
+          printf '%s' "$FMP_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fmp.p12"
+          echo "FMP_KEYSTORE=$RUNNER_TEMP/fmp.p12" >> "$GITHUB_ENV"
+          echo "FMP_STORE_PASSWORD=$FMP_STORE_PASSWORD" >> "$GITHUB_ENV"
+      - name: Load stable app signing key on local Windows runner
+        if: ${{ inputs.local_build && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          FMP_KEYSTORE_B64: ${{ secrets.FMP_KEYSTORE_B64 }}
+          FMP_STORE_PASSWORD: ${{ secrets.FMP_STORE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:FMP_KEYSTORE_B64) -or [string]::IsNullOrWhiteSpace($env:FMP_STORE_PASSWORD)) { throw 'Stable app signing secrets are not configured.' }
+          $keystore = Join-Path $env:RUNNER_TEMP 'fmp.p12'
+          [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:FMP_KEYSTORE_B64))
+          "FMP_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FMP_STORE_PASSWORD=$env:FMP_STORE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Start local Android 15 emulator on Windows runner
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          & .\gradlew.bat --stop | Out-Null
+          Start-Sleep -Seconds 5
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $emulator = Join-Path $env:ANDROID_HOME 'emulator\emulator.exe'
+          $avds = @(& $emulator -list-avds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($avds.Count -eq 0) { throw 'No Android Virtual Device is configured on the local runner.' }
+          $avdName = $avds[0].Trim()
+          $devices = (& $adb devices | Out-String)
+          if ($devices -notmatch '(?m)^emulator-\d+\s+device') {
+            $emulatorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID.log"
+            $emulatorErrorLog = Join-Path $env:RUNNER_TEMP "omniplayer-emulator-$env:GITHUB_RUN_ID-error.log"
+            Start-Process -FilePath $emulator -ArgumentList @('-avd',$avdName,'-no-window','-gpu','swiftshader_indirect','-noaudio','-no-boot-anim','-no-snapshot','-memory','2048') -RedirectStandardOutput $emulatorLog -RedirectStandardError $emulatorErrorLog -WindowStyle Hidden
+          }
+          $deadline = (Get-Date).AddMinutes(10)
+          do {
+            Start-Sleep -Seconds 3
+            $devices = (& $adb devices | Out-String)
+            $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
+          } while (-not $serial -and (Get-Date) -lt $deadline)
+          if (-not $serial) {
+            if ($emulatorLog -and (Test-Path $emulatorLog)) { Get-Content $emulatorLog -Tail 80 }
+            if ($emulatorErrorLog -and (Test-Path $emulatorErrorLog)) { Get-Content $emulatorErrorLog -Tail 80 }
+            throw 'Android 15 emulator did not start on the local runner.'
+          }
+          $bootDeadline = (Get-Date).AddMinutes(5)
+          do {
+            Start-Sleep -Seconds 3
+            $boot = (& $adb -s $serial shell getprop sys.boot_completed | Out-String).Trim()
+          } while ($boot -ne '1' -and (Get-Date) -lt $bootDeadline)
+          if ($boot -ne '1') { throw 'Android 15 emulator did not finish booting.' }
+      - name: Build APK and Android instrumentation APK on hosted Linux
+        id: build_apk
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        env:
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+        run: |
+          TARGETS=(assembleDebug assembleDebugAndroidTest)
+          IFS=',' read -ra CI_GROUPS <<< "$OMNI_CI_GROUPS"
+          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${CI_GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
+          ./gradlew --no-daemon "${TARGETS[@]}"
+      - name: Run only affected JVM module tests
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' && steps.ci_plan.outputs.run_android != 'true' }}
+        env:
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+        run: |
+          IFS=',' read -ra CI_GROUPS <<< "$OMNI_CI_GROUPS"
+          TARGETS=()
+          if [[ "${{ steps.ci_plan.outputs.full_suite }}" == "true" ]]; then TARGETS+=(testDebugUnitTest); else for GROUP in "${CI_GROUPS[@]}"; do TARGETS+=(":$GROUP:testDebugUnitTest"); done; fi
+          ./gradlew --no-daemon "${TARGETS[@]}"
+      - name: Run affected feature CI on the local Windows runner
+        id: build_local
+        if: ${{ inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_groups != '' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_ANDROID_TESTS: ${{ steps.ci_plan.outputs.android_tests }}
+          OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+        run: ./scripts/run_local_full_ci.ps1
+      - name: Preserve universal CI APK before ABI packaging
+        if: ${{ !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        run: |
+          mkdir -p ci-artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk ci-artifacts/OmniPlayer-debug-universal.apk
+      - name: Install codec fixture dependencies
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.video_format_check == 'true' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y python3-libtorrent python3-pil ffmpeg
+      - name: Prepare controlled search pagination fixture
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && contains(steps.ci_plan.outputs.ui_checks, 'scripts/verify_search_pages.py') }}
+        run: |
+          python3 scripts/search_page_fixture.py > search-fixture.log 2>&1 &
+          for i in $(seq 1 30); do test -f search-pages-expected.json && break; sleep 1; done
+          test -f search-pages-expected.json
+      - name: Prepare real video format fixtures
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.video_format_check == 'true' }}
+        run: |
+          /usr/bin/python3 scripts/video_format_fixture.py > video-format-fixture.log 2>&1 &
+          for i in $(seq 1 240); do test -f format-fixtures.json && break; sleep 1; done
+          test -f format-fixtures.json || (tail -100 video-format-fixture.log; exit 1)
+      - name: Enable KVM
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Free runner disk for Android emulator userdata
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: ${{ !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        id: emulator_regression
+        env:
+          FMP_FAST_UI: '1'
+          OMNI_CI_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_ANDROID_TESTS: ${{ steps.ci_plan.outputs.android_tests }}
+          OMNI_CI_UI_CHECKS: ${{ steps.ci_plan.outputs.ui_checks }}
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 600
+          disable-animations: true
+          script: |
+            cd "$GITHUB_WORKSPACE/release-work" && bash scripts/run_android_regressions.sh && if [[ "${{ steps.ci_plan.outputs.video_format_check }}" == "true" ]]; then /usr/bin/python3 scripts/verify_video_formats.py; fi
+      - name: Write report to workflow summary
+        if: ${{ always() && !inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        env:
+          OMNI_BUILD_OUTCOME: ${{ inputs.local_build && steps.build_local.outcome || steps.build_apk.outcome }}
+          OMNI_EMULATOR_OUTCOME: ${{ steps.emulator_regression.outcome }}
+          OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_REUSED_GROUPS: ${{ steps.ci_plan.outputs.reused_groups }}
+        run: |
+          python3 scripts/summarize_ci_results.py
+          echo '## Emulator regression suites' >> "$GITHUB_STEP_SUMMARY"
+          cat manual-shots/OmniPlayer-CI-Report.html >> "$GITHUB_STEP_SUMMARY"
+      - name: Write scoped Windows CI result to workflow summary
+        if: ${{ always() && inputs.local_build && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        env:
+          OMNI_BUILD_OUTCOME: ${{ steps.build_local.outcome }}
+          OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_REUSED_GROUPS: ${{ steps.ci_plan.outputs.reused_groups }}
+        run: |
+          "## Scoped Windows CI" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Feature groups: $env:OMNI_CI_RUN_GROUPS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Reused unchanged groups: $env:OMNI_CI_REUSED_GROUPS" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          "- Build and selected Android tests: $env:OMNI_BUILD_OUTCOME" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+      - name: Summarize checks without starting an emulator
+        if: ${{ always() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android != 'true' }}
+        env:
+          OMNI_CI_RUN_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_CI_RUN_CHECKS: ${{ steps.ci_plan.outputs.run_checks }}
+          OMNI_CI_REUSED_CHECKS: ${{ steps.ci_plan.outputs.reused_checks }}
+        run: |
+          echo '## Scoped CI (no Android emulator required)' >> "$GITHUB_STEP_SUMMARY"
+          echo "Module tests: ${OMNI_CI_RUN_GROUPS:-none}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Checks run: ${OMNI_CI_RUN_CHECKS:-none}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Checks reused: ${OMNI_CI_REUSED_CHECKS:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop local Android emulator after Windows regression tests
+        if: ${{ inputs.local_build && success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && steps.ci_plan.outputs.run_android == 'true' }}
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        run: |
+          $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+          $devices = (& $adb devices | Out-String)
+          $serial = [regex]::Match($devices,'(?m)^(emulator-\d+)\s+device').Groups[1].Value
+          if ($serial) { & $adb -s $serial emu kill }
+      - name: Record passed feature CI fingerprints
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        env:
+          OMNI_CI_STATE_DIR: ${{ github.workspace }}/release-work/.ci-state
+          OMNI_CI_BASE: ${{ inputs.comparison_base || github.event.before || '' }}
+          OMNI_CI_PASSED_GROUPS: ${{ steps.ci_plan.outputs.run_groups }}
+          OMNI_SKIP_LIVE_SITE_ACCEPTANCE: ${{ inputs.skip_live_site_acceptance && '1' || '0' }}
+        run: |
+          PASSED_GROUPS="$OMNI_CI_PASSED_GROUPS"
+          if [[ "$OMNI_SKIP_LIVE_SITE_ACCEPTANCE" == "1" ]]; then
+            PASSED_GROUPS="$(python3 -c 'import sys; print(",".join(g for g in sys.argv[1].split(",") if g and g != "network"))' "$PASSED_GROUPS")"
+          fi
+          BASE="$OMNI_CI_BASE"
+          if [[ -z "$BASE" ]]; then BASE="$(git rev-parse HEAD^)"; fi
+          python3 scripts/ci_plan.py record --base "$BASE" --groups "$PASSED_GROUPS" --state "$OMNI_CI_STATE_DIR/passes.json"
+      - name: Save successful feature CI fingerprints
+        if: ${{ success() && !inputs.local_ci_passed && !inputs.publish_after_site_acceptance_failure && (steps.ci_plan.outputs.run_groups != '' || steps.ci_plan.outputs.run_checks != '') }}
+        uses: actions/cache/save@v4
+        with:
+          path: release-work/.ci-state/passes.json
+          key: omniplayer-ci-pass-${{ github.ref_name }}-${{ github.run_id }}
+      - name: Record locally passed full CI
+        if: ${{ inputs.local_ci_passed }}
+        run: echo 'A prior full CI pass was supplied; feature validation was reused.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record known live-site acceptance failure
+        if: ${{ inputs.publish_after_site_acceptance_failure }}
+        run: echo 'Release requested with a known live-site playback acceptance failure. The Android 15 run found 112 non-VIP episodes without public media URLs and 1 resolved URL failed first-frame playback. This release does not mark per-episode playback as passed.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record live-site acceptance unavailable from this runner
+        if: ${{ inputs.skip_live_site_acceptance && !inputs.local_ci_passed }}
+        run: echo 'External provider checks were excluded because this runner cannot reach the provider domains. The 45 website search/detail/episode comparisons and Bilibili live-season acceptance remain pending; this run does not claim them as passed.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !inputs.local_ci_passed && inputs.upload_ci_artifacts }}
+        with:
+          name: OmniPlayer-CI-report-and-debug-APK
+          path: |
+            release-work/manual-shots/
+            release-work/app/build/outputs/androidTest-results/
+            release-work/ci-artifacts/OmniPlayer-debug-universal.apk
+            release-work/scripts/run_ui_regressions.sh
+            release-work/scripts/run_android_regressions.sh
+            release-work/scripts/summarize_ci_results.py
+            release-work/scripts/verify_update_flow.py
+            release-work/scripts/verify_user_data_retention.py

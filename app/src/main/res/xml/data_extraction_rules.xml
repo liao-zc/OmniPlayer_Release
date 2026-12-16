@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="custom-font.ttf" />
+        <include domain="file" path="iptv-sources/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="custom-font.ttf" />
+        <include domain="file" path="iptv-sources/" />
+    </device-transfer>
+</data-extraction-rules>

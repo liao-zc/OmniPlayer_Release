@@ -1,0 +1,87 @@
+name: Network provider adapter CI
+on:
+  workflow_dispatch:
+  push:
+    branches: [omni-sync-main]
+    paths:
+      - 'network/**'
+      - 'scripts/verify_network_provider_architecture.py'
+      - 'scripts/verify_network_feature.py'
+      - 'scripts/build_requirements_workbook.ps1'
+      - 'docs/network-provider-*.html'
+      - '.github/workflows/network-adapters.yml'
+permissions:
+  contents: read
+jobs:
+  native-adapters:
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}/network-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    env:
+      GIT_AUTO_PULL_POST_CHECKOUT: '1'
+      ANDROID_HOME: 'D:\Program Files\Android\Sdk'
+      ANDROID_SDK_ROOT: 'D:\Program Files\Android\Sdk'
+      GRADLE_EXE: 'D:\Program Files\Gradle\gradle-8.9\bin\gradle.bat'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Seed isolated checkout from the validated local source
+        shell: powershell -ExecutionPolicy Bypass -File {0}
+        working-directory: ${{ github.workspace }}
+        run: |
+          $env:GIT_AUTO_PULL_POST_CHECKOUT = ''
+          $source = Join-Path $env:USERPROFILE 'Downloads\FreeMagnetPlayer'
+          $sourceExists = Test-Path (Join-Path $source '.git')
+          $expectedTree = (gh api "repos/$env:GITHUB_REPOSITORY/git/commits/$env:GITHUB_SHA" --jq '.tree.sha').Trim()
+          $expectedTreeExit = $LASTEXITCODE
+          $sourceTree = (git -C $source rev-parse 'HEAD^{tree}').Trim()
+          $sourceTreeExit = $LASTEXITCODE
+          $diagnostic = Join-Path $env:GITHUB_WORKSPACE "network-adapter-seed-$env:GITHUB_RUN_ID.txt"
+          @(
+            "runner=$env:COMPUTERNAME"
+            "source=$source"
+            "sourceExists=$sourceExists"
+            "branch=$(& git -C $source branch --show-current 2>$null)"
+            "commit=$(& git -C $source rev-parse HEAD 2>$null)"
+            "sourceTree=$sourceTree"
+            "sourceTreeExit=$sourceTreeExit"
+            "githubSha=$env:GITHUB_SHA"
+            "expectedTree=$expectedTree"
+            "expectedTreeExit=$expectedTreeExit"
+          ) | Set-Content -LiteralPath $diagnostic -Encoding utf8
+          if (-not $sourceExists) { throw "Self-hosted source checkout is missing: $source" }
+          if ($expectedTreeExit -ne 0 -or -not $expectedTree) { throw 'Could not read the dispatched GitHub commit tree.' }
+          if ($sourceTree -ne $expectedTree) { throw "Local source tree $sourceTree does not match dispatched GitHub tree $expectedTree." }
+          $workspace = [System.IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $destination = [System.IO.Path]::GetFullPath((Join-Path $workspace "network-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"))
+          if (-not $destination.StartsWith($workspace + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Refusing to clone outside the Actions workspace.' }
+          & git clone --shared --branch omni-sync-main $source $destination
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated network CI checkout.' }
+          if ((git -C $destination rev-parse 'HEAD^{tree}').Trim() -ne $expectedTree) { throw 'Isolated checkout tree differs from the dispatched commit.' }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check preinstalled Android SDK
+        run: |
+          if (-not (Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar")) { throw 'Android SDK platform 35 is missing on the remote runner.' }
+          if (-not (Test-Path "$env:ANDROID_HOME\build-tools\35.0.0\aapt.exe")) { throw 'Android build-tools 35.0.0 are missing on the remote runner.' }
+      - name: Check source encoding and network feature contracts
+        run: |
+          python scripts/check_repository.py
+          python scripts/verify_network_provider_architecture.py
+          python scripts/verify_network_feature.py
+          python scripts/verify_requirements_workbook.py
+      - name: Run network unit tests and assemble app
+        run: '& "$env:GRADLE_EXE" --no-daemon :network:testDebugUnitTest :app:assembleDebug'
+      - name: Preserve network adapter CI diagnostics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-adapter-${{ github.run_id }}
+          path: network-adapter-seed-${{ github.run_id }}.txt
+          if-no-files-found: warn
+          retention-days: 7

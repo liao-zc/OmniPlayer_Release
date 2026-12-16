@@ -1,0 +1,413 @@
+diff --git a/src/main/java/org/libtorrent4j/TorrentHandle.java b/src/main/java/org/libtorrent4j/TorrentHandle.java
+index 9b06c9b..cff40ff 100644
+--- a/src/main/java/org/libtorrent4j/TorrentHandle.java
++++ b/src/main/java/org/libtorrent4j/TorrentHandle.java
+@@ -185,6 +185,19 @@ public final class TorrentHandle
+         return h.have_piece(piece);
+     }
+ 
++    /**
++     * Returns true for complete verified pieces. An incomplete block must be
++     * written first; v2 blocks also require Merkle validation. v1 blocks remain
++     * unverified until the whole piece passes its SHA-1 check.
++     *
++     * @param piece the piece index
++     * @param block the zero-based 16 KiB block index within the piece
++     * @return whether the block can be read from the backing file
++     */
++    public boolean isBlockReadSafe(int piece, int block) {
++        return h.is_block_read_safe(piece, block);
++    }
++
+     /**
+      * Returns a list filled with one entry for each peer connected to this
+      * torrent, given the handle is valid. If the handle is invalid, it will
+diff --git a/src/main/java/org/libtorrent4j/swig/libtorrent_jni.java b/src/main/java/org/libtorrent4j/swig/libtorrent_jni.java
+index 09bfd6a..3460447 100644
+--- a/src/main/java/org/libtorrent4j/swig/libtorrent_jni.java
++++ b/src/main/java/org/libtorrent4j/swig/libtorrent_jni.java
+@@ -1516,6 +1516,7 @@ public class libtorrent_jni {
+   public final static native void torrent_handle_set_sequential_range__SWIG_0(long jarg1, torrent_handle jarg1_, int jarg2, int jarg3);
+   public final static native void torrent_handle_set_sequential_range__SWIG_1(long jarg1, torrent_handle jarg1_, int jarg2);
+   public final static native boolean torrent_handle_have_piece(long jarg1, torrent_handle jarg1_, int jarg2);
++  public final static native boolean torrent_handle_is_block_read_safe(long jarg1, torrent_handle jarg1_, int jarg2, int jarg3);
+   public final static native void torrent_handle_post_peer_info(long jarg1, torrent_handle jarg1_);
+   public final static native void torrent_handle_get_peer_info(long jarg1, torrent_handle jarg1_, long jarg2, peer_info_vector jarg2_);
+   public final static native long torrent_handle_query_distributed_copies_get();
+diff --git a/src/main/java/org/libtorrent4j/swig/torrent_handle.java b/src/main/java/org/libtorrent4j/swig/torrent_handle.java
+index b654cff..9a80a1c 100644
+--- a/src/main/java/org/libtorrent4j/swig/torrent_handle.java
++++ b/src/main/java/org/libtorrent4j/swig/torrent_handle.java
+@@ -64,6 +64,10 @@ public class torrent_handle {
+     return libtorrent_jni.torrent_handle_have_piece(swigCPtr, this, piece);
+   }
+ 
++  public boolean is_block_read_safe(int piece, int block) {
++    return libtorrent_jni.torrent_handle_is_block_read_safe(swigCPtr, this, piece, block);
++  }
++
+   public void post_peer_info() {
+     libtorrent_jni.torrent_handle_post_peer_info(swigCPtr, this);
+   }
+diff --git a/swig/Jamfile b/swig/Jamfile
+index 3208086..b8fd362 100644
+--- a/swig/Jamfile
++++ b/swig/Jamfile
+@@ -31,7 +31,7 @@ rule libtorrent_linking ( properties * )
+     result += <deprecated-functions>off ;
+     result += <logging>on ;
+     result += <crypto>openssl ;
+-    result += <webtorrent>on ;
++    result += <webtorrent>off ;
+     result += <optimization>speed ;
+     result += <cxxstd>17 ;
+ 
+diff --git a/swig/libtorrent_jni.cpp b/swig/libtorrent_jni.cpp
+index 772767f..244801a 100644
+--- a/swig/libtorrent_jni.cpp
++++ b/swig/libtorrent_jni.cpp
+@@ -41738,6 +41738,33 @@ SWIGEXPORT jboolean JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1
+   return jresult;
+ }
+ 
++SWIGEXPORT jboolean JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1handle_1is_1block_1read_1safe(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, int jarg2, int jarg3) {
++  jboolean jresult = 0 ;
++  libtorrent::torrent_handle *arg1 = 0 ;
++  piece_index_t arg2 ;
++  int arg3 ;
++  bool result;
++
++  (void)jenv;
++  (void)jcls;
++  (void)jarg1_;
++  arg1 = *(libtorrent::torrent_handle **)&jarg1;
++  arg2 = piece_index_t(static_cast<std::int32_t>(jarg2));
++  arg3 = (int)jarg3;
++  try {
++    result = (bool)((libtorrent::torrent_handle const *)arg1)->is_block_read_safe(
++      SWIG_STD_MOVE(*(&arg2)), arg3);
++  } catch (std::exception& e) {
++    SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
++    return 0;
++  } catch (...) {
++    SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
++    return 0;
++  }
++  jresult = (jboolean)result;
++  return jresult;
++}
++
+ 
+ SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1handle_1post_1peer_1info(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
+   libtorrent::torrent_handle *arg1 = 0 ;
+diff --git a/swig/deps/libtorrent/include/libtorrent/aux_/hash_picker.hpp b/swig/deps/libtorrent/include/libtorrent/aux_/hash_picker.hpp
+index 4ad37b8..cd7fb20 100644
+--- a/swig/deps/libtorrent/include/libtorrent/aux_/hash_picker.hpp
++++ b/swig/deps/libtorrent/include/libtorrent/aux_/hash_picker.hpp
+@@ -141,6 +141,7 @@ namespace libtorrent::aux
+ 		bool have_all(file_index_t file) const;
+ 		bool have_all() const;
+ 		bool piece_verified(piece_index_t piece) const;
++		bool block_verified(piece_index_t piece, int block) const;
+ 
+ 		int piece_layer() const { return m_piece_layer; }
+ 
+diff --git a/swig/deps/libtorrent/include/libtorrent/aux_/peer_connection.hpp b/swig/deps/libtorrent/include/libtorrent/aux_/peer_connection.hpp
+index 80c008a..933f842 100644
+--- a/swig/deps/libtorrent/include/libtorrent/aux_/peer_connection.hpp
++++ b/swig/deps/libtorrent/include/libtorrent/aux_/peer_connection.hpp
+@@ -769,15 +769,11 @@ namespace libtorrent::aux {
+ 			, storage_error const& error, peer_request const&, time_point issue_time);
+ 		void on_disk_write_complete(storage_error const& error
+ 			, peer_request const&, std::shared_ptr<aux::torrent>);
++		void on_hash2_complete(storage_error const& error, peer_request const& r
++			, sha256_hash const& hash, std::shared_ptr<aux::torrent> t);
+ 		void on_seed_mode_hashed(piece_index_t piece
+ 			, sha1_hash const& piece_hash, aux::vector<sha256_hash> const& block_hashes
+ 			, storage_error const& error);
+-
+-		// this is for a future per-block request feature
+-#if 0
+-		void on_hash2_complete(storage_error const& error, peer_request const& r
+-			, sha256_hash const& hash);
+-#endif
+ 		int request_timeout() const;
+ 		void check_graceful_pause();
+ 
+diff --git a/swig/deps/libtorrent/include/libtorrent/aux_/torrent.hpp b/swig/deps/libtorrent/include/libtorrent/aux_/torrent.hpp
+index abe26da..43ef539 100644
+--- a/swig/deps/libtorrent/include/libtorrent/aux_/torrent.hpp
++++ b/swig/deps/libtorrent/include/libtorrent/aux_/torrent.hpp
+@@ -1087,6 +1087,8 @@ namespace libtorrent::aux {
+ 		bool add_hashes(hash_request const& req, span<sha256_hash> hashes);
+ 		void hashes_rejected(hash_request const& req);
+ 		void verify_block_hashes(piece_index_t index);
++		bool is_block_read_safe(piece_index_t piece, int block) const;
++		bool record_v2_block_data(piece_index_t piece, int start, sha256_hash const& hash);
+ 
+ 		std::shared_ptr<const torrent_info> get_torrent_file() const;
+ 
+@@ -1260,6 +1262,16 @@ namespace libtorrent::aux {
+ 		static constexpr int no_gauge_state = 0xf;
+ 
+ 	private:
++		struct pending_v2_block_hash
++		{
++			piece_index_t piece;
++			int block;
++			int start;
++			sha256_hash hash;
++		};
++		void verify_pending_v2_block_hashes(piece_index_t piece);
++		std::vector<pending_v2_block_hash> m_pending_v2_block_hashes;
++		std::set<std::pair<int, int>> m_verified_v2_block_data;
+ 
+ 		void on_exception(std::exception const& e);
+ 		void on_error(error_code const& ec);
+diff --git a/swig/deps/libtorrent/include/libtorrent/torrent_handle.hpp b/swig/deps/libtorrent/include/libtorrent/torrent_handle.hpp
+index 3abdcdf..0c22222 100644
+--- a/swig/deps/libtorrent/include/libtorrent/torrent_handle.hpp
++++ b/swig/deps/libtorrent/include/libtorrent/torrent_handle.hpp
+@@ -301,6 +301,10 @@ namespace aux {
+ 		// Returns true if this piece has been completely downloaded and written
+ 		// to disk, and false otherwise.
+ 		bool have_piece(piece_index_t piece) const;
++		// Returns true for complete verified pieces. For incomplete pieces, the
++		// requested block must be written; v2 blocks also require Merkle validation.
++		// v1 blocks remain unverified until the whole piece passes SHA-1.
++		bool is_block_read_safe(piece_index_t piece, int block) const;
+ 
+ #if TORRENT_ABI_VERSION == 1
+ 		// internal
+diff --git a/swig/deps/libtorrent/src/hash_picker.cpp b/swig/deps/libtorrent/src/hash_picker.cpp
+index 6701a89..b996313 100644
+--- a/swig/deps/libtorrent/src/hash_picker.cpp
++++ b/swig/deps/libtorrent/src/hash_picker.cpp
+@@ -373,6 +373,16 @@ bool validate_hash_request(hash_request const& hr, file_storage const& fs)
+ 		return m_merkle_trees[f].blocks_verified(block_offset, blocks_in_piece);
+ 	}
+ 
++	bool hash_picker::block_verified(piece_index_t const piece, int const block) const
++	{
++		file_index_t const file = m_files.file_index_at_piece(piece);
++		piece_index_t const first_piece = m_files.piece_index_at_file(file);
++		int const blocks_per_piece = m_files.piece_length() / default_block_size;
++		int const file_block = int(piece - first_piece) * blocks_per_piece + block;
++		if (file_block < 0 || file_block >= m_files.file_num_blocks(file)) return false;
++		return m_merkle_trees[file].blocks_verified(file_block, 1);
++	}
++
+ 	int hash_picker::layers_to_verify(node_index idx) const
+ 	{
+ 		// the root layer doesn't have a sibling so it should never
+diff --git a/swig/deps/libtorrent/src/peer_connection.cpp b/swig/deps/libtorrent/src/peer_connection.cpp
+index a215490..b82cc80 100644
+--- a/swig/deps/libtorrent/src/peer_connection.cpp
++++ b/swig/deps/libtorrent/src/peer_connection.cpp
+@@ -3114,6 +3114,20 @@ namespace {
+ 		send_block_requests();
+ 	}
+ 
++	void peer_connection::on_hash2_complete(storage_error const& error
++		, peer_request const& r, sha256_hash const& hash, std::shared_ptr<aux::torrent> t)
++	{
++		TORRENT_ASSERT(is_single_thread());
++		if (!t || t->is_aborted()) return;
++		if (error)
++		{
++			t->handle_disk_error("hash", error, this);
++			return;
++		}
++		if (!t->record_v2_block_data(r.piece, r.start, hash))
++			disconnect(errors::invalid_hashes, operation_t::bittorrent, peer_error);
++	}
++
+ 	void peer_connection::check_graceful_pause()
+ 	{
+ 		// TODO: 3 instead of having to ask the torrent whether it's in graceful
+@@ -3226,6 +3240,16 @@ namespace {
+ //			, peer_info_struct(), block_finished.piece_index, block_finished.block_index);
+ 		picker.mark_as_finished(block_finished, peer_info_struct());
+ 
++		if (t->torrent_file().info_hashes().has_v2())
++		{
++			m_disk_thread.async_hash2(t->storage(), p.piece, p.start, {}
++				, [conn = self(), p, t](piece_index_t, sha256_hash const& hash, storage_error const& e)
++			{
++				conn->wrap(&peer_connection::on_hash2_complete, e, p, hash, t);
++			});
++			m_ses.deferred_submit_jobs();
++		}
++
+ 		t->maybe_done_flushing();
+ 
+ 		if (t->alerts().should_post<block_finished_alert>())
+diff --git a/swig/deps/libtorrent/src/torrent.cpp b/swig/deps/libtorrent/src/torrent.cpp
+index 6ab4d0d..3ec03c1 100644
+--- a/swig/deps/libtorrent/src/torrent.cpp
++++ b/swig/deps/libtorrent/src/torrent.cpp
+@@ -4646,6 +4646,24 @@ namespace {
+ 	// a v2 torrent).
+ 	void torrent::piece_failed(piece_index_t const index, std::vector<int> blocks)
+ 	{
++		if (blocks.empty())
++		{
++			for (auto it = m_verified_v2_block_data.begin(); it != m_verified_v2_block_data.end();)
++				if (it->first == int(index)) it = m_verified_v2_block_data.erase(it); else ++it;
++			m_pending_v2_block_hashes.erase(std::remove_if(m_pending_v2_block_hashes.begin()
++				, m_pending_v2_block_hashes.end(), [index](pending_v2_block_hash const& pending)
++				{ return pending.piece == index; }), m_pending_v2_block_hashes.end());
++		}
++		else
++		{
++			for (int const block : blocks)
++			{
++				m_verified_v2_block_data.erase({int(index), block});
++				m_pending_v2_block_hashes.erase(std::remove_if(m_pending_v2_block_hashes.begin()
++					, m_pending_v2_block_hashes.end(), [index, block](pending_v2_block_hash const& pending)
++					{ return pending.piece == index && pending.block == block; }), m_pending_v2_block_hashes.end());
++			}
++		}
+ 		// if the last piece fails the peer connection will still
+ 		// think that it has received all of it until this function
+ 		// resets the download queue. So, we cannot do the
+@@ -5285,6 +5303,10 @@ namespace {
+ 			return;
+ 		}
+ 
++		if (torrent_file().info_hashes().has_v2()
++			&& (!has_picker() || !m_picker->have_piece(piece)))
++			verify_block_hashes(piece);
++
+ 		time_point const deadline = aux::time_now() + milliseconds(t);
+ 
+ 		// if we already have the piece, no need to set the deadline.
+@@ -7014,8 +7036,20 @@ namespace {
+ 		need_hash_picker();
+ 		if (!m_hash_picker) return true;
+ 		add_hashes_result const result = m_hash_picker->add_hashes(req, hashes);
++		std::vector<piece_index_t> pending_pieces;
++		for (auto const& pending : m_pending_v2_block_hashes)
++			if (std::find(pending_pieces.begin(), pending_pieces.end(), pending.piece) == pending_pieces.end())
++				pending_pieces.push_back(pending.piece);
++		for (piece_index_t piece : pending_pieces) verify_pending_v2_block_hashes(piece);
+ 		for (auto& p : result.hash_failed)
+ 		{
++			for (int block : p.second)
++			{
++				m_verified_v2_block_data.erase({int(p.first), block});
++				m_pending_v2_block_hashes.erase(std::remove_if(m_pending_v2_block_hashes.begin()
++					, m_pending_v2_block_hashes.end(), [piece = p.first, block](pending_v2_block_hash const& pending)
++					{ return pending.piece == piece && pending.block == block; }), m_pending_v2_block_hashes.end());
++			}
+ 			if (torrent_file().info_hashes().has_v1() && have_piece(p.first))
+ 			{
+ 				handle_inconsistent_hashes(p.first);
+@@ -7071,6 +7105,91 @@ namespace {
+ 		}
+ #endif
+ 		m_hash_picker->verify_block_hashes(index);
++		// Existing peers may be idle in maybe_send_hash_request(). Nudge them so
++		// the block-layer proof arrives while the selected piece is downloading.
++		for (auto* peer : m_connections)
++		{
++			if (peer->type() != connection_type::bittorrent) continue;
++			auto* const btpeer = static_cast<bt_peer_connection*>(peer);
++			btpeer->maybe_send_hash_request();
++		}
++	}
++
++	bool torrent::is_block_read_safe(piece_index_t const piece, int const block) const
++	{
++		if (!valid_metadata() || !has_picker()) return false;
++		if (piece < piece_index_t{0} || piece >= torrent_file().end_piece()) return false;
++		if (block < 0 || block >= torrent_file().layout().blocks_in_piece2(piece)) return false;
++
++		// A complete piece has passed its normal protocol hash checks. Partial
++		// direct-file reads require both a completed disk write and a local block
++		// SHA-256 that matches the authenticated v2 Merkle tree.
++		if (have_piece(piece)) return true;
++		piece_picker::downloading_piece state;
++		m_picker->piece_info(piece, state);
++		if (state.index < piece_index_t{0}) return false;
++		auto const blocks = m_picker->blocks_for_piece(state);
++		if (block >= int(blocks.size())
++			|| blocks[block].state != piece_picker::block_info::state_finished)
++			return false;
++		if (!torrent_file().info_hashes().has_v2()) return true;
++		return has_hash_picker() && m_verified_v2_block_data.count({int(piece), block}) != 0;
++	}
++
++	bool torrent::record_v2_block_data(piece_index_t const piece, int const start, sha256_hash const& hash)
++	{
++		if (!valid_metadata() || !torrent_file().info_hashes().has_v2()
++			|| !has_picker() || !has_hash_picker() || start < 0
++			|| (start % default_block_size) != 0)
++			return true;
++
++		int const block = start / default_block_size;
++		if (block >= torrent_file().layout().blocks_in_piece2(piece)) return true;
++		piece_picker::downloading_piece state;
++		m_picker->piece_info(piece, state);
++		if (state.index < piece_index_t{0}) return true;
++		auto const blocks = m_picker->blocks_for_piece(state);
++		if (block >= int(blocks.size())
++			|| blocks[block].state != piece_picker::block_info::state_finished)
++			return true;
++		auto const result = m_hash_picker->set_block_hash(piece, start, hash);
++		if (result.status == set_block_hash_result::result::block_hash_failed
++			|| result.status == set_block_hash_result::result::piece_hash_failed)
++		{
++			piece_failed(piece, {block});
++			return false;
++		}
++
++		if (m_hash_picker->block_verified(piece, block))
++		{
++			m_verified_v2_block_data.emplace(int(piece), block);
++			return true;
++		}
++
++		auto const existing = std::find_if(m_pending_v2_block_hashes.begin()
++			, m_pending_v2_block_hashes.end(), [piece, block](pending_v2_block_hash const& pending)
++			{ return pending.piece == piece && pending.block == block; });
++		if (existing == m_pending_v2_block_hashes.end())
++			m_pending_v2_block_hashes.push_back({piece, block, start, hash});
++		else
++			existing->hash = hash;
++		return true;
++	}
++
++	void torrent::verify_pending_v2_block_hashes(piece_index_t const piece)
++	{
++		for (auto it = m_pending_v2_block_hashes.begin(); it != m_pending_v2_block_hashes.end();)
++		{
++			if (it->piece == piece && m_hash_picker->block_verified(it->piece, it->block))
++			{
++				m_verified_v2_block_data.emplace(int(it->piece), it->block);
++				it = m_pending_v2_block_hashes.erase(it);
++			}
++			else
++			{
++				++it;
++			}
++		}
+ 	}
+ 
+ 	std::shared_ptr<const torrent_info> torrent::get_torrent_file() const
+diff --git a/swig/deps/libtorrent/src/torrent_handle.cpp b/swig/deps/libtorrent/src/torrent_handle.cpp
+index b5d6d22..38d2c84 100644
+--- a/swig/deps/libtorrent/src/torrent_handle.cpp
++++ b/swig/deps/libtorrent/src/torrent_handle.cpp
+@@ -700,6 +700,11 @@ namespace libtorrent {
+ 		return sync_call_ret<bool>(false, &aux::torrent::user_have_piece, piece);
+ 	}
+ 
++	bool torrent_handle::is_block_read_safe(piece_index_t const piece, int const block) const
++	{
++		return sync_call_ret<bool>(false, &aux::torrent::is_block_read_safe, piece, block);
++	}
++
+ 	void torrent_handle::set_sequential_range(piece_index_t const first_piece, piece_index_t const last_piece) const
+ 	{
+ 		TORRENT_ASSERT_PRECOND(first_piece >= piece_index_t(0) && last_piece >= first_piece);

@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OmniPlayer 0.5.27 网播站点接入</title></head><body>
+<h1>网络播放</h1>
+<p>站点适配器按网站分开处理搜索、剧集和播放地址。</p><p>网络播放使用独立的站点搜索、详情、剧集提取、媒体解析与应用内播放器。</p>
+<h2>本次调整</h2>
+<ul>
+<li>主页右上角设置图标打开网播设置。</li>
+<li>脚本配置与解析源位于网播设置的子页面，并可通过应用内返回回到网站与下载设置。</li>
+<li>选择平台、剧集和分集后，播放器直接打开所选分集，并保留平台、剧集和当前分集信息。</li>
+<li>Bilibili 剧集详情合并公开接口的剧集列表；40 集目标需有第 1 集至第 40 集的独立入口。</li>
+<li>Bilibili 视频在应用内使用 Media3 和 TextureView 播放，修正倒置画面。</li>
+<li>网播共用内置播放器的暂停、跳转、音轨、字幕和全屏交互；控件和集数文字保持正向。</li>
+<li>脚本可使用默认网络地址或本地文件；桌面 UA 默认关闭且可选启用，提取到的媒体地址仍交给应用内 Media3 播放器。</li>
+</ul>
+<h2>权限边界</h2><p>仅解析公开可用的媒体地址。需要登录、会员或 DRM 授权的内容遵循站点权限，不绕过验证；无法获取公开直链时在应用内提示。</p>
+<h2>验收</h2><p>CI 用例 CI-161 至 CI-167。单元测试覆盖 Bilibili 集数合并和脚本元数据；Android 模拟器覆盖设置路由、子页返回和应用内播放；远程真实站点测试覆盖少年包青天 40 集及公开视频首帧。未运行的远程测试不标记为通过。</p>
+<p><a href="requirements-checklist.html">需求与 CI 清单</a> | <a href="report.html">点检报告</a></p></body></html>

@@ -1,0 +1,87 @@
+{
+  "sites": [
+    {
+      "id": "wsyzy",
+      "name": "全网视频",
+      "homepage": "https://go.88lin.eu.org/vip/",
+      "searchTemplate": "https://go.88lin.eu.org/vip/?q={query}",
+      "searchAdapter": "generic",
+      "parserKinds": [
+        "WEB_PAGE"
+      ],
+      "parserChoicePrefix": "接口",
+      "preferredParserIds": [],
+      "defaultSelected": true
+    },
+    {
+      "id": "youku",
+      "name": "优酷",
+      "homepage": "https://youku.com/",
+      "searchTemplate": "https://so.youku.com/search_video/q_{query}",
+      "searchAdapter": "youku",
+      "parserKinds": [],
+      "parserChoicePrefix": "",
+      "preferredParserIds": [
+        "jx-aibox",
+        "jx-txnq"
+      ],
+      "defaultSelected": false
+    },
+    {
+      "id": "iqiyi",
+      "name": "爱奇艺",
+      "homepage": "https://www.iqiyi.com/",
+      "searchTemplate": "https://so.iqiyi.com/so/q_{query}",
+      "searchAdapter": "iqiyi",
+      "parserKinds": [],
+      "parserChoicePrefix": "",
+      "preferredParserIds": [
+        "jx-bingdou",
+        "jx-txnq",
+        "jx-qilin",
+        "jx-789"
+      ],
+      "defaultSelected": false
+    },
+    {
+      "id": "tencent",
+      "name": "腾讯视频",
+      "homepage": "https://v.qq.com/",
+      "searchTemplate": "https://v.qq.com/x/search/?q={query}",
+      "searchAdapter": "tencent",
+      "parserKinds": [],
+      "parserChoicePrefix": "",
+      "preferredParserIds": [
+        "jx-txnq"
+      ],
+      "defaultSelected": false
+    },
+    {
+      "id": "mango",
+      "name": "芒果TV",
+      "homepage": "https://www.mgtv.com/",
+      "searchTemplate": "https://so.mgtv.com/so?k={query}",
+      "searchAdapter": "mango",
+      "parserKinds": [],
+      "parserChoicePrefix": "",
+      "preferredParserIds": [
+        "jx-789",
+        "jx-txnq",
+        "jx-bingdou",
+        "jx-qilin"
+      ],
+      "defaultSelected": false
+    },
+    {
+      "id": "bilibili",
+      "name": "哔哩哔哩",
+      "homepage": "https://www.bilibili.com/",
+      "searchTemplate": "https://search.bilibili.com/all?keyword={query}",
+      "searchAdapter": "bilibili",
+      "parserKinds": [],
+      "parserChoicePrefix": "",
+      "preferredParserIds": [],
+      "defaultSelected": false
+    }
+  ]
+}

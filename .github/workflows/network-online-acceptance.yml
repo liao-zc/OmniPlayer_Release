@@ -1,0 +1,39 @@
+name: Network online search and episode parsing
+on:
+  workflow_dispatch:
+    inputs:
+      movie_search_query:
+        description: Search keyword for the two single sources and two multi-source indexes
+        required: true
+        default: 蜘蛛侠
+        type: string
+      movie_expected_title_fragment:
+        description: Expected title fragment in the selected catalog results
+        required: true
+        default: 纵横宇宙
+        type: string
+permissions:
+  contents: read
+jobs:
+  public-search-and-episodes:
+    runs-on: [self-hosted, Windows, X64, omniplayer-release]
+    timeout-minutes: 55
+    steps:
+      - name: Check out requested source
+        uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run opt-in online parsing acceptance without app or emulator
+        shell: powershell
+        env:
+          MOVIE_SEARCH_QUERY: ${{ inputs.movie_search_query }}
+          MOVIE_EXPECTED_TITLE: ${{ inputs.movie_expected_title_fragment }}
+        run: |
+          $failed = $false
+          .\gradlew.bat --no-daemon :network:testDebugUnitTest --tests com.omniplayer.network.NetworkOnlineAcceptanceTest -PnetworkOnlineAcceptance=true
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          .\gradlew.bat --no-daemon :movie:testDebugUnitTest --tests com.omniplayer.movie.MovieCatalogOnlineAcceptanceTest -PnetworkOnlineAcceptance=true "-PmovieSearchQuery=$env:MOVIE_SEARCH_QUERY" "-PmovieExpectedTitleFragment=$env:MOVIE_EXPECTED_TITLE"
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { throw 'One or more live provider acceptance tests failed; inspect both test results above.' }

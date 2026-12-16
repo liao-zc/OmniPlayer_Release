@@ -1,0 +1,54 @@
+"""Static checks for data-driven and user-defined magnet search adapters."""
+from pathlib import Path
+import json
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+js = (ROOT / "app/src/main/assets/magnet-search.js").read_text(encoding="utf-8")
+main = (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt").read_text(encoding="utf-8")
+catalog_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/SearchProviderCatalog.kt").read_text(encoding="utf-8")
+settings_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt").read_text(encoding="utf-8")
+availability_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineAvailability.kt").read_text(encoding="utf-8")
+catalog_path = ROOT / "magnet/src/main/assets/features/magnet/search-providers.json"
+catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+adapter_test = (ROOT / "app/src/androidTest/java/com/omniplayer/SearchAdapterWebViewTest.kt").read_text(encoding="utf-8")
+live_test = (ROOT / "app/src/androidTest/java/com/omniplayer/CustomSearchSiteAcceptanceTest.kt").read_text(encoding="utf-8")
+
+site_names = re.compile(r"(?:dobt|ciliduo|hdzu|pomo|bdflixs|clg\.im|0mag|btfox|cilibao)", re.I)
+challenge_logic = js.split("function continueGenericVerification()", 1)[1].split("function dismissAds()", 1)[0]
+checks = {
+    "built-in search provider data is valid and has one default": bool(catalog["providers"]) and sum(bool(item.get("default")) for item in catalog["providers"]) == 1,
+    "new bundled sources use generic auto-detected behavior data": all(any(item["homepage"] == url and item.get("introducedRevision") == 2 and not item.get("queryUrl") and not item.get("profile") for item in catalog["providers"]) for url in ("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/")),
+    "new source identities stay in feature data, outside shared core": not any(site_names.search(path.read_text(encoding="utf-8")) for path in (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt", ROOT / "app/src/main/assets/magnet-search.js", ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/SearchProviderCatalog.kt", ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt")),
+    "provider parser reads feature configuration without site names": "features/magnet/search-providers.json" in catalog_source and not site_names.search(catalog_source),
+    "settings resolve profiles through generic provider catalog": "SearchProviderCatalog.load(context)" in settings_source and "profileFor(provider)" in settings_source,
+    "shared WebView core contains no provider identities": not site_names.search(main) and not site_names.search(js),
+    "custom search submits through a query template or detected form": "provider?.queryUrl" in main and "searchInputPresenceScript()" in main and "injectSearch(view, activeQuery" in main,
+    "provider behavior is passed as profile data to shared scanner": 'replace("__PROFILE_JSON__", profileJson)' in main and "const requestedProfile = __PROFILE_JSON__" in js,
+    "generic scanner extracts magnets from common DOM attributes": all(key in js for key in ("data-magnet", "data-url", "data-clipboard-text", "data-clipboard", "onclick", "input[value]")),
+    "generic result matching trusts matching search-result details": "matchesSearchText(fallback)" in js and "doc===document||matchedSearchResult" in js,
+    "same-host HTTP detail links upgrade to HTTPS while cross-host links stay excluded": "address.hostname===location.hostname" in js and "address.protocol='https:'" in js and "a.origin===location.origin" in js,
+    "scanner avoids duplicate work while an asynchronous scan is active": "if(running){info();return;}" in js,
+    "pagination scans visible page links and invokes generic source-page navigation": "function nextUrl()" in js and "window.__fmpNavigateSourcePage" in js and "pageUrls[pageNumber + 1] = next" in main,
+    "marked ad overlays are removed without removing unrelated dialogs or player UI": "function dismissAds()" in js and "adHint.test" in js and "layer !== document.body" in js,
+    "generic verification click requires an explicit verification prompt": "verificationPage" in challenge_logic and "element.offsetWidth>0" in challenge_logic and "button.click()" in challenge_logic and not site_names.search(challenge_logic),
+    "challenge navigation stays pending until verification settles": "!verificationPending" in js and "continueGenericVerification();info()" in js,
+    "generic detail crawling prioritizes relevant result rows and has a bounded fan-out": "matches*100+resultShape+heading" in js and "slice(0,MAX_DETAIL_LINKS)" in js and "MAX_DETAIL_LINKS=40" in js,
+    "search relevance matching tolerates token separators and mixed scripts": "Script=Han" in js and "hits*2>=terms.length" in js and "expectedSourceMatched" in adapter_test,
+    "empty magnet searches receive one automatic retry": "automaticSearchRetryCount > 0" in main and "beginSearch(automaticRetry = true)" in main,
+    "results title names the active search provider": '搜索结果（$activeProvider）' in main,
+    "availability refresh checks homepage reachability and disables connection failures": "Jsoup.connect(provider.homepage)" in availability_source and "SearchEngineCheckResult(false" in availability_source,
+    "WebView fixture covers generic verification, HTTP detail URLs, and magnet markup": all(x in adapter_test for x in ("genericScannerClicksOnlyExplicitVerificationContinueControl", "http://custom.example/!result", "magnet:?xt=urn:btih:", "onPageFinished")),
+    "Chinese verification fixture continues into magnet extraction": all(x in adapter_test for x in ("&#x9a8c;", "&#x8bf7;", "class=\"challenge-c\"", "magnetReceived.await")),
+    "live acceptance covers the five requested engines and requires magnets": all(url in live_test for url in ("https://clg.im/", "https://ciliduo.org/", "https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/")) and "SW 中文" in live_test and "Sites did not return real magnets" in live_test,
+}
+
+for label, passed in checks.items():
+    print(("PASS" if passed else "FAIL") + "\t" + label)
+
+out = ROOT / "manual-shots" / "search-adapter-static-verification.json"
+out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text(json.dumps([{"check": label, "passed": passed} for label, passed in checks.items()], ensure_ascii=False, indent=2), encoding="utf-8")
+failed = [label for label, passed in checks.items() if not passed]
+if failed:
+    raise SystemExit("Failed checks: " + "; ".join(failed))

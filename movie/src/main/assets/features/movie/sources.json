@@ -1,0 +1,196 @@
+{
+    "sources":  [
+                    {
+                        "id":  "dxawi",
+                        "name":  "dxawi",
+                        "url":  "https://dxawi.github.io/0/0.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "ft",
+                        "name":  "饭太硬",
+                        "url":  "http://www.饭太硬.net/tv",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "feimao",
+                        "name":  "肥猫",
+                        "url":  "http://肥猫.net",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "maoyu",
+                        "name":  "摸鱼儿",
+                        "url":  "http://我不是.摸鱼儿.top",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "wangexiao",
+                        "name":  "王二小放牛娃",
+                        "url":  "http://tvbox.王二小放牛娃.top",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "wangexiao-new",
+                        "name":  "王二小放牛娃新接口",
+                        "url":  "https://9280.kstore.vip/newwex.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "hjm",
+                        "name":  "哈基米",
+                        "url":  "https://17264.kstore.space/哈基米.png",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "dm",
+                        "name":  "动漫城",
+                        "url":  "https://www.yingm.cc/dm/dm.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "jundie",
+                        "name":  "俊佬",
+                        "url":  "http://home.jundie.top:81/top98.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "daozhang",
+                        "name":  "道长",
+                        "url":  "https://cdn.gitmirror.com/bb/xduo/libs/master/index.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "nanfeng",
+                        "name":  "南风",
+                        "url":  "https://raw.githubusercontent.com/yoursmile66/TVBox/main/XC.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "cainisi",
+                        "name":  "菜妮丝",
+                        "url":  "https://tv.菜妮丝.top",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "hgyx",
+                        "name":  "HG",
+                        "url":  "https://api.hgyx.vip/hgyx.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xhz",
+                        "name":  "小盒子",
+                        "url":  "http://xhztv.top/xhz",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xhz-4k",
+                        "name":  "小盒子4K",
+                        "url":  "http://xhztv.top/4k.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xyq",
+                        "name":  "香雅情",
+                        "url":  "https://raw.githubusercontent.com/xyq254245/xyqonlinerule/main/XYQTVBox.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "baohui",
+                        "name":  "宝盒VIP",
+                        "url":  "https://raw.githubusercontent.com/guot55/YGBH/main/vip2.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "zhenxin",
+                        "name":  "真心",
+                        "url":  "https://www.252035.xyz/z/FongMi.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "gaotian",
+                        "name":  "高天流云",
+                        "url":  "https://raw.githubusercontent.com/gaotianliuyun/gao/master/js.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "fenxiang",
+                        "name":  "分享",
+                        "url":  "https://raw.githubusercontent.com/maoystv/6/main/000.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "duanju",
+                        "name":  "短剧",
+                        "url":  "http://box.ufuzi.com/tv/qq/短剧频道/api.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "dongli",
+                        "name":  "东篱线路",
+                        "url":  "https://raw.githubusercontent.com/chitue/dongliTV/main/api.json",
+                        "defaultSelected":  true
+                    },
+                    {
+                        "id":  "aowu",
+                        "name":  "嗷呜线路",
+                        "url":  "https://9763.kstore.vip/aowu.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "l-lao",
+                        "name":  "L佬线路",
+                        "url":  "https://android.lushunming.qzz.io/json/index.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "apple-cms",
+                        "name":  "苹果CMS资源站",
+                        "url":  "https://pastebin.com/raw/gtbKvnE1",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xkyk",
+                        "name":  "星光影库",
+                        "url":  "https://xkykmovie.com/api/tvbox/config",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "yh",
+                        "name":  "游魂多仓",
+                        "url":  "https://www.iyouhun.com/tv/dc",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "yh-backup",
+                        "name":  "游魂多仓（备）",
+                        "url":  "https://www.iyouhun.com/tv/yh",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xiaosa",
+                        "name":  "潇洒接口",
+                        "url":  "https://9877.kstore.space/AnotherDS/api.json",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xhztv-dc",
+                        "name":  "小盒子多仓",
+                        "url":  "http://xhztv.top/dc/",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "xhztv-backup",
+                        "name":  "小盒子多仓（备）",
+                        "url":  "http://xhztv.top/DC.txt",
+                        "defaultSelected":  false
+                    },
+                    {
+                        "id":  "shiguang",
+                        "name":  "拾光多仓",
+                        "url":  "http://xmbjm.fh4u.org/dc.txt",
+                        "defaultSelected":  false
+                    }
+                ]
+}
