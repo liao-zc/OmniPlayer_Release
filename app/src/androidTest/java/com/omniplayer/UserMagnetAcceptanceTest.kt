@@ -31,7 +31,9 @@ class UserMagnetAcceptanceTest {
         val exactSource = InstrumentationRegistry.getArguments().getString("exactSource").orEmpty()
         val fallbackSource = InstrumentationRegistry.getArguments().getString("fallbackSource").orEmpty()
         val acceptableSource = InstrumentationRegistry.getArguments().getString("acceptableSource").orEmpty()
+        val displayName = InstrumentationRegistry.getArguments().getString("displayName").orEmpty()
         val magnet = "magnet:?xt=urn:btih:$hash" +
+            displayName.takeIf(String::isNotBlank)?.let { "&dn=" + android.net.Uri.encode(it) }.orEmpty() +
             explicitPeer.takeIf(String::isNotBlank)?.let { "&x.pe=$it" }.orEmpty() +
             listOf(exactSource, fallbackSource).filter(String::isNotBlank)
                 .joinToString("") { "&xs=" + android.net.Uri.encode(it) } +

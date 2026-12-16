@@ -1,7 +1,7 @@
 package com.omniplayer.magnet
 
 import com.omniplayer.core.SettingsStore
-import com.omniplayer.magnet.model.PersistedTaskPolicy
+import com.omniplayer.magnet.engine.PersistedTaskPolicy
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

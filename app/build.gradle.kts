@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
 android { namespace = "com.omniplayer"; compileSdk = 35
-    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 219; versionName = "0.6.25"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 220; versionName = "0.6.26"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         providers.gradleProperty("targetAbi").orNull?.let { requested ->
             require(requested in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64"))
             ndk { abiFilters += requested }
@@ -31,6 +31,7 @@ android { namespace = "com.omniplayer"; compileSdk = 35
 dependencies {
     implementation(project(":core"))
     implementation(project(":magnet"))
+    implementation(files("../magnet/libs/ed2k-engine.aar"))
     implementation(project(":live"))
     implementation(project(":network"))
     implementation(project(":movie"))

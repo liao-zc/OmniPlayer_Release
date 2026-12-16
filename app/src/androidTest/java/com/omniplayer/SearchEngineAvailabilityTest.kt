@@ -5,7 +5,6 @@ import com.omniplayer.magnet.SearchEngineAvailability
 import com.omniplayer.magnet.SearchProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,53 +16,55 @@ import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class SearchEngineAvailabilityTest {
-    @Test fun templateSearchUsesRecentQueryAndAcceptsReachablePage() {
+    @Test fun homepageReachabilityDoesNotSubmitSearches() {
         val fixture = LocalHttpFixture(listOf(200 to "<html><body>search results</body></html>"))
         try {
             val provider = SearchProvider("local", fixture.home, "${fixture.home}search?q=%s")
-            val result = SearchEngineAvailability.check(provider, listOf("old SW query"))
+            val result = SearchEngineAvailability.check(provider)
             assertEquals(true, result.available)
-            assertTrue(fixture.requests.single().contains("q=old+SW+query"))
+            assertEquals(1, fixture.requests.size)
+            assertTrue(fixture.requests.single().startsWith("GET / HTTP/1.1"))
         } finally {
             fixture.close()
         }
     }
 
-    @Test fun definiteMissingPageIsUnavailable() {
+    @Test fun httpErrorPageStillCountsAsInternetReachable() {
         val fixture = LocalHttpFixture(listOf(404 to "<html><body>missing</body></html>"))
         try {
-            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home), emptyList())
-            assertFalse(result.available!!)
+            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home))
+            assertTrue(result.available)
         } finally {
             fixture.close()
         }
     }
 
-    @Test fun challengePageStaysUnknownAndDoesNotCauseAutoDisable() {
+    @Test fun verificationPageCountsAsInternetReachable() {
         val fixture = LocalHttpFixture(listOf(200 to "<html><body>Captcha verification required</body></html>"))
         try {
-            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home), emptyList())
-            assertNull(result.available)
+            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home))
+            assertTrue(result.available)
         } finally {
             fixture.close()
         }
     }
 
-    @Test fun genericHomeSearchFormSubmitsItsNamedField() {
-        val fixture = LocalHttpFixture(
-            listOf(
-                200 to "<html><form action='/search'><input name='keyword' type='search'></form></html>",
-                200 to "<html><body>empty results</body></html>"
-            )
-        )
+    @Test fun homepageWithoutSearchFormStillCountsAsReachable() {
+        val fixture = LocalHttpFixture(listOf(200 to "<html><form action='/search'><input name='keyword' type='search'></form></html>"))
         try {
-            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home), listOf("example title"))
+            val result = SearchEngineAvailability.check(SearchProvider("local", fixture.home))
             assertEquals(true, result.available)
-            assertEquals(2, fixture.requests.size)
-            assertTrue(fixture.requests.last().contains("/search?keyword=example+title"))
+            assertEquals(1, fixture.requests.size)
         } finally {
             fixture.close()
         }
+    }
+
+    @Test fun unreachableHomepageIsUnavailable() {
+        val closed = ServerSocket(0)
+        val homepage = "http://127.0.0.1:${closed.localPort}/"
+        closed.close()
+        assertFalse(SearchEngineAvailability.check(SearchProvider("local", homepage)).available)
     }
 
     private class LocalHttpFixture(responses: List<Pair<Int, String>>) : AutoCloseable {

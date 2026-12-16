@@ -1,5 +1,9 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kFileDataSource
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
+import com.omniplayer.magnet.protocol.ed2k.Ed2kSearchActivity
+import com.omniplayer.magnet.protocol.ed2k.Ed2kTransferEngine
 import com.omniplayer.magnet.player.MagnetPlayerMessagePolicy
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
@@ -198,8 +202,15 @@ class PlayerActivity : ComponentActivity() {
                     minOf(configuration.screenHeightDp * 0.58f, configuration.screenWidthDp * 9f / 16f).coerceAtLeast(160f).dp
                 } else (configuration.screenWidthDp * 9f / 16f).coerceAtLeast(180f).dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
+                var fallbackNavigationStarted by remember(current) { mutableStateOf(false) }
                 LaunchedEffect(current) {
                     while (true) {
+                        if (!fallbackNavigationStarted && current?.ed2kFallbackQuery?.isNotBlank() == true) {
+                            fallbackNavigationStarted = true
+                            startActivity(Ed2kSearchActivity.intent(
+                                this@PlayerActivity, current.ed2kFallbackQuery, automatic = true
+                            ))
+                        }
                         playbackUiTick++
                         val active = player
                         val file = current?.files?.firstOrNull { it.index == current.playingIndex }
@@ -434,7 +445,7 @@ class PlayerActivity : ComponentActivity() {
                                         .put("outgoingUtp", current.outgoingUtp).put("fullscreen", fullscreen).put("floating", floating).put("transportFallbackUsed", current.transportFallbackUsed).put("metadataReplacements", current.engine?.metadataReplacements ?: 0).put("restoredTrackers", current.engine?.restoredTrackers ?: 0).put("networkMessage", current.networkMessage)
                                         .put("streaming", current.streaming).put("playbackFromLocalFile", current.playbackFromLocalFile).put("sequentialStartupActive", current.sequentialStartupActive).put("streamRangeStart", current.streamRangeStart).put("streamRangeEnd", current.streamRangeEnd).put("lastSeekPositionMs", current.lastSeekPositionMs).put("lastSeekPiece", current.lastSeekPiece).put("startupPieces", startupPieces).put("readTrace", readTrace).put("readState", current.readState?.let { state -> JSONObject().put("fileOffset", state.fileOffset).put("piece", state.piece).put("block", state.block).put("safeReadable", state.safeReadable).put("peersWithPiece", state.peersWithPiece).put("stage", state.stage.name) }).put("cacheFlushGeneration", current.engine?.cacheFlushGeneration ?: -1L)
                                         .put("controllerEnabled", controlsVisible).put("controllerFullyVisible", controlsVisible).put("controllerRootVisibility", if (controlsVisible) View.VISIBLE else View.GONE).put("qualityViewVisibility", -1).put("lastEmbeddedControl", lastEmbeddedControl).put("playerClass", player?.javaClass?.simpleName.orEmpty()).put("playerDebug", (player as? VlcTorrentPlayer)?.debugInfo() ?: lastVlcDebug)
-                                        .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
+                                        .put("videoHeight", player?.videoSize?.height ?: 0).put("qualityHeight", qualityHeight).put("ed2kBootstrap", Ed2kTransferEngine.bootstrapStatus()).put("ed2kNetwork", Ed2kTransferEngine.networkStatus()).put("storedQueue", JSONArray().also { a -> StoredVideos.queue(current).forEach { row -> a.put(JSONObject().put("task", row.first.id).put("index", row.second.index).put("done", row.second.done).put("size", row.second.size)) } }).put("queued", current.queued).put("cancelled", current.cancelled).put("currentFile", current.playingIndex).toString())
                                     val tasks = JSONArray()
                                     TorrentTasks.tasks.values.forEach { tasks.put(JSONObject().put("id", it.id).put("done", it.done).put("total", it.total).put("paused", it.paused).put("queued", it.queued).put("cancelled", it.cancelled).put("folder", it.folder.absolutePath)) }
                                     File(filesDir, "tasks-check.json").writeText(tasks.toString())
@@ -867,10 +878,12 @@ class PlayerActivity : ComponentActivity() {
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000)
             // TorrentFileDataSource only returns verified pieces, so permit playback
             // as soon as the extractor has enough bytes to produce its first sample.
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 60_000, 1_000, 5_000).build())
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 30_000, 0, 0).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 if (verifiedLocalFile) DefaultDataSource.Factory(this)
-                else DataSource.Factory { TorrentFileDataSource(
+                else DataSource.Factory { Ed2kLink.parse(task.source)?.let { link ->
+                    Ed2kFileDataSource(link, File(task.folder, file.path), file.size)
+                } ?: TorrentFileDataSource(
                     { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                     startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
                     startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
@@ -1110,27 +1123,29 @@ class PlayerActivity : ComponentActivity() {
     private fun toggleFavorite() {
         val t=task ?: return;val f=t.files.firstOrNull { it.index==t.playingIndex }
         val link=f?.let { StoredVideos.fileSource(t,it) } ?: t.source
-        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(link)?.groupValues?.get(1)?.lowercase()
+        val taskId = TorrentTasks.taskIdForSource(link)
         val fileIndex = f?.index
         val existing = LibraryStore.readFavorites(this).firstOrNull { entry ->
-            val entryHash = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
-            val entryIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
-            if (hash != null && fileIndex != null) entryHash == hash && entryIndex == fileIndex else entry.source == link
+            val entryId = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
+            if (fileIndex != null) entryId == taskId && sourceFileIndex(entry.source) == fileIndex else entry.source == link
         }
         if(existing != null) LibraryStore.removeFavoriteBySource(this, existing.source)
         else LibraryStore.addFavorite(this,f?.path?.substringAfterLast('/') ?: t.title,link)
     }
     private fun isFavoriteLink(link: String): Boolean {
-        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(link)?.groupValues?.get(1)?.lowercase()
-        val index = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(link)?.groupValues?.get(1)?.toIntOrNull()
+        val taskId = runCatching { TorrentTasks.taskIdForSource(link) }.getOrNull()
+        val index = sourceFileIndex(link)
         return LibraryStore.readFavorites(this).any { entry ->
-            if (hash != null && index != null) {
-                val entryHash = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
-                val entryIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1)?.toIntOrNull()
-                entryHash == hash && entryIndex == index
+            if (taskId != null && index != null) {
+                val entryId = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
+                entryId == taskId && sourceFileIndex(entry.source) == index
             } else entry.source == link
         }
     }
+
+    private fun sourceFileIndex(source: String): Int? =
+        Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()
+            ?: 0.takeIf { Ed2kLink.parse(source) != null }
 
     private fun selectQuality(height: Int) {
         val media = player as? ExoPlayer
@@ -1147,6 +1162,12 @@ class PlayerActivity : ComponentActivity() {
 
     }
     private fun copyTaskMagnet(current: TorrentTask) {
+        Ed2kLink.parse(current.source)?.let { ed2k ->
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(ed2k.name, ed2k.canonicalUri))
+            android.widget.Toast.makeText(this, "已复制电驴链接", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val extras = current.source.substringAfter('?', "").split('&').filter {
             it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) ||
                 it.startsWith("xs=", true) || it.startsWith("as=", true)
@@ -1158,6 +1179,13 @@ class PlayerActivity : ComponentActivity() {
         android.widget.Toast.makeText(this, "已复制磁力链接", android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun copyFileMagnet(current: TorrentTask, file: TaskFile) {
+        Ed2kLink.parse(current.source)?.let { ed2k ->
+            val name = file.path.substringAfterLast('/')
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(name, ed2k.canonicalUri))
+            android.widget.Toast.makeText(this, "已复制电驴链接", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         val extras = current.source.substringAfter('?', "").split('&').filter {
             it.startsWith("tr=", true) || it.startsWith("x.pe=", true) || it.startsWith("ws=", true) ||
                 it.startsWith("xs=", true) || it.startsWith("as=", true)

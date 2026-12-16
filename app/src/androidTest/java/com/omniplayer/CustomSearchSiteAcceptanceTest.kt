@@ -32,6 +32,8 @@ class CustomSearchSiteAcceptanceTest {
         val originalSelection = prefs.getString("search-name", SearchEngineStore.defaultName(context))
         val requestedSite = InstrumentationRegistry.getArguments().getString("customSearchSite")
         val cases = listOf(
+            "clg.im" to "https://clg.im/",
+            "磁力狗" to "https://ciliduo.org/",
             "0mag" to "https://0mag.biz/",
             "cilibao" to "https://cilibao.top/",
             "btfox" to "https://btfox.xyz/"
@@ -50,7 +52,7 @@ class CustomSearchSiteAcceptanceTest {
                 val scenario = ActivityScenario.launch<MainActivity>(
                     Intent(context, MainActivity::class.java)
                         .putExtra("test-engine", name)
-                        .putExtra("test-query", "ubuntu")
+                        .putExtra("test-query", "SW 中文")
                 )
                 try {
                     val deadline = SystemClock.elapsedRealtime() + 180_000L
@@ -64,7 +66,8 @@ class CustomSearchSiteAcceptanceTest {
                         val scannerHost = android.net.Uri.parse(scanner.optString("url")).host.orEmpty()
                         val scannerSettled = pageHost.isNotBlank() && pageHost.equals(scannerHost, ignoreCase = true) &&
                             !scanner.optBoolean("running") && scanner.optInt("completedLinks") >= scanner.optInt("visited")
-                        if (state.optBoolean("complete") || (magnetCount > 0 && scannerSettled)) break
+                        val automaticRetrySettled = magnetCount > 0 || state.optInt("automaticRetries") > 0
+                        if ((state.optBoolean("complete") && automaticRetrySettled) || (magnetCount > 0 && scannerSettled)) break
                         SystemClock.sleep(500L)
                     }
                     val case = JSONObject().put("site", url).put("state", state).put("scanner", scanner)

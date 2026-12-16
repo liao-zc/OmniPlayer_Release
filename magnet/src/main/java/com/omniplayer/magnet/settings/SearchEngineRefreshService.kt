@@ -11,14 +11,12 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.omniplayer.core.SettingsStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Keeps user-requested search engine checks alive when the settings screen closes. */
 class SearchEngineRefreshService : Service() {
@@ -47,14 +45,11 @@ class SearchEngineRefreshService : Service() {
         refreshJob = serviceScope.launch {
             try {
                 val initial = SearchEngineStore.load(this@SearchEngineRefreshService)
-                val queries = HistoryStore.read(this@SearchEngineRefreshService, "搜索").map { it.title }
                 initial.forEachIndexed { index, engine ->
                     val result = try {
-                        withContext(Dispatchers.IO) { SearchEngineAvailability.check(engine, queries) }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
+                        SearchEngineAvailability.check(engine)
                     } catch (error: Exception) {
-                        SearchEngineCheckResult(null, "检查失败，保留当前状态：${error.javaClass.simpleName}")
+                        SearchEngineCheckResult(false, "网络暂时不通：${error.javaClass.simpleName}")
                     }
 
                     val current = SearchEngineStore.load(this@SearchEngineRefreshService)
@@ -63,7 +58,7 @@ class SearchEngineRefreshService : Service() {
                     }
                     if (matching != null) {
                         val checked = matching.copy(
-                            enabled = SearchEngineRefreshPolicy.enabledAfterCheck(matching.enabled, result.available),
+                            enabled = SearchEngineRefreshPolicy.enabledAfterCheck(result.available),
                             available = result.available,
                             checkMessage = result.message
                         )

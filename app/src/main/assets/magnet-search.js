@@ -30,7 +30,7 @@
     verificationAttempts++;
     button.scrollIntoView({block:'center',inline:'center'});
     button.click();
-    setTimeout(()=>{verificationPending=false;continueGenericVerification();},1600);
+    setTimeout(()=>{verificationPending=false;continueGenericVerification();info();},1600);
   }
   function dismissAds() {
     continueGenericVerification();
@@ -68,22 +68,29 @@
     const meaningful=name.replace(/\b(?:magnet|copy|download|play)\b/ig,' ').trim();
     return meaningful&&!numericOnlyName(meaningful)?name:'';
   };
-  function matchesSearchText(value){const query=clean(searchQuery).toLocaleLowerCase();return !!query&&clean(value).toLocaleLowerCase().includes(query);}
+  function matchesSearchText(value){
+    const terms=clean(searchQuery).toLocaleLowerCase().match(/[\p{Script=Han}]+|[a-z0-9]+/giu)||[];
+    const title=clean(value).toLocaleLowerCase();
+    if(!terms.length||!title)return false;
+    const titleTerms=title.match(/[\p{Script=Han}]+|[a-z0-9]+/giu)||[];
+    const hits=terms.filter(term=>titleTerms.some(candidate=>candidate.includes(term)||(term.includes(candidate)&&candidate.length>2))).length;
+    return hits>0&&hits*2>=terms.length;
+  }
   const decode = x => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
-  const magnetPattern=/magnet:\?[^\s"'<>`]+/i;
-  function magnetFrom(value){const text=decode(String(value||''));const match=magnetPattern.exec(text);return match?match[0].replace(/[),.;\]}]+$/,''):'';}
+  const resourceLinkPattern=/(?:magnet:\?[^\s"'<>`]+|ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\/)/i;
+  function resourceLinkFrom(value){const text=decode(String(value||'')).replace(/%7c/ig,'|');const match=resourceLinkPattern.exec(text);return match?match[0].replace(/[),.;\]}]+$/,''):'';}
   function magnetCount(node){
     if(!node)return 0;
     const values=new Set();
     for(const el of [node,...node.querySelectorAll('[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick]')]){
       for(const key of ['href','data-magnet','data-url','data-clipboard-text','data-clipboard','onclick']){
-        const uri=magnetFrom(el.getAttribute&&el.getAttribute(key));if(uri){const hash=/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri);values.add(hash?hash[1].toLowerCase():uri);}
+      const uri=resourceLinkFrom(el.getAttribute&&el.getAttribute(key));if(uri){const hash=/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||/^ed2k:\/\/\|file\|[^|]*\|\d+\|([a-f0-9]{32})\|(?:[^|]*\|)*\//i.exec(uri);values.add(hash?hash[1].toLowerCase():uri);}
       }
     }
     return values.size;
   }
   function filenameText(value){
-    let text=String(value||'').replace(/magnet:\?[^\s<>]+/ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
+    let text=String(value||'').replace(/magnet:\?[^\s<>]+/ig,' ').replace(/ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\//ig,' ').replace(/https?:\/\/[^\s<>]+/ig,' ');
     text=text.replace(/(?:\u94fe\u63a5\u64cd\u4f5c|link\s*operation)\s*[:\uff1a]?/ig,' ')
       .replace(/(?:\u6587\u4ef6\u540d|\u8d44\u6e90\u540d|\u8d44\u6e90\u540d\u79f0|file\s*name|filename|resource\s*name)\s*[:\uff1a]\s*/ig,' ')
       .replace(/(?:\u6253\u5f00\u94fe\u63a5|open\s*link|\u5728\u7ebf\s*\u94fe\u63a5|online\s*link|\u8fdd\u89c4\u4e3e\u62a5|report\s*abuse|\u6587\u4ef6\u5217\u8868|file\s*list|\u683c\u5f0f\u5f85\u89e3\u6790|format\s*pending|unknown\s*format)/ig,' ')
@@ -144,6 +151,7 @@
     const rowName=filenameText(clone.textContent);
     return rowName&&!numericOnlyName(rowName)?rowName:uriName;
   }
+  const MAX_DETAIL_LINKS=40, DETAIL_REQUEST_TIMEOUT_MS=8000;
   let running = false, pending = 0, completedLinks = 0, generation = 0; const linkErrors=[]; const metadata = new Map(), activeControllers = new Set();
   const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar,.layui-laypage,.laypage,.pagination-container,.page-navigator';
   function activeNumericPageNumber(includeLayui) {
@@ -221,7 +229,7 @@
     const waitingForConfiguredFrame=frameSelectors.length>0&&[...document.querySelectorAll(frameSelectors.join(','))].some(frame=>
       /^https?:/.test(frame.src)&&!/banner|advert|tracking|analytics|popunder/i.test([frame.id,frame.className,frame.title,frame.src].join(' '))
     );
-    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,completedLinks:completedLinks,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:pages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,complete:document.readyState==='complete'&&!running&&pending===0&&!waitingForConfiguredFrame&&!waitingForPublishedRoute}));
+    window.FreeMagnetResults.onPageInfoFrom(location.href, JSON.stringify({url:location.href,page:current,next:next,pending:pending,completedLinks:completedLinks,failures:failed.size,errors:[...failed],linkErrors:linkErrors,running:running,pages:pages,pagerLinks:pagerAnchors.map(a=>({href:a.href,text:clean(a.textContent),rel:a.rel,classes:typeof a.className==='string'?a.className:'',parent:a.parentElement&&a.parentElement.className})),totalPages:totalPages,emitted:emitted.size,visited:visited.size,complete:document.readyState==='complete'&&!running&&pending===0&&!verificationPending&&!waitingForConfiguredFrame&&!waitingForPublishedRoute}));
   }
   function publishedRouteUrl(){
     if(!profile.resolvePublishedRoute)return '';
@@ -284,7 +292,7 @@
   function details(node, uri) {
     const chunks=[];if(node){const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let part;while((part=walker.nextNode()))if(!part.parentElement.closest('script,style,noscript'))chunks.push(part.textContent);}
     const attributes=node?[...node.querySelectorAll('[data-size],[data-filesize],[data-file-size],[aria-label],[title],[data-filename],[data-file-name],[data-name]')].map(x=>[x.getAttribute('data-size'),x.getAttribute('data-filesize'),x.getAttribute('data-file-size'),x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('data-filename'),x.getAttribute('data-file-name'),x.getAttribute('data-name')].filter(Boolean).join(' ')).join(' '):'';
-    const text=clean(chunks.join(' ')+' '+attributes).replace(/magnet:\?[^\s<>]+/ig,'').replace(/https?:\/\/[^\s<>]+/ig,'');
+    const text=clean(chunks.join(' ')+' '+attributes).replace(/magnet:\?[^\s<>]+/ig,'').replace(/ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\//ig,'').replace(/https?:\/\/[^\s<>]+/ig,'');
     const occurrences=node?(node.innerHTML.match(/magnet:\?/ig)||[]).length:0;
     const m=/(?:[?&])xl=(\d+)/i.exec(uri), labeled=/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), generic=/(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|\u5b57\u8282)(?![a-z0-9])/i.exec(text), sizeMatch=labeled||(magnetCount(node)<=1?generic:null);
     let bytes=m?+m[1]:0, sizeText='';
@@ -300,14 +308,16 @@
     return {bytes:bytes,sizeText:sizeText,type:category,heat:score?score[1]:'',publishedAt:resourceTime(node,occurrences),format:formatMatch?'.'+formatMatch[1].toUpperCase():'',fileCount:fileCount};
   }
   function emit(uri, title, node, sourceMatched) {
-    uri=decode(uri).trim(); if (!/^magnet:\?/i.test(uri)) return;
+    uri=decode(uri).trim().replace(/%7c/ig,'|'); if (!/^magnet:\?/i.test(uri) && !/^ed2k:\/\/\|file\|/i.test(uri)) return;
     let dn=''; const m=/(?:[?&])dn=([^&]+)/i.exec(uri);
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
+    const ed2k=/^ed2k:\/\/\|file\|([^|]*)\|(\d+)\|([a-f0-9]{32})\|(?:[^|]*\|)*\//i.exec(uri);
+    if(ed2k&&!dn)try{dn=decodeURIComponent(ed2k[1].replace(/\+/g,'%2B'));}catch(_){}
     const data=details(node,uri), old=metadata.get(uri);
     const siteTitle=resourceFilename(node,uri);
     const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?descriptiveName(dn):'';
     const validTitle=magnetFilename||descriptiveName(siteTitle)||descriptiveName(dn)||descriptiveName(title);
-    const hash=(/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||[])[1]||'';
+    const hash=(/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||ed2k||[])[1]||'';
     const unknownTitle='\u672a\u63d0\u4f9b\u6587\u4ef6\u540d'+(hash?' - '+hash.slice(0,8):'');
     const value={title:validTitle||descriptiveName(dn)||unknownTitle,source:uri,sourceMatched:!!sourceMatched,page:currentPageNumber(),...data};
     if(old){if(!data.bytes && old.bytes) {value.bytes=old.bytes;value.sizeText=old.sizeText;} if(value.title===unknownTitle&&resourceName(old.title))value.title=old.title;if(!value.publishedAt)value.publishedAt=old.publishedAt;if(!value.format)value.format=old.format;}
@@ -318,7 +328,7 @@
     [...doc.querySelectorAll('a[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick],input[value],textarea')].forEach(a=>{
       const values=['data-magnet','data-url','data-clipboard-text','data-clipboard','href','onclick','value'].map(key=>a.getAttribute&&a.getAttribute(key)).filter(Boolean);
       if(a.value)values.push(a.value);
-      const uri=values.map(magnetFrom).find(Boolean)||'';
+      const uri=values.map(resourceLinkFrom).find(Boolean)||'';
       if(!uri)return;
       const row=resourceRow(a);
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
@@ -326,7 +336,7 @@
       const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,(fallback&&fallback!==doc.title?'':fallback)].map(filenameText).find(Boolean)||'';
       emit(uri,name,row || (doc!==document?doc.body:null),doc===document||matchedSearchResult);
     });
-    const pattern=/magnet:\?[^"'<>\s]+/ig; let m;
+    const pattern=/(?:magnet:\?[^"'<>\s]+|ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\/)/ig; let m;
     const html=doc.documentElement?doc.documentElement.outerHTML:'';
     while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),doc===document);}}
   }
@@ -356,7 +366,18 @@
           clean(a.textContent||a.title).length>0;
       }catch(_){return false;}
     });
-    const urls=[...new Map(links.map(a=>[a.href,a])).values()];
+    const queryTerms=clean(searchQuery).toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const urls=[...new Map(links.map(a=>[a.href,a])).values()]
+      .map((anchor,index)=>{
+        const row=anchor.closest('article,li,tr,[class*="result"],[class*="item"],[class*="torrent"],[class*="resource"],[class*="file"]');
+        const text=clean([anchor.textContent,anchor.title,row&&row.textContent].join(' ')).toLocaleLowerCase();
+        const matches=queryTerms.reduce((count,term)=>count+(text.includes(term)?1:0),0);
+        const resultShape=row?40:0, heading=anchor.closest('h1,h2,h3,h4,h5')?20:0;
+        return {anchor:anchor,score:matches*100+resultShape+heading,index:index};
+      })
+      .sort((first,second)=>second.score-first.score||first.index-second.index)
+      .slice(0,MAX_DETAIL_LINKS)
+      .map(candidate=>candidate.anchor);
     pending=urls.length;
     linkErrors.push('detail-candidates='+urls.length);
     if(!pending){running=false;info();return;}
@@ -364,7 +385,7 @@
     async function worker(){
       const workerGeneration=generation;
       while(urls.length&&workerGeneration===generation){
-        const link=urls.shift();visited.add(link.href);const controller=new AbortController();activeControllers.add(controller);const timer=setTimeout(()=>controller.abort(),12000);
+        const link=urls.shift();visited.add(link.href);const controller=new AbortController();activeControllers.add(controller);const timer=setTimeout(()=>controller.abort(),DETAIL_REQUEST_TIMEOUT_MS);
         try{
           const response=await fetch(link.href,{credentials:'include',signal:controller.signal});
           if(!response.ok)throw Error(response.status);

@@ -30,6 +30,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var descending by remember(kind) { mutableStateOf(true) }
     var showingTrash by remember(kind) { mutableStateOf(false) }
     var renamingEntry by remember { mutableStateOf<LibraryEntry?>(null) }
+    var fallbackEntry by remember { mutableStateOf<LibraryEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
     val displayedEntries = if (kind == "下载" && showingTrash) StoredVideos.trash(context) else entries.toList()
     // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
@@ -119,7 +120,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                             Row {
                                 IconButton(onClick = {
                                     if (entry.unplayableReason.isNotBlank()) {
-                                        val id = Regex("(?i)btih:([a-f0-9]{40})").find(entry.source)?.groupValues?.get(1)?.lowercase()
+                                        val id = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
                                         val task = id?.let { TorrentTasks.tasks[it] }
                                         if (task != null) TorrentTasks.retryUnplayable(context, task)
                                         onRefresh()
@@ -174,6 +175,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         createdAt = entry.time,
                         speedSampleAtElapsedMs = fileRate?.lastProgressAtElapsedMs ?: 0L
                     )
+                    Column {
                     com.omniplayer.core.ui.DownloadTaskCard(
                         task = downloadTask,
                         selected = entry.source in selected,
@@ -203,6 +205,11 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                         onPurge = { StoredVideos.purge(context, entry.source); onRefresh() },
                         actionEnabled = !complete && torrent?.clearing != true
                     )
+                    if (kind == "涓嬭浇" && entry.unplayableReason.isNotBlank() &&
+                        entry.source.startsWith("magnet:", ignoreCase = true)) {
+                        TextButton(onClick = { fallbackEntry = entry }) { Text("通过电驴网络查找此资源") }
+                    }
+                    }
                 }
             } }
     }
@@ -215,6 +222,20 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                 onRefresh()
             }) { Text("保存") } },
             dismissButton = { TextButton(onClick = { renamingEntry = null }) { Text("取消") } })
+    }
+    fallbackEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { fallbackEntry = null },
+            title = { Text("使用电驴网络查找？") },
+            text = { Text("将用 eMule 服务端和 Kad 按资源名称搜索。选择结果后，电驴负责下载，视频仍由磁力播放器播放。") },
+            confirmButton = { TextButton(onClick = {
+                val query = TorrentTasks.tasks[TorrentTasks.taskIdForSource(entry.source)]?.title
+                    ?.takeIf { it.isNotBlank() } ?: entry.title
+                fallbackEntry = null
+                context.startActivity(com.omniplayer.magnet.protocol.ed2k.Ed2kSearchActivity.intent(context, query))
+            }) { Text("开始搜索") } },
+            dismissButton = { TextButton(onClick = { fallbackEntry = null }) { Text("取消") } }
+        )
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {

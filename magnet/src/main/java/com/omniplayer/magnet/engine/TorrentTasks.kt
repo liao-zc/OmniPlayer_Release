@@ -1,5 +1,8 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
+import com.omniplayer.magnet.protocol.ed2k.Ed2kDownloadBackend
+import com.omniplayer.magnet.engine.PersistedTaskPolicy
 import com.omniplayer.magnet.model.*
 import com.omniplayer.magnet.engine.StoredDataPolicy
 import com.omniplayer.magnet.engine.StoredFileRequirement
@@ -91,6 +94,7 @@ object TorrentTasks {
     fun initialize(c: Context) {
         context = c.applicationContext
         acquireMulticastLock()
+        Ed2kDownloadBackend.initialize(context)
         initialized = true
         restorePersistedTasks(c)
     }
@@ -148,7 +152,7 @@ object TorrentTasks {
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
             val id = row.getString("id")
-            val source = normalizeMagnetUri(row.getString("source")) ?: row.getString("source")
+            val source = normalizeP2pResourceUri(row.getString("source")) ?: row.getString("source")
             if (wasExplicitlyDeleted(c, id)) return@runCatching
             if (!PersistedTaskPolicy.validIdentity(id, source) || tasks.containsKey(id)) return@runCatching
             val restoredFolder = SettingsStore.durableTaskPath(c, row.getString("folder"))
@@ -164,6 +168,12 @@ object TorrentTasks {
             task.playingIndex = row.optInt("playing", -1)
             task.deletedFiles = row.optJSONArray("deletedFiles")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
             task.files = row.optJSONArray("files")?.let { a -> (0 until a.length()).map { n -> a.getJSONObject(n).let { f -> TaskFile(f.getInt("index"), f.getString("path"), f.getLong("size"), f.optLong("done")) } } } ?: emptyList()
+            Ed2kLink.parse(source)?.takeIf { task.files.isEmpty() }?.let { link ->
+                task.files = listOf(TaskFile(0, link.name, link.size, Ed2kDownloadBackend.downloadedBytes(link)))
+                task.selected = setOf(0)
+                task.playingIndex = 0
+                task.total = link.size
+            }
             task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { SettingsStore.durableTaskPath(c, it) }
             if (task.retainedCache && task.folder.canonicalPath == SettingsStore.taskFolder(c, true, task.id).canonicalPath) task.destination = null
             task.cancelled = row.optBoolean("cancelled")
@@ -256,9 +266,10 @@ object TorrentTasks {
     private fun hasData(folder: File) = folder.isDirectory && folder.walkTopDown().any { it.isFile && it.length() > 0 }
     fun obtain(c: Context, raw: String, title: String, download: Boolean): TorrentTask {
         initialize(c)
-        val source = normalizeMagnetUri(raw) ?: raw
-        require(source.startsWith("magnet:?", true) || source.startsWith("https://") || source.startsWith("http://")) { "资源链接无效" }
+        val source = normalizeP2pResourceUri(raw) ?: raw
+        require(source.startsWith("magnet:?", true) || source.startsWith("https://") || source.startsWith("http://") || Ed2kLink.parse(source) != null) { "资源链接无效" }
         val id = Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(source)?.groupValues?.get(1)?.lowercase()
+            ?: Ed2kLink.parse(source)?.hash
             ?: MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
         require(tasks[id]?.clearing != true) { "当前资源正在清理，请稍后重试解析" }
         if (download) clearDeletedMarker(id)
@@ -268,11 +279,20 @@ object TorrentTasks {
             val cacheFolder = SettingsStore.existingTaskFolder(c, false, id)
             if (cacheFolder != null && hasData(cacheFolder)) SettingsStore.relocateDirectory(cacheFolder, downloadFolder)
             val folder = when {
+                Ed2kLink.parse(source) != null -> downloadFolder
                 hasData(downloadFolder) -> downloadFolder
                 cacheFolder != null && hasData(cacheFolder) -> cacheFolder
                 else -> SettingsStore.taskFolder(c, true, id)
             }
-            TorrentTask(id, source, title.ifBlank { titleFromSource(source) }, folder, download).also { tasks[id] = it }
+            TorrentTask(id, source, title.ifBlank { titleFromSource(source) }, folder, download).also { created ->
+                Ed2kLink.parse(source)?.let { link ->
+                    created.files = listOf(TaskFile(0, link.name, link.size))
+                    created.selected = setOf(0)
+                    created.playingIndex = 0
+                    created.total = link.size
+                }
+                tasks[id] = created
+            }
         }
         Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()?.let {
             task.selected = if (task.download || task.retainedCache) task.selected + it else setOf(it); task.deletedFiles = task.deletedFiles - it; task.playingIndex = it
@@ -342,6 +362,7 @@ object TorrentTasks {
 
     /** Derive a distinct display name from the link so tasks never share the «磁力资源» placeholder. */
     private fun titleFromSource(source: String): String {
+        Ed2kLink.parse(source)?.let { return it.name }
         Regex("(?i)[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)?.let { raw ->
             val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.trim()
             if (!decoded.isNullOrEmpty() && decoded != "磁力资源") return decoded
@@ -351,7 +372,8 @@ object TorrentTasks {
     }
 
     fun taskIdForSource(raw: String): String {
-        val source = normalizeMagnetUri(raw) ?: raw
+        val source = normalizeP2pResourceUri(raw) ?: raw
+        Ed2kLink.parse(source)?.let { return it.hash }
         Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(source)?.groupValues?.get(1)?.let { return it.lowercase() }
         return MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
     }
@@ -424,6 +446,10 @@ object TorrentTasks {
         handle.prioritizeFiles(Array(rows.size) { if (it in selected) Priority.DEFAULT else Priority.IGNORE })
     }
     private fun start(task: TorrentTask) {
+        if (Ed2kLink.parse(task.source) != null) {
+            startEd2k(task)
+            return
+        }
         task.job = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -617,16 +643,22 @@ object TorrentTasks {
                         synchronized(task.nativeLock) { runCatching { PeerPool.reconnect(context, task.id, handle) } }
                     }
                     val snapshot = withContext(Dispatchers.IO) { synchronized(task.nativeLock) {
-                        require(handle.isValid) { "资源会话已结束" }
-                        val info = handle.torrentFile()
-                        val native = handle.status(TorrentHandle.QUERY_ACCURATE_DOWNLOAD_COUNTERS)
-                        val progress = if (info != null) handle.fileProgress() else longArrayOf()
-                        val rows = info?.files()?.let { f -> (0 until f.numFiles()).map { TaskFile(it, f.filePath(it), f.fileSize(it), progress.getOrElse(it) { 0L }) } } ?: emptyList()
-                        if (info != null && task.files.isEmpty()) {
-                            cacheTorrentMetadata(task, info, handle)
+                        if (!handle.isValid) null else {
+                            val info = handle.torrentFile()
+                            val native = handle.status(TorrentHandle.QUERY_ACCURATE_DOWNLOAD_COUNTERS)
+                            val progress = if (info != null) handle.fileProgress() else longArrayOf()
+                            val rows = info?.files()?.let { f -> (0 until f.numFiles()).map { TaskFile(it, f.filePath(it), f.fileSize(it), progress.getOrElse(it) { 0L }) } } ?: emptyList()
+                            if (info != null && task.files.isEmpty()) {
+                                cacheTorrentMetadata(task, info, handle)
+                            }
+                            Triple(rows, native, File(handle.savePath()))
                         }
-                        Triple(rows, native, File(handle.savePath()))
                     } }
+                    if (snapshot == null) {
+                        if (task.handle === handle) task.handle = null
+                        delay(100)
+                        continue
+                    }
                     task.folder = snapshot.third
                     task.destination?.let { target ->
                         if (task.folder.canonicalPath == target.canonicalPath) {
@@ -732,18 +764,16 @@ object TorrentTasks {
                     }
                     if (task.peers > 0 && task.peerAt == 0L) task.peerAt = System.currentTimeMillis()
                     if (task.done > 0 && task.verifiedPieceAt == 0L) task.verifiedPieceAt = System.currentTimeMillis()
-                    val requestedVideo = task.files.any { it.video && (it.index in task.selected || it.index == task.playingIndex) }
                     val noDataAge = System.currentTimeMillis() - maxOf(task.startedAt, task.metadataAt, task.lastPayloadAt)
-                    val hasVerifiedBytes = task.files.any { (it.index in task.selected || it.index == task.playingIndex) && it.done > 0L }
-                    if (task.unplayableReason.isBlank() && !task.complete && TaskLanePolicy.shouldWarnUnplayable(
-                            hasMetadata = task.files.isNotEmpty(), requestedVideo = requestedVideo,
-                            hasVerifiedBytes = hasVerifiedBytes, payloadBytes = task.payloadBytes,
-                            peerCount = task.peers + task.connectionCount, metadataAgeMs = noDataAge,
-                            explicitDownload = task.download)) {
-                        task.unplayableReason = "找不到资源：已读取文件信息，但 3 分钟内未发现可连接节点或有效数据。此任务已暂停，提示会保留；可以手动重试或删除。"
+                    if (!task.complete && TaskLanePolicy.shouldFallbackToEd2k(
+                            viewerCount = task.viewers, noProgressAgeMs = noDataAge) &&
+                        !task.ed2kFallbackStarted) {
+                        task.ed2kFallbackStarted = true
+                        task.ed2kFallbackQuery = task.title
                         task.paused = true
+                        task.status = "BT ?? 3 ?????????????????????"
                         task.engine?.pause()
-                        LibraryStore.markUnplayable(context, task, task.unplayableReason)
+                        LibraryStore.markUnplayable(context, task, task.status)
                     }
                     task.dhtNodes = task.engine?.dhtNodes ?: 0
                     task.downloadLimit = task.engine?.actualDownloadLimit ?: 0
@@ -825,14 +855,66 @@ object TorrentTasks {
                 }
                 metadataFallback.cancel(); peerDiscovery.cancel()
             } catch (error: Exception) {
+                android.util.Log.e("TorrentTasks", "Torrent task ${task.id} failed", error)
                 if (error !is CancellationException) { task.status = "任务失败：${error.localizedMessage}"; task.paused = true; persist() }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { closeEngine(task) }
             }
         }
     }
+
+    private fun startEd2k(task: TorrentTask) {
+        task.job = scope.launch {
+            try {
+                val link = requireNotNull(Ed2kLink.parse(task.source))
+                task.unplayableReason = ""
+                task.selected = setOf(0)
+                task.playingIndex = 0
+                task.total = link.size
+                var ticks = 0
+                Ed2kDownloadBackend.download(
+                    link = link,
+                    outputDirectory = task.folder,
+                    shouldContinue = { isActive && !task.cancelled && !task.stopping && !task.clearing }
+                ) { sample ->
+                    task.done = sample.downloadedBytes.coerceIn(0L, link.size)
+                    task.total = link.size
+                    task.rate = sample.downloadRate
+                    task.payloadRate = task.rate
+                    task.peers = sample.peers
+                    task.complete = sample.complete
+                    task.verifiedComplete = sample.complete
+                    task.files = listOf(TaskFile(0, link.name, link.size, if (sample.complete) link.size else task.done))
+                    task.updateFileRates(android.os.SystemClock.elapsedRealtime(), task.files)
+                    task.status = when {
+                        task.complete -> "下载完成，文件已校验"
+                        task.paused -> "已暂停，已下载数据已保留"
+                        task.queued -> "排队等待下载"
+                        task.payloadRate > 0 -> "正在下载，可边下边播"
+                        task.peers > 0 -> "已连接电驴节点，等待资源数据"
+                        else -> "正在电驴网络查找资源"
+                    }
+                    if (task.complete) task.lastPayloadAt = System.currentTimeMillis()
+                    if (ticks++ % 4 == 0 || sample.complete) {
+                        StoredVideos.sync(context, task)
+                        if (task.download) LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
+                        persist()
+                    }
+                }
+            } catch (error: Exception) {
+                if (!task.cancelled && !task.stopping && !task.clearing) {
+                    task.paused = true
+                    task.status = "电驴任务失败：${error.localizedMessage ?: error.javaClass.simpleName}"
+                    task.unplayableReason = task.status
+                    persist()
+                }
+            } finally {
+                schedule()
+            }
+        }
+    }
     private fun recordHistory(task: TorrentTask, kind: String) {
-        HistoryStore.record(context,kind,HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",System.currentTimeMillis(),task.status,done=task.done,size=task.total))
+        HistoryStore.record(context,kind,HistoryEntry(task.title,task.source,System.currentTimeMillis(),task.status,done=task.done,size=task.total))
     }
     fun retainCache(task: TorrentTask): Boolean {
         if (!task.retainedCache && !task.download && tasks.values.count {
@@ -1073,6 +1155,10 @@ object TorrentTasks {
         persist()
     }
     fun verifiedRanges(task: TorrentTask, file: TaskFile): List<CacheRange> = runCatching {
+        Ed2kLink.parse(task.source)?.let { link ->
+            return@runCatching Ed2kDownloadBackend.verifiedRanges(link, file.size)
+                .map { CacheRange(it.first, it.last + 1L) }
+        }
         synchronized(task.nativeLock) {
             val handle = task.handle?.takeIf { it.isValid } ?: return@runCatching emptyList()
             val info = handle.torrentFile() ?: return@runCatching emptyList()
@@ -1436,7 +1522,10 @@ object TorrentTasks {
         task.retainedCache = task.files.any { it.index in task.selected && it.index !in task.deletedFiles && it.done > 0L }
         task.paused = !task.streaming
         task.queued = false
-        if (task.paused) task.engine?.pause()
+        if (task.paused) {
+            task.engine?.pause()
+            Ed2kLink.parse(task.source)?.let { runCatching { Ed2kDownloadBackend.pause(it) } }
+        }
         task.completionPaused = task.complete
         task.status = if (task.streaming) "下载已停止，当前播放继续" else if (task.retainedCache) "下载已停止，已取得的数据保留" else "下载已停止"
         LibraryStore.updateDownload(context, task.title, task.source, task.status, task.done, task.total)
@@ -1445,12 +1534,15 @@ object TorrentTasks {
         schedule()
     }
     fun pause(task: TorrentTask) {
-        task.paused = true; task.engine?.pause(); task.status = "已暂停，已下载数据保留"; persist(); schedule()
+        task.paused = true; task.engine?.pause()
+            Ed2kLink.parse(task.source)?.let { runCatching { Ed2kDownloadBackend.pause(it) } }
+        task.status = "已暂停，已下载数据保留"; persist(); schedule()
     }
     private fun resumeEngine(task: TorrentTask) {
         if (task.stopping || task.clearing || task.moving) return
         task.completionPaused = false
         task.lastPayloadAt = System.currentTimeMillis()
+        Ed2kLink.parse(task.source)?.let { link -> runCatching { Ed2kDownloadBackend.resume(link) } }
         task.engine?.resume()
         task.handle?.let { handle ->
             handle.resume()
@@ -1477,6 +1569,7 @@ object TorrentTasks {
         }
         if (task.clearing) return
         task.cancelled = false; task.paused = false
+        Ed2kLink.parse(task.source)?.let { link -> runCatching { Ed2kDownloadBackend.resume(link) } }
         if (task.stopping || task.moving) { task.queued = true; persist(); return }
         val active = TaskLanePolicy.activeCount(tasks.values.filter { it !== task }, task.download)
         val limit = SettingsStore.maxDownloads(context)
@@ -1566,6 +1659,7 @@ object TorrentTasks {
             task.job?.join()
             withContext(Dispatchers.IO) {
                 closeEngine(task)
+                Ed2kLink.parse(task.source)?.let { link -> Ed2kDownloadBackend.remove(link, delete) }
                 if (delete) {
                     val folders = listOfNotNull(task.folder, task.destination).map { it.canonicalFile }.distinct()
                     for (folder in folders) {

@@ -17,7 +17,7 @@ data class SearchProvider(
 )
 
 internal object SearchEngineRefreshPolicy {
-    fun enabledAfterCheck(wasEnabled: Boolean, available: Boolean?): Boolean = available ?: wasEnabled
+    fun enabledAfterCheck(available: Boolean): Boolean = available
 }
 
 data class SearchRetryPolicy(

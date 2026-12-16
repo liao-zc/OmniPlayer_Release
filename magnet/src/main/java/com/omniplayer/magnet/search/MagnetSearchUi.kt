@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.content.Intent
@@ -270,7 +271,7 @@ private fun MagnetResultCard(item: MagnetResult, onParse: (MagnetResult) -> Unit
     }
 }
 
-fun magnetTitle(magnet: String): String = runCatching {
+fun magnetTitle(magnet: String): String = Ed2kLink.parse(magnet)?.name ?: runCatching {
     val dn = Regex("(?:[?&])dn=([^&]+)", RegexOption.IGNORE_CASE).find(magnet)?.groupValues?.get(1)
     val decoded = if (dn.isNullOrBlank()) "磁力资源" else java.net.URLDecoder.decode(dn, "UTF-8")
     decoded.takeIf(::isUsefulMagnetResultTitle) ?: "磁力资源"
@@ -286,7 +287,8 @@ fun isUsefulMagnetResultTitle(value: String): Boolean {
 }
 
 fun magnetIdentity(magnet: String): String {
-    val normalized = normalizeMagnetUri(magnet).orEmpty()
+    val normalized = normalizeP2pResourceUri(magnet).orEmpty()
+    Ed2kLink.parse(normalized)?.let { return it.hash }
     val hash = Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(normalized)?.groupValues?.get(1)
     return hash?.lowercase() ?: normalized.ifBlank { magnet.trim() }
 }

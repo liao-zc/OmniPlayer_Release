@@ -6,6 +6,7 @@ import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.movie.MovieHomeActivity
 import com.omniplayer.settings.*
@@ -178,7 +179,8 @@ class MainActivity : ComponentActivity() {
         val updateState = SettingsStore.prefs(this).getString("update-state", "")
         if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this)
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
-        val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) }?.toString()?.let(::normalizeMagnetUri)
+        val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) || it.scheme.equals("ed2k", true) }
+            ?.toString()?.let(::normalizeP2pResourceUri)
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val requestedEngine = if (debug) intent.getStringExtra("test-engine") else null
@@ -246,6 +248,7 @@ class MainActivity : ComponentActivity() {
                 var pageNumber by remember { mutableIntStateOf(1) }
                 var sourcePages by remember { mutableIntStateOf(0) }
                 var searchComplete by remember { mutableStateOf(false) }
+                var automaticSearchRetryCount by remember { mutableIntStateOf(0) }
                 var scannerReady by remember { mutableStateOf(false) }
                 var completionTicket by remember { mutableIntStateOf(0) }
                 var nextPage by remember { mutableStateOf("") }
@@ -313,7 +316,8 @@ class MainActivity : ComponentActivity() {
 
                 fun syncSearchResultSizes() {
                     results.forEachIndexed { index, result ->
-                        val hash = Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(result.magnet)?.groupValues?.get(1)?.lowercase() ?: return@forEachIndexed
+                        val hash = Regex("(?i)xt=urn:btih:([0-9a-f]{40})").find(result.magnet)?.groupValues?.get(1)?.lowercase()
+                            ?: Ed2kLink.parse(result.magnet)?.hash ?: return@forEachIndexed
                         val total = TorrentTasks.tasks[hash]?.files?.sumOf { it.size } ?: 0L
                         val files = TorrentTasks.tasks[hash]?.files.orEmpty()
                         val parsedFormat = torrentResourceFormat(files, result.magnet)
@@ -371,7 +375,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                fun beginSearch() {
+                fun beginSearch(automaticRetry: Boolean = false) {
                     val q = keyword.trim()
                     if (q.isEmpty()) {
                         error = "先输入要搜索的关键词"
@@ -381,7 +385,10 @@ class MainActivity : ComponentActivity() {
                         error = "当前没有可用搜索引擎，请刷新或启用一个搜索引擎"
                         return
                     }
-                    HistoryStore.record(this@MainActivity,"搜索",HistoryEntry(q,q,System.currentTimeMillis()))
+                    if (automaticRetry) automaticSearchRetryCount++ else {
+                        automaticSearchRetryCount = 0
+                        HistoryStore.record(this@MainActivity,"搜索",HistoryEntry(q,q,System.currentTimeMillis()))
+                    }
                     focus.clearFocus()
                     error = ""
                     completionTicket++
@@ -404,6 +411,16 @@ class MainActivity : ComponentActivity() {
                     searchNavigationPending = true
                     firstPageLoad = true
                     searchTrigger++
+                }
+
+                LaunchedEffect(searchComplete, searchState, results.size, automaticSearchRetryCount) {
+                    if (!searchComplete || results.isNotEmpty() || automaticSearchRetryCount > 0 ||
+                        searchState !in setOf("empty", "timeout", "error") || searchTrigger == 0) return@LaunchedEffect
+                    val query = activeQuery
+                    delay(900)
+                    if (searchComplete && results.isEmpty() && activeQuery == query && automaticSearchRetryCount == 0) {
+                        beginSearch(automaticRetry = true)
+                    }
                 }
 
                 fun changePage(number: Int, url: String) {
@@ -457,7 +474,8 @@ class MainActivity : ComponentActivity() {
                         java.io.File(filesDir, "search-check.json").writeText(JSONObject().put("engine", activeProvider)
                             .put("page", pageNumber).put("totalPages",sourcePages).put("complete",searchComplete).put("next", nextPage).put("query", activeQuery).put("state", searchState).put("message", searchMessage).put("results", rows)
                             .put("webUrl", magnetWebView?.url.orEmpty()).put("webProgress", magnetWebView?.progress ?: 0)
-                            .put("navigationPending", searchNavigationPending).put("pendingUrl", pendingSearchUrl).toString())
+                            .put("navigationPending", searchNavigationPending).put("pendingUrl", pendingSearchUrl)
+                            .put("automaticRetries", automaticSearchRetryCount).toString())
                     }
                 }
 
@@ -502,7 +520,7 @@ class MainActivity : ComponentActivity() {
                     containerColor = canvas,
                     topBar = {
                         if (magnetSection) TopAppBar(
-                            title = { Text(if (selectedTab == "搜索结果") "搜索结果" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
+                            title = { Text(if (selectedTab == "搜索结果") "搜索结果（$activeProvider）" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
                             navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else selectedTab = "门户" }) { Icon(Icons.Default.ArrowBack, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas),
                             actions = { IconButton(
@@ -607,9 +625,9 @@ class MainActivity : ComponentActivity() {
                                 onMagnetChange = { magnet = it; error = "" },
                                 onParseMagnet = {
                                     val value = magnet.trim().replace("&amp;", "&", true)
-                                    val normalized = normalizeMagnetUri(value)
+                                    val normalized = normalizeP2pResourceUri(value)
                                     if (normalized != null) openTorrent(MagnetResult(magnetTitle(normalized), normalized), "parse")
-                                    else error = "请粘贴包含 btih 信息的完整 magnet 链接"
+                                    else error = "请粘贴有效的 magnet 或 ed2k 文件链接"
                                 },
                                 error = error
                             )
@@ -666,7 +684,7 @@ class MainActivity : ComponentActivity() {
                                     magnetWebView = this
                                     searchBridge = MagnetSearchBridge(onResource={ pageUrl, row -> runOnUiThread {
                                         if(pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && !searchNavigationPending && row.optInt("page") == pageNumber && selectedTab=="搜索结果") {
-                                            val link=normalizeMagnetUri(row.optString("source"))
+                                            val link=normalizeP2pResourceUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }
                                             if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf(::isUsefulMagnetResultTitle); val oldTitle=old.title.takeIf(::isUsefulMagnetResultTitle); results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: magnetTitle(old.magnet), bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=row.optString("type","视频"), heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
@@ -767,8 +785,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
                                             val url = request.url.toString()
-                                            if (url.startsWith("magnet:", true)) {
-                                                val normalized = normalizeMagnetUri(url)
+                                            if (url.startsWith("magnet:", true) || url.startsWith("ed2k:", true)) {
+                                                val normalized = normalizeP2pResourceUri(url)
                                                 if (normalized != null) {
                                                     searchBridge?.onResultsFrom(view?.url.orEmpty(), org.json.JSONArray().put(org.json.JSONObject().put("title", magnetTitle(normalized)).put("source", normalized)).toString())
                                                 }
@@ -1057,7 +1075,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun isMagnet(value: String) = normalizeMagnetUri(value) != null
+    private fun isMagnet(value: String) = normalizeP2pResourceUri(value) != null
 
     override fun onDestroy() {
         magnetWebView?.apply {

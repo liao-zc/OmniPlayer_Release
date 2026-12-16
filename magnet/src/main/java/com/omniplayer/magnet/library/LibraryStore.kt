@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.content.Context
@@ -34,6 +35,7 @@ object LibraryStore {
     private fun resolvedTitle(title: String, source: String): String {
         val trimmed = title.trim()
         if (trimmed.isNotEmpty() && trimmed != "磁力资源") return trimmed
+        Ed2kLink.parse(source)?.let { return it.name }
         Regex("(?i)[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)?.let { raw ->
             val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.trim()
             if (!decoded.isNullOrEmpty() && decoded != "磁力资源") return decoded
@@ -53,7 +55,7 @@ object LibraryStore {
         val valid = current.filter { entry ->
             // A task-level row (no `so=` selector) with 0 bytes is a metadata-not-ready
             // placeholder from an older build, never a real download entry — drop it.
-            if (entry.totalBytes <= 0L && !entry.source.contains(Regex("[?&]so="))) return@filter false
+            if (entry.totalBytes <= 0L && !entry.source.contains(Regex("[?&]so=")) && Ed2kLink.parse(entry.source) == null) return@filter false
             val id = runCatching { TorrentTasks.taskIdForSource(entry.source) }.getOrNull()
             if (id == null || id !in validTaskIds) return@filter false
             val fileIndex = Regex("(?i)[?&]so=(\\d+)(?:&|$)").find(entry.source)?.groupValues?.get(1) ?: "task"
@@ -83,10 +85,10 @@ object LibraryStore {
         playback(context, taskId, fileIndex)?.duration?.coerceAtLeast(0) ?: 0L
 
     private fun playback(context: Context, taskId: String, fileIndex: Int): LibraryEntry? {
-        val idPattern = Regex("(?i)btih:${Regex.escape(taskId)}(?:[&#]|$)")
         return read(context, PLAYBACKS).firstOrNull { entry ->
-            idPattern.containsMatchIn(entry.source) &&
-                Regex("(?i)(?:[?&])so=$fileIndex(?:&|$)").containsMatchIn(entry.source)
+            TorrentTasks.taskIdForSource(entry.source) == taskId &&
+                (Regex("(?i)(?:[?&])so=$fileIndex(?:&|$)").containsMatchIn(entry.source) ||
+                    (fileIndex == 0 && Ed2kLink.parse(entry.source) != null))
         }
     }
 
@@ -151,21 +153,23 @@ object LibraryStore {
         write(context, FAVORITES, values.map { if (it.source == source) it.copy(title = title) else it })
     }
 
-    private fun canonicalTorrentSource(source: String): String = source
-        .replace(Regex("([?&])so=\\d+(&)?")) { match -> if (match.groupValues[2].isNotEmpty()) match.groupValues[1] else "" }
+    private fun canonicalTorrentSource(source: String): String =
+        Ed2kLink.parse(source)?.canonicalUri ?: source
+            .replace(Regex("([?&])so=\\d+(&)?")) { match -> if (match.groupValues[2].isNotEmpty()) match.groupValues[1] else "" }
 
     @Synchronized
     fun updateDownload(context: Context, title: String, source: String, status: String, downloaded: Long = 0, total: Long = 0) {
-        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase()
+        val hash = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull()
         if (hash != null && TorrentTasks.wasExplicitlyDeleted(context, hash)) return
         val task = TorrentTasks.tasks[hash]
         if (task != null && task.files.isNotEmpty()) {
             val existingRows = read(context, DOWNLOADS)
-            val oldTaskRows = existingRows.filter { it.source.contains("btih:${task.id}", true) }
+            val oldTaskRows = existingRows.filter { runCatching { TorrentTasks.taskIdForSource(it.source) == task.id }.getOrDefault(false) }
             val initialTime = oldTaskRows.map { it.time }.filter { it > 0L }.minOrNull()
                 ?: task.downloadCreatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
             val rows = existingRows.filterNot {
-                it.source.contains("btih:${task.id}", true) && !Regex("(?i)[?&]so=\\d+(?:&|$)").containsMatchIn(it.source)
+                runCatching { TorrentTasks.taskIdForSource(it.source) == task.id }.getOrDefault(false) &&
+                    !Regex("(?i)[?&]so=\\d+(?:&|$)").containsMatchIn(it.source)
             }.toMutableList()
             task.files.filter {
                 it.index in task.selected && it.index !in task.deletedFiles && it.index !in task.deletingFiles
@@ -189,9 +193,9 @@ object LibraryStore {
 
     @Synchronized
     fun removeDownload(context: Context, source: String) {
-        val id = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)
+        val id = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull()
         write(context, DOWNLOADS, read(context, DOWNLOADS).filterNot {
-            if (id == null) it.source == source else it.source.contains("btih:$id", true)
+            if (id == null) it.source == source else runCatching { TorrentTasks.taskIdForSource(it.source) == id }.getOrDefault(false)
         })
     }
 
@@ -245,19 +249,23 @@ object LibraryStore {
     @Synchronized
     fun removeFileReferences(context: Context, id: String, indices: Set<Int>) {
         for (key in listOf("cache-entries", DOWNLOADS, PLAYBACKS, FAVORITES)) write(context, key, read(context, key).filterNot {
-            it.source.contains("btih:$id", true) && Regex("[?&]so=(\\d+)").find(it.source)?.groupValues?.get(1)?.toIntOrNull() in indices
+            runCatching { TorrentTasks.taskIdForSource(it.source) == id }.getOrDefault(false) &&
+                (Regex("[?&]so=(\\d+)").find(it.source)?.groupValues?.get(1)?.toIntOrNull() in indices ||
+                    (Ed2kLink.parse(it.source) != null && 0 in indices))
         })
     }
 
     @Synchronized
     fun removeTaskCaches(context: Context, id: String) {
-        write(context, "cache-entries", readCaches(context).filterNot { it.source.contains("btih:$id", true) })
+        write(context, "cache-entries", readCaches(context).filterNot {
+            runCatching { TorrentTasks.taskIdForSource(it.source) == id }.getOrDefault(false)
+        })
     }
     @Synchronized
     fun markUnplayable(context: Context, task: TorrentTask, reason: String) {
         for (key in listOf(DOWNLOADS, FAVORITES, PLAYBACKS, "cache-entries")) {
             val rows = read(context, key).map { entry ->
-                if (entry.source.contains("btih:${task.id}", true)) entry.copy(status = reason, unplayableReason = reason) else entry
+                if (runCatching { TorrentTasks.taskIdForSource(entry.source) == task.id }.getOrDefault(false)) entry.copy(status = reason, unplayableReason = reason) else entry
             }
             write(context, key, rows)
         }
@@ -267,21 +275,21 @@ object LibraryStore {
     fun clearUnplayable(context: Context, task: TorrentTask) {
         for (key in listOf(DOWNLOADS, FAVORITES, PLAYBACKS, "cache-entries")) {
             val rows = read(context, key).map { entry ->
-                if (entry.source.contains("btih:${task.id}", true)) entry.copy(status = "已重新尝试连接", unplayableReason = "") else entry
+                if (runCatching { TorrentTasks.taskIdForSource(entry.source) == task.id }.getOrDefault(false)) entry.copy(status = "已重新尝试连接", unplayableReason = "") else entry
             }
             write(context, key, rows)
         }
     }
 
     private fun taskFor(source: String): TorrentTask? {
-        val hash = Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase() ?: return null
+        val hash = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull() ?: return null
         return TorrentTasks.tasks[hash]
     }
     @Synchronized
     fun removeCachePlaceholder(context: Context, source: String, taskId: String) {
         val isGhost = { entry: LibraryEntry ->
             entry.totalBytes <= 0L && !entry.source.contains(Regex("[?&]so=")) &&
-                (entry.source == source || (taskId.isNotEmpty() && entry.source.contains("btih:$taskId", true)))
+                (entry.source == source || (taskId.isNotEmpty() && runCatching { TorrentTasks.taskIdForSource(entry.source) == taskId }.getOrDefault(false)))
         }
         for (key in listOf(DOWNLOADS, "cache-entries")) {
             val rows = read(context, key)

@@ -12,7 +12,6 @@ import com.masterwok.simpletorrentandroid.TorrentSession
 import kotlinx.coroutines.Job
 import org.libtorrent4j.TorrentHandle
 import java.io.File
-import java.security.MessageDigest
 
 data class TaskFile(val index: Int, val path: String, val size: Long, val done: Long = 0) {
     val video get() = MediaFormats.isVideo(path)
@@ -55,18 +54,6 @@ object TorrentReadAvailabilityPolicy {
             nowMs - lastAttemptAtMs >= rediscoveryDelayMs(attempts)
 }
 
-/** Reject stale/corrupt task rows that can otherwise reappear as phantom downloads after restart. */
-object PersistedTaskPolicy {
-    fun validIdentity(id: String, source: String): Boolean {
-        if (!id.matches(Regex("(?i)(?:[a-f0-9]{40}|[a-f0-9]{64})"))) return false
-        if (!source.startsWith("magnet:?", true) && !source.startsWith("http://", true) && !source.startsWith("https://", true)) return false
-        val hash = Regex("(?i)(?:^|[?&])xt=urn:btih:([a-f0-9]{40})(?:&|$)").find(source)?.groupValues?.get(1)
-        return if (hash != null) id.equals(hash, true) else id.equals(
-            MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }, true
-        )
-    }
-}
-
 class TorrentTask(val id: String, var source: String, val title: String, folder: File, download: Boolean) {
     var folder by mutableStateOf(folder)
     var download by mutableStateOf(download)
@@ -94,6 +81,8 @@ class TorrentTask(val id: String, var source: String, val title: String, folder:
     var playingIndex by mutableIntStateOf(-1)
     var status by mutableStateOf("等待任务调度…")
     var unplayableReason by mutableStateOf("")
+    var ed2kFallbackQuery by mutableStateOf("")
+    var ed2kFallbackStarted by mutableStateOf(false)
     var paused by mutableStateOf(false)
     var cancelled by mutableStateOf(false)
     var complete by mutableStateOf(false)

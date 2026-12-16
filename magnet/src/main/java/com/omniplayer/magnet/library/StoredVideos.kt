@@ -1,5 +1,6 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.model.*
 import com.omniplayer.magnet.engine.TorrentFileManagementPolicy
 import com.omniplayer.core.*
@@ -19,12 +20,12 @@ object StoredVideos {
             .firstOrNull { it.isFile && it.length() >= file.size }
     }
 
-    fun fileSource(task: TorrentTask, file: TaskFile): String =
+    fun fileSource(task: TorrentTask, file: TaskFile): String = Ed2kLink.parse(task.source)?.canonicalUri ?:
         task.source.split('&').filterNot { it.startsWith("so=", true) || it.startsWith("dn=", true) }.joinToString("&") +
             "&so=${file.index}&dn=${java.net.URLEncoder.encode(file.path.substringAfterLast('/'), "UTF-8") }"
 
     fun sync(context: Context, task: TorrentTask) {
-        HistoryStore.update(context,"下载",HistoryEntry(task.title,"magnet:?xt=urn:btih:${task.id}",0,task.status,done=task.done,size=task.total))
+        HistoryStore.update(context,"下载",HistoryEntry(task.title,task.source,0,task.status,done=task.done,size=task.total))
         if (!task.retainedCache || task.clearing || task.stopping) return
         if (task.files.isEmpty()) {
             // Metadata has not arrived yet. Never write a 0-byte placeholder row:
@@ -111,7 +112,7 @@ object StoredVideos {
         Regex("(?i)(?:[?&])so=(\\d+)(?:&|$)").find(source)?.groupValues?.get(1)?.toIntOrNull()
 
     fun delete(context: Context, kind: String, sources: Set<String>, deleteData: Boolean): String? {
-        val grouped = sources.groupBy { source -> Regex("(?i)btih:([a-f0-9]{40})").find(source)?.groupValues?.get(1)?.lowercase() }
+        val grouped = sources.groupBy { source -> TorrentTasks.taskIdForSource(source) }
         if (deleteData && grouped.keys.any { id -> TorrentTasks.tasks[id]?.let { it.stopping || it.clearing || it.moving } == true }) return "文件正在移动或清理，请稍后重试"
         if (deleteData && grouped.keys.any { (TorrentTasks.tasks[it]?.viewers ?: 0) > 0 }) return "请先退出所选视频的播放器，再删除文件"
         for ((id, links) in grouped) {

@@ -25,7 +25,7 @@ class MagnetSearchBridge(
             val rows = JSONArray(json)
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
-                val link = normalizeMagnetUri(row.optString("source"))
+                val link = normalizeP2pResourceUri(row.optString("source"))
                 if (link != null) {
                     onMagnet(pageUrl, row.optString("title"), link, row.optBoolean("sourceMatched"), row.optInt("page")); onResource(pageUrl, row)
                 }

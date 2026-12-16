@@ -1,9 +1,12 @@
 package com.omniplayer.magnet
 
+import com.omniplayer.magnet.protocol.ed2k.Ed2kFileDataSource
+import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.BaseDataSource
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -22,7 +25,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
     // independent readers for both requests while verified pieces arrive.
     private val workers = Executors.newFixedThreadPool(16)
     private class ActiveRequest(val generation: Long) {
-        @Volatile var source: TorrentFileDataSource? = null
+        @Volatile var source: BaseDataSource? = null
     }
     private val clients = ConcurrentHashMap<Socket, ActiveRequest>()
     @Volatile private var closed = false
@@ -69,7 +72,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
         }, "torrent-loopback").apply { isDaemon = true; start() }
     }
     private fun serve(socket: Socket, requestState: ActiveRequest) {
-        var source: TorrentFileDataSource? = null
+        var source: BaseDataSource? = null
         try {
             if (!readGeneration.isCurrent(requestState.generation)) return
             socket.soTimeout = 15000
@@ -109,7 +112,9 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 (if (range != null) "Content-Range: bytes $start-$end/$size\r\n" else "") + "Connection: close\r\n\r\n"
             output.write(headers.toByteArray()); output.flush()
             if (request[0] == "HEAD") return
-            source = TorrentFileDataSource(
+            source = Ed2kLink.parse(task.source)?.let { link ->
+                Ed2kFileDataSource(link, java.io.File(task.folder, target.path), target.size)
+            } ?: TorrentFileDataSource(
                 { task.handle }, { task.engine?.cacheFlushGeneration ?: -1L }, task.nativeLock, task.pieceAvailabilitySignal,
                 startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } },
                 startupRangeStart = { task.streamRangeStart.takeIf { task.streaming && task.sequentialStartupActive } },
@@ -134,7 +139,7 @@ class TorrentHttpStream(private val task: TorrentTask, private val target: TaskF
                 // the verified prefix (AVI edge playback).
                 abandonUnavailableRead = { aviEdgePlayback && task.renderedFrameAt == 0L }
             )
-            lastDataSource = source
+            lastDataSource = source as? TorrentFileDataSource
             requestState.source = source
             if (!readGeneration.isCurrent(requestState.generation)) {
                 source.close()

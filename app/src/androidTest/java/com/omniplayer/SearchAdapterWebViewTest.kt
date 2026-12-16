@@ -23,7 +23,20 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
     private data class Expected(val title: String, val size: String)
-    private data class Fixture(val provider: String, val baseUrl: String, val searchHtml: String, val detailHtml: String, val expected: List<Expected>, val expectedNextPage: String? = null, val expectedNativeClick: Boolean = false, val expectedLandingRedirect: String? = null, val expectedScanComplete: Boolean = false, val expectedTotalPages: Int? = null)
+    private data class Fixture(
+        val provider: String,
+        val baseUrl: String,
+        val searchHtml: String,
+        val detailHtml: String,
+        val expected: List<Expected>,
+        val expectedNextPage: String? = null,
+        val expectedNativeClick: Boolean = false,
+        val expectedLandingRedirect: String? = null,
+        val expectedScanComplete: Boolean = false,
+        val expectedTotalPages: Int? = null,
+        val query: String = "蜘蛛侠",
+        val expectedSourceMatched: Boolean? = null
+    )
 
     @Test fun catalogProfilesMatchConfiguredWildcardHosts() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -95,10 +108,16 @@ class SearchAdapterWebViewTest {
         val context = instrumentation.targetContext
         val completed = CountDownLatch(1)
         val magnetReceived = CountDownLatch(1)
+        val prematureCompletion = java.util.concurrent.atomic.AtomicBoolean(false)
         val web = arrayOfNulls<WebView>(1)
         val bridge = object {
             @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) { magnetReceived.countDown() }
-            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) { completed.countDown() }
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) {
+                if (JSONObject(json).optBoolean("complete")) {
+                    if (magnetReceived.count == 1L) prematureCompletion.set(true)
+                    completed.countDown()
+                }
+            }
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             .replace("__QUERY_JSON__", JSONObject.quote("demo"))
@@ -128,6 +147,7 @@ class SearchAdapterWebViewTest {
         try {
             assertTrue("scanner did not inspect verification fixture", completed.await(3, TimeUnit.SECONDS))
             assertTrue("generic challenge continue click did not reveal the result page", magnetReceived.await(3, TimeUnit.SECONDS))
+            assertFalse("scanner marked search complete before the verification click settled", prematureCompletion.get())
             val checked = CountDownLatch(1)
             val result = java.util.concurrent.atomic.AtomicReference<String>()
             instrumentation.runOnMainSync {
@@ -184,6 +204,12 @@ class SearchAdapterWebViewTest {
                 """<table><tr><td><a href="http://custom.example/!result">Ubuntu desktop image</a></td></tr></table>""",
                 """<h2>Ubuntu-24.04-desktop-amd64.iso</h2><p>Size: 3.7 GB</p><input value="magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee">""",
                 listOf(Expected("Ubuntu-24.04-desktop-amd64.iso", "3.7GB"))
+            ),
+            Fixture(
+                "Custom", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<article class="result"><a href="https://custom.example/item">SW-303 &#x4e2d;&#x6587; subtitle</a></article>""",
+                """<h2>SW-303 &#x4e2d;&#x6587; subtitle.mkv</h2><span>Size: 1 GB</span><a href="magnet:?xt=urn:btih:1414141414141414141414141414141414141414">Magnet</a>""",
+                listOf(Expected("SW-303 \u4e2d\u6587 subtitle.mkv", "1GB")), query = "SW \u4e2d\u6587", expectedSourceMatched = true
             ),
             Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
@@ -252,6 +278,9 @@ class SearchAdapterWebViewTest {
                 assertTrue("${fixture.provider} missing filename ${expected.title}; rows=$rows", actual != null)
                 assertEquals("${fixture.provider} size for ${expected.title}", expected.size, actual!!.optString("sizeText"))
                 assertTrue("${fixture.provider} parsed size bytes", actual.optLong("bytes") > 0L)
+            }
+            fixture.expectedSourceMatched?.let { expected ->
+                assertEquals("${fixture.provider} query tokens must match across title separators", expected, rows.firstOrNull()?.optBoolean("sourceMatched"))
             }
             assertTrue("${fixture.provider} must not use article headline as file name", rows.none { it.optString("title").contains("那篇文章标题") || it.optString("title") == "蜘蛛侠相关资源" })
         }
@@ -457,7 +486,7 @@ class SearchAdapterWebViewTest {
             }
         }
         val script = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            .replace("__QUERY_JSON__", JSONObject.quote("蜘蛛侠"))
+            .replace("__QUERY_JSON__", JSONObject.quote(fixture.query))
             .replace("__PROFILE_JSON__", scannerProfile(context, fixture.baseUrl).toScannerJson().toString())
             .replace("__SESSION_JSON__", "1")
         val fetchStub = "window.fetch=function(){return Promise.resolve({ok:true,text:function(){return Promise.resolve(${JSONObject.quote(fixture.detailHtml)})}})};"
@@ -484,7 +513,7 @@ class SearchAdapterWebViewTest {
             }
         }
         try {
-            assertTrue("${fixture.provider} WebView parser timed out; got=$rows", done.await(12, TimeUnit.SECONDS))
+            assertTrue("${fixture.provider} WebView parser timed out; got=$rows, page=${pageInfo.get()}", done.await(12, TimeUnit.SECONDS))
             fixture.expectedLandingRedirect?.let { expected ->
                 assertTrue("${fixture.provider} did not follow its published search address", redirectDone.await(3, TimeUnit.SECONDS))
                 assertTrue("${fixture.provider} followed an unexpected address: ${landingRedirect.get()}", landingRedirect.get().startsWith(expected))
