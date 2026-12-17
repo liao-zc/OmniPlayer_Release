@@ -35,6 +35,7 @@ class Ed2kLinkTest {
         val parsed = Ed2kLink.parse(source)
         assertEquals("clip.mkv", parsed?.name)
         assertEquals("0123456789abcdef0123456789abcdef", parsed?.hash)
+        assertEquals(source, parsed?.canonicalUri)
         assertEquals(parsed?.hash, TorrentTasks.taskIdForSource(source))
         assertEquals(true, PersistedTaskPolicy.validIdentity(parsed!!.hash, parsed.canonicalUri))
     }

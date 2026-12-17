@@ -1626,6 +1626,9 @@ object TorrentTasks {
                             parent = parent.parentFile
                         }
                     }
+                    listOfNotNull(task.folder, task.destination)
+                        .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+                        .forEach { TaskFilePathPolicy.deleteEmptyTaskDirectory(it, task.id) }
                 }
                 task.deletedFiles = task.deletedFiles + deleting
                 task.deletingFiles = task.deletingFiles - deleting

@@ -34,4 +34,24 @@ class TaskDeletionPolicyTest {
             base.deleteRecursively()
         }
     }
+
+    @Test fun removesOwnedTaskFolderOnlyAfterItsLastFileIsGone() {
+        val base = Files.createTempDirectory("task-delete-empty").toFile()
+        val folder = java.io.File(java.io.File(base, "OmniPlayerTasks"), "abc123")
+        val sibling = java.io.File(folder, "other.mp4")
+        try {
+            assertTrue(sibling.parentFile!!.mkdirs())
+            sibling.writeText("keep")
+
+            assertFalse(TaskFilePathPolicy.deleteEmptyTaskDirectory(folder, "abc123"))
+            assertTrue("a sibling file keeps the task directory", sibling.isFile)
+
+            assertTrue(sibling.delete())
+            assertTrue(TaskFilePathPolicy.deleteEmptyTaskDirectory(folder, "abc123"))
+            assertFalse("the empty task directory is removed", folder.exists())
+            assertTrue("the shared tasks parent remains", folder.parentFile!!.isDirectory)
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }

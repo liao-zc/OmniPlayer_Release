@@ -72,6 +72,25 @@ class MovieFeatureUiTest {
         }
     }
 
+    @Test fun movieRecommendationsRemainVisibleWhenReturningFromTasks() {
+        val title = "蜘蛛侠：本地搜索结果"
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            assertNotNull("Movie homepage recommendation should load", awaitNode(ui, title, 15_000))
+
+            clickNode(ui, "任务")
+            clickNode(ui, "播放")
+
+            assertNotNull(
+                "Returning from movie tasks should keep the previous recommendation",
+                awaitNode(ui, title, 3_000)
+            )
+        } finally {
+            scenario.close()
+        }
+    }
+
     @Test fun failedSourceCheckBlocksTheHomeSourcePicker() {
         val previous = MovieSources.load(context)
         val offline = MovieSource("health-offline", "Offline fixture", "http://127.0.0.1:1/config")

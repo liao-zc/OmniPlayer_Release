@@ -39,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -77,6 +78,8 @@ class MovieHomeActivity : ComponentActivity() {
                 var selected by remember { mutableStateOf(MovieSources.selected(this@MovieHomeActivity, sources)) }
                 var query by remember { mutableStateOf("") }
                 var rows by remember { mutableStateOf(emptyList<MovieItem>()) }
+                var browseRows by remember { mutableStateOf(emptyList<MovieItem>()) }
+                var browseCacheKey by remember { mutableStateOf<Pair<String, String>?>(null) }
                 var busy by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(MovieTab.Browse) }
@@ -121,20 +124,28 @@ class MovieHomeActivity : ComponentActivity() {
                         searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity)
                     }
                     val source = selected ?: run {
-                        rows = emptyList()
+                        browseRows = emptyList()
+                        browseCacheKey = null
                         error = "请先在影播设置中添加并启用接口源"
                         return
                     }
+                    val requestKey = source.id to keyword
+                    val hasMatchingCachedRows = browseCacheKey == requestKey && browseRows.isNotEmpty()
+                    if (!hasMatchingCachedRows) browseRows = emptyList()
                     busy = true
                     error = ""
                     tab = MovieTab.Browse
                     scope.launch {
                         val result = runCatching { withContext(Dispatchers.IO) { MovieCatalog.fetch(source, keyword, this@MovieHomeActivity) } }
                         result.onSuccess { found ->
-                            rows = found
+                            browseRows = found
+                            browseCacheKey = requestKey
                             if (found.isEmpty()) error = "${source.name} 暂无推荐内容，试试搜索或切换接口源"
                         }.onFailure {
-                            rows = emptyList()
+                            if (!hasMatchingCachedRows) {
+                                browseRows = emptyList()
+                                browseCacheKey = null
+                            }
                             error = "${source.name} 加载失败：${it.localizedMessage ?: "请检查网络"}"
                         }
                         busy = false
@@ -151,15 +162,19 @@ class MovieHomeActivity : ComponentActivity() {
                     tab = target
                     selectedIds = emptySet()
                     error = ""
-                    if (target == MovieTab.Tasks) {
-                        downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
-                        downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
-                    }
-                    rows = when (target) {
-                        MovieTab.Tasks -> emptyList()
-                        MovieTab.Favorites -> MovieLibrary.favorites(this@MovieHomeActivity).map { it.toMovieItem() }
-                        MovieTab.History -> historyRecords().map { it.toMovieItem() }
-                        MovieTab.Browse -> rows
+                    when (target) {
+                        MovieTab.Browse -> {
+                            val requestedKey = selected?.let { it.id to query.trim() }
+                            if (requestedKey == null || browseCacheKey != requestedKey || browseRows.isEmpty()) {
+                                load(query.trim())
+                            }
+                        }
+                        MovieTab.Tasks -> {
+                            downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
+                            downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
+                        }
+                        MovieTab.Favorites -> rows = MovieLibrary.favorites(this@MovieHomeActivity).map { it.toMovieItem() }
+                        MovieTab.History -> rows = historyRecords().map { it.toMovieItem() }
                     }
                 }
 
@@ -197,7 +212,6 @@ class MovieHomeActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(selected?.id) {
-                    rows = emptyList()
                     load()
                 }
                 BackHandler(enabled = tab != MovieTab.Browse) { showLibrary(MovieTab.Browse) }
@@ -228,7 +242,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
+                                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -295,7 +309,7 @@ class MovieHomeActivity : ComponentActivity() {
                     bottomBar = {
                         OmniBottomNavigation(
                             listOf(
-                                OmniNavigationItem("播放", OmniNavigationIcons.Play, tab == MovieTab.Browse) { load(query.trim()) },
+                                OmniNavigationItem("播放", OmniNavigationIcons.Play, tab == MovieTab.Browse) { showLibrary(MovieTab.Browse) },
                                 OmniNavigationItem("任务", OmniNavigationIcons.Tasks, tab == MovieTab.Tasks) { showLibrary(MovieTab.Tasks) },
                                 OmniNavigationItem("收藏", OmniNavigationIcons.Favorites, tab == MovieTab.Favorites) { showLibrary(MovieTab.Favorites) },
                                 OmniNavigationItem("历史", OmniNavigationIcons.History, tab == MovieTab.History) { showLibrary(MovieTab.History) }
@@ -304,8 +318,8 @@ class MovieHomeActivity : ComponentActivity() {
                     }
                 ) { insets ->
                     when {
-                        tab == MovieTab.Browse && busy -> Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                        tab == MovieTab.Browse && error.isNotBlank() -> Column(
+                        tab == MovieTab.Browse && busy && browseRows.isEmpty() -> Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        tab == MovieTab.Browse && error.isNotBlank() && browseRows.isEmpty() -> Column(
                             Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -373,6 +387,9 @@ class MovieHomeActivity : ComponentActivity() {
                                     color = Color(0xFF607D8B)
                                 )
                             }
+                            if (tab == MovieTab.Browse && error.isNotBlank() && browseRows.isNotEmpty()) item(key = "movie-feed-error") {
+                                Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 4.dp))
+                            }
                             if (tab == MovieTab.History) item(key = "movie-history-kind") {
                                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                                     MovieHistoryKind.entries.forEachIndexed { index, kind ->
@@ -408,7 +425,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 )
                             }
                             if (tab == MovieTab.Browse) {
-                                items(rows.chunked(moviePosterColumns), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
+                                items(browseRows.chunked(moviePosterColumns), key = { group -> group.firstOrNull()?.let { "${it.sourceUrl}-${it.id}" } ?: "empty-movie-row" }) { group ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                                         group.forEach { movie ->
                                             MoviePosterCard(
@@ -473,7 +490,7 @@ class MovieHomeActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            if (rows.isEmpty()) item { Text("暂无记录", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
+                            if ((tab == MovieTab.Favorites || tab == MovieTab.History) && rows.isEmpty()) item { Text("暂无记录", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
                         }
                     }
                 }
@@ -503,6 +520,19 @@ class MovieHomeActivity : ComponentActivity() {
                     dismissButton = { TextButton(onClick = { confirmTaskDelete = false }) { Text("取消") } }
                 )
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onResume() {
+        super.onResume()
+        val background = com.omniplayer.core.DisplaySettings.background(this).toArgb()
+        window.decorView.setBackgroundColor(background)
+        window.statusBarColor = background
+        window.navigationBarColor = background
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
         }
     }
 
@@ -559,8 +589,14 @@ class MovieHomeActivity : ComponentActivity() {
                 else MovieLibrary.remove(this, MovieLibrary.FAVORITES_KEY, existing.recordKey)
                 onFavoriteChanged?.invoke()
             }
-            .setNegativeButton("加入片单") { _, _ -> MovieLibrary.addToPlaylist(this, MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)) }
+            .setNegativeButton("返回", null)
             .show()
+            .also { dialog ->
+                val screenWidth = resources.displayMetrics.widthPixels
+                val horizontalMargin = (48 * resources.displayMetrics.density).toInt()
+                val maxDialogWidth = (560 * resources.displayMetrics.density).toInt()
+                dialog.window?.setLayout(minOf(screenWidth - horizontalMargin, maxDialogWidth), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+            }
     }
 
     private fun play(

@@ -25,10 +25,14 @@ const (
 
 // Engine adapts the eDonkey client to gomobile's Java-compatible API.
 type Engine struct {
-	mu             sync.Mutex
-	client         *goed2k.Client
-	closed         bool
-	bootstrapState string
+	mu               sync.Mutex
+	searchMu         sync.Mutex
+	client           *goed2k.Client
+	closed           bool
+	bootstrapState   string
+	searchGeneration uint64
+	pendingSearch    string
+	pendingSearchErr string
 }
 
 func NewEngine(stateDirectory string) (*Engine, error) {
@@ -98,56 +102,88 @@ func connectAnyServer(client *goed2k.Client, source string) error {
 	if err != nil {
 		return err
 	}
-	addresses := make([]string, 0, len(servers))
+	type candidate struct {
+		address         string
+		obfuscationPort int
+	}
+	candidates := make([]candidate, 0, len(servers))
 	for _, server := range servers {
 		if address := server.Address(); address != "" {
-			addresses = append(addresses, address)
+			obfuscationPort := 0
+			if server.SupportsObfuscation() {
+				obfuscationPort = server.ObfuscationPort()
+			}
+			candidates = append(candidates, candidate{address: address, obfuscationPort: obfuscationPort})
 		}
 	}
-	reachable := make([]string, 0)
-	for start := 0; start < len(addresses); start += 24 {
+	reachable := make([]candidate, 0)
+	for start := 0; start < len(candidates); start += 24 {
 		if len(reachable) >= 32 {
 			break
 		}
-		end := min(start+24, len(addresses))
-		results := make(chan string, end-start)
-		for _, address := range addresses[start:end] {
-			go func(address string) {
+		end := min(start+24, len(candidates))
+		results := make(chan *candidate, end-start)
+		for index := start; index < end; index++ {
+			item := candidates[index]
+			go func(item candidate) {
+				address := item.address
+				if item.obfuscationPort > 0 {
+					host, _, splitErr := net.SplitHostPort(address)
+					if splitErr == nil {
+						address = net.JoinHostPort(host, fmt.Sprint(item.obfuscationPort))
+					}
+				}
 				connection, err := net.DialTimeout("tcp", address, 2*time.Second)
 				if err == nil {
 					_ = connection.Close()
-					results <- address
+					results <- &item
 					return
 				}
-				results <- ""
-			}(address)
+				results <- nil
+			}(item)
 		}
 		for range end - start {
-			address := <-results
-			if address != "" {
-				reachable = append(reachable, address)
+			item := <-results
+			if item != nil {
+				reachable = append(reachable, *item)
 			}
 		}
 	}
-	connected := make(map[string]struct{}, len(reachable))
+	obfuscatedConnected := make(map[string]struct{}, len(reachable))
 	var lastErr error
-	for _, address := range reachable {
-		if err := client.Connect(address); err != nil {
+	attemptedObfuscation := 0
+	for _, item := range reachable {
+		if item.obfuscationPort == 0 {
+			continue
+		}
+		obfuscatedConnected[item.address] = struct{}{}
+		attemptedObfuscation++
+		if err := client.ConnectObfuscated(item.address, item.obfuscationPort); err != nil {
+			lastErr = fmt.Errorf("obfuscated connection to %s: %w", item.address, err)
+		}
+	}
+	if waitForAnyServerHandshake(client, obfuscatedConnected, 8*time.Second) {
+		return nil
+	}
+
+	connected := make(map[string]struct{}, len(reachable))
+	for _, item := range reachable {
+		if err := client.Connect(item.address); err != nil {
 			lastErr = err
 			continue
 		}
-		connected[address] = struct{}{}
+		connected[item.address] = struct{}{}
 	}
 	if waitForAnyServerHandshake(client, connected, 8*time.Second) {
 		return nil
 	}
-	if len(connected) > 0 {
-		lastErr = fmt.Errorf("none of %d reachable eD2k servers completed handshake", len(connected))
+	if len(connected)+attemptedObfuscation > 0 {
+		lastErr = fmt.Errorf("none of %d reachable eD2k servers completed handshake; last error: %v", len(connected)+attemptedObfuscation, lastErr)
 	}
 	if lastErr != nil {
 		return lastErr
 	}
-	return fmt.Errorf("no reachable eD2k server in %s (%d candidates)", source, len(addresses))
+	return fmt.Errorf("no reachable eD2k server in %s (%d candidates)", source, len(candidates))
 }
 
 func waitForAnyServerHandshake(client *goed2k.Client, addresses map[string]struct{}, timeout time.Duration) bool {
@@ -282,11 +318,66 @@ func (e *Engine) StartSearch(query string) error {
 	if query == "" {
 		return errors.New("search query is empty")
 	}
-	_, err := client.StartSearch(goed2k.SearchParams{
-		Query: query,
-		Scope: goed2k.SearchScopeAll,
-	})
-	return err
+	e.searchMu.Lock()
+	if e.pendingSearch != "" || client.SearchSnapshot().State == goed2k.SearchStateRunning {
+		e.searchMu.Unlock()
+		return errors.New("search already in progress")
+	}
+	e.searchGeneration++
+	generation := e.searchGeneration
+	e.pendingSearch = query
+	e.pendingSearchErr = ""
+	e.searchMu.Unlock()
+	go e.startSearchWhenReady(client, query, generation)
+	return nil
+}
+
+func (e *Engine) startSearchWhenReady(client *goed2k.Client, query string, generation uint64) {
+	deadline := time.Now().Add(50 * time.Second)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		e.searchMu.Lock()
+		active := e.searchGeneration == generation && e.pendingSearch == query
+		e.searchMu.Unlock()
+		if !active || client == nil {
+			return
+		}
+		if hasSearchBackend(client) {
+			e.searchMu.Lock()
+			if e.searchGeneration == generation && e.pendingSearch == query {
+				_, err := client.StartSearch(goed2k.SearchParams{Query: query, Scope: goed2k.SearchScopeAll})
+				e.pendingSearch = ""
+				if err != nil {
+					e.pendingSearchErr = err.Error()
+				}
+				e.searchMu.Unlock()
+				return
+			}
+			e.searchMu.Unlock()
+			return
+		}
+		if time.Now().After(deadline) {
+			e.searchMu.Lock()
+			if e.searchGeneration == generation && e.pendingSearch == query {
+				e.pendingSearch = ""
+				e.pendingSearchErr = "eD2K/Kad network bootstrap timed out"
+			}
+			e.searchMu.Unlock()
+			return
+		}
+		<-ticker.C
+	}
+}
+
+func hasSearchBackend(client *goed2k.Client) bool {
+	for _, server := range client.ServerStatuses() {
+		if server.Connected && server.HandshakeCompleted {
+			return true
+		}
+	}
+	dht := client.DHTStatus()
+	return dht.LiveNodes > 0 || dht.RouterNodes > 0 || dht.ReplacementNodes > 0
 }
 
 // SearchResults returns a JSON snapshot so gomobile does not expose Go structs.
@@ -296,6 +387,16 @@ func (e *Engine) SearchResults() (string, error) {
 		return "", errors.New("eDonkey engine is closed")
 	}
 	snapshot := client.SearchSnapshot()
+	e.searchMu.Lock()
+	pendingQuery, pendingErr := e.pendingSearch, e.pendingSearchErr
+	e.searchMu.Unlock()
+	if pendingQuery != "" {
+		snapshot.State = goed2k.SearchStateRunning
+		snapshot.Error = ""
+	} else if pendingErr != "" && snapshot.ID == 0 {
+		snapshot.State = goed2k.SearchStateFailed
+		snapshot.Error = pendingErr
+	}
 	results := make([]map[string]interface{}, 0, len(snapshot.Results))
 	for _, result := range snapshot.Results {
 		link := result.ED2KLink()
@@ -308,13 +409,15 @@ func (e *Engine) SearchResults() (string, error) {
 			"hash":            result.Hash.String(),
 			"sources":         result.Sources,
 			"completeSources": result.CompleteSources,
+			"source":          result.Source,
 			"link":            link,
 		})
 	}
 	value := map[string]interface{}{
-		"state":   string(snapshot.State),
-		"error":   snapshot.Error,
-		"results": results,
+		"state":       string(snapshot.State),
+		"error":       snapshot.Error,
+		"kadKeywords": snapshot.KadKeyword,
+		"results":     results,
 	}
 	encoded, err := json.Marshal(value)
 	return string(encoded), err
@@ -325,6 +428,11 @@ func (e *Engine) StopSearch() error {
 	if client == nil {
 		return errors.New("eDonkey engine is closed")
 	}
+	e.searchMu.Lock()
+	e.searchGeneration++
+	e.pendingSearch = ""
+	e.pendingSearchErr = ""
+	e.searchMu.Unlock()
 	return client.StopSearch()
 }
 

@@ -12,3 +12,5 @@ require (
 )
 
 tool golang.org/x/mobile/cmd/gobind
+
+replace github.com/monkeyWie/goed2k => ./goed2k

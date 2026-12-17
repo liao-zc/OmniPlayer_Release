@@ -1,6 +1,8 @@
 package com.omniplayer.magnet.player
 
 internal object MagnetPlayerMessagePolicy {
+    fun shouldShowWaitingState(isLocalPlayback: Boolean): Boolean = !isLocalPlayback
+
     fun concise(message: String): String {
         val value = message.trim()
         return when {

@@ -1682,6 +1682,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun waitingPlaybackMessage(target: TorrentTask?, file: TaskFile?, renderedFrame: Boolean): String {
         if (target == null) return "\u6b63\u5728\u8fde\u63a5\u8d44\u6e90"
+        if (!MagnetPlayerMessagePolicy.shouldShowWaitingState(target.playbackFromLocalFile)) return ""
         target.unplayableReason.takeIf(String::isNotBlank)?.let { return concisePlayerMessage(it) }
         val state = when {
             target.cancelled -> "\u4efb\u52a1\u5df2\u53d6\u6d88"

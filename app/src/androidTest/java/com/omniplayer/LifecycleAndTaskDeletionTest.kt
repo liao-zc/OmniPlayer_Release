@@ -593,6 +593,44 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
+    @Test fun deletingLastFileRemovesOnlyItsEmptyTaskFolder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val magnet = "magnet:?xt=urn:btih:$hash"
+        val source = "$magnet&so=0&dn=only.mp4"
+        val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+        val parent = folder.parentFile!!
+        val metadata = java.io.File(context.filesDir, "$hash.torrent")
+        val task = TorrentTask(hash, magnet, "delete-last-file-folder-fixture", folder, download = true).apply {
+            files = listOf(TaskFile(0, "only.mp4", 64, 64))
+            selected = setOf(0)
+            complete = true
+            total = 64
+            done = 64
+        }
+        folder.mkdirs()
+        java.io.File(folder, "only.mp4").writeBytes(ByteArray(64))
+        metadata.writeText("fixture metadata")
+        TorrentTasks.tasks[hash] = task
+        LibraryStore.updateDownload(context, "only.mp4", source, "complete", 64, 64)
+        try {
+            assertNull(StoredVideos.delete(context, "\u4e0b\u8f7d", setOf(source), deleteData = true))
+            assertEventually("last file deletion removes its empty owned task folder") {
+                0 in task.deletedFiles && !folder.exists() && parent.isDirectory && metadata.isFile && !task.stopping
+            }
+        } finally {
+            TorrentTasks.tasks.remove(hash)
+            TorrentTasks.persist()
+            LibraryStore.removeTaskDownloads(context, hash)
+            LibraryStore.removeTaskCaches(context, hash)
+            HistoryStore.removeTaskDownloads(context, hash)
+            folder.deleteRecursively()
+            metadata.delete()
+        }
+    }
+
     @Test fun removingOneFileFromLibraryPreservesSiblingAndDoesNotCancelTorrent() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }

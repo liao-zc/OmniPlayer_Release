@@ -16,4 +16,11 @@ object TaskFilePathPolicy {
         canonical.name == taskId &&
             canonical.parentFile?.name in setOf("OmniPlayerTasks", "FreeMangnetPlayerTasks")
     }.getOrDefault(false)
+
+    /** Deletes only an empty task-owned directory; siblings keep the shared task folder alive. */
+    fun deleteEmptyTaskDirectory(folder: File, taskId: String): Boolean = runCatching {
+        val canonical = folder.canonicalFile
+        canonical.isDirectory && isOwnedTaskDirectory(canonical, taskId) &&
+            canonical.list()?.isEmpty() == true && canonical.delete()
+    }.getOrDefault(false)
 }
