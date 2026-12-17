@@ -109,6 +109,7 @@ class PlayerActivity : ComponentActivity() {
     private var lastVlcDebug = JSONObject()
     private var fullscreen by mutableStateOf(false)
     private var floating by mutableStateOf(false)
+    private var networkDialog by mutableStateOf(false)
     private var pipRequested = false
     private var normalOrientation = android.content.res.Configuration.ORIENTATION_PORTRAIT
     private var speed by mutableFloatStateOf(1f)
@@ -202,14 +203,13 @@ class PlayerActivity : ComponentActivity() {
                     minOf(configuration.screenHeightDp * 0.58f, configuration.screenWidthDp * 9f / 16f).coerceAtLeast(160f).dp
                 } else (configuration.screenWidthDp * 9f / 16f).coerceAtLeast(180f).dp
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
-                var fallbackNavigationStarted by remember(current) { mutableStateOf(false) }
+                var fallbackPromptRaised by remember(current) { mutableStateOf(false) }
+                var fallbackConfirmationVisible by remember(current) { mutableStateOf(false) }
                 LaunchedEffect(current) {
                     while (true) {
-                        if (!fallbackNavigationStarted && current?.ed2kFallbackQuery?.isNotBlank() == true) {
-                            fallbackNavigationStarted = true
-                            startActivity(Ed2kSearchActivity.intent(
-                                this@PlayerActivity, current.ed2kFallbackQuery, automatic = true
-                            ))
+                        if (!fallbackPromptRaised && current?.ed2kFallbackQuery?.isNotBlank() == true) {
+                            fallbackPromptRaised = true
+                            fallbackConfirmationVisible = true
                         }
                         playbackUiTick++
                         val active = player
@@ -253,7 +253,6 @@ class PlayerActivity : ComponentActivity() {
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
                 var deleteFileIndex by remember { mutableIntStateOf(-1) }
-                var networkDialog by remember { mutableStateOf(false) }
                 var inlineVideoPosition by remember(current) { mutableStateOf(IntOffset.Zero) }
                 var inlineVideoSize by remember(current) { mutableStateOf(IntSize.Zero) }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
@@ -524,8 +523,8 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                     if (current.files.isEmpty() || current.peers == 0 && !current.complete) {
                                         IconButton(onClick = { TorrentTasks.retryDiscovery(current) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Refresh, "重新解析 / 连接", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
-                                        IconButton(onClick = { networkDialog = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Wifi, "网络诊断", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
                                     }
+                                    IconButton(onClick = { networkDialog = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Wifi, "网络诊断", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
                                 }
                                 activeFile?.let { file ->
                                     val displayedDone = if (current.complete && file.index in current.selected) file.size else file.done
@@ -558,6 +557,11 @@ class PlayerActivity : ComponentActivity() {
                                 if (!compactStatus) {
                                     Text(statusText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = if (current.unplayableReason.isBlank()) Color(0xFF607D8B) else MaterialTheme.colorScheme.error)
                                 }
+                            }
+                        }
+                        if (current.source.startsWith("magnet:", ignoreCase = true)) {
+                            TextButton(onClick = { fallbackConfirmationVisible = true }) {
+                                Text("通过电驴网络搜索此资源")
                             }
                         }
                         if (current.files.isNotEmpty()) {
@@ -749,17 +753,41 @@ class PlayerActivity : ComponentActivity() {
                             for (height in availableHeights) TextButton(onClick = { selectQuality(height); qualityDialog = false }) { Text(if (height == 0) "原画质" else "${height}p") }
                         }
                     }, confirmButton = { TextButton(onClick = { qualityDialog = false }) { Text("关闭") } })
-                    if (networkDialog) AlertDialog(onDismissRequest = { networkDialog = false }, title = { Text("真实网络诊断") }, text = {
+                    if (fallbackConfirmationVisible) AlertDialog(
+                        onDismissRequest = { fallbackConfirmationVisible = false },
+                        title = { Text("改用电驴网络搜索？") },
+                        text = { Text("当前磁力任务会暂停并保留进度，然后打开电驴搜索。选择结果后仍使用当前播放器播放。按返回键回到磁力任务，可继续或重试磁力下载。") },
+                        confirmButton = { TextButton(onClick = {
+                            val query = current.ed2kFallbackQuery.ifBlank { current.title }
+                            fallbackConfirmationVisible = false
+                            TorrentTasks.pause(current)
+                            startActivity(Ed2kSearchActivity.intent(this@PlayerActivity, query, automatic = false))
+                        }) { Text("开始搜索") } },
+                        dismissButton = { TextButton(onClick = { fallbackConfirmationVisible = false }) { Text("取消") } }
+                    )
+                    if (networkDialog) AlertDialog(onDismissRequest = { networkDialog = false }, title = { Text(if (Ed2kLink.parse(current.source) != null) "电驴网络诊断" else "真实网络诊断") }, text = {
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("应用下载限速：${current.downloadLimit}（0 为不限速）\n应用上传限速：${current.uploadLimit}（0 为不限速）")
-                            Text("有效载荷速度：${bytes(current.payloadRate.toLong())}/秒\n含协议总速度：${bytes(current.rate.toLong())}/秒")
-                            Text("连接阶段：${current.discoveryStage}")
-                            Text("资源节点：${current.peers}，其中种子：${current.seeds}\n连接数：${current.connectionCount}，DHT 节点：${current.dhtNodes}")
-                            Text("有效接收：${bytes(current.payloadBytes)}\nTCP / uTP 自动选择：优先 TCP，无有效传输后自动尝试出站 uTP；DHT、Tracker、局域网发现、UPnP/NAT-PMP 入站映射已启用，出站强制加密（优先 RC4）")
-                            Text(if (current.peers == 0) "当前没有资源连接。DHT 为 0 时请对照切换 Wi-Fi / 移动网络，检查 VPN 和 UDP 可达性；DHT 正常仍无节点时可能是资源无人做种。"
-                                else if (current.payloadRate < 1024) "已建立连接但没有足够有效数据；请用同一链接、同一网络与其他 BT 客户端对照。节点存在不代表节点愿意发送数据。"
-                                else "正在接收有效数据。边下边播需要下载速度持续高于视频码率。")
-                            if (current.networkMessage.isNotBlank()) Text("最近的 Tracker / 监听事件：${current.networkMessage}")
+                            if (Ed2kLink.parse(current.source) != null) {
+                                Text("协议：电驴 / eD2K")
+                                Text("已接收：${bytes(current.done)} / ${bytes(current.total)}")
+                                Text("下载速度：${bytes(current.rate.toLong())}/秒\n当前来源：${current.peers}")
+                                Text("任务状态：${current.status}")
+                                val status = Ed2kTransferEngine.networkStatus()
+                                if (status.isNotBlank()) Text("电驴网络状态：$status")
+                                Text(if (current.peers == 0 && current.done == 0L)
+                                    "尚未连上可提供数据的电驴来源。网络状态可帮助区分 Kad/服务器连接问题与该文件当前没有在线来源。"
+                                    else "电驴来源和下载数据由 eD2K 网络提供；播放只读取已校验的数据分块。")
+                            } else {
+                                Text("应用下载限速：${current.downloadLimit}（0 为不限速）\n应用上传限速：${current.uploadLimit}（0 为不限速）")
+                                Text("有效载荷速度：${bytes(current.payloadRate.toLong())}/秒\n含协议总速度：${bytes(current.rate.toLong())}/秒")
+                                Text("连接阶段：${current.discoveryStage}")
+                                Text("资源节点：${current.peers}，其中种子：${current.seeds}\n连接数：${current.connectionCount}，DHT 节点：${current.dhtNodes}")
+                                Text("有效接收：${bytes(current.payloadBytes)}\nTCP / uTP 自动选择：优先 TCP，无有效传输后自动尝试出站 uTP；DHT、Tracker、局域网发现、UPnP/NAT-PMP 入站映射已启用，出站强制加密（优先 RC4）")
+                                Text(if (current.peers == 0) "当前没有资源连接。DHT 为 0 时请对照切换 Wi-Fi / 移动网络，检查 VPN 和 UDP 可达性；DHT 正常仍无节点时可能是资源无人做种。"
+                                    else if (current.payloadRate < 1024) "已建立连接但没有足够有效数据；请用同一链接、同一网络与其他 BT 客户端对照。节点存在不代表节点愿意发送数据。"
+                                    else "正在接收有效数据。边下边播需要下载速度持续高于视频码率。")
+                                if (current.networkMessage.isNotBlank()) Text("最近的 Tracker / 监听事件：${current.networkMessage}")
+                            }
                             Text(playerMessage)
                         }
                     }, confirmButton = { TextButton(onClick = { networkDialog = false }) { Text("关闭") } })
@@ -1370,6 +1398,7 @@ class PlayerActivity : ComponentActivity() {
         val playerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
             PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
+            if (fullscreen) PlayerControlButton({ showEmbeddedControls(); networkDialog = true }, Icons.Default.Wifi, "网络诊断", Modifier.weight(1f))
         }
         val taskControls: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))

@@ -43,6 +43,18 @@ class TaskLanePolicyTest {
         }
     }
 
+    @Test fun queuedEd2kTransferWaitsForSharedDownloadSlotThenResumes() {
+        val transfer = task(true, 100).apply { engine = null; queued = true }
+        try {
+            assertEquals(0, TaskLanePolicy.activeCount(listOf(transfer), true))
+            assertFalse(TaskLanePolicy.canDispatchQueued(2, 2, complete = false))
+            assertTrue(TaskLanePolicy.canDispatchQueued(1, 2, complete = false))
+            assertTrue(TaskLanePolicy.canDispatchQueued(2, 2, complete = true))
+        } finally {
+            transfer.job?.cancel()
+        }
+    }
+
     @Test fun activePlaybackGetsPriorityUntilPlaybackFailsOrPauses() {
         val playing = task(false, 99).apply { viewers = 1 }
         try {

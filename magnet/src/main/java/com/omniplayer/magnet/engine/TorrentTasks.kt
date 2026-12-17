@@ -391,7 +391,7 @@ object TorrentTasks {
                 // and for downloads keep the earliest click while the newest waits.
                 for (task in tasks.values.filter { it.download == download && TaskLanePolicy.active(it) }.sortedWith(order.reversed())) {
                     if (active <= limit) break
-                    task.queued = true; task.engine?.pause(); task.status = "排队中：并发数量已调整"; active--; stateChanged = true
+                    task.queued = true; pauseTransfer(task); task.status = "排队中：并发数量已调整"; active--; stateChanged = true
                 }
             }
             val lane = tasks.values.filter { it.download == download }
@@ -402,7 +402,7 @@ object TorrentTasks {
                 val victim = lane.filter { TaskLanePolicy.active(it) && !TaskLanePolicy.playbackPriority(it) }.sortedWith(order.reversed()).firstOrNull()
                 if (victim != null) {
                     victim.queued = true
-                    victim.engine?.pause()
+                    pauseTransfer(victim)
                     victim.status = "播放任务优先，当前任务已排队"
                     stateChanged = true
                     active--
@@ -412,11 +412,24 @@ object TorrentTasks {
             for (task in lane.sortedWith(order)) {
                 if (task.cancelled || task.stopping || task.clearing || task.paused || task.moving) continue
                 if (task.engine != null) {
-                    if (task.queued && (active < limit || task.complete)) { task.queued = false; resumeEngine(task); if (!task.complete) active++; stateChanged = true }
+                    if (task.queued && TaskLanePolicy.canDispatchQueued(active, limit, task.complete)) { task.queued = false; resumeEngine(task); if (!task.complete) active++; stateChanged = true }
                     continue
                 }
-                if (task.job?.isActive == true || (task.complete && task.viewers == 0)) continue
-                if (active >= limit && !task.complete) { if (!task.queued) stateChanged = true; task.queued = true; task.status = "排队中：已达到该类任务数量 $limit"; continue }
+                if (task.job?.isActive == true) {
+                    if (task.queued) {
+                        if (TaskLanePolicy.canDispatchQueued(active, limit, task.complete)) {
+                            task.queued = false
+                            resumeEngine(task)
+                            if (!task.complete) active++
+                            stateChanged = true
+                        } else {
+                            pauseTransfer(task)
+                        }
+                    }
+                    continue
+                }
+                if (task.complete && task.viewers == 0) continue
+                if (!TaskLanePolicy.canDispatchQueued(active, limit, task.complete)) { if (!task.queued) stateChanged = true; task.queued = true; task.status = "排队中：已达到该类任务数量 $limit"; continue }
                 task.queued = false
                 task.status = "正在连接种子并获取文件信息…"
                 stateChanged = true
@@ -1534,9 +1547,15 @@ object TorrentTasks {
         schedule()
     }
     fun pause(task: TorrentTask) {
-        task.paused = true; task.engine?.pause()
-            Ed2kLink.parse(task.source)?.let { runCatching { Ed2kDownloadBackend.pause(it) } }
-        task.status = "已暂停，已下载数据保留"; persist(); schedule()
+        task.paused = true
+        pauseTransfer(task)
+        task.status = "已暂停，已下载数据保留"
+        persist()
+        schedule()
+    }
+    private fun pauseTransfer(task: TorrentTask) {
+        task.engine?.pause()
+        Ed2kLink.parse(task.source)?.let { link -> runCatching { Ed2kDownloadBackend.pause(link) } }
     }
     private fun resumeEngine(task: TorrentTask) {
         if (task.stopping || task.clearing || task.moving) return
@@ -1569,11 +1588,12 @@ object TorrentTasks {
         }
         if (task.clearing) return
         task.cancelled = false; task.paused = false
-        Ed2kLink.parse(task.source)?.let { link -> runCatching { Ed2kDownloadBackend.resume(link) } }
+
         if (task.stopping || task.moving) { task.queued = true; persist(); return }
         val active = TaskLanePolicy.activeCount(tasks.values.filter { it !== task }, task.download)
-        val limit = SettingsStore.maxDownloads(context)
+        val limit = if (task.download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
         task.queued = !task.complete && active >= limit
+        if (task.queued) pauseTransfer(task)
         if (!task.queued && !task.complete) resumeEngine(task)
         schedule(); persist()
     }

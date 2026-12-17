@@ -280,6 +280,8 @@ fun magnetTitle(magnet: String): String = Ed2kLink.parse(magnet)?.name ?: runCat
 fun isUsefulMagnetResultTitle(value: String): Boolean {
     val title = value.trim()
     if (title.isBlank() || title == "磁力资源" || title.startsWith("未提供文件名")) return false
+    if (title.equals("ØMagnet", true) || title.equals("ØMagnet Magnet", true) ||
+        title.equals("链接", true) || title.equals("链接已被屏蔽") || title.equals("链接被屏蔽")) return false
     if (title.matches(Regex("^[\\d\\s.,:：/_-]+$"))) return false
     if (title.equals("格式待解析", true) || title.equals("format pending", true)) return false
     return !Regex("^(?:添加时间|创建时间|更新时间|上传时间|收录时间|热度|文件数|文件数量|added time|created time|updated time|uploaded time|published time|heat|popularity|views|downloads)\\s*(?:[:：]\\s*|\\s+\\d)", RegexOption.IGNORE_CASE)

@@ -414,11 +414,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(searchComplete, searchState, results.size, automaticSearchRetryCount) {
-                    if (!searchComplete || results.isNotEmpty() || automaticSearchRetryCount > 0 ||
+                    if (!searchComplete || results.isNotEmpty() || automaticSearchRetryCount >= 2 ||
                         searchState !in setOf("empty", "timeout", "error") || searchTrigger == 0) return@LaunchedEffect
                     val query = activeQuery
-                    delay(900)
-                    if (searchComplete && results.isEmpty() && activeQuery == query && automaticSearchRetryCount == 0) {
+                    delay(900L * (automaticSearchRetryCount + 1))
+                    if (searchComplete && results.isEmpty() && activeQuery == query && automaticSearchRetryCount < 2) {
                         beginSearch(automaticRetry = true)
                     }
                 }
@@ -708,7 +708,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                      } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
-                                            if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && (sourceMatched || isRelevantSearchTitle(activeQuery, title.ifBlank { magnetTitle(link) }))) {
+                                            if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && isUsefulMagnetResultTitle(title) && isRelevantSearchTitle(activeQuery, title)) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.takeIf(::isUsefulMagnetResultTitle) ?: magnetTitle(link)
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) {

@@ -8,6 +8,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class Ed2kLinkTest {
+    @Test fun parsesSuppliedLargeVideoLinkWithoutLosingDeclaredSize() {
+        val parsed = Ed2kLink.parse("ed2k://|file|IPZZ-295.mp4|7382047387|EA8B9871C5F402B028DE6F6D3B7B5648|/")
+        assertEquals("IPZZ-295.mp4", parsed?.name)
+        assertEquals(7_382_047_387L, parsed?.size)
+        assertEquals("ea8b9871c5f402b028de6f6d3b7b5648", parsed?.hash)
+    }
+
     @Test fun parsesAndCanonicalizesStandardLink() {
         val parsed = Ed2kLink.parse("ed2k://|file|A%20video.mkv|1048576|0123456789abcdef0123456789abcdef|/")
         assertNotNull(parsed)

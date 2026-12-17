@@ -28,6 +28,9 @@ object TaskLanePolicy {
     fun activeCount(tasks: Collection<TorrentTask>, download: Boolean) =
         tasks.count { it.download == download && active(it) }
 
+    fun canDispatchQueued(activeCount: Int, limit: Int, complete: Boolean) =
+        complete || activeCount < limit
+
     /** Earliest explicit download click wins; fall back to start time for legacy rows. */
     fun downloadOrder(task: TorrentTask): Long = if (task.downloadCreatedAt > 0L) task.downloadCreatedAt else task.startedAt
 

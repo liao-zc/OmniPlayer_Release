@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
-    private data class Expected(val title: String, val size: String)
+    private data class Expected(val title: String, val size: String?)
     private data class Fixture(
         val provider: String,
         val baseUrl: String,
@@ -212,6 +212,11 @@ class SearchAdapterWebViewTest {
                 listOf(Expected("SW-303 \u4e2d\u6587 subtitle.mkv", "1GB")), query = "SW \u4e2d\u6587", expectedSourceMatched = true
             ),
             Fixture(
+                "Generic noisy results", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<div class="result-card"><h3>链接已被屏蔽</h3><span>Size: 1 GB</span><a href="magnet:?xt=urn:btih:1515151515151515151515151515151515151515">复制链接</a></div><div class="result-card"><h3>ØMagnet</h3><span>Size: 2 GB</span><a href="magnet:?xt=urn:btih:1616161616161616161616161616161616161616">Magnet</a></div><div class="result-card"><h3>SW-130 中文字幕.mkv</h3><span>Size: 3 GB</span><a href="magnet:?xt=urn:btih:1717171717171717171717171717171717171717">Magnet</a></div>""",
+                "", listOf(Expected("未提供文件名 - 15151515", null), Expected("未提供文件名 - 16161616", null), Expected("SW-130 中文字幕.mkv", "3GB")), query = "SW 中文"
+            ),
+            Fixture(
                 "mg.dobt.cc", "https://mg.dobt.cc/search?wd=%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95",
                 """<div class="fenye"><a class="current" href="?wd=x&page=1">1</a><a rel="next" href="?wd=x&page=2">Next</a></div><div class="result-card"><div class="file-title">[视频] 中文字幕 Spider.Man.2002.1080p.mkv</div><div>大小：1.80GB · 文件数：4</div><a title="[]" href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111">磁力链接</a></div><div class="result-card"><a class="action" title="[]" href="magnet:?xt=urn:btih:8888888888888888888888888888888888888888">磁力链接</a><span>文件名：中文字幕.第二集.1080p.mkv</span><span>大小：1.20GB</span></div>""",
                 "", listOf(Expected("[视频] 中文字幕 Spider.Man.2002.1080p.mkv", "1.80GB"), Expected("中文字幕.第二集.1080p.mkv", "1.20GB")), expectedNextPage = "page=2"
@@ -276,16 +281,25 @@ class SearchAdapterWebViewTest {
             fixture.expected.forEach { expected ->
                 val actual = rows.firstOrNull { it.optString("title") == expected.title }
                 assertTrue("${fixture.provider} missing filename ${expected.title}; rows=$rows", actual != null)
-                assertEquals("${fixture.provider} size for ${expected.title}", expected.size, actual!!.optString("sizeText"))
-                assertTrue("${fixture.provider} parsed size bytes", actual.optLong("bytes") > 0L)
+                expected.size?.let { size ->
+                    assertEquals("${fixture.provider} size for ${expected.title}", size, actual!!.optString("sizeText"))
+                    assertTrue("${fixture.provider} parsed size bytes", actual.optLong("bytes") > 0L)
+                }
             }
             fixture.expectedSourceMatched?.let { expected ->
                 assertEquals("${fixture.provider} query tokens must match across title separators", expected, rows.firstOrNull()?.optBoolean("sourceMatched"))
+            }
+            if (fixture.provider == "Generic noisy results") {
+                val relevant = rows.single { it.optString("title") == "SW-130 中文字幕.mkv" }
+                assertTrue("real SW Chinese subtitle result must match query", relevant.optBoolean("sourceMatched"))
+                assertTrue("generic page labels must not match the query", rows.filterNot { it === relevant }.none { it.optBoolean("sourceMatched") })
             }
             assertTrue("${fixture.provider} must not use article headline as file name", rows.none { it.optString("title").contains("那篇文章标题") || it.optString("title") == "蜘蛛侠相关资源" })
         }
         assertTrue("bare numeric metadata is not a useful resource title", !isUsefulMagnetResultTitle("2024"))
         assertTrue("numeric filename with extension remains a useful title", isUsefulMagnetResultTitle("2024.mkv"))
+        assertFalse("generic ØMagnet label is not a filename", isUsefulMagnetResultTitle("ØMagnet"))
+        assertFalse("ØMagnet does not match a user query", com.omniplayer.magnet.isRelevantSearchTitle("SW 中文", "ØMagnet"))
     }
 
     @Test fun scannerUsesCurrentQueryAndSessionWhenSearchRepeatsWithoutNavigation() {
