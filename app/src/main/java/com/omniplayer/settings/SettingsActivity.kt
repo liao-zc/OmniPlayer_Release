@@ -2,6 +2,8 @@ package com.omniplayer.settings
 
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.ui.FeatureCacheManagementCard
+import com.omniplayer.core.ui.OmniSettingsHeader
+import com.omniplayer.core.ui.OmniLayout
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
@@ -32,7 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Movie
@@ -145,16 +146,20 @@ class SettingsActivity : ComponentActivity() {
                 LaunchedEffect(updateDownloadDetail) { if (updateDownloadDetail != "下载完成，正在等待系统安装确认。") deferInstallPrompt = false }
                 val pkg = packageManager.getPackageInfo(packageName, 0)
 
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (section == entrySection) finish() else section = "menu" }) { Icon(Icons.Default.ArrowBack, if (section == entrySection) "返回" else "返回设置分类") }
-                        Text(when(section) { "magnet" -> "磁播设置"; "general" -> "通用设置"; "about" -> "软件说明"; else -> "设置" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                    }
+                Column(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+                        .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
+                    verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
+                ) {
+                    OmniSettingsHeader(
+                        title = when (section) { "magnet" -> "磁播设置"; "general" -> "通用设置"; "about" -> "软件说明"; else -> "设置" },
+                        onBack = { if (section == entrySection) finish() else section = "menu" },
+                        backDescription = if (section == entrySection) "返回" else "返回设置分类"
+                    )
                     when (section) {
                         "menu" -> Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
                         ) {
                             settingsSections.forEach { item ->
                                 val icon = when (item.icon) {
@@ -191,7 +196,7 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        "general" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OmniLayout.sectionSpacing)) {
                             FontSettings(onImport = {
                                 if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
                                     android.widget.Toast.makeText(this@SettingsActivity, "请先允许 OmniPlayer 管理文件，然后再次打开字体选择。", android.widget.Toast.LENGTH_LONG).show()
@@ -207,7 +212,7 @@ class SettingsActivity : ComponentActivity() {
                             BackgroundSettings()
                             FeatureCacheManagementCard()
                         }
-                        "about" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        "about" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OmniLayout.sectionSpacing)) {
                             Text("OmniPlayer", style = MaterialTheme.typography.headlineSmall)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

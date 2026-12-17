@@ -9,8 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +21,8 @@ import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.ui.OmniManagedEntryCard
+import com.omniplayer.core.ui.OmniSettingsHeader
+import com.omniplayer.core.ui.OmniLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,12 +74,13 @@ class IptvSettingsActivity : ComponentActivity() {
                     entries = withContext(Dispatchers.IO) { IptvStore.sources(this@IptvSettingsActivity).toMutableList() }
                     entriesLoaded = true
                 }
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text("直播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    }
-                    Column(Modifier.weight(1f).padding(top = 12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+                        .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
+                    verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
+                ) {
+                    OmniSettingsHeader("直播设置", onBack = { finish() })
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OmniLayout.listSpacing)) {
                         Text("直播源管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         entries.forEachIndexed { index, source ->
                             OmniManagedEntryCard(

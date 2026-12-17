@@ -8,6 +8,8 @@ import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.ui.OmniManagedEntryCard
+import com.omniplayer.core.ui.OmniSettingsHeader
+import com.omniplayer.core.ui.OmniLayout
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.AppTheme
 
@@ -25,8 +27,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.window.Dialog
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
@@ -66,13 +66,17 @@ class NetworkSettingsActivity : ComponentActivity() {
                 BackHandler(enabled = showDirectoryPickerPrompt) { showDirectoryPickerPrompt = false }
                 BackHandler(enabled = showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { showScriptParseSettings = false }
                 BackHandler(enabled = !showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { finish() }
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (showScriptParseSettings) showScriptParseSettings = false else finish() }) { Icon(Icons.Default.ArrowBack, "返回") }
-                        Text(if (showScriptParseSettings) "脚本与解析设置" else "网播设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    }
+                Column(
+                    Modifier.fillMaxSize().safeDrawingPadding()
+                        .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
+                    verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
+                ) {
+                    OmniSettingsHeader(
+                        title = if (showScriptParseSettings) "脚本与解析设置" else "网播设置",
+                        onBack = { if (showScriptParseSettings) showScriptParseSettings = false else finish() }
+                    )
                     if (!showScriptParseSettings) Text("视频网站", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OmniLayout.listSpacing)) {
                         if (!showScriptParseSettings) {
                         items(sites, key = { it.id }) { site ->
                             OmniManagedEntryCard(title = site.name, subtitle = site.homepage, onEdit = { editing = site }, onDelete = {

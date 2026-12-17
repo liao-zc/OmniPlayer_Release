@@ -1,20 +1,15 @@
 package com.omniplayer.core.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -60,30 +55,21 @@ fun FeatureCacheManagementCard(featureId: String? = null) {
     LaunchedEffect(handlers) { refreshSizes() }
 
     val single = handlers.singleOrNull()
-    Card(
-        modifier = Modifier.fillMaxWidth().height(48.dp).clickable {
+    OmniActionButton(
+        onClick = {
             selected = setOfNotNull(featureId)
             message = ""
             showDialog = true
             refreshSizes()
         },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Box(
-            Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (single == null) "缓存管理" else "清除缓存",
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-        }
+        Text(
+            if (single == null) "缓存管理" else "清除缓存",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
     }
 
     if (showDialog) {

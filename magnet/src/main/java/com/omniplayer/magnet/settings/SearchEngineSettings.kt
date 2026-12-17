@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -23,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniActionButton
+import com.omniplayer.core.ui.OmniLayout
+import com.omniplayer.core.ui.OmniSettingsHeader
+import com.omniplayer.core.ui.OmniManagementCard
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.delay
@@ -201,7 +203,7 @@ fun SearchEngineManagementPanel(
         onSelectionChanged(selected)
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showTitle) Text("\u641c\u7d22\u5f15\u64ce", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             else Spacer(Modifier.weight(1f))
@@ -213,40 +215,43 @@ fun SearchEngineManagementPanel(
                 else Icon(Icons.Default.Refresh, "\u5237\u65b0\u6240\u6709\u641c\u7d22\u5f15\u64ce")
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(OmniLayout.listSpacing)) {
             engines.forEach { engine ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(
-                        Modifier.weight(1f).clickable(enabled = engine.enabled && engine.available != false) {
-                            SearchEngineStore.select(context, engine)
-                            onSelectionChanged(engine)
-                        }.padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.Center
+                OmniManagementCard {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(engine.homepage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        if (engine.checkMessage.isNotBlank()) Text(
-                            engine.checkMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (engine.available == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2
-                        )
-                    }
-                    Switch(engine.enabled, { enabled ->
-                        val updated = engines.map { row -> if (row == engine) row.copy(enabled = enabled) else row }
-                        saveChanges(updated)
-                    }, enabled = !refreshing)
-                    IconButton(onClick = { editing = engine; addingEngine = false }, enabled = !refreshing) { Icon(Icons.Default.Edit, "\u7f16\u8f91 ${engine.name}") }
-                    IconButton(onClick = {
-                        if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
-                        else {
-                            val updated = engines.filterNot { it == engine }
-                            saveChanges(updated)
-                            message = ""
+                        Column(
+                            Modifier.weight(1f).clickable(enabled = engine.enabled && engine.available != false) {
+                                SearchEngineStore.select(context, engine)
+                                onSelectionChanged(engine)
+                            }.padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            Text(engine.homepage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            if (engine.checkMessage.isNotBlank()) Text(
+                                engine.checkMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (engine.available == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
                         }
-                    }, enabled = !refreshing) { Icon(Icons.Default.Delete, "\u5220\u9664 ${engine.name}") }
-                }
+                        Switch(engine.enabled, { enabled ->
+                            val updated = engines.map { row -> if (row == engine) row.copy(enabled = enabled) else row }
+                            saveChanges(updated)
+                        }, enabled = !refreshing)
+                        IconButton(onClick = { editing = engine; addingEngine = false }, enabled = !refreshing) { Icon(Icons.Default.Edit, "\u7f16\u8f91 ${engine.name}") }
+                        IconButton(onClick = {
+                            if (engines.size <= 1) message = "\u81f3\u5c11\u4fdd\u7559\u4e00\u4e2a\u641c\u7d22\u5f15\u64ce"
+                            else {
+                                val updated = engines.filterNot { it == engine }
+                                saveChanges(updated)
+                                message = ""
+                            }
+                        }, enabled = !refreshing) { Icon(Icons.Default.Delete, "\u5220\u9664 ${engine.name}") }
+                    }
                 }
             }
         }
@@ -302,13 +307,12 @@ class SearchEngineSettingsActivity : ComponentActivity() {
                             ?: SearchEngineStore.selectable(this@SearchEngineSettingsActivity, engines).firstOrNull()?.name.orEmpty()
                     )
                 }
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "\u8fd4\u56de\u641c\u7d22\u5f15\u64ce\u7ba1\u7406")
-                        }
-                        Text("\u641c\u7d22\u5f15\u64ce", style = MaterialTheme.typography.titleLarge)
-                    }
+                Column(
+                    Modifier.fillMaxSize().safeDrawingPadding()
+                        .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
+                    verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
+                ) {
+                    OmniSettingsHeader("\u641c\u7d22\u5f15\u64ce", onBack = { finish() }, backDescription = "\u8fd4\u56de\u641c\u7d22\u5f15\u64ce\u7ba1\u7406")
                     SearchEngineManagementPanel(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         showTitle = false,
