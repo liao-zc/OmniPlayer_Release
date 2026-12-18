@@ -68,13 +68,18 @@ planner = runpy.run_path(str(ROOT / "scripts/ci_plan.py"))
 planner_android_classes = set(planner["SHARED_ANDROID_CLASSES"]).union(
     *(set(class_names) for class_names in planner["ANDROID_CLASSES"].values())
 )
-android_test_files = {path.stem: path for path in (ROOT / "app/src/androidTest").rglob("*.kt")}
+android_test_files = {
+    class_name: path
+    for module in ("app", "core", "magnet", "live", "movie", "network")
+    for path in (ROOT / module / "src/androidTest").rglob("*.kt")
+    for class_name in re.findall(r"(?m)^\s*(?:internal\s+)?class\s+([A-Za-z_]\w*Test)\b", path.read_text(encoding="utf-8"))
+}
 unrouted_android_tests = sorted(
     set(android_test_files) - planner_android_classes - set(planner["MIGRATED_JVM_TEST_GROUPS"])
 )
 assert not unrouted_android_tests, f"Android tests missing from ci_plan.py: {unrouted_android_tests}"
 assert set(planner["select_android_tests"]([], ["magnet", "live", "movie", "network"], True)) == {
-    f"com.omniplayer.{name}" for name in planner_android_classes
+    planner["qualified_test_selector"](name) for name in planner_android_classes
 }, "Full CI selection must include every registered Android test"
 streaming_group = group_entries.get("CI-142", "")
 track_group = group_entries.get("CI-144", "")
@@ -134,6 +139,8 @@ for row in all_rows:
                         "PlaybackSelectionTest": "PlaybackSelectionPolicyTest",
                     }.get(test_name, test_name)
                     module_test = ROOT / owner / "src/test" / "java/com/omniplayer" / owner / f"{module_test_name}.kt"
+                    if not module_test.is_file():
+                        module_test = ROOT / "core/src/test/java/com/omniplayer" / f"{module_test_name}.kt"
                     assert module_test.is_file(), f"Migrated JVM test is missing: {row[5]} -> {module_test_name}"
                 else:
                     assert test_name in planner_android_classes, f"Workbook Android test is not routed by ci_plan.py: {row[5]} -> {test_name}"

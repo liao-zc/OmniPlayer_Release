@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -414,7 +416,9 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             IconButton(onClick = {
                                 fullScreen = !fullScreen
                                 fullScreenControls = false
-                            }, modifier = Modifier.size(40.dp)) {
+                            }, modifier = Modifier.size(40.dp).semantics {
+                                contentDescription = if (fullScreen) "退出全屏" else "全屏"
+                            }) {
                                 Icon(if (fullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullScreen) "退出全屏" else "全屏", tint = Color.White)
                             }
                         }

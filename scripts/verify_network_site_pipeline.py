@@ -98,7 +98,7 @@ assert "parser-frame-media-captured" in web_player
 assert web_player.index("evaluateJavascript(MEDIA_SCAN_SCRIPT") < web_player.index("evaluateJavascript(SILENCE_MEDIA_SCRIPT")
 assert 'ifBlank { value.optString("videoTitle") }' in search_adapters
 assert "youkuHydrationUsesSelectedEpisodeMetadataWhenDetailHasNoEpisodeArray" in tests
-acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+acceptance = read("network/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 assert "incompleteSeries" in acceptance and "no selectable episode page" in acceptance
 assert "assertBuiltInPlayback" in acceptance and "onRenderedFirstFrame" in acceptance
 assert "detail.accessRestriction" in acceptance and 'detailRestriction=${detail.accessRestriction.isNotBlank()}' in acceptance

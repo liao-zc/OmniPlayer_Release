@@ -6,7 +6,7 @@ $devices = (& adb devices) -join "`n"
 if ($devices -notmatch '(?m)^emulator-\d+\s+device') { throw 'Start an Android emulator before running the real magnet acceptance test.' }
 $gradle = (Get-Command gradle -ErrorAction Stop).Source
 $testClass = 'com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo'
-& $gradle --no-daemon ':app:connectedDebugAndroidTest' `
+& $gradle --no-daemon ':app:connectedFullAcceptanceTest' `
   "-Pandroid.testInstrumentationRunnerArguments.class=$testClass" `
   "-Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true" `
   "-Pandroid.testInstrumentationRunnerArguments.requireFullPlayback=$($RequireFullPlayback.IsPresent.ToString().ToLowerInvariant())" `

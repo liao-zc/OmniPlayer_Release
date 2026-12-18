@@ -7,8 +7,8 @@ http = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentHttpStr
 player = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/player/PlayerActivity.kt").read_text(encoding="utf-8")
 vlc = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
 store = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/player/TrackPreferenceStore.kt").read_text(encoding="utf-8")
-instrumented = (ROOT / "app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt").read_text(encoding="utf-8")
-selection = (ROOT / "app/src/androidTest/java/com/omniplayer/CachePlaybackPolicyTest.kt").read_text(encoding="utf-8")
+instrumented = (ROOT / "magnet/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt").read_text(encoding="utf-8")
+selection = (ROOT / "magnet/src/androidTest/java/com/omniplayer/CachePlaybackPolicyTest.kt").read_text(encoding="utf-8")
 
 checks = {
     "verified HTTP stream serves byte ranges for demuxer index reads": "source.open(DataSpec.Builder().setUri(Uri.fromFile(java.io.File(task.folder, target.path))).setPosition(start).setLength(length).build())" in http and "startupRangeEnd = { task.streamRangeEnd.takeIf { task.streaming && task.sequentialStartupActive } }" in http,

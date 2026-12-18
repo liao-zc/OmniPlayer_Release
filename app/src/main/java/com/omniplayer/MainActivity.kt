@@ -6,6 +6,7 @@ import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
+import com.omniplayer.magnet.search.PublishedSearchRouteResolver
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.movie.MovieHomeActivity

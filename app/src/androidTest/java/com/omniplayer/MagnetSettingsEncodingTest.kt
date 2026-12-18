@@ -14,17 +14,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MagnetSettingsEncodingTest {
-    @Test fun searchEngineSettingsShowsOneTapRefreshAction() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val scenario = androidx.test.core.app.ActivityScenario.launch<com.omniplayer.magnet.SearchEngineSettingsActivity>(Intent(context, com.omniplayer.magnet.SearchEngineSettingsActivity::class.java))
-        try {
-            assertNotNull("Search engine manager must expose the one-tap refresh action", awaitNode(instrumentation.uiAutomation, "\u5237\u65b0\u6240\u6709\u641c\u7d22\u5f15\u64ce"))
-        } finally {
-            scenario.close()
-        }
-    }
-
     @Test fun magnetSettingsScreenUsesSharedCardAndFolderLayout() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, SettingsActivity::class.java).putExtra("section", "magnet")
@@ -73,38 +62,6 @@ class MagnetSettingsEncodingTest {
         } finally {
             scenario.close()
         }
-    }
-
-    @Test fun searchEngineEditorShowsReadableChineseLabels() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val scenario = androidx.test.core.app.ActivityScenario.launch<com.omniplayer.magnet.SearchEngineSettingsActivity>(Intent(context, com.omniplayer.magnet.SearchEngineSettingsActivity::class.java))
-        try {
-            val ui = instrumentation.uiAutomation
-            assertNotNull("Search engine settings title must be readable", awaitNode(ui, "\u641c\u7d22\u5f15\u64ce"))
-            val addButton = awaitNodeContaining(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce")
-                ?: throw AssertionError("Missing readable add-engine button")
-            click(ui, addButton)
-            assertNotNull("Editor title must be readable", awaitNode(ui, "\u6dfb\u52a0\u641c\u7d22\u5f15\u64ce"))
-            assertNotNull("Name field label must be readable", awaitNode(ui, "\u540d\u79f0"))
-            assertNotNull("Website field label must be readable", awaitNode(ui, "\u7f51\u7ad9\u5730\u5740"))
-            assertNotNull("Search template field label must be readable", awaitNode(ui, "\u641c\u7d22\u5730\u5740\u6a21\u677f\uff08\u53ef\u9009\uff0c%s \u4ee3\u8868\u5173\u952e\u8bcd\uff09"))
-            assertNotNull("Save action must be readable", awaitNode(ui, "\u4fdd\u5b58"))
-            assertNotNull("Cancel action must be readable", awaitNode(ui, "\u53d6\u6d88"))
-        } finally {
-            scenario.close()
-        }
-    }
-
-    private fun click(ui: android.app.UiAutomation, node: AccessibilityNodeInfo) {
-        var candidate: AccessibilityNodeInfo? = node
-        while (candidate != null && !candidate.isClickable) candidate = candidate.parent
-        if (candidate?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) {
-            val bounds = android.graphics.Rect()
-            node.getBoundsInScreen(bounds)
-            ui.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
-        }
-        ui.waitForIdle(250, 3000)
     }
 
     private fun awaitNode(ui: android.app.UiAutomation, label: String): AccessibilityNodeInfo? = awaitNodeMatching(ui) { it == label }

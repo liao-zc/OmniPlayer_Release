@@ -38,42 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class MovieFeatureUiTest {
-    @Test fun sourceMenuAndLibraryTabsUseDedicatedMovieControls() {
-        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        try {
-            checkNode(ui, "影视播放")
-            clickNode(ui, "选择影视接口源")
-            checkNode(ui, "本地影视源")
-            clickNode(ui, "本地影视源")
-
-            listOf("任务", "收藏", "历史").forEach { tab ->
-                clickNode(ui, tab)
-                checkNode(ui, "暂无记录")
-            }
-            clickNode(ui, "播放")
-            org.junit.Assert.assertNull("Movie search field has no sample placeholder", findNode(ui.rootInActiveWindow, "\u641c\u7d22\u5f71\u89c6\uff0c\u5982\uff1a\u8718\u86db\u4fa0"))
-        } finally {
-            scenario.close()
-        }
-    }
-
-    @Test fun movieTaskTabDoesNotRenderHistoryCards() {
-        val record = MovieRecord("task-tab-isolation", "历史记录不应出现在任务", "https://media.test/history.mp4", "测试源")
-        MovieLibrary.addHistory(context, record)
-        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        try {
-            clickNode(ui, "任务")
-            checkNode(ui, "暂无下载任务")
-            assertNull("History entry must not leak into movie task list", findNode(ui.rootInActiveWindow, record.title))
-        } finally {
-            scenario.close()
-            MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
-        }
-    }
-
-    @Test fun movieTaskCardsAllowSelectingMultipleMovies() {
+            @Test fun movieTaskCardsAllowSelectingMultipleMovies() {
         val suffix = System.currentTimeMillis().toString()
         val first = MediaDownloadRequest(
             "movie-select-first-$suffix", "movie select first $suffix", "http://127.0.0.1:1/select-first-$suffix.mp4",
@@ -126,41 +91,7 @@ class MovieFeatureUiTest {
         }
     }
 
-    @Test fun failedSourceCheckBlocksTheHomeSourcePicker() {
-        val previous = MovieSources.load(context)
-        val offline = MovieSource("health-offline", "Offline fixture", "http://127.0.0.1:1/config")
-        MovieSources.save(context, listOf(offline))
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val settings = androidx.test.core.app.ActivityScenario.launch(com.omniplayer.movie.MovieSettingsActivity::class.java)
-        try {
-            checkNode(ui, "接口源")
-            checkNode(ui, "刷新所有接口源")
-            checkNode(ui, "添加接口源")
-            clickNode(ui, "\u68c0\u67e5\u63a5\u53e3")
-            val deadline = System.currentTimeMillis() + 8_000
-            while (System.currentTimeMillis() < deadline && MovieSources.load(context).single().available != false) Thread.sleep(100)
-            assertEquals(false, MovieSources.load(context).single().available)
-            assertNull("The unavailable source cannot remain selected", MovieSources.selected(context))
-            checkNode(ui, "Offline fixture")
-        } finally {
-            settings.close()
-        }
-
-        val home = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
-        try {
-            clickNode(ui, "\u9009\u62e9\u5f71\u89c6\u63a5\u53e3\u6e90")
-            assertNull("Unavailable sources are omitted from the picker", findNode(ui.rootInActiveWindow, "Offline fixture"))
-        } finally {
-            home.close()
-            MovieSources.save(context, previous)
-        }
-    }
-
-    @Test fun defaultMovieSourceUsesThePresetThatPassedPlaybackAcceptance() {
-        assertEquals("dongli", MovieSources.selected(context, MovieSources.presets(context))?.id)
-    }
-
-    @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
+            @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
         val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         val title = "蜘蛛侠：本地搜索结果"

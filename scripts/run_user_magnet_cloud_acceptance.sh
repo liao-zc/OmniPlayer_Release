@@ -5,7 +5,7 @@ hash="${1:?Pass the target BTIH as the first argument}"
 mkdir -p manual-shots/user-magnet
 
 set +e
-gradle --no-daemon :app:connectedDebugAndroidTest \
+gradle --no-daemon :app:connectedFullAcceptanceTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.UserMagnetAcceptanceTest#suppliedMagnetResolvesAndRendersVideo \
   -Pandroid.testInstrumentationRunnerArguments.realMagnetAcceptance=true \
   -Pandroid.testInstrumentationRunnerArguments.hash="$hash" \

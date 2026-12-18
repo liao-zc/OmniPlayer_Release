@@ -5,7 +5,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda path: (ROOT / path).read_text(encoding="utf-8-sig")
 formats = read("core/src/main/java/com/omniplayer/core/media/MediaFormats.kt")
-unit = read("app/src/androidTest/java/com/omniplayer/ResourceFormatTest.kt")
+unit = read("magnet/src/test/java/com/omniplayer/magnet/ResourceFormatTest.kt")
 vlc = read("magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt")
 fixture = read("scripts/video_format_fixture.py")
 playback = read("scripts/verify_video_formats.py")

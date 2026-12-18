@@ -5,6 +5,8 @@ import com.quickjs.JSContext
 import com.quickjs.JSObject
 import com.quickjs.JavaCallback
 import com.quickjs.QuickJS
+import com.omniplayer.movie.MovieHttpConnection
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -20,24 +22,24 @@ object MovieScriptRuntime {
     private const val MAX_SCRIPT_BYTES = 4 * 1024 * 1024
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-    fun search(provider: MovieExtensionProvider, keyword: String): String = withSession(provider) { runtime ->
+    fun search(provider: MovieExtensionProvider, keyword: String, context: Context? = null): String = withSession(provider, context) { runtime ->
         runtime.runCatalog("search", keyword)
     }
 
-    fun recommendations(provider: MovieExtensionProvider): String = withSession(provider) { runtime ->
+    fun recommendations(provider: MovieExtensionProvider, context: Context? = null): String = withSession(provider, context) { runtime ->
         runtime.runCatalog("home", "")
     }
 
-    fun detail(provider: MovieExtensionProvider, id: String): String = withSession(provider) { runtime ->
+    fun detail(provider: MovieExtensionProvider, id: String, context: Context? = null): String = withSession(provider, context) { runtime ->
         runtime.runCatalog("detail", id)
     }
 
-    fun player(provider: MovieExtensionProvider, flag: String, id: String): String = withSession(provider) { runtime ->
+    fun player(provider: MovieExtensionProvider, flag: String, id: String, context: Context? = null): String = withSession(provider, context) { runtime ->
         runtime.runPlayer(flag, id)
     }
 
-    private inline fun <T> withSession(provider: MovieExtensionProvider, block: (Session) -> T): T {
-        val session = Session(provider)
+    private inline fun <T> withSession(provider: MovieExtensionProvider, context: Context?, block: (Session) -> T): T {
+        val session = Session(provider, context)
         return try {
             block(session)
         } finally {
@@ -45,7 +47,7 @@ object MovieScriptRuntime {
         }
     }
 
-    private class Session(private val provider: MovieExtensionProvider) {
+    private class Session(private val provider: MovieExtensionProvider, private val androidContext: Context?) {
         private val runtime = QuickJS.createRuntime()
         private val context = runtime.createContext()
         private val requestHeaders = linkedMapOf<String, String>().apply { putAll(provider.headers) }
@@ -56,11 +58,10 @@ object MovieScriptRuntime {
         init {
             installBridge()
             val extensionUrl = resolve(provider.configUrl, provider.extension)
-            if (provider.extension.isBlank()) {
-                evaluateProviderScript(apiUrl)
-            } else {
-                // Drpy configurations keep shared parser functions in api and site rules in ext.
-                evaluateProviderScript(apiUrl)
+            evaluateProviderScript(apiUrl)
+            if (existsFunction("__tvDrpyInit")) {
+                invoke("__tvDrpyInit", JSONArray().put(extensionUrl).toString())
+            } else if (provider.extension.isNotBlank()) {
                 evaluateProviderScript(extensionUrl)
             }
             evaluate(HELPERS, "omniplayer-tvbox-bridge.js")
@@ -126,11 +127,20 @@ object MovieScriptRuntime {
             val safeMethod = JSONObject.quote(method)
             val safeArgs = JSONArray(argsJson).toString()
             lastRequestError = null
-            val output = evaluateString("""
+            val output = try { evaluateString("""
                 (function(){
                   var f = globalThis[$safeMethod];
                   if (typeof f !== 'function') throw new Error('TVBox JS method unavailable: ' + $safeMethod);
-                  var r = f.apply(globalThis, $safeArgs);
+                  var args = $safeArgs;
+                  if ($safeMethod.toLowerCase().indexOf('search') >= 0) {
+                    var keyword = String(args[0] == null ? '' : args[0]);
+                    var page = Number(args[2] || 1) || 1;
+                    globalThis.input = keyword;
+                    globalThis.MY_KEY = keyword;
+                    globalThis.pg = page;
+                    globalThis.MY_PAGE = page;
+                  }
+                  var r = f.apply(globalThis, args);
                   if (r && typeof r.then === 'function') {
                     globalThis.__tvAsyncCall = {done:false, value:'', error:''};
                     r.then(function(value) {
@@ -142,8 +152,22 @@ object MovieScriptRuntime {
                   }
                   return typeof r === 'string' ? r : JSON.stringify(r == null ? {} : r);
                 })()
-            """.trimIndent(), "omniplayer-tvbox-call.js")
-            val resolved = if (output == ASYNC_RESULT_PENDING) awaitAsyncResult(method) else output
+            """.trimIndent(), "omniplayer-tvbox-call.js") } catch (failure: Exception) {
+                val cause = withRequestFailure(method, failure)
+                throw IllegalStateException(
+                    "TVBox JS provider " + provider.key + " method '" + method + "' failed at " + apiUrl + ": " + cause.message,
+                    cause
+                )
+            }
+            val resolved = try {
+                if (output == ASYNC_RESULT_PENDING) awaitAsyncResult(method) else output
+            } catch (failure: Exception) {
+                val cause = withRequestFailure(method, failure)
+                throw IllegalStateException(
+                    "TVBox JS provider " + provider.key + " method '" + method + "' failed at " + apiUrl + ": " + cause.message,
+                    cause
+                )
+            }
             if (resolved.isBlank() && lastRequestError != null) error("TVBox JS $method request failed: $lastRequestError")
             return resolved
         }
@@ -162,6 +186,11 @@ object MovieScriptRuntime {
                 Thread.sleep(10)
             }
             error("TVBox JS $method timed out waiting for its async result")
+        }
+
+        private fun withRequestFailure(method: String, failure: Exception): Exception {
+            val requestFailure = lastRequestError?.takeIf(String::isNotBlank) ?: return failure
+            return IllegalStateException("TVBox JS $method failed after HTTP request error: $requestFailure", failure)
         }
 
         private fun runRule(fieldName: String, value: String): String {
@@ -183,6 +212,7 @@ object MovieScriptRuntime {
             context.set("input", target)
             context.set("MY_URL", target)
             context.set("MY_PAGE", 1)
+            context.set("pg", 1)
             context.set("MY_KEY", value)
             context.set("MY_CATE", value)
             context.set("cateObj", JSObject(context).set("tid", value))
@@ -299,7 +329,11 @@ object MovieScriptRuntime {
             val synchronous = source
                 .replace(Regex("\\basync\\s+(?=(?:function\\b|[A-Za-z_$][\\w$]*\\s*\\(|\\())"), "")
                 .replace(Regex("\\bawait\\s+(?=[\\w$({])"), "")
-            context.executeScript(synchronous, fileName)
+            try {
+                context.executeScript(synchronous, fileName)
+            } catch (error: Exception) {
+                throw IllegalArgumentException("TVBox JavaScript failed in $fileName: ${error.message}", error)
+            }
         }
 
     private data class ImportedModule(
@@ -311,7 +345,9 @@ object MovieScriptRuntime {
 
         private fun evaluateProviderScript(address: String) {
             val source = fetch(address)
-            if (!MODULE_IMPORT.containsMatchIn(source) && !MODULE_EXPORT.containsMatchIn(source)) {
+            val hasModuleImport = MODULE_IMPORT_STATEMENT.containsMatchIn(source)
+            val hasModuleExport = MODULE_EXPORT.containsMatchIn(source)
+            if (!hasModuleImport && !hasModuleExport) {
                 evaluate(source, address)
                 return
             }
@@ -320,41 +356,35 @@ object MovieScriptRuntime {
             val order = mutableListOf<String>()
             fun collect(url: String) {
                 if (url in modules) return
-                val body = if (url == address) source else fetch(url)
-                var offset = 0
+                val body = if (url == address) source else fetchModule(url)
                 val imports = mutableListOf<Pair<String, String>>()
                 val bindings = mutableListOf<String>()
-                while (true) {
-                    val leading = LEADING_IMPORT.find(body.substring(offset)) ?: break
-                    val statementStart = offset + leading.range.first
-                    val statementEnd = body.indexOf(';', statementStart)
-                    if (statementEnd < 0) error("Unterminated JavaScript module import in $url")
-                    val statement = body.substring(statementStart + leading.value.indexOf("import"), statementEnd)
-                    val specifier = IMPORT_PATH.find(statement)?.groupValues?.get(1)
-                        ?: error("Invalid JavaScript module import in $url")
-                    val dependency = resolve(url, specifier)
-                    val clause = statement.substringBeforeLast(specifier).trim().removeSuffix("from").trim()
+                val strippedBody = MODULE_IMPORT_STATEMENT.replace(body) { match ->
+                    val clause = match.groupValues[2].trim()
+                    val specifier = decodeModuleSpecifier(match.groupValues[3])
+                    val dependency = resolveModule(url, specifier)
                     imports += specifier to dependency
                     bindings += importBindings(clause, dependency)
-                    offset = statementEnd + 1
+                    match.groupValues[1]
                 }
-                modules[url] = ImportedModule(url, body.substring(offset), imports, bindings)
+                modules[url] = ImportedModule(url, strippedBody, imports, bindings)
                 imports.forEach { (_, dependency) -> collect(dependency) }
                 order += url
             }
             collect(address)
 
-            val script = buildString {
-                appendLine("globalThis.__tvModules = globalThis.__tvModules || {};")
-                for (url in order) {
-                    val module = modules.getValue(url)
+            for (url in order) {
+                val module = modules.getValue(url)
+                val script = buildString {
+                    appendLine("globalThis.__tvModules = globalThis.__tvModules || {};")
                     var body = module.source
                     val exports = mutableListOf<String>()
                     body = body.replace(EXPORT_DECLARATION) { match ->
-                        val declaration = match.groupValues[1]
-                        val name = match.groupValues[2]
+                        val async = match.groupValues[1]
+                        val declaration = match.groupValues[2]
+                        val name = match.groupValues[3]
                         exports += name
-                        "$declaration $name"
+                        listOf(async, declaration, name).filter(String::isNotBlank).joinToString(" ")
                     }
                     body = body.replace(EXPORT_DEFAULT, "__exports.default = ")
                     body = body.replace(EXPORT_LIST) { match ->
@@ -375,15 +405,16 @@ object MovieScriptRuntime {
                     appendLine("Object.keys(__exports).forEach(function(k){ if (!(k in globalThis)) globalThis[k] = __exports[k]; });")
                     if (url == address) {
                         appendLine("['rule','searchContent','homeContent','homeVideoContent','detailContent','playerContent','search','home','detail','lazy'].forEach(function(k){ try { var value = eval(k); if (typeof value !== 'undefined') globalThis[k] = value; } catch(e) {} });")
+                        appendLine("if (__exports.default && typeof __exports.default.DRPY === 'function' && typeof __exports.default.init === 'function') { globalThis.__tvDrpyInit = function(ext) { var result = __exports.default.init(ext); globalThis.rule = rule; return result; }; }")
                     }
                     appendLine("return __exports; })();")
                 }
+                evaluate(script, url)
             }
-            evaluate(script, address)
         }
 
         private fun importBindings(clause: String, dependency: String): String {
-            val module = "globalThis.__tvModules[${JSONObject.quote(dependency)}] || {}"
+            val module = "(globalThis.__tvModules[${JSONObject.quote(dependency)}] || {})"
             if (clause.isBlank() || clause.matches(Regex("import\\s*['\"]?"))) return ""
 
             fun namedBindings(names: String): String = names.removePrefix("{").removeSuffix("}").split(',').mapNotNull { entry ->
@@ -438,9 +469,16 @@ object MovieScriptRuntime {
         }
 
         private fun fetch(address: String, optionsJson: String? = null): String {
-            val base = URL(currentUrl)
-            val absolute = resolve(base.toExternalForm(), address)
-            val connection = URL(absolute).openConnection() as HttpURLConnection
+            val absolute = try {
+                resolve(URL(currentUrl).toExternalForm(), address)
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Invalid TVBox JS request address '${address.substringBefore('?')}'", error)
+            }
+            val connection = try {
+                MovieHttpConnection.open(absolute)
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Invalid TVBox JS request URL '${absolute.substringBefore('?')}'", error)
+            }
             val options = runCatching { JSONObject(optionsJson ?: "{}") }.getOrDefault(JSONObject())
             val method = options.optString("method").uppercase().ifBlank { "GET" }
             connection.requestMethod = method
@@ -473,6 +511,65 @@ object MovieScriptRuntime {
                 }
             } finally {
                 connection.disconnect()
+            }
+        }
+
+        private fun resolveModule(base: String, specifier: String): String {
+            if (!specifier.startsWith("assets://", ignoreCase = true)) return resolve(base, specifier)
+            val assetPath = specifier.substringAfter("://").trimStart('/')
+            require(assetPath.isNotBlank() && assetPath.split('/').none { it == ".." || it == "." }) {
+                "Invalid TVBox bundled asset path"
+            }
+            return "assets://$assetPath"
+        }
+
+        private fun fetchModule(address: String): String {
+            if (!address.startsWith("assets://", ignoreCase = true)) return fetch(address)
+            val context = androidContext ?: error("TVBox bundled assets require an Android context")
+            val path = address.substringAfter("://")
+            val bytes = context.assets.open(path).use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_SCRIPT_BYTES) { "TVBox bundled JavaScript asset exceeds 4 MB" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+
+        private fun decodeModuleSpecifier(value: String): String = buildString {
+            var index = 0
+            while (index < value.length) {
+                if (value[index] != '\\' || index + 1 >= value.length) {
+                    append(value[index++])
+                    continue
+                }
+                when (val escaped = value[index + 1]) {
+                    'x' -> if (index + 3 < value.length) {
+                        append(value.substring(index + 2, index + 4).toInt(16).toChar())
+                        index += 4
+                    } else {
+                        append(escaped)
+                        index += 2
+                    }
+                    'u' -> if (index + 5 < value.length) {
+                        append(value.substring(index + 2, index + 6).toInt(16).toChar())
+                        index += 6
+                    } else {
+                        append(escaped)
+                        index += 2
+                    }
+                    else -> {
+                        append(escaped)
+                        index += 2
+                    }
+                }
             }
         }
 
@@ -511,12 +608,10 @@ object MovieScriptRuntime {
         else -> element.attr(key)
     }
 
-    private val MODULE_IMPORT = Regex("^\\s*import\\b")
-    private val MODULE_EXPORT = Regex("(?m)^\\s*export\\b")
-    private val LEADING_IMPORT = Regex("^\\s*import\\b")
-    private val IMPORT_PATH = Regex("['\"]([^'\"]+)['\"]\\s*$")
-    private val EXPORT_DECLARATION = Regex("\\bexport\\s+(function|class|const|let|var)\\s+([\\p{L}_$][\\w$]*)")
-    private val EXPORT_DEFAULT = Regex("\\bexport\\s+default\\s+")
+    private val MODULE_EXPORT = Regex("\\bexport\\s*(?:default\\b|\\{|\\*|(?:async\\s+)?(?:function|class|const|let|var)\\b)")
+    private val MODULE_IMPORT_STATEMENT = Regex("""(?s)(^|(?<=;)|(?<=\r)|(?<=\n))\s*import\s*(?:([^;]*?)\s*from\s*)?["']((?:\\.|[^"'\\])*)["']\s*;""")
+    private val EXPORT_DECLARATION = Regex("\\bexport\\s+(async\\s+)?(function|class|const|let|var)\\s+([\\p{L}_$][\\w$]*)")
+    private val EXPORT_DEFAULT = Regex("\\bexport\\s+default\\s*")
     private val EXPORT_LIST = Regex("\\bexport\\s*\\{([^}]+)\\}\\s*;?")
     private val ASYNC_RESULT_PENDING = "__TVBOX_ASYNC_PENDING__"
     private const val ASYNC_CALL_TIMEOUT_MS = 12_000L
@@ -537,6 +632,6 @@ object MovieScriptRuntime {
         function log(value) { console.log(String(value)); }
         var console = {log: function(value) { __tvLog(String(value)); }};
         function __tvLog(value) { return value; }
-        var MY_PAGE = 1, MY_CATE = '', MY_KEY = '', MY_URL = '', HOST = '', input = '';
+        var pg = 1, MY_PAGE = 1, MY_CATE = '', MY_KEY = '', MY_URL = '', HOST = '', input = '';
     """.trimIndent()
 }

@@ -65,7 +65,7 @@ if [ "$install_code" -eq 0 ]; then
       '-Pandroid.testInstrumentationRunnerArguments.movieCatalogExpectedTitle=纵横宇宙'
     )
   fi
-  "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" "${acceptance_args[@]}" :app:connectedDebugAndroidTest
+  "$gradle_cmd" --no-daemon --max-workers=1 '-Pkotlin.compiler.execution.strategy=in-process' '-Dorg.gradle.jvmargs=-Xms96m -Xmx1024m -Xss1m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m -Dfile.encoding=UTF-8' "${network_proxy_args[@]}" "${live_site_args[@]}" "${test_args[@]}" "${acceptance_args[@]}" :app:connectedFullAcceptanceTest
   instrumentation_code=$?
   # Preserve the first run's complete failure report. Fix the cause before starting another matrix.
   # Instrumentation may leave the Windows ADB daemon down after package

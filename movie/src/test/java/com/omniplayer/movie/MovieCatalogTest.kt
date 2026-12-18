@@ -13,11 +13,111 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class MovieCatalogTest {
+    @Test fun movieHttpConnectionNormalizesInternationalizedDomainNames() {
+        assertEquals(
+            "http://www.xn--sss604efuw.net/tv?q=%E4%BD%A0",
+            MovieHttpConnection.normalizeAddress("http://www.\u996d\u592a\u786c.net/tv?q=%E4%BD%A0")
+        )
+        assertEquals(
+            "https://api.example.test/search?q=movie",
+            MovieHttpConnection.normalizeAddress("https://api.example.test/search?q=movie")
+        )
+    }
+
+    @Test fun explicitProviderErrorPayloadDoesNotLookLikeAnEmptySearch() {
+        val provider = MovieApiProvider("gone", "Gone provider", "https://source.example/api", "config", 1)
+        val error = runCatching {
+            MovieCatalog.parseRows("""{"error":"API endpoint does not exist"}""", provider)
+        }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty().contains("API endpoint does not exist"))
+    }
+
+    @Test fun sourceDiscoveryRetriesOneTransientServerFailure() {
+        val server = ServerSocket(0)
+        val attempts = AtomicInteger()
+        val validConfig = """{"sites":[{"key":"retry","name":"Retry","api":"https://retry.example/api","type":1}]}"""
+        val worker = Thread {
+            runCatching {
+                repeat(2) { attempt ->
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        reader.readLine()
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val body = if (attempt == 0) "temporary" else validConfig
+                        val status = if (attempt == 0) "503 Service Unavailable" else "200 OK"
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                        attempts.incrementAndGet()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val providers = MovieCatalog.providers(
+                MovieSource("retry-${server.localPort}", "Retry", "http://127.0.0.1:${server.localPort}/config")
+            )
+            assertEquals("Retry", providers.single().name)
+            assertEquals("The source request should retry a transient 503 exactly once", 2, attempts.get())
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
     @Test fun sourceRefreshEnablesVerifiedSourcesAndDisablesUnavailableOnes() {
         assertEquals(true, MovieSourceRefreshPolicy.enabledAfterCheck(false, true))
         assertEquals(false, MovieSourceRefreshPolicy.enabledAfterCheck(true, false))
         assertEquals(false, MovieSourceRefreshPolicy.enabledAfterCheck(false, null))
         assertEquals(true, MovieSourceRefreshPolicy.enabledAfterCheck(true, null))
+    }
+
+    @Test fun temporarySourceDiscoveryFailureDoesNotDisablePreviouslyEnabledSource() {
+        val server = ServerSocket(0)
+        val requests = AtomicInteger()
+        val worker = Thread {
+            repeat(3) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        val request = reader.readLine().orEmpty()
+                        while (reader.readLine()?.isNotEmpty() == true) Unit
+                        val configRequest = request.contains("/config")
+                        val body = if (configRequest) {
+                            """{"urls":["http://127.0.0.1:${server.localPort}/child"]}""".toByteArray(StandardCharsets.UTF_8)
+                        } else {
+                            "temporarily unavailable".toByteArray(StandardCharsets.UTF_8)
+                        }
+                        val status = if (configRequest) "200 OK" else "503 Service Unavailable"
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(body)
+                            flush()
+                        }
+                        requests.incrementAndGet()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = MovieCatalog.checkSource(
+                MovieSource("temporary-${server.localPort}", "Temporary", "http://127.0.0.1:${server.localPort}/config"),
+                null,
+                emptyList()
+            )
+
+            assertEquals(null, result.available)
+            assertEquals(true, MovieSourceRefreshPolicy.enabledAfterCheck(true, result.available))
+            assertEquals(3, requests.get())
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
     }
 
     @Test fun playbackProbeCandidatesRotateAcrossProvidersBeforeCheckingNextResult() {
@@ -52,6 +152,87 @@ class MovieCatalogTest {
         assertEquals("", provider.javaExtensionJar)
     }
 
+    @Test fun sourceDiscoveryKeepsEveryProviderInLargeSourceConfigurations() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val sites = JSONArray().apply {
+            repeat(320) { index ->
+                put(
+                    JSONObject()
+                        .put("key", "provider-$index")
+                        .put("name", "Provider $index")
+                        .put("api", "https://provider-$index.example/api")
+                        .put("type", 1)
+                )
+            }
+        }
+        val body = JSONObject().put("sites", sites).toString().toByteArray(StandardCharsets.UTF_8)
+        val worker = Thread {
+            runCatching {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val discovered = MovieCatalog.providers(MovieSource("provider-limit-$port", "Provider fixture", "http://127.0.0.1:$port/config"))
+            assertEquals(320, discovered.size)
+            assertEquals("provider-319", discovered.last().key)
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
+    @Test fun sourceDiscoveryKeepsChildConfigsBeyondTheOldSixteenEntryLimit() {
+        val server = ServerSocket(0)
+        val running = AtomicBoolean(true)
+        val port = server.localPort
+        val childCount = 20
+        val root = JSONObject().put("urls", JSONArray().apply {
+            repeat(childCount) { index -> put("http://127.0.0.1:$port/child-$index") }
+        }).toString()
+        val worker = Thread {
+            while (running.get()) runCatching {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    val path = reader.readLine().orEmpty().substringAfter(' ').substringBefore(' ')
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    val index = path.substringAfterLast('-').toIntOrNull()
+                    val body = if (path == "/config") root else {
+                        JSONObject().put("sites", JSONArray().put(
+                            JSONObject().put("key", "child-$index").put("name", "Child $index")
+                                .put("api", "https://child-$index.example/api").put("type", 1)
+                        )).toString()
+                    }
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val discovered = MovieCatalog.providers(MovieSource("child-limit-$port", "Child fixture", "http://127.0.0.1:$port/config"))
+            assertEquals(childCount, discovered.size)
+            assertTrue(discovered.any { it.key == "child-19" })
+        } finally {
+            running.set(false)
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
     @Test fun javaProvidersKeepJarAndMd5ForTheCompatibilityLoader() {
         val provider = MovieCatalog.parseConfiguredProvider(
             JSONObject().put("key", "java").put("name", "Java source").put("type", 3).put("api", "csp_Demo"),
@@ -61,6 +242,26 @@ class MovieCatalogTest {
         )!!
 
         assertEquals("https://source.example/extensions/provider.jar;md5=abc123", provider.javaExtensionJar)
+    }
+
+    @Test fun javascriptProviderSearchableFlagAcceptsTvBoxBooleansAndNumbers() {
+        fun searchable(value: Any?): Boolean = MovieCatalog.parseConfiguredProvider(
+            JSONObject().put("key", "searchable-test").put("name", "TVBox JS")
+                .put("type", 3).put("api", "./rules/catalog.js").put("searchable", value),
+            "https://source.example/config.json",
+            "Source",
+            ""
+        )!!.searchable
+
+        assertTrue(searchable(true))
+        assertTrue(searchable("true"))
+        assertTrue(searchable(1))
+        assertTrue(searchable("1"))
+        assertEquals(false, searchable(false))
+        assertEquals(false, searchable("false"))
+        assertEquals(false, searchable(0))
+        assertEquals(false, searchable("0"))
+        assertTrue(searchable(null))
     }
 
     @Test fun javaProvidersAcceptExtensionArtifactsWithNonJarFileNames() {

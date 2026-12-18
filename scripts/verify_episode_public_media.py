@@ -14,8 +14,8 @@ player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivit
 web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVideoProcessor.kt")
 media_candidates = read("network/src/main/java/com/omniplayer/network/NetworkMediaCandidates.kt")
 fixtures = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
-acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
-bilibili_acceptance = read("app/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
+acceptance = read("network/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+bilibili_acceptance = read("network/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
 requirements = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/network-site-acceptance.yml")
 

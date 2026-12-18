@@ -11,7 +11,7 @@ catalog = read("network/src/main/java/com/omniplayer/network/NetworkCatalog.kt")
 tests = read("network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt")
 player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 layout = read("network/src/main/res/layout/network_player_view.xml")
-live = read("app/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
+live = read("network/src/androidTest/java/com/omniplayer/NetworkBilibiliLiveAcceptanceTest.kt")
 site_workflow = read(".github/workflows/network-site-acceptance.yml")
 cloud_workflow = read(".github/workflows/network-cloud-parity.yml")
 home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
@@ -21,7 +21,7 @@ web_player = read("network/src/main/java/com/omniplayer/network/NetworkNormalVid
 network_player = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivity.kt")
 settings_screen = read("network/src/main/java/com/omniplayer/network/NetworkSettingsActivity.kt")
 ui_test = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), read("app/src/androidTest/java/com/omniplayer/MagnetSettingsEncodingTest.kt"))
-network_ui_test = read("app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
+network_ui_test = read("network/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt")
 for label, source in (("settings",settings),("adapter",adapter),("player",player),("instrumentation",ui_test)):
     if "\ufffd" in source or re.search(r'"[^"\n]*\?{2,}[^"\n]*"', source):
         raise SystemExit("Unreadable replacement text in " + label)
@@ -48,7 +48,7 @@ checks = {
     "network home settings opens the network settings feature": "NetworkSettingsActivity::class.java" in home and '"section", "magnet"' not in home,
     "script and parser preferences live behind a network settings subpage": all(token in settings_screen for token in ("showScriptParseSettings", "parse-actions", "if (!showScriptParseSettings) Text(folderPath", "\\u6253\\u5f00\\u811a\\u672c\\u914d\\u7f6e")) and "networkSettingsGearAndScriptParserSubpageStayInsideNetworkSettings" in network_ui_test,
     "episode playback retains the exact selected episode and complete hydrated list": "NetworkEpisodeJson.encode(allEpisodes)" in detail and "EXTRA_CURRENT_EPISODE_ID, episode.id" in detail and "EXTRA_EPISODES, episodesPayload" in live and "EXTRA_CURRENT_EPISODE_ID, episode.id" in live,
-    "episode playback resolves official media before falling back to site scripts": "NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)" in detail and "networkResolvedMediaPlayerIntent(" in detail and "NetworkMediaResolver.resolve(context, site, episode, show.title)" in read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt") and "NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)" in resolver,
+    "episode playback resolves official media before falling back to site scripts": "NetworkMediaResolver.resolve(this@NetworkDetailActivity, site, episode, seriesTitle)" in detail and "networkResolvedMediaPlayerIntent(" in detail and "NetworkMediaResolver.resolve(context, site, episode, show.title)" in read("network/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt") and "NetworkNormalVideoProcessor.processNormalVideo(context, site, episode, seriesTitle)" in resolver,
     "episode fallback stays on the selected provider page": "if (isSelectedProviderPage(playbackSite, providerEpisodeUrl))" in web_player and "ResolvedMedia.NeedsScript(" in web_player and "NetworkParseSources.enabled(context)" not in resolver,
     "provider page uses the in-app player handoff": "NetworkWebPlayerActivity.EXTRA_URL, resolved.pageUrl" in detail and "NetworkPlayerActivity.EXTRA_URL" in detail and "Intent.ACTION_VIEW" not in detail,
     "visible ad and login popups are dismissed without submitting credentials": all(token in web_player for token in ('[role="dialog"]', "aria-modal", "closeGlyph", "no thanks", "\u7a0d\u540e", "control.click()")) and "submit()" not in web_player and "signIn" not in web_player,

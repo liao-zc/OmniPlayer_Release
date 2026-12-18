@@ -53,7 +53,9 @@ jobs:
             } while ($boot -ne '1' -and (Get-Date) -lt $deadline)
             if ($boot -ne '1') { throw 'Android emulator did not finish booting within 10 minutes.' }
             & $adb shell appops set com.OmniPlayer MANAGE_EXTERNAL_STORAGE allow
-            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.FullscreenPlaybackControlsTest,com.omniplayer.FullscreenPlaybackGestureTest" :app:connectedDebugAndroidTest
+            & "$env:GRADLE_EXE" --no-daemon :core:testDebugUnitTest --tests com.omniplayer.FullscreenPlaybackGestureTest
+            if ($LASTEXITCODE -ne 0) { throw 'Core playback gesture policy tests failed.' }
+            & "$env:GRADLE_EXE" --no-daemon "-Pandroid.testInstrumentationRunnerArguments.class=com.omniplayer.MagnetSettingsEncodingTest,com.omniplayer.NetworkPlaybackUiTest,com.omniplayer.FullscreenPlaybackControlsTest" :app:connectedFullAcceptanceTest
             if ($LASTEXITCODE -ne 0) { throw 'Android regression instrumentation tests failed.' }
           } finally {
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
