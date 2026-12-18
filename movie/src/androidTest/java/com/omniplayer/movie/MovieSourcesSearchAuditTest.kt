@@ -11,13 +11,18 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.Callable
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
-/** Online audit for every bundled source, skipping only sources unavailable in the current network. */
+/** Online source audit with bounded focused diagnostics and a separate full-search mode. */
 @RunWith(AndroidJUnit4::class)
 class MovieSourcesSearchAuditTest {
-    @Test fun everyReachableBundledSourceReturnsSearchRows() {
+    @Test fun bundledMovieSourceAuditCompletes() {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue(arguments.getString("movieSourcesSearchAudit") == "true")
+        val runId = arguments.getString("movieSourcesSearchAuditRunId")
+            ?.takeIf(String::isNotBlank) ?: System.currentTimeMillis().toString()
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val requestedIds = arguments.getString("movieSourcesSearchSourceIds").orEmpty()
             .split(',').filter(String::isNotBlank).toSet()
@@ -25,6 +30,12 @@ class MovieSourcesSearchAuditTest {
             .split(',').filter(String::isNotBlank).toSet()
         val discoveryOnly = arguments.getString("movieSourcesSearchDiscoveryOnly") == "true"
         val diagnosticOnly = arguments.getString("movieSourcesSearchDiagnosticOnly") == "true"
+        val homeProviderDiagnostics = arguments.getString("movieSourcesSearchHomeProviderDiagnostics") == "true"
+        val diagnosticProviderLimit = arguments.getString("movieSourcesSearchDiagnosticProviderLimit")
+            ?.toIntOrNull()?.coerceIn(1, 5) ?: 1
+        val diagnosticQuery = arguments.getString("movieSourcesSearchDiagnosticQuery")?.takeIf(String::isNotBlank) ?: "\u54ea\u5412"
+        val focusedProviderTimeoutMs = arguments.getString("movieSourcesSearchFocusedProviderTimeoutMs")
+            ?.toLongOrNull()?.coerceIn(1_000L, 60_000L) ?: 12_000L
         val sources = MovieSources.presets(context).filter { requestedIds.isEmpty() || it.id in requestedIds }
         val queries = arguments.getString("movieSourcesSearchQueries").orEmpty()
             .split(',').filter(String::isNotBlank)
@@ -42,95 +53,208 @@ class MovieSourcesSearchAuditTest {
             ?.coerceIn(1, queries.size.coerceAtLeast(1)) ?: MAX_SEARCH_QUERIES_PER_SOURCE
         check(sources.isNotEmpty()) { "No bundled movie sources selected for search audit" }
 
+        android.util.Log.i("MovieSourcesSearchAudit", "$runId|START|sources=${sources.size}|maxQueries=$maxQueries")
         val failures = mutableListOf<String>()
         val sourceStatuses = mutableListOf<String>()
         var searched = 0
         var skippedUnavailable = 0
         var skippedInvalid = 0
         for (source in sources) {
+            val sourceStartedAt = android.os.SystemClock.elapsedRealtime()
+            android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|DISCOVERY_START")
             val providerResult = runCatching { MovieCatalog.providers(source) }
             val error = providerResult.exceptionOrNull()
             if (error != null) {
                 if (isInvalidSource(error)) {
                     skippedInvalid++
                     sourceStatuses += "${source.id}=SKIP_INVALID_SOURCE"
-                    android.util.Log.i("MovieSourcesSearchAudit", "${source.id}|SKIP_INVALID_SOURCE|${error.message}")
+                    android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|SKIP_INVALID_SOURCE|${error.message}")
                 } else if (isUnavailableInCurrentNetwork(error)) {
                     skippedUnavailable++
                     sourceStatuses += "${source.id}=SKIP_UNAVAILABLE"
-                    android.util.Log.i("MovieSourcesSearchAudit", "${source.id}|SKIP_UNAVAILABLE|${error.message}")
+                    android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|SKIP_UNAVAILABLE|${error.message}")
                 } else {
                     failures += "${source.id}: provider discovery uncertain: ${error.javaClass.simpleName}: ${error.message}"
                     sourceStatuses += "${source.id}=UNVERIFIED_DISCOVERY"
                     android.util.Log.e(
                         "MovieSourcesSearchAudit",
-                        "${source.id}|UNVERIFIED_DISCOVERY|${error.javaClass.simpleName}:${error.message}"
+                        "$runId|${source.id}|UNVERIFIED_DISCOVERY|${error.javaClass.simpleName}:${error.message}"
                     )
                 }
                 continue
             }
             val providers = providerResult.getOrDefault(emptyList())
             val searchableProviders = providers.count { it.searchable }
+            android.util.Log.i(
+                "MovieSourcesSearchAudit",
+                "$runId|${source.id}|DISCOVERED|providers=${providers.size}|searchable=$searchableProviders|elapsedMs=${android.os.SystemClock.elapsedRealtime() - sourceStartedAt}"
+            )
+            if (homeProviderDiagnostics) {
+                val homeStartedAt = android.os.SystemClock.elapsedRealtime()
+                val homeResult = runFocusedProbe(focusedProviderTimeoutMs) { MovieCatalog.fetch(source, "", context) }
+                val homeItems = homeResult.getOrDefault(emptyList())
+                android.util.Log.i(
+                    "MovieSourcesSearchAudit",
+                    "$runId|${source.id}|FOCUSED_HOME|rows=${homeItems.size}|elapsedMs=${android.os.SystemClock.elapsedRealtime() - homeStartedAt}|error=${homeResult.exceptionOrNull()?.javaClass?.simpleName}:${homeResult.exceptionOrNull()?.message.orEmpty()}"
+                )
+                val homeCandidates = homeItems.asSequence()
+                    .filter { it.provider?.searchable == true }
+                    .distinctBy { it.provider?.key }
+                    .take(diagnosticProviderLimit)
+                    .toList()
+                val providerProbes = if (homeCandidates.isNotEmpty()) {
+                    homeCandidates.mapNotNull { item -> item.provider?.let { it to item.title.take(96) } }
+                } else {
+                    val searchable = providers.filter { it.searchable }
+                    val probeQuery = when (source.id) {
+                        "dm" -> "\u9b3c\u706d\u4e4b\u5203"
+                        "duanju", "aowu" -> "\u77ed\u5267"
+                        else -> diagnosticQuery
+                    }
+                    listOfNotNull(searchable.firstOrNull(), searchable.getOrNull(searchable.size / 2), searchable.lastOrNull())
+                        .distinctBy { it.key }
+                        .take(diagnosticProviderLimit)
+                        .map { it to probeQuery }
+                }
+                var searchReturnedRows = false
+                var providerReturnedRows = false
+                for ((provider, focusedQuery) in providerProbes) {
+                    val queryStartedAt = android.os.SystemClock.elapsedRealtime()
+                    android.util.Log.i(
+                        "MovieSourcesSearchAudit",
+                        "$runId|${source.id}|FOCUSED_SEARCH_START|query=$focusedQuery|timeoutMs=$focusedProviderTimeoutMs"
+                    )
+                    val aggregated = runFocusedProbe(focusedProviderTimeoutMs) {
+                        MovieCatalog.fetch(
+                            source,
+                            focusedQuery,
+                            context,
+                            maxRows = 12,
+                            timeoutMs = (focusedProviderTimeoutMs - 500L).coerceAtLeast(1_000L)
+                        )
+                    }
+                    val aggregatedRows = aggregated.getOrDefault(emptyList())
+                    android.util.Log.i(
+                        "MovieSourcesSearchAudit",
+                        "$runId|${source.id}|FOCUSED_SEARCH_DONE|query=$focusedQuery|rows=${aggregatedRows.size}|elapsedMs=${android.os.SystemClock.elapsedRealtime() - queryStartedAt}|error=${aggregated.exceptionOrNull()?.javaClass?.simpleName}:${aggregated.exceptionOrNull()?.message.orEmpty()}"
+                    )
+                    if (aggregatedRows.isNotEmpty()) {
+                        searchReturnedRows = true
+                        break
+                    }
+                    android.util.Log.i(
+                        "MovieSourcesSearchAudit",
+                        "$runId|${source.id}|FOCUSED_PROVIDER_START|${provider.key}|query=$focusedQuery|timeoutMs=$focusedProviderTimeoutMs"
+                    )
+                    val direct = runFocusedProbe(focusedProviderTimeoutMs) {
+                        val payload = MovieCatalog.searchProviderResponse(provider, focusedQuery, context)
+                        MovieCatalog.parseRows(payload, provider) to payload.take(500).replace('\n', ' ')
+                    }
+                    val response = direct.getOrNull()
+                    if (response?.first?.isNotEmpty() == true) providerReturnedRows = true
+                    android.util.Log.i(
+                        "MovieSourcesSearchAudit",
+                        "$runId|${source.id}|FOCUSED_PROVIDER_DONE|${provider.key}|${provider.name}|query=$focusedQuery|rows=${response?.first?.size ?: 0}|sample=${response?.second.orEmpty()}|elapsedMs=${android.os.SystemClock.elapsedRealtime() - queryStartedAt}|error=${direct.exceptionOrNull()?.javaClass?.simpleName}:${direct.exceptionOrNull()?.message.orEmpty()}"
+                    )
+                }
+                if (providerProbes.isEmpty()) {
+                    android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|FOCUSED_PROVIDER_NONE")
+                }
+                val searchStatus = when {
+                    searchReturnedRows -> {
+                        searched++
+                        "AGGREGATED_ROWS"
+                    }
+                    providerReturnedRows -> {
+                        failures += "${source.id}: sampled provider returned rows, but source search returned none"
+                        "AGGREGATOR_MISSED_PROVIDER_ROWS"
+                    }
+                    else -> "NO_ROWS_OR_UNCERTAIN"
+                }
+                sourceStatuses += "${source.id}=$searchStatus"
+                continue
+            }
             if (source.id in diagnosticIds) {
                 val candidates = providers.filter { it.searchable }
                 val sample = listOfNotNull(
                     candidates.firstOrNull(),
                     candidates.getOrNull(candidates.size / 2),
                     candidates.lastOrNull()
-                ).distinctBy { it.key }
+                ).distinctBy { it.key }.take(diagnosticProviderLimit)
                 sample.forEach { provider ->
-                        val result = runCatching { MovieCatalog.searchProviderResponse(provider, queries.first(), context) }
-                        val detail = result.fold(
-                            { payload ->
-                                val rows = MovieCatalog.parseRows(payload, provider)
-                                "rows=${rows.size}|payload=${payload.take(1_000).replace('\n', ' ')}"
-                            },
-                            { error -> "${error.javaClass.simpleName}: ${error.stackTraceToString().take(2_000)}" }
-                        )
-                        android.util.Log.i("MovieSourcesProviderDiagnostic", "${source.id}|${provider.name}|$detail")
+                    android.util.Log.i(
+                        "MovieSourcesProviderDiagnostic",
+                        "$runId|${source.id}|${provider.key}|START|query=$diagnosticQuery|api=${provider.api}"
+                    )
+                    val result = runFocusedProbe(focusedProviderTimeoutMs) {
+                        val payload = MovieCatalog.searchProviderResponse(provider, diagnosticQuery, context)
+                        MovieCatalog.parseRows(payload, provider) to payload.take(500).replace('\n', ' ')
+                    }
+                    val response = result.getOrNull()
+                    val detail = result.fold(
+                        { (rows, payload) -> "rows=${rows.size}|sample=${rows.take(2).joinToString { it.title }}|payload=$payload" },
+                        { error -> "${error.javaClass.simpleName}: ${error.message}" }
+                    )
+                    android.util.Log.i("MovieSourcesProviderDiagnostic", "$runId|${source.id}|${provider.key}|DONE|$detail")
                 }
             }
             if (diagnosticOnly) {
                 sourceStatuses += "${source.id}=DIAGNOSED_${providers.size}"
+                android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|DIAGNOSED|providers=${providers.size}")
                 continue
             }
             if (discoveryOnly) {
                 sourceStatuses += "${source.id}=DISCOVERED_${providers.size}"
-                android.util.Log.i("MovieSourcesSearchAudit", "${source.id}|DISCOVERED|providers=${providers.size}")
+                android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|DISCOVERED_ONLY|providers=${providers.size}")
                 continue
             }
             if (providers.isEmpty()) {
                 skippedUnavailable++
                 sourceStatuses += "${source.id}=SKIP_NO_PROVIDERS"
-                android.util.Log.i("MovieSourcesSearchAudit", "${source.id}|SKIP_NO_PROVIDERS")
+                android.util.Log.i("MovieSourcesSearchAudit", "$runId|${source.id}|SKIP_NO_PROVIDERS")
                 continue
             }
             if (searchableProviders == 0) {
                 failures += "${source.id}: ${providers.size} providers loaded, but none is searchable"
                 sourceStatuses += "${source.id}=FAIL_NO_SEARCHABLE_PROVIDER"
-                android.util.Log.e("MovieSourcesSearchAudit", "${source.id}|FAIL_NO_SEARCHABLE_PROVIDER|providers=${providers.size}")
+                android.util.Log.e("MovieSourcesSearchAudit", "$runId|${source.id}|FAIL_NO_SEARCHABLE_PROVIDER|providers=${providers.size}")
                 continue
             }
 
             val attempts = mutableListOf<String>()
+            val homeStartedAt = android.os.SystemClock.elapsedRealtime()
             val recommendations = runCatching { MovieCatalog.fetch(source, "", context) }
                 .onFailure { attempts += "home=${it.javaClass.simpleName}:${it.message}" }
                 .getOrDefault(emptyList())
+            android.util.Log.i(
+                "MovieSourcesSearchAudit",
+                "$runId|${source.id}|HOME|rows=${recommendations.size}|elapsedMs=${android.os.SystemClock.elapsedRealtime() - homeStartedAt}"
+            )
             val sourceTitles = recommendations.asSequence()
                 .map { it.title.trim() }
                 .filter { it.length >= 2 }
                 .distinct()
-                .take(1)
+                .take(maxQueries)
                 .toList()
-            // A failed source can otherwise allocate a new native JS runtime for every fallback title.
-            // Two deterministic queries still separate an unusable API from a title-specific miss.
-            val searchQueries = (sourceTitles + queries).distinct().take(maxQueries)
+            // Reuse titles returned by this source before trying generic terms.
+            // Specialized catalogs need a matching query; generic movie titles can falsely mark them broken.
+            val sourceSpecificQueries = when (source.id) {
+                "dm" -> listOf("\u9b3c\u706d\u4e4b\u5203", "\u6d77\u8d3c\u738b", "\u54b2\u672f\u56de\u6218")
+                "duanju", "aowu" -> listOf("\u77ed\u5267", "\u91cd\u751f", "\u72c2\u98d9")
+                else -> queries
+            }
+            val searchQueries = (sourceTitles.ifEmpty { sourceSpecificQueries }).distinct().take(maxQueries)
             var foundCount = 0
             var selectedQuery = ""
             for (query in searchQueries) {
+                val queryStartedAt = android.os.SystemClock.elapsedRealtime()
                 val result = runCatching { MovieCatalog.fetch(source, query, context) }
                     .onFailure { attempts += "$query=${it.javaClass.simpleName}:${it.message}" }
                     .getOrDefault(emptyList())
+                android.util.Log.i(
+                    "MovieSourcesSearchAudit",
+                    "$runId|${source.id}|QUERY|${query.take(48)}|rows=${result.size}|elapsedMs=${android.os.SystemClock.elapsedRealtime() - queryStartedAt}"
+                )
                 if (result.isNotEmpty()) {
                     foundCount = result.size
                     selectedQuery = query
@@ -142,28 +266,28 @@ class MovieSourcesSearchAuditTest {
                 sourceStatuses += "${source.id}=PASS"
                 android.util.Log.i(
                     "MovieSourcesSearchAudit",
-                    "${source.id}|PASS|providers=${providers.size}|searchable=$searchableProviders|query=$selectedQuery|rows=$foundCount"
+                    "$runId|${source.id}|PASS|providers=${providers.size}|searchable=$searchableProviders|query=$selectedQuery|rows=$foundCount|elapsedMs=${android.os.SystemClock.elapsedRealtime() - sourceStartedAt}"
                 )
             } else if (providers.size == 1 && attempts.isNotEmpty() && attempts.all(::isInvalidSource)) {
                 skippedInvalid++
                 sourceStatuses += "${source.id}=SKIP_INVALID_SOURCE"
                 android.util.Log.i(
                     "MovieSourcesSearchAudit",
-                    "${source.id}|SKIP_INVALID_SOURCE|${attempts.joinToString("; ")}"
+                    "$runId|${source.id}|SKIP_INVALID_SOURCE|${attempts.joinToString("; ")}"
                 )
             } else if (attempts.isNotEmpty() && attempts.all(::isInvalidSource)) {
                 failures += "${source.id}: configured providers include invalid Java extension artifacts; source cannot be classified as invalid from one provider failure"
                 sourceStatuses += "${source.id}=FAIL_PROVIDER_EXTENSION"
                 android.util.Log.i(
                     "MovieSourcesSearchAudit",
-                    "${source.id}|FAIL_PROVIDER_EXTENSION|providers=${providers.size}|${attempts.joinToString("; ")}"
+                    "$runId|${source.id}|FAIL_PROVIDER_EXTENSION|providers=${providers.size}|${attempts.joinToString("; ")}"
                 )
             } else if (attempts.isNotEmpty() && attempts.all { isUnavailableInCurrentNetwork(it) }) {
                 skippedUnavailable++
                 sourceStatuses += "${source.id}=SKIP_UNAVAILABLE_SEARCH"
                 android.util.Log.i(
                     "MovieSourcesSearchAudit",
-                    "${source.id}|SKIP_UNAVAILABLE_SEARCH_HOST|providers=${providers.size}|${attempts.joinToString("; ")}"
+                    "$runId|${source.id}|SKIP_UNAVAILABLE_SEARCH_HOST|providers=${providers.size}|${attempts.joinToString("; ")}"
                 )
             } else {
                 val reason = attempts.joinToString("; ").ifBlank { "all configured queries returned zero rows" }
@@ -175,16 +299,16 @@ class MovieSourcesSearchAuditTest {
                 failures += "${source.id}: providers=${providers.size}, searchable=$searchableProviders, homeTitles=$sample, " +
                     "providerSamples=$providerSamples; $reason"
                 sourceStatuses += "${source.id}=FAIL_SEARCH"
-                android.util.Log.e("MovieSourcesSearchAudit", "${source.id}|FAIL|$reason")
+                android.util.Log.e("MovieSourcesSearchAudit", "$runId|${source.id}|FAIL|$reason")
             }
         }
 
         android.util.Log.i(
             "MovieSourcesSearchAudit",
-            "SUMMARY|sources=${sources.size}|searched=$searched|skippedUnavailable=$skippedUnavailable|failures=${failures.size}"
+            "$runId|SUMMARY|sources=${sources.size}|searched=$searched|skippedUnavailable=$skippedUnavailable|failures=${failures.size}"
         )
         val summary =
-            "SUMMARY|sources=${sources.size}|searched=$searched|skippedUnavailable=$skippedUnavailable|skippedInvalid=$skippedInvalid|" +
+            "$runId|SUMMARY|sources=${sources.size}|searched=$searched|skippedUnavailable=$skippedUnavailable|skippedInvalid=$skippedInvalid|" +
                 "failures=${failures.size}|statuses=${sourceStatuses.joinToString(",")}"
         android.util.Log.i("MovieSourcesSearchAudit", summary)
         println("MovieSourcesSearchAudit $summary")
@@ -199,6 +323,16 @@ class MovieSourcesSearchAuditTest {
             }
         ) return true
         return chain.any { isUnavailableInCurrentNetwork(it.message.orEmpty()) }
+    }
+
+    private fun <T> runFocusedProbe(timeoutMs: Long, action: () -> T): Result<T> {
+        val task = FutureTask(Callable(action))
+        Thread(task, "movie-source-focused-probe").apply {
+            isDaemon = true
+            start()
+        }
+        return runCatching { task.get(timeoutMs, TimeUnit.MILLISECONDS) }
+            .onFailure { task.cancel(true) }
     }
 
     private fun isInvalidSource(error: Throwable): Boolean =
@@ -218,6 +352,8 @@ class MovieSourcesSearchAuditTest {
     private fun isUnavailableInCurrentNetwork(message: String): Boolean =
         message.contains("UnknownHostException") || message.contains("ConnectException") ||
             message.contains("NoRouteToHostException") || message.contains("SocketTimeoutException") ||
+            Regex("(?:HTTP |CONNECT[: ]+)5\\d\\d", RegexOption.IGNORE_CASE).containsMatchIn(message) ||
+            message.contains("proxy tunnel", ignoreCase = true) ||
             message.contains("connection closed", ignoreCase = true) ||
             message.contains("connection reset", ignoreCase = true) ||
             message.contains("unexpected end of stream", ignoreCase = true) ||

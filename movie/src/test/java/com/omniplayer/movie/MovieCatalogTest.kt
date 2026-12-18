@@ -1,6 +1,7 @@
 package com.omniplayer.movie
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -67,6 +68,13 @@ class MovieCatalogTest {
             server.close()
             worker.join(1_000)
         }
+    }
+
+    @Test fun partialProviderDiscoveryIsReusedBrieflyButRefreshedSoonerThanCompleteCatalogs() {
+        assertTrue(MovieCatalog.isProviderCacheFresh(1_000L, discoveryComplete = false, nowMs = 29_000L))
+        assertFalse(MovieCatalog.isProviderCacheFresh(1_000L, discoveryComplete = false, nowMs = 31_000L))
+        assertTrue(MovieCatalog.isProviderCacheFresh(1_000L, discoveryComplete = true, nowMs = 14 * 60 * 1_000L))
+        assertFalse(MovieCatalog.isProviderCacheFresh(1_000L, discoveryComplete = true, nowMs = 16 * 60 * 1_000L))
     }
 
     @Test fun sourceRefreshEnablesVerifiedSourcesAndDisablesUnavailableOnes() {
@@ -226,6 +234,198 @@ class MovieCatalogTest {
             val discovered = MovieCatalog.providers(MovieSource("child-limit-$port", "Child fixture", "http://127.0.0.1:$port/config"))
             assertEquals(childCount, discovered.size)
             assertTrue(discovered.any { it.key == "child-19" })
+        } finally {
+            running.set(false)
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
+    @Test fun multiSourceDiscoveryDoesNotDropProvidersAfterTheFirstEightPerChild() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val root = JSONObject().put("urls", JSONArray().put("http://127.0.0.1:$port/many").put("http://127.0.0.1:$port/small"))
+            .toString()
+        val worker = Thread {
+            runCatching {
+                repeat(3) {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        val path = reader.readLine().orEmpty().substringAfter(' ').substringBefore(' ')
+                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        val body = if (path == "/config") root else {
+                            val prefix = path.removePrefix("/")
+                            val count = if (prefix == "many") 12 else 2
+                            JSONObject().put("sites", JSONArray().apply {
+                                repeat(count) { index ->
+                                    put(
+                                        JSONObject().put("key", "$prefix-$index").put("name", "$prefix $index")
+                                            .put("api", "https://$prefix-$index.example/api").put("type", 1)
+                                    )
+                                }
+                            }).toString()
+                        }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = MovieCatalog.discoverProviders("http://127.0.0.1:$port/config", "Multi child fixture", 5_000L)
+            val discovered = result.providers
+            assertEquals(14, discovered.size)
+            assertTrue("Later providers remain searchable in a child catalog", discovered.any { it.key == "many-11" })
+            assertTrue("Every configured child responded", result.complete)
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
+    @Test fun parallelDiscoveryFetchesDuplicateChildConfigOnlyOnce() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val childRequests = AtomicInteger()
+        val root = JSONObject().put("urls", JSONArray()
+            .put("http://127.0.0.1:$port/child")
+            .put("http://127.0.0.1:$port/child")
+        ).toString()
+        val worker = Thread {
+            runCatching {
+                repeat(3) {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        val path = reader.readLine().orEmpty().substringAfter(' ').substringBefore(' ')
+                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        val body = if (path == "/config") root else {
+                            childRequests.incrementAndGet()
+                            JSONObject().put("sites", JSONArray().put(
+                                JSONObject().put("key", "duplicate-child").put("name", "Duplicate child")
+                                    .put("api", "https://duplicate.example/api").put("type", 1)
+                            )).toString()
+                        }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = MovieCatalog.discoverProviders("http://127.0.0.1:$port/config", "Duplicate fixture", 5_000L)
+            assertEquals(listOf("duplicate-child"), result.providers.map { it.key })
+            assertEquals(1, childRequests.get())
+            assertTrue(result.complete)
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
+    @Test fun failedChildConfigMarksOtherwiseUsableDiscoveryAsPartial() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val root = JSONObject().put("urls", JSONArray()
+            .put("http://127.0.0.1:$port/many")
+            .put("http://127.0.0.1:$port/broken")
+        ).toString()
+        val worker = Thread {
+            runCatching {
+                repeat(4) {
+                    server.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                        val path = reader.readLine().orEmpty().substringAfter(' ').substringBefore(' ')
+                        while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                        val status: String
+                        val body: String
+                        if (path == "/config") {
+                            status = "200 OK"
+                            body = root
+                        } else if (path == "/broken") {
+                            status = "503 Service Unavailable"
+                            body = "temporarily unavailable"
+                        } else {
+                            status = "200 OK"
+                            body = JSONObject().put("sites", JSONArray().put(
+                                JSONObject().put("key", "available-child").put("name", "Available child")
+                                    .put("api", "https://available.example/api").put("type", 1)
+                            )).toString()
+                        }
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            write(bytes)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val result = MovieCatalog.discoverProviders("http://127.0.0.1:$port/config", "Partial fixture", 5_000L)
+            assertEquals(listOf("available-child"), result.providers.map { it.key })
+            assertFalse("A failed child must not be cached as a complete directory", result.complete)
+        } finally {
+            server.close()
+            worker.join(1_000)
+        }
+    }
+
+    @Test fun incompleteRefreshKeepsPreviouslyWorkingProvidersAndUsesShortCache() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val running = AtomicBoolean(true)
+        val failSecondChild = AtomicBoolean(false)
+        val root = JSONObject().put("urls", JSONArray()
+            .put("http://127.0.0.1:$port/first")
+            .put("http://127.0.0.1:$port/second")
+        ).toString()
+        val worker = Thread {
+            while (running.get()) runCatching {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII)
+                    val path = reader.readLine().orEmpty().substringAfter(' ').substringBefore(' ')
+                    while (reader.readLine().orEmpty().isNotEmpty()) Unit
+                    val broken = path == "/second" && failSecondChild.get()
+                    val status = if (broken) "503 Service Unavailable" else "200 OK"
+                    val body = if (path == "/config") root else {
+                        val key = path.removePrefix("/")
+                        JSONObject().put("sites", JSONArray().put(
+                            JSONObject().put("key", key).put("name", key)
+                                .put("api", "https://$key.example/api").put("type", 1)
+                        )).toString()
+                    }
+                    val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        write(bytes)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val source = MovieSource("partial-cache-$port", "Partial cache fixture", "http://127.0.0.1:$port/config")
+
+        try {
+            assertEquals(setOf("first", "second"), MovieCatalog.providers(source, forceRefresh = true).map { it.key }.toSet())
+            assertEquals(true, MovieCatalog.cachedProviderDirectoryIsComplete(source))
+
+            failSecondChild.set(true)
+            val afterTransientFailure = MovieCatalog.providers(source, forceRefresh = true)
+            assertEquals(setOf("first", "second"), afterTransientFailure.map { it.key }.toSet())
+            assertEquals(false, MovieCatalog.cachedProviderDirectoryIsComplete(source))
+            assertEquals(setOf("first", "second"), MovieCatalog.providers(source).map { it.key }.toSet())
         } finally {
             running.set(false)
             server.close()

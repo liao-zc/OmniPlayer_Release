@@ -59,13 +59,18 @@ data class MovieMedia(val url: String, val headers: Map<String, String> = emptyM
 data class MovieSourceCheckResult(val available: Boolean?, val message: String)
 
 internal class UnsupportedMovieSourceException(message: String) : IllegalStateException(message)
+internal data class MovieProviderDiscovery(val providers: List<MovieApiProvider>, val complete: Boolean)
 
 internal object MovieSourceRefreshPolicy {
     fun enabledAfterCheck(wasEnabled: Boolean, available: Boolean?): Boolean = available ?: wasEnabled
 }
 
 object MovieCatalog {
-    private data class ProviderCacheEntry(val checkedAtMs: Long, val providers: List<MovieApiProvider>)
+    private data class ProviderCacheEntry(
+        val checkedAtMs: Long,
+        val providers: List<MovieApiProvider>,
+        val discoveryComplete: Boolean
+    )
     private val providerCache = ConcurrentHashMap<String, ProviderCacheEntry>()
     private val playbackCheckExecutor = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "movie-source-playback-check").apply { isDaemon = true }
@@ -85,27 +90,56 @@ object MovieCatalog {
 
     fun providers(source: MovieSource): List<MovieApiProvider> = providers(source, forceRefresh = false)
 
-    private fun providers(source: MovieSource, forceRefresh: Boolean): List<MovieApiProvider> {
+    internal fun providers(source: MovieSource, forceRefresh: Boolean): List<MovieApiProvider> {
         val cached = providerCache[source.url]
-        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.checkedAtMs < PROVIDER_CACHE_TTL_MS) return cached.providers
+        if (!forceRefresh && cached != null && isProviderCacheFresh(cached.checkedAtMs, cached.discoveryComplete, System.currentTimeMillis())) {
+            return cached.providers
+        }
         val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROVIDER_DISCOVERY_TIMEOUT_SECONDS)
-        val discovered = runCatching {
-            collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos).take(MAX_DISCOVERED_PROVIDERS)
+        val discovery = runCatching {
+            collectProviders(source.url, source.name, linkedSetOf(), 0, deadlineNanos)
         }.getOrElse { failure ->
             if (!cached?.providers.isNullOrEmpty()) {
                 android.util.Log.w("MovieCatalog", "Source refresh failed; using cached providers", failure)
-                return cached!!.providers
+                val fallback = cached!!.copy(checkedAtMs = System.currentTimeMillis(), discoveryComplete = false)
+                providerCache[source.url] = fallback
+                return fallback.providers
             }
             throw failure
         }
-        if (discovered.isNotEmpty() && System.nanoTime() < deadlineNanos) {
-            providerCache[source.url] = ProviderCacheEntry(System.currentTimeMillis(), discovered)
+        val discovered = discovery.providers
+        val discoveryComplete = discovery.complete && System.nanoTime() < deadlineNanos
+        if (discovered.isNotEmpty()) {
+            // Reuse a partial provider list during the current home/search flow. Without this,
+            // every fetch restarts the same 35-second recursive scan after a slow source scan.
+            val now = System.currentTimeMillis()
+            if (discoveryComplete) {
+                providerCache[source.url] = ProviderCacheEntry(now, discovered, discoveryComplete = true)
+            } else {
+                // Merge partial scans and keep a previously complete directory as a fallback.
+                // Transient child failures must not replace a working catalog for 15 minutes.
+                val merged = (discovered + cached?.providers.orEmpty()).distinctBy { it.key }
+                providerCache[source.url] = ProviderCacheEntry(now, merged, discoveryComplete = false)
+                return merged
+            }
         } else {
-            // A transient timeout must not erase the last usable provider directory.
-            if (cached != null) return cached.providers
+            // An empty transient result must not erase a previously usable provider directory.
+            if (cached != null) {
+                val fallback = cached.copy(checkedAtMs = System.currentTimeMillis(), discoveryComplete = false)
+                providerCache[source.url] = fallback
+                return fallback.providers
+            }
         }
         return discovered
     }
+
+    internal fun isProviderCacheFresh(checkedAtMs: Long, discoveryComplete: Boolean, nowMs: Long): Boolean {
+        val ttlMs = if (discoveryComplete) PROVIDER_CACHE_TTL_MS else PARTIAL_PROVIDER_CACHE_TTL_MS
+        return nowMs >= checkedAtMs && nowMs - checkedAtMs < ttlMs
+    }
+
+    internal fun cachedProviderDirectoryIsComplete(source: MovieSource): Boolean? =
+        providerCache[source.url]?.discoveryComplete
 
     fun fetch(source: MovieSource, query: String = "", context: Context? = null): List<MovieItem> =
         fetch(
@@ -324,7 +358,7 @@ object MovieCatalog {
         }
     }
 
-    private fun fetch(
+    internal fun fetch(
         source: MovieSource,
         query: String,
         context: Context?,
@@ -785,6 +819,15 @@ object MovieCatalog {
     private fun isTransientStatusTitle(title: String): Boolean =
         TRANSIENT_STATUS_MARKERS.any { title.contains(it, ignoreCase = true) }
 
+    internal fun discoverProviders(address: String, sourceName: String, timeoutMs: Long): MovieProviderDiscovery =
+        collectProviders(
+            address,
+            sourceName,
+            LinkedHashSet(),
+            0,
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1))
+        )
+
     private fun collectProviders(
         address: String,
         sourceName: String,
@@ -792,8 +835,15 @@ object MovieCatalog {
         depth: Int,
         deadlineNanos: Long,
         parallelChildren: Boolean = true
-    ): List<MovieApiProvider> {
-        if (System.nanoTime() >= deadlineNanos || depth > 3 || !visited.add(address) || visited.size > MAX_CONFIG_DISCOVERY_VISITS) return emptyList()
+    ): MovieProviderDiscovery {
+        if (System.nanoTime() >= deadlineNanos || depth > 3) {
+            return MovieProviderDiscovery(emptyList(), complete = false)
+        }
+        when (claimProviderDiscoveryVisit(visited, address)) {
+            ProviderVisitClaim.DUPLICATE -> return MovieProviderDiscovery(emptyList(), complete = true)
+            ProviderVisitClaim.LIMIT_REACHED -> return MovieProviderDiscovery(emptyList(), complete = false)
+            ProviderVisitClaim.NEW -> Unit
+        }
         val configBody = request(address, deadlineNanos)
         val root = parseConfigObject(configBody)
             ?: throw UnsupportedMovieSourceException("\u63a5\u53e3\u6e90\u672a\u8fd4\u56de\u6709\u6548 TVBox \u914d\u7f6e\u6216 JSON \u63a5\u53e3\u6570\u636e")
@@ -801,9 +851,11 @@ object MovieCatalog {
         val sites = root.optJSONArray("sites") ?: root.opt("sites").asJsonArray()
             ?: data?.optJSONArray("sites") ?: data?.opt("sites").asJsonArray()
         if (sites != null) {
-            return (0 until sites.length()).mapNotNull { sites.opt(it).asJsonObject() }
+            val providers = (0 until sites.length()).mapNotNull { sites.opt(it).asJsonObject() }
                 .mapNotNull { parseConfiguredProvider(it, address, sourceName, root.optString("spider")) }
                 .distinctBy { it.key }
+            val truncated = providers.size > MAX_DISCOVERED_PROVIDERS
+            return MovieProviderDiscovery(providers.take(MAX_DISCOVERED_PROVIDERS), complete = !truncated)
         }
         val urls = root.optJSONArray("urls") ?: root.opt("urls").asJsonArray()
             ?: data?.optJSONArray("urls") ?: data?.opt("urls").asJsonArray()
@@ -818,12 +870,12 @@ object MovieCatalog {
                 child.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
             }
             val selectedChildren = children.take(MAX_CHILD_SOURCE_CONFIGS)
-            val childOutcomes: List<Result<List<MovieApiProvider>>> = if (parallelChildren && selectedChildren.size > 1) {
+            val childOutcomes: List<Result<MovieProviderDiscovery>> = if (parallelChildren && selectedChildren.size > 1) {
                 val childExecutor = Executors.newFixedThreadPool(minOf(4, selectedChildren.size))
                 try {
                     val calls = selectedChildren.map { child ->
                         Callable {
-                            runCatching { collectProviders(child, sourceName, LinkedHashSet(visited), depth + 1, deadlineNanos, parallelChildren = false) }
+                            runCatching { collectProviders(child, sourceName, visited, depth + 1, deadlineNanos, parallelChildren = false) }
                         }
                     }
                     val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0)
@@ -834,14 +886,14 @@ object MovieCatalog {
                     childExecutor.shutdownNow()
                 }
             } else {
-                val results = mutableListOf<Result<List<MovieApiProvider>>>()
+                val results = mutableListOf<Result<MovieProviderDiscovery>>()
                 for (child in selectedChildren) {
                     if (System.nanoTime() >= deadlineNanos) break
                     results += runCatching { collectProviders(child, sourceName, visited, depth + 1, deadlineNanos, parallelChildren = false) }
                 }
                 results
             }
-            val groups = childOutcomes.mapNotNull { it.getOrNull()?.takeIf { providers -> providers.isNotEmpty() } }
+            val groups = childOutcomes.mapNotNull { it.getOrNull()?.providers?.takeIf { providers -> providers.isNotEmpty() } }
             if (groups.isEmpty()) {
                 val failures = childOutcomes.mapNotNull { it.exceptionOrNull() }
                 val retryableFailure = failures.firstOrNull { classifyDiscoveryFailure(it) == null }
@@ -850,11 +902,38 @@ object MovieCatalog {
                 if (System.nanoTime() >= deadlineNanos) throw java.io.IOException("Movie source discovery timed out")
                 throw UnsupportedMovieSourceException("Movie source has no valid child API configuration")
             }
-            val perChild = 8
-            return (0 until perChild).flatMap { index -> groups.mapNotNull { it.getOrNull(index) } }.distinct()
+            val maxProvidersInChild = groups.maxOfOrNull { it.size } ?: return MovieProviderDiscovery(emptyList(), complete = false)
+            val flattened = (0 until maxProvidersInChild).asSequence()
+                .flatMap { index -> groups.asSequence().mapNotNull { it.getOrNull(index) } }
+                .distinctBy(MovieApiProvider::key)
+                .take(MAX_DISCOVERED_PROVIDERS + 1)
+                .toList()
+            val truncated = flattened.size > MAX_DISCOVERED_PROVIDERS
+            val allChildrenComplete = children.size == urls.length() && selectedChildren.size == children.size &&
+                childOutcomes.size == selectedChildren.size && childOutcomes.all { outcome ->
+                    outcome.getOrNull()?.complete == true
+                }
+            return MovieProviderDiscovery(
+                flattened.take(MAX_DISCOVERED_PROVIDERS),
+                complete = allChildrenComplete && !truncated
+            )
         }
-        return listOf(MovieApiProvider(sourceName, sourceName, address, address, type = 1))
+        return MovieProviderDiscovery(listOf(MovieApiProvider(sourceName, sourceName, address, address, type = 1)), complete = true)
     }
+
+    private fun claimProviderDiscoveryVisit(visited: MutableSet<String>, address: String): ProviderVisitClaim =
+        synchronized(visited) {
+            when {
+                address in visited -> ProviderVisitClaim.DUPLICATE
+                visited.size >= MAX_CONFIG_DISCOVERY_VISITS -> ProviderVisitClaim.LIMIT_REACHED
+                else -> {
+                    visited.add(address)
+                    ProviderVisitClaim.NEW
+                }
+            }
+        }
+
+    private enum class ProviderVisitClaim { NEW, DUPLICATE, LIMIT_REACHED }
 
     private fun resolve(base: String, value: String): String = when {
         value.startsWith("http://", true) || value.startsWith("https://", true) -> value
@@ -1046,6 +1125,7 @@ object MovieCatalog {
     private class ProviderFailure(name: String, reason: String, cause: Throwable) : IllegalStateException("$name：$reason", cause)
 
     private const val PROVIDER_CACHE_TTL_MS = 15 * 60 * 1000L
+    private const val PARTIAL_PROVIDER_CACHE_TTL_MS = 30 * 1000L
     private const val PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 35L
     // Bundled TVBox catalogs can contain hundreds of sites; keep only a safety ceiling for malformed feeds.
     private const val MAX_DISCOVERED_PROVIDERS = 1_024
