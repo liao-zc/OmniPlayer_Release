@@ -12,6 +12,7 @@ import com.omniplayer.core.ui.OmniSettingsHeader
 import com.omniplayer.core.ui.OmniLayout
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.DisplaySettings
 
 import android.content.Intent
 import android.net.Uri
@@ -22,6 +23,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -40,6 +43,7 @@ class NetworkSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useDarkSystemBarIconsOnEdgeToEdge()
+        applyThemeBackground()
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
                 var sites by remember { mutableStateOf(NetworkSites.load(this@NetworkSettingsActivity).map { it.copy(enabled = true) }) }
@@ -67,7 +71,7 @@ class NetworkSettingsActivity : ComponentActivity() {
                 BackHandler(enabled = showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { showScriptParseSettings = false }
                 BackHandler(enabled = !showScriptParseSettings && !showFolderChooser && !showDirectoryPickerPrompt && !showScriptFileChooser) { finish() }
                 Column(
-                    Modifier.fillMaxSize().safeDrawingPadding()
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
                         .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
                     verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
                 ) {
@@ -372,6 +376,23 @@ class NetworkSettingsActivity : ComponentActivity() {
                 }
 
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyThemeBackground()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyThemeBackground() {
+        val background = DisplaySettings.background(this).toArgb()
+        window.decorView.setBackgroundColor(background)
+        window.statusBarColor = background
+        window.navigationBarColor = background
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
         }
     }
 }

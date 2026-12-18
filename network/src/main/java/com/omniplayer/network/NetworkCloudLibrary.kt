@@ -156,10 +156,16 @@ object NetworkCloudLibrary {
     }
 
     fun fetchDetail(video: NetworkVideo): NetworkDetail {
-        val record = fetchDetails(listOf(video.id))[video.id]
-            ?: return NetworkDetail(video, video.description, emptyList())
+        var record = runCatching { fetchDetails(listOf(video.id))[video.id] }
+            .onFailure { NetworkDiagnostics.warn("NetworkCloudDetail", "catalog detail lookup failed", it) }
+            .getOrNull()
+        if (record?.playbackGroups.isNullOrEmpty()) {
+            val recovered = fetchExactTitleDetail(video)
+            if (recovered != null) record = recovered
+        }
+        val resolvedRecord = record ?: return NetworkDetail(video, video.description, emptyList())
         val seenPlaybackUrls = mutableSetOf<String>()
-        val groups = record.playbackGroups.flatMapIndexed { groupIndex, group ->
+        val groups = resolvedRecord.playbackGroups.flatMapIndexed { groupIndex, group ->
             group.episodes.flatMapIndexed { episodeIndex, episode ->
                 val playableUrl = episode.url.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
                 val title = episode.name.ifBlank { "第${episodeIndex + 1}集" }
@@ -177,14 +183,14 @@ object NetworkCloudLibrary {
                 if (alternatives.isEmpty()) {
                     seenPlaybackUrls.add(playableUrl)
                     listOf(NetworkEpisodeGroup(group.name, listOf(NetworkEpisode(
-                        id = "${record.id}:$groupIndex:$episodeIndex",
+                        id = "${resolvedRecord.id}:$groupIndex:$episodeIndex",
                         title = title,
                         pageUrl = playableUrl
                     ))))
                 } else {
                     alternatives.mapIndexed { alternativeIndex, source ->
                         NetworkEpisodeGroup("${group.name} · ${source.name}", listOf(NetworkEpisode(
-                            id = "${record.id}:$groupIndex:$episodeIndex:$alternativeIndex",
+                            id = "${resolvedRecord.id}:$groupIndex:$episodeIndex:$alternativeIndex",
                             title = title,
                             pageUrl = source.url
                         )))
@@ -194,13 +200,33 @@ object NetworkCloudLibrary {
         }
         val primaryEpisodes = groups.firstOrNull()?.episodes.orEmpty()
         val enriched = video.copy(
-            title = video.title.ifBlank { record.id },
-            description = listOf(record.typeName, record.year, record.remarks).filter(String::isNotBlank).joinToString(" · "),
+            title = video.title.ifBlank { resolvedRecord.id },
+            description = listOf(resolvedRecord.typeName, resolvedRecord.year, resolvedRecord.remarks).filter(String::isNotBlank).joinToString(" · "),
             episodeCount = primaryEpisodes.size,
             episodes = primaryEpisodes
         )
         return NetworkDetail(enriched, enriched.description, groups)
     }
+
+    private fun fetchExactTitleDetail(video: NetworkVideo): CloudRecord? {
+        val requestedTitle = normalizeDetailTitle(video.title)
+        if (requestedTitle.length < 2) return null
+        val candidates = runCatching { searchVideos(video.title) }
+            .onFailure { NetworkDiagnostics.warn("NetworkCloudDetail", "exact-title detail recovery search failed", it) }
+            .getOrDefault(emptyList())
+            .filter { normalizeDetailTitle(it.title) == requestedTitle && it.id != video.id }
+            .take(8)
+        if (candidates.isEmpty()) return null
+        val details = runCatching { fetchDetails(candidates.map(NetworkVideo::id)) }
+            .onFailure { NetworkDiagnostics.warn("NetworkCloudDetail", "exact-title detail recovery failed", it) }
+            .getOrDefault(emptyMap())
+        return candidates.firstNotNullOfOrNull { candidate ->
+            details[candidate.id]?.takeIf { it.playbackGroups.any { group -> group.episodes.isNotEmpty() } }
+        }
+    }
+
+    private fun normalizeDetailTitle(value: String): String =
+        value.lowercase().filter(Char::isLetterOrDigit)
 
     suspend fun findEpisode(
         title: String,

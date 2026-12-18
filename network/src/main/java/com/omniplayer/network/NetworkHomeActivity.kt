@@ -296,7 +296,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             onClearRecords = { key -> NetworkLibrary.clear(this@NetworkHomeActivity, key); listRefresh++ },
                             onClearTasks = {
                                 NetworkDownloads.list(this@NetworkHomeActivity).filter { it.category == "" }
-                                    .forEach { NetworkDownloads.delete(this@NetworkHomeActivity, it.id) }
+                                    .forEach { NetworkDownloads.delete(this@NetworkHomeActivity, it.id, removeFile = false) }
                                 listRefresh++
                             },
                             onPauseTask = { id -> NetworkDownloads.pause(this@NetworkHomeActivity, id); listRefresh++ },
@@ -525,7 +525,7 @@ private fun NetworkManagementTab(
     var selected by remember(tab) { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var deleteData by remember { mutableStateOf(true) }
+    var deleteData by remember { mutableStateOf(false) }
     var taskSort by remember(tab) { mutableStateOf("下载时间") }
     var taskDescending by remember(tab) { mutableStateOf(true) }
     var showRecycleBin by remember(tab) { mutableStateOf(false) }
@@ -551,7 +551,7 @@ private fun NetworkManagementTab(
                     selectedCount = selected.size,
                     onSelectAll = { selected = displayedTasks.map { it.id }.toSet() },
                     onClearSelection = { selected = emptySet() },
-                    onDeleteSelected = { if (selected.isNotEmpty()) { deleteData = true; confirmDelete = true } },
+                    onDeleteSelected = { if (selected.isNotEmpty()) { deleteData = false; confirmDelete = true } },
                     onClearAll = { confirmClear = true }
                 )
                 if (showRecycleBin && trashTasks.isNotEmpty()) IconButton(onClick = { confirmClear = true }) { Icon(Icons.Default.DeleteForever, "清空回收站") }
@@ -614,7 +614,7 @@ private fun NetworkManagementTab(
                         onSelected = { checked -> selected = if (checked) selected + task.id else selected - task.id },
                         onPauseResume = { if (task.status in setOf("downloading", "queued")) onPauseTask(task.id) else onResumeTask(task.id) },
                         onOpen = { onOpenTask(task) },
-                        onDelete = { selected = setOf(task.id); deleteData = true; confirmDelete = true },
+                        onDelete = { selected = setOf(task.id); deleteData = false; confirmDelete = true },
                         onRestore = { onRestoreTask(task.id) },
                         onPurge = { selected = setOf(task.id); confirmDelete = true },
                         onClick = { if (!showRecycleBin && task.status != "deleting") onOpenTask(task) }
@@ -630,7 +630,7 @@ private fun NetworkManagementTab(
         text = {
             if (showRecycleBin) Text("将永久删除回收站中的下载文件。")
             else Column {
-                Text("勾选后永久删除下载文件及任务专属文件夹；不勾选时，已完成任务移入回收站并保留文件。")
+                Text("勾选后永久删除下载文件及任务专属文件夹；不勾选时，任务移入回收站并保留已有文件。")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(deleteData, { deleteData = it })
                     Text("同时删除本机下载文件")
@@ -647,7 +647,7 @@ private fun NetworkManagementTab(
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("清空当前列表？") },
-        text = { Text(if (tab == NetworkTab.Tasks) if (showRecycleBin) "将永久删除回收站内文件。" else "将删除任务；已完成任务会进入回收站。" else "只清除当前列表记录。") },
+        text = { Text(if (tab == NetworkTab.Tasks) if (showRecycleBin) "将永久删除回收站内文件。" else "将任务移入回收站并保留已有文件。" else "只清除当前列表记录。") },
         confirmButton = { TextButton(onClick = {
             when (tab) {
                 NetworkTab.Playlist -> onClearRecords(NetworkLibrary.PLAYLIST_KEY)

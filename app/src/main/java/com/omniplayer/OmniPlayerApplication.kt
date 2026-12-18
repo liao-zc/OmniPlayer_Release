@@ -151,7 +151,6 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
             override fun trash(context: android.content.Context, group: String): List<MediaDownloadTask> =
                 NetworkDownloads.trash(context).filter { it.category == group }
-                    .filter { group != "movie" || hasMovieDownloadRecord(context, it) }
                     .map { it.toMediaDownloadTask() }
 
             override fun pause(context: android.content.Context, id: String) = NetworkDownloads.pause(context, id)

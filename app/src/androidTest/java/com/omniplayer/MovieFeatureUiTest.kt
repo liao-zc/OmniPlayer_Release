@@ -26,6 +26,7 @@ import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.ClassRule
 import org.junit.Test
@@ -69,6 +70,40 @@ class MovieFeatureUiTest {
         } finally {
             scenario.close()
             MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, record.recordKey)
+        }
+    }
+
+    @Test fun movieTaskCardsAllowSelectingMultipleMovies() {
+        val suffix = System.currentTimeMillis().toString()
+        val first = MediaDownloadRequest(
+            "movie-select-first-$suffix", "movie select first $suffix", "http://127.0.0.1:1/select-first-$suffix.mp4",
+            "movie source", "movie"
+        )
+        val second = MediaDownloadRequest(
+            "movie-select-second-$suffix", "movie select second $suffix", "http://127.0.0.1:1/select-second-$suffix.mp4",
+            "movie source", "movie"
+        )
+        assertEquals(true, MediaDownloadGatewayRegistry.enqueue(context, first))
+        assertEquals(true, MediaDownloadGatewayRegistry.enqueue(context, second))
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            clickNode(ui, "任务")
+            assertNotNull("First movie task should render", awaitNode(ui, first.title, 8_000))
+            assertNotNull("Second movie task should render", awaitNode(ui, second.title, 8_000))
+
+            clickNode(ui, first.title)
+            assertTrue("First task selection count should update: ${visibleLabels(ui.rootInActiveWindow)}", hasSelectionCount(ui, 1))
+            clickNode(ui, second.title)
+            assertTrue("Selecting another movie task keeps the first selected: ${visibleLabels(ui.rootInActiveWindow)}", hasSelectionCount(ui, 2))
+        } finally {
+            scenario.close()
+            listOf(first.url, second.url).forEach { url ->
+                NetworkDownloads.list(context).firstOrNull { it.url == url }?.let { NetworkDownloads.delete(context, it.id, true) }
+                MovieLibrary.downloadRecords(context).filter { it.url == url }.forEach {
+                    MovieLibrary.remove(context, MovieLibrary.DOWNLOAD_RECORDS_KEY, it.recordKey)
+                }
+            }
         }
     }
 
@@ -318,6 +353,16 @@ class MovieFeatureUiTest {
             root.contentDescription?.toString()?.takeIf(String::isNotBlank)?.let(::add)
             for (index in 0 until root.childCount) addAll(visibleLabels(root.getChild(index)))
         }.distinct().take(80)
+    }
+
+    private fun hasSelectionCount(ui: android.app.UiAutomation, count: Int): Boolean {
+        val expected = "($count)"
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline) {
+            if (visibleLabels(ui.rootInActiveWindow).any { expected in it }) return true
+            Thread.sleep(100)
+        }
+        return false
     }
 
     companion object {

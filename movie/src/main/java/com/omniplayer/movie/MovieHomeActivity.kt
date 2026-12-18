@@ -81,6 +81,7 @@ class MovieHomeActivity : ComponentActivity() {
                 var browseRows by remember { mutableStateOf(emptyList<MovieItem>()) }
                 var browseCacheKey by remember { mutableStateOf<Pair<String, String>?>(null) }
                 var busy by remember { mutableStateOf(false) }
+                var browseRequestId by remember { mutableIntStateOf(0) }
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(MovieTab.Browse) }
                 var historyKind by remember { mutableStateOf(MovieHistoryKind.Playback) }
@@ -95,7 +96,7 @@ class MovieHomeActivity : ComponentActivity() {
                 var showTrash by remember { mutableStateOf(false) }
                 var selectedIds by remember { mutableStateOf(emptySet<String>()) }
                 var confirmTaskDelete by remember { mutableStateOf(false) }
-                var deleteTaskFiles by remember { mutableStateOf(true) }
+                var deleteTaskFiles by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -119,6 +120,7 @@ class MovieHomeActivity : ComponentActivity() {
                 }
 
                 fun load(keyword: String = "") {
+                    val requestId = ++browseRequestId
                     if (keyword.isNotBlank()) {
                         MovieLibrary.recordSearch(this@MovieHomeActivity, keyword)
                         searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity)
@@ -126,6 +128,7 @@ class MovieHomeActivity : ComponentActivity() {
                     val source = selected ?: run {
                         browseRows = emptyList()
                         browseCacheKey = null
+                        busy = false
                         error = "请先在影播设置中添加并启用接口源"
                         return
                     }
@@ -137,10 +140,15 @@ class MovieHomeActivity : ComponentActivity() {
                     tab = MovieTab.Browse
                     scope.launch {
                         val result = runCatching { withContext(Dispatchers.IO) { MovieCatalog.fetch(source, keyword, this@MovieHomeActivity) } }
+                        if (requestId != browseRequestId) return@launch
                         result.onSuccess { found ->
                             browseRows = found
                             browseCacheKey = requestKey
-                            if (found.isEmpty()) error = "${source.name} 暂无推荐内容，试试搜索或切换接口源"
+                            if (found.isEmpty()) error = if (keyword.isBlank()) {
+                                "${source.name} 暂无推荐内容，试试搜索或切换接口源"
+                            } else {
+                                "没有找到相关影视资源，试试更换关键词或接口源"
+                            }
                         }.onFailure {
                             if (!hasMatchingCachedRows) {
                                 browseRows = emptyList()
@@ -261,7 +269,8 @@ class MovieHomeActivity : ComponentActivity() {
                                     keyboardActions = KeyboardActions(onSearch = { load(query.trim()) })
                                 )
                                 IconButton(onClick = { load(query.trim()) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    else Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Box {
                                     IconButton(onClick = { searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity); showSearchHistory = true }, modifier = Modifier.size(48.dp)) {
@@ -318,7 +327,15 @@ class MovieHomeActivity : ComponentActivity() {
                     }
                 ) { insets ->
                     when {
-                        tab == MovieTab.Browse && busy && browseRows.isEmpty() -> Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        tab == MovieTab.Browse && busy && browseRows.isEmpty() -> Column(
+                            Modifier.fillMaxSize().padding(insets),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(12.dp))
+                            Text(if (query.isBlank()) "正在加载影视内容…" else "正在搜索影视资源…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         tab == MovieTab.Browse && error.isNotBlank() && browseRows.isEmpty() -> Column(
                             Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp),
                             verticalArrangement = Arrangement.Center,
@@ -341,7 +358,7 @@ class MovieHomeActivity : ComponentActivity() {
                                             selectedCount = selectedIds.size,
                                             onSelectAll = { selectedIds = sortedMovieTasks.map { it.id }.toSet() },
                                             onClearSelection = { selectedIds = emptySet() },
-                                            onDeleteSelected = { deleteTaskFiles = true; requestTaskDelete(selectedIds) },
+                                            onDeleteSelected = { deleteTaskFiles = false; requestTaskDelete(selectedIds) },
                                             onClearAll = {
                                                 deleteTaskFiles = false
                                                 requestTaskDelete(sortedMovieTasks.map { it.id }.toSet())
@@ -372,9 +389,14 @@ class MovieHomeActivity : ComponentActivity() {
                                             else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, task.id)
                                         },
                                         onOpen = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, task.id) },
-                                        onDelete = { deleteTaskFiles = true; requestTaskDelete(setOf(task.id)) },
+                                        onDelete = { deleteTaskFiles = false; requestTaskDelete(setOf(task.id)) },
                                         onRestore = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, task.id) },
-                                        onPurge = { requestTaskDelete(setOf(task.id)) }
+                                        onPurge = { requestTaskDelete(setOf(task.id)) },
+                                        onClick = {
+                                            if (!showTrash) {
+                                                selectedIds = if (task.id in selectedIds) selectedIds - task.id else selectedIds + task.id
+                                            }
+                                        }
                                     )
                                 }
                                 if (sortedMovieTasks.isEmpty()) item { Text(if (showTrash) "回收站为空" else "暂无下载任务", Modifier.padding(20.dp), color = Color(0xFF78909C)) }
@@ -386,6 +408,12 @@ class MovieHomeActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color(0xFF607D8B)
                                 )
+                            }
+                            if (tab == MovieTab.Browse && busy && browseRows.isNotEmpty()) item(key = "movie-search-progress") {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Text(if (query.isBlank()) "正在刷新影视内容…" else "正在搜索影视资源…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             if (tab == MovieTab.Browse && error.isNotBlank() && browseRows.isNotEmpty()) item(key = "movie-feed-error") {
                                 Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 4.dp))
@@ -500,7 +528,7 @@ class MovieHomeActivity : ComponentActivity() {
                     text = {
                         if (showTrash) Text("将永久删除回收站中的下载文件。")
                         else Column {
-                            Text("勾选后永久删除下载文件及任务专属文件夹；不勾选时，已完成任务移入回收站并保留文件。")
+                            Text("勾选后永久删除下载文件及任务专属文件夹；不勾选时，任务移入回收站并保留已有文件。")
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(deleteTaskFiles, { deleteTaskFiles = it })
                                 Text("同时删除本机下载文件")

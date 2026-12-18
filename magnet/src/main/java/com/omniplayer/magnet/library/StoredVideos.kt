@@ -124,23 +124,30 @@ object StoredVideos {
             )
             val selectedFiles = task.selected
             if (deleteData) {
-                // The dialog explicitly requests disk deletion. A completed
-                // task must not be silently moved to the recoverable trash.
-                if (removesWholeTask) TorrentTasks.cancel(task, true)
-                else TorrentTasks.deleteFiles(task, indices)
+                if (removesWholeTask) {
+                    addTrashEntries(context, listOf(LibraryEntry(
+                        task.title, task.source, "本机文件已删除，资源可重新下载", task.done, task.total
+                    )))
+                    TorrentTasks.cancel(task, true)
+                } else {
+                    val removedFiles = task.files.filter { it.video && it.index in indices && it.index !in task.deletedFiles }
+                    addTrashEntries(context, removedFiles.map { file -> LibraryEntry(
+                        file.path.substringAfterLast('/'), fileSource(task, file),
+                        "本机文件已删除，资源可重新下载", 0L, file.size
+                    ) })
+                    TorrentTasks.deleteFiles(task, indices)
+                }
             } else {
-                if ((removesWholeTask && task.complete) || fileSpecificDelete) {
-                    val completedFiles = task.files.filter { it.video && it.index in indices && it.index !in task.deletedFiles }
-                    if (completedFiles.isNotEmpty() && completedFiles.all { verifiedLocalFile(task, it) != null }) {
-                        val currentTrash = trash(context).toMutableList()
-                        completedFiles.forEach { file ->
-                            val entrySource = fileSource(task, file)
-                            if (currentTrash.none { it.source == entrySource }) currentTrash += LibraryEntry(
-                                file.path.substringAfterLast('/'), entrySource, "下载完成", file.size, file.size
-                            )
-                        }
-                        saveTrash(context, currentTrash.takeLast(500))
-                    }
+                if (removesWholeTask) {
+                    addTrashEntries(context, listOf(LibraryEntry(
+                        task.title, task.source, "已移入回收站", task.done, task.total
+                    )))
+                } else if (fileSpecificDelete) {
+                    val selectedFiles = task.files.filter { it.video && it.index in indices && it.index !in task.deletedFiles }
+                    addTrashEntries(context, selectedFiles.map { file -> LibraryEntry(
+                        file.path.substringAfterLast('/'), fileSource(task, file), "已移入回收站",
+                        file.done, file.size
+                    ) })
                 }
                 if (fileSpecificDelete && !removesWholeTask) {
                     TorrentTasks.deselectFiles(task, indices)
@@ -152,5 +159,15 @@ object StoredVideos {
         }
         LibraryStore.removeEntries(context, kind, sources)
         return null
+    }
+
+    private fun addTrashEntries(context: Context, entries: List<LibraryEntry>) {
+        if (entries.isEmpty()) return
+        val currentTrash = trash(context).toMutableList()
+        entries.forEach { entry ->
+            val index = currentTrash.indexOfFirst { it.source == entry.source }
+            if (index >= 0) currentTrash[index] = entry else currentTrash += entry
+        }
+        saveTrash(context, currentTrash.takeLast(500))
     }
 }

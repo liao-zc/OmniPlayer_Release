@@ -10,6 +10,10 @@ import com.omniplayer.live.IptvSettingsActivity
 import com.omniplayer.movie.MovieSettingsActivity
 import com.omniplayer.network.NetworkSettingsActivity
 import com.omniplayer.settings.SettingsActivity
+import com.omniplayer.core.DisplaySettings
+import com.omniplayer.core.SettingsStore
+import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +21,29 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SettingsVisualConsistencyTest {
+    @Test
+    fun networkSettingsBackgroundFollowsAppBackgroundChoice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = SettingsStore.prefs(context)
+        val oldChoice = preferences.getString("background-preset", null)
+        val selectedChoice = DisplaySettings.backgroundChoices.entries.last()
+        preferences.edit().putString("background-preset", selectedChoice.key).commit()
+        val expectedColor = DisplaySettings.background(context).toArgb()
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val scenario = ActivityScenario.launch(NetworkSettingsActivity::class.java)
+        try {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            Thread.sleep(300L)
+            val screenshot = ui.takeScreenshot()
+            assertEquals("Network settings canvas should use the selected app background", expectedColor, screenshot.getPixel(2, screenshot.height / 2))
+        } finally {
+            scenario.close()
+            preferences.edit().apply {
+                if (oldChoice == null) remove("background-preset") else putString("background-preset", oldChoice)
+            }.commit()
+        }
+    }
+
     @Test
     fun settingsScreensUseSharedHeaderGeometry() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

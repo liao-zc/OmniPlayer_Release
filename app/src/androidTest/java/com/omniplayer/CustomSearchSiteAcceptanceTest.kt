@@ -32,11 +32,11 @@ class CustomSearchSiteAcceptanceTest {
         val originalSelection = prefs.getString("search-name", SearchEngineStore.defaultName(context))
         val requestedSite = InstrumentationRegistry.getArguments().getString("customSearchSite")
         val cases = listOf(
-            "clg.im" to "https://clg.im/",
+            "磁力多" to "https://clg.im/",
             "磁力狗" to "https://ciliduo.org/",
             "0mag" to "https://0mag.biz/",
-            "cilibao" to "https://cilibao.top/",
-            "btfox" to "https://btfox.xyz/"
+            "磁力宝" to "https://cilibao.top/",
+            "磁力狐" to "https://btfox.xyz/"
         ).filter { requestedSite.isNullOrBlank() || it.first == requestedSite }
         assertTrue("Unknown custom site filter: $requestedSite", cases.isNotEmpty())
         val reports = mutableListOf<JSONObject>()

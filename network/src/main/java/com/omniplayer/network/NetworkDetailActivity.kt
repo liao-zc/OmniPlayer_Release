@@ -173,6 +173,7 @@ class NetworkDetailActivity : ComponentActivity() {
                         detail?.episodes.isNullOrEmpty() -> androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(message)
+                                TextButton(onClick = { detailReload++ }, enabled = !resolving) { Text("重新加载剧集") }
                             }
                         }
                         else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {

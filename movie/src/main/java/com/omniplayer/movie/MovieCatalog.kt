@@ -346,13 +346,22 @@ object MovieCatalog {
             }) }
             val collected = mutableListOf<Result<List<MovieItem>>>()
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            var firstSearchResultAt: Long? = null
             var completed = 0
             while (completed < requests.size && System.nanoTime() < deadline) {
                 val remaining = deadline - System.nanoTime()
-                val future = completion.poll(remaining, NANOSECONDS) ?: break
+                val graceRemaining = firstSearchResultAt?.let {
+                    TimeUnit.MILLISECONDS.toNanos(SEARCH_RESULT_GRACE_MS) - (System.nanoTime() - it)
+                }
+                if (graceRemaining != null && graceRemaining <= 0L) break
+                val waitNanos = graceRemaining?.let { minOf(remaining, it) } ?: remaining
+                val future = completion.poll(waitNanos, NANOSECONDS) ?: break
                 completed++
                 collected += runCatching { future.get() }.getOrElse { Result.failure(it) }
                 if (returnAfterFirstResults && collected.lastOrNull()?.getOrNull()?.isNotEmpty() == true) break
+                if (query.isNotBlank() && firstSearchResultAt == null && collected.lastOrNull()?.getOrNull()?.isNotEmpty() == true) {
+                    firstSearchResultAt = System.nanoTime()
+                }
                 val foundCount = collected.asSequence().filter { it.isSuccess }.flatMap { it.getOrDefault(emptyList()).asSequence() }
                     .distinctBy { "${it.provider?.key ?: it.sourceUrl}|${it.id}" }.take(maxRows).count()
                 if (foundCount >= maxRows) break
@@ -937,8 +946,9 @@ object MovieCatalog {
     private const val PROVIDER_CACHE_TTL_MS = 15 * 60 * 1000L
     private const val PROVIDER_DISCOVERY_TIMEOUT_SECONDS = 35L
     private const val EXTENSION_CALL_TIMEOUT_MS = 45_000L
-    private const val FETCH_TIMEOUT_MS = 75_000L
+    private const val FETCH_TIMEOUT_MS = 45_000L
     private const val RECOMMENDATION_TIMEOUT_MS = 25_000L
+    private const val SEARCH_RESULT_GRACE_MS = 2_500L
     private const val FETCH_CONCURRENCY = 6
     private const val TRANSIENT_STATUS_RETRY_DELAY_MS = 250L
     private val TRANSIENT_STATUS_MARKERS = listOf("加载中", "请稍候", "请等待", "初始化中")

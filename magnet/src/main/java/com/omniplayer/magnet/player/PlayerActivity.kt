@@ -2,7 +2,6 @@ package com.omniplayer.magnet
 
 import com.omniplayer.magnet.protocol.ed2k.Ed2kFileDataSource
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
-import com.omniplayer.magnet.protocol.ed2k.Ed2kSearchActivity
 import com.omniplayer.magnet.protocol.ed2k.Ed2kTransferEngine
 import com.omniplayer.magnet.player.MagnetPlayerMessagePolicy
 import com.omniplayer.magnet.model.*
@@ -101,6 +100,13 @@ import kotlin.math.roundToInt
 private const val FILE_LIST_DEFAULT_VISIBLE_ITEMS = 10
 private val FILE_LIST_ROW_MIN_HEIGHT = 50.dp
 private val FILE_LIST_MAX_HEIGHT = (FILE_LIST_ROW_MIN_HEIGHT.value * FILE_LIST_DEFAULT_VISIBLE_ITEMS).dp
+private data class PlayerEd2kResult(
+    val name: String,
+    val size: Long,
+    val sources: Int,
+    val completeSources: Int,
+    val link: String
+)
 
 class PlayerActivity : ComponentActivity() {
     private var player by mutableStateOf<Player?>(null)
@@ -131,7 +137,7 @@ class PlayerActivity : ComponentActivity() {
     private var pendingAudioProbeKey: String? = null
     private var pendingAudioProbeJob: Job? = null
     private var playbackStartGeneration = 0L
-    private var task: TorrentTask? = null
+    private var task by mutableStateOf<TorrentTask?>(null)
     private var controlsVisible by mutableStateOf(true)
     private var controlsHide: Runnable? = null
     private var lastEmbeddedControl = "none"
@@ -205,6 +211,41 @@ class PlayerActivity : ComponentActivity() {
                 var playbackUiTick by remember(current) { mutableIntStateOf(0) }
                 var fallbackPromptRaised by remember(current) { mutableStateOf(false) }
                 var fallbackConfirmationVisible by remember(current) { mutableStateOf(false) }
+                var showEd2kSearchPanel by remember(current) { mutableStateOf(false) }
+                var ed2kSearchState by remember(current) { mutableStateOf("未开始") }
+                var ed2kSearchResults by remember(current) { mutableStateOf(emptyList<PlayerEd2kResult>()) }
+                LaunchedEffect(current, showEd2kSearchPanel) {
+                    if (!showEd2kSearchPanel) return@LaunchedEffect
+                    ed2kSearchState = "正在连接电驴网络"
+                    val query = current?.let { it.ed2kFallbackQuery.ifBlank { it.title } }.orEmpty()
+                    runCatching { withContext(Dispatchers.IO) { Ed2kTransferEngine.startSearch(query) } }
+                        .onFailure { ed2kSearchState = it.localizedMessage.orEmpty() }
+                    while (showEd2kSearchPanel) {
+                        runCatching {
+                            withContext(Dispatchers.IO) { Ed2kTransferEngine.searchResults() }
+                        }.onSuccess { json ->
+                            val snapshot = JSONObject(json)
+                            val rows = snapshot.optJSONArray("results")
+                            ed2kSearchResults = buildList {
+                                for (index in 0 until (rows?.length() ?: 0)) {
+                                    val row = rows?.optJSONObject(index) ?: continue
+                                    val link = row.optString("link")
+                                    if (link.startsWith("ed2k://", true)) add(PlayerEd2kResult(
+                                        row.optString("name"), row.optLong("size"), row.optInt("sources"),
+                                        row.optInt("completeSources"), link
+                                    ))
+                                }
+                            }
+                            ed2kSearchState = when {
+                                snapshot.optString("error").isNotBlank() -> snapshot.optString("error")
+                                snapshot.optString("state") == "RUNNING" -> "正在查询电驴服务端和 Kad，可先选择已返回结果"
+                                ed2kSearchResults.isEmpty() -> "搜索完成，没有找到可用文件"
+                                else -> "找到 ${ed2kSearchResults.size} 个资源"
+                            }
+                        }.onFailure { ed2kSearchState = it.localizedMessage.orEmpty() }
+                        delay(1_000L)
+                    }
+                }
                 LaunchedEffect(current) {
                     while (true) {
                         if (!fallbackPromptRaised && current?.ed2kFallbackQuery?.isNotBlank() == true) {
@@ -244,6 +285,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
                 val activeFile = remember(current, playbackUiTick) { current?.files?.firstOrNull { it.index == current.playingIndex } }
+                val activeFileName = activeFile?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: title
                 var favoriteSources by remember { mutableStateOf(LibraryStore.readFavorites(this).map { it.source }.toSet()) }
                 var torrentFavorite by remember(current) { mutableStateOf(current?.let { LibraryStore.isTorrentFavorite(this, it.source) } == true) }
                 var showTorrentFavoriteDialog by remember { mutableStateOf(false) }
@@ -460,7 +502,7 @@ class PlayerActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回上一级") }
-                        Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(activeFileName, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         IconButton(onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) }) {
                             Icon(Icons.Default.Settings, "设置", tint = Color.Black)
                         }
@@ -761,10 +803,40 @@ class PlayerActivity : ComponentActivity() {
                             val query = current.ed2kFallbackQuery.ifBlank { current.title }
                             fallbackConfirmationVisible = false
                             TorrentTasks.pause(current)
-                            startActivity(Ed2kSearchActivity.intent(this@PlayerActivity, query, automatic = false))
+                            ed2kSearchResults = emptyList()
+                            ed2kSearchState = "正在连接电驴网络"
+                            showEd2kSearchPanel = true
                         }) { Text("开始搜索") } },
                         dismissButton = { TextButton(onClick = { fallbackConfirmationVisible = false }) { Text("取消") } }
                     )
+                    if (showEd2kSearchPanel) Card(
+                        Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("电驴搜索", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                IconButton(onClick = { showEd2kSearchPanel = false; runCatching { Ed2kTransferEngine.stopSearch() } }) {
+                                    Icon(Icons.Default.ArrowBack, "返回播放器")
+                                }
+                            }
+                            Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
+                            LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(ed2kSearchResults, key = { it.link }) { result ->
+                                    Card(Modifier.fillMaxWidth().clickable {
+                                        showEd2kSearchPanel = false
+                                        runCatching { Ed2kTransferEngine.stopSearch() }
+                                        switchToEd2kResult(result.link, result.name)
+                                    }) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(result.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            Text("${bytes(result.size)} · 来源 ${result.sources} · 完整来源 ${result.completeSources}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (networkDialog) AlertDialog(onDismissRequest = { networkDialog = false }, title = { Text(if (Ed2kLink.parse(current.source) != null) "电驴网络诊断" else "真实网络诊断") }, text = {
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (Ed2kLink.parse(current.source) != null) {
@@ -835,6 +907,32 @@ class PlayerActivity : ComponentActivity() {
             TorrentTasks.switchStreamFile(task, index)
         }
         requested = true; autoPlay = true
+    }
+    private fun switchToEd2kResult(source: String, title: String) {
+        val previous = task ?: return
+        releasePlayer()
+        if (attached) {
+            previous.viewers = (previous.viewers - 1).coerceAtLeast(0)
+            attached = false
+        }
+        TorrentTasks.pause(previous)
+        runCatching { TorrentTasks.obtain(this, source, title, false) }
+            .onSuccess { next ->
+                task = next
+                savedPosition = 0L
+                stableDurationKey = ""
+                stableDurationMs = 0L
+                retryAfter = 0L
+                playerMessage = ""
+                autoCacheRetained = false
+                requested = true
+                autoPlay = true
+                next.viewers++
+                attached = true
+                if (next.paused || next.cancelled) TorrentTasks.resume(next)
+                TorrentTasks.schedule()
+            }
+            .onFailure { error -> playerMessage = "无法切换到所选电驴资源：${error.localizedMessage.orEmpty()}" }
     }
     private fun startPlayback(task: TorrentTask, file: TaskFile, forceSoftware: Boolean = false) {
         val verifiedPath = StoredVideos.verifiedLocalFile(task, file)
@@ -1334,7 +1432,8 @@ class PlayerActivity : ComponentActivity() {
         val before = active.currentPosition
         active.seekTo(targetMs)
         lastEmbeddedControl = "seek:$before->$targetMs"
-        task?.let { TorrentTasks.prioritizeSeek(it, targetMs, active.duration.coerceAtLeast(0L)) }
+        val duration = maxOf(active.duration.coerceAtLeast(0L), stableDurationMs)
+        task?.let { TorrentTasks.prioritizeSeek(it, targetMs, duration) }
         showEmbeddedControls()
     }
     private fun seekWithoutPlayer(targetMs: Long, durationMs: Long) {
@@ -1393,12 +1492,12 @@ class PlayerActivity : ComponentActivity() {
             }.joinToString("  \u00b7  ")
         } else ""
         val coverageDescription = CacheCoverage.describe(coverage, activeFile?.size ?: 0L, mediaDuration)
-        val overlayTitle = currentTask?.title.orEmpty().ifBlank { "资源解析" }
+        val overlayTitle = activeFile?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: currentTask?.title.orEmpty().ifBlank { "资源解析" }
         val active = player
         val playerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             PlayerControlButton({ showEmbeddedControls(); onQuality() }, Icons.Default.HighQuality, "画质选择", Modifier.weight(1f))
             PlayerControlButton({ showEmbeddedControls(); showTrackMenu() }, Icons.Default.Subtitles, "音轨与字幕", Modifier.weight(1f))
-            if (fullscreen) PlayerControlButton({ showEmbeddedControls(); networkDialog = true }, Icons.Default.Wifi, "网络诊断", Modifier.weight(1f))
         }
         val taskControls: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             PlayerControlButton({ showEmbeddedControls(); onFiles() }, Icons.Default.PlaylistPlay, "切换视频", Modifier.weight(1f))

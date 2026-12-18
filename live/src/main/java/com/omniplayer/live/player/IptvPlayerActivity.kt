@@ -264,7 +264,9 @@ class IptvPlayerActivity : ComponentActivity() {
                         .setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(com.omniplayer.core.media.MediaHttpTimeouts.CONNECT_TIMEOUT_MS)
                         .setReadTimeoutMs(com.omniplayer.core.media.MediaHttpTimeouts.READ_TIMEOUT_MS)
+                    val requestUrl = playbackUrl
                     val exo = ExoPlayer.Builder(this@IptvPlayerActivity).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+                    var hasStartedPlaying = false
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                         .build()
@@ -277,19 +279,27 @@ class IptvPlayerActivity : ComponentActivity() {
                     )
                     val listener = object : Player.Listener {
                         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                            if (player !== exo || playbackUrl != requestUrl) return
                             val hasSelectedAudio = tracks.groups.any { group ->
                                 group.type == C.TRACK_TYPE_AUDIO && group.isSelected
                             }
-                            audioWarning = !hasSelectedAudio && exo.playbackState == Player.STATE_READY
+                            val hasSelectedVideo = tracks.groups.any { group ->
+                                group.type == C.TRACK_TYPE_VIDEO && group.isSelected
+                            }
+                            audioWarning = hasSelectedVideo && !hasSelectedAudio && exo.playbackState == Player.STATE_READY
+                        }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            if (player === exo && playbackUrl == requestUrl && isPlaying) hasStartedPlaying = true
                         }
                         override fun onPlayerError(error: PlaybackException) {
-                            if (!switchToNextStream()) {
-                                playbackError = error.localizedMessage ?: "频道流无法播放"
-                                fallbackStatus = ""
-                                buffering = false
-                            }
+                            if (player !== exo || playbackUrl != requestUrl) return
+                            if (!hasStartedPlaying && switchToNextStream()) return
+                            playbackError = if (hasStartedPlaying) "当前线路播放中断" else error.localizedMessage ?: "频道流无法播放"
+                            fallbackStatus = ""
+                            buffering = false
                         }
                         override fun onPlaybackStateChanged(state: Int) {
+                            if (player !== exo || playbackUrl != requestUrl) return
                             buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                             liveStream = exo.isCurrentMediaItemLive
                             if (state == Player.STATE_READY) {
@@ -298,18 +308,19 @@ class IptvPlayerActivity : ComponentActivity() {
                                 val hasAudio = exo.currentTracks.groups.any { group ->
                                     group.type == C.TRACK_TYPE_AUDIO && group.isSelected
                                 }
-                                if (!hasAudio && switchToNextStream()) return
-                                audioWarning = !hasAudio
+                                val hasVideo = exo.currentTracks.groups.any { group ->
+                                    group.type == C.TRACK_TYPE_VIDEO && group.isSelected
+                                }
+                                audioWarning = hasVideo && !hasAudio
                                 if (historyRecordedFor != currentChannel.id) {
                                     IptvStore.recordWatch(this@IptvPlayerActivity, currentChannel)
                                     historyRecordedFor = currentChannel.id
                                 }
                             }
                             if (state == Player.STATE_ENDED) {
-                                if (!switchToNextStream()) {
-                                    playbackError = "播放源已结束${exo.duration.takeIf { it > 0 }?.let { "（${it / 1000} 秒）" }.orEmpty()}。该地址可能是短片或失效的直播流，请重试或切换同台其他线路。"
-                                    buffering = false
-                                }
+                                if ((!hasStartedPlaying || exo.isCurrentMediaItemLive) && switchToNextStream()) return
+                                playbackError = "播放源已结束${exo.duration.takeIf { it > 0 }?.let { "（${it / 1000} 秒）" }.orEmpty()}。该地址可能是短片或失效的直播流，请重试或切换同台其他线路。"
+                                buffering = false
                             }
                         }
                     }
@@ -329,8 +340,8 @@ class IptvPlayerActivity : ComponentActivity() {
                     exo.addAnalyticsListener(analyticsListener)
                     player = exo
                     playbackError = ""; audioWarning = false; buffering = true; liveStream = false; receiveSpeedBps = 0L
-                    val item = MediaItem.Builder().setUri(playbackUrl).apply {
-                        val detectedMimeType = IptvMediaMimeType.forPlayback(playbackUrl, playbackMimeType)
+                    val item = MediaItem.Builder().setUri(requestUrl).apply {
+                        val detectedMimeType = IptvMediaMimeType.forPlayback(requestUrl, playbackMimeType)
                         if (detectedMimeType.isNotBlank()) setMimeType(detectedMimeType)
                         if (detectedMimeType == MimeTypes.APPLICATION_M3U8 || detectedMimeType == "application/x-mpegURL") {
                             setLiveConfiguration(androidx.media3.common.MediaItem.LiveConfiguration.Builder()
@@ -520,7 +531,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             color = Color(0xDD202124),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("此线路没有可用音轨，请切换同台线路", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            Text("此线路未检测到音轨，画面仍可继续播放", color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
                     if (showChannels) Dialog(

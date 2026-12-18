@@ -217,19 +217,26 @@ object NetworkDownloads {
         NetworkAdaptiveDownload.cancel(id, row.category)
         val activeJob = jobs.remove(id)?.also { it.cancel() }
         if (!removeFile) {
-            if (row.status == "completed") {
-                mutateRows(context, TRASH_KEY) { rows -> (rows.filterNot { it.id == id } + row.copy(speed = 0)).takeLast(500) }
-            }
+            mutateRows(context, TRASH_KEY) { rows -> (rows.filterNot { it.id == id } + row.copy(speed = 0)).takeLast(500) }
             mutateRows(context, KEY) { rows -> rows.filterNot { it.id == id } }
             paused -= id
             return
+        }
+        mutateRows(context, TRASH_KEY) { rows ->
+            (rows.filterNot { it.id == id } + row.copy(status = "正在删除本机文件", speed = 0)).takeLast(500)
         }
         update(context, id) { it.copy(status = "deleting", speed = 0) }
         scope.launch {
             activeJob?.join()
             runCatching { deleteTarget(context.applicationContext, row) }
-                .onSuccess { mutateRows(context, KEY) { rows -> rows.filterNot { it.id == id } } }
+                .onSuccess {
+                    mutateRows(context, KEY) { rows -> rows.filterNot { it.id == id } }
+                    mutateRows(context, TRASH_KEY) { rows -> rows.map {
+                        if (it.id == id) it.copy(status = "本机文件已删除，可恢复任务") else it
+                    } }
+                }
                 .onFailure { error ->
+                    mutateRows(context, TRASH_KEY) { rows -> rows.filterNot { it.id == id } }
                     update(context, id) { it.copy(status = "delete-failed: ${error.message.orEmpty()}".take(220)) }
                 }
             paused -= id

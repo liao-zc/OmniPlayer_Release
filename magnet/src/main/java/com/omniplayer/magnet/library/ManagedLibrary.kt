@@ -24,7 +24,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     val context = LocalContext.current
     var selected by remember(kind) { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
-    var deleteData by remember { mutableStateOf(true) }
+    var deleteData by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var sortField by remember(kind) { mutableStateOf(TaskSortField.TIME) }
     var descending by remember(kind) { mutableStateOf(true) }
@@ -54,8 +54,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     selectedCount = selected.size,
                     onSelectAll = { selected = displayedEntries.map { it.source }.toSet() },
                     onClearSelection = { selected = emptySet() },
-                    onDeleteSelected = { deleteData = true; confirm = true },
-                    onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = true; confirm = true }
+                    onDeleteSelected = { deleteData = false; confirm = true },
+                    onClearAll = { selected = displayedEntries.map { it.source }.toSet(); deleteData = false; confirm = true }
                 )
                 if (showingTrash && displayedEntries.isNotEmpty()) IconButton(onClick = { deleteData = true; confirm = true }) {
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Delete, "清空回收站")
@@ -156,7 +156,8 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
                     val downloading = torrent != null && TorrentTasks.isDownloading(torrent) &&
                         (fileIndex == null || fileIndex in torrent.selected)
                     val status = when {
-                        showingTrash || complete -> "completed"
+                        showingTrash -> entry.status.ifBlank { "已移入回收站" }
+                        complete -> "completed"
                         entry.unplayableReason.isNotBlank() -> "failed: ${entry.unplayableReason}"
                         downloading -> "downloading"
                         torrent?.paused == true -> "paused"
@@ -239,7 +240,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("删除所选 ${selected.size} 项？") },
         text = { Column {
-            Text(if (showingTrash) "将永久删除回收站中的已完成下载文件。" else "勾选删除文件时会永久删除任务文件及其专属文件夹；取消勾选时，已完成下载移入回收站并保留文件。")
+            Text(if (showingTrash) "将永久删除回收站中的下载文件。" else "勾选删除文件时会永久删除任务文件及其专属文件夹；取消勾选时，任务移入回收站并保留已有文件。")
             Row { Checkbox(deleteData, { deleteData = it }); Text("同时删除本机下载文件") }
         } }, confirmButton = { TextButton(onClick = {
             if (showingTrash) {

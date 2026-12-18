@@ -194,6 +194,15 @@ fun PlayerGestureLayer(
                 val controlsHeight = with(density) { 150.dp.toPx() }
                 awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        // Leave the bottom control strip to its own controls. Consuming
+                        // pointer events here prevents the timeline slider from receiving
+                        // horizontal drags, so users can only tap to seek.
+                        if (down.position.y >= size.height - controlsHeight) {
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                            } while (event.changes.any { it.pressed })
+                            return@awaitEachGesture
+                        }
                         var previous = down.position
                         var distance = Offset.Zero
                         var axis = 0

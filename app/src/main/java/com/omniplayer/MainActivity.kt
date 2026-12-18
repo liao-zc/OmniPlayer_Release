@@ -423,6 +423,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(Unit) {
+                    if (selectedTab != "搜索结果" || activeQuery.isNotBlank() || !requestedQuery.isNullOrBlank()) return@LaunchedEffect
+                    val saved = getSharedPreferences("magnet-search-session", MODE_PRIVATE)
+                        .getString("active-results", null) ?: return@LaunchedEffect
+                    runCatching {
+                        val snapshot = JSONObject(saved)
+                        activeQuery = snapshot.optString("query")
+                        activeProvider = snapshot.optString("provider")
+                        pageNumber = snapshot.optInt("page", 1).coerceAtLeast(1)
+                        sourcePages = snapshot.optInt("totalPages", 0)
+                        nextPage = snapshot.optString("next")
+                        searchState = snapshot.optString("state", "results")
+                        searchMessage = snapshot.optString("message")
+                        searchComplete = snapshot.optBoolean("complete", true)
+                        val provider = searchProviders.firstOrNull { it.name == activeProvider }
+                        if (provider != null) {
+                            selectedName = provider.name
+                            selectedUrl = provider.homepage
+                            activeSearchProfile = SearchEngineStore.profile(this@MainActivity, provider)
+                        }
+                        val rows = snapshot.optJSONArray("results") ?: JSONArray()
+                        for (index in 0 until rows.length()) {
+                            val row = rows.optJSONObject(index) ?: continue
+                            results.add(MagnetResult(
+                                row.optString("title"), row.optString("magnet"), row.optLong("bytes"),
+                                row.optString("sizeText"), row.optString("type", "视频"), row.optString("heat"),
+                                row.optString("publishedAt"), row.optString("format"), row.optInt("fileCount")
+                            ))
+                        }
+                    }.onFailure { android.util.Log.w("OmniPlayer", "Unable to restore magnet search results", it) }
+                }
+
                 fun changePage(number: Int, url: String) {
                     if (url.isBlank() || number < 1) return
                     pageCache[pageNumber] = results.toList(); pageNext[pageNumber] = nextPage
@@ -468,6 +500,19 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) { if (!requestedQuery.isNullOrBlank()) beginSearch() }
                 LaunchedEffect(searchState, results.toList(), pageNumber, nextPage, sourcePages, searchComplete) {
+                    if (activeQuery.isNotBlank()) {
+                        delay(350L)
+                        val rows = JSONArray()
+                        results.take(500).forEach { result -> rows.put(JSONObject()
+                            .put("title", result.title).put("magnet", result.magnet).put("bytes", result.bytes)
+                            .put("sizeText", result.sizeText).put("type", result.type).put("heat", result.heat)
+                            .put("publishedAt", result.publishedAt).put("format", result.format).put("fileCount", result.fileCount)) }
+                        getSharedPreferences("magnet-search-session", MODE_PRIVATE).edit().putString("active-results",
+                            JSONObject().put("query", activeQuery).put("provider", activeProvider).put("page", pageNumber)
+                                .put("totalPages", sourcePages).put("next", nextPage).put("complete", searchComplete)
+                                .put("state", searchState).put("message", searchMessage).put("results", rows).toString()
+                        ).apply()
+                    }
                     if (debug && searchTrigger > 0) {
                         val rows = JSONArray()
                         results.forEach { rows.put(JSONObject().put("title", it.title).put("magnet", it.magnet).put("bytes",it.bytes).put("sizeText",it.sizeText).put("type",it.type).put("heat",it.heat).put("publishedAt",it.publishedAt).put("format",it.format).put("fileCount",it.fileCount)) }
