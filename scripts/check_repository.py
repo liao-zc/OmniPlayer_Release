@@ -29,9 +29,13 @@ for path in paths:
             raise RuntimeError("Repeated question marks indicate damaged documentation: " + path)
         if "\ufffd" in text:
             raise RuntimeError("Unicode replacement character (garbled text): " + path)
-        for pattern in mojibake_patterns:
-            if pattern.search(text):
-                raise RuntimeError("Likely mojibake in text file: " + path)
+        # Vendored minified libraries can contain legitimate Latin-1-like byte
+        # sequences that trigger these language-oriented heuristics. UTF-8 and
+        # replacement-character checks above still apply to them.
+        if not (path.startswith("movie/src/main/assets/js/lib/") and path.endswith(".min.js")):
+            for pattern in mojibake_patterns:
+                if pattern.search(text):
+                    raise RuntimeError("Likely mojibake in text file: " + path)
     if path.endswith(".png") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Invalid screenshot Git object: " + path)
 print(f"Verified {len(paths)} Git objects: no encrypted payloads; source text is UTF-8")
