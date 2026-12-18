@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.6.31": (
+        "修复回收站删除任务时丢失记录、多个磁力搜索引擎无结果与播放器手势拦截问题。"
+        "统一磁力、网络与影视播放控制条手势，移除磁力播放器的网络诊断控件。"
+    ),
     "0.6.30": (
         "\u4fee\u590d\u5f71\u89c6\u4efb\u52a1\u591a\u9009\u3001\u641c\u7d22\u65e0\u53cd\u9988\u548c\u63a8\u8350\u8fd4\u56de\u4e22\u5931\uff1b"
         "\u663e\u793a\u641c\u7d22\u8fdb\u5ea6\uff0c\u4f18\u5316\u591a\u63a5\u53e3\u7ed3\u679c\u8fd4\u56de\u901f\u5ea6\u3002"
