@@ -24,6 +24,9 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.webkit.ProxyController
+import androidx.webkit.ProxyConfig
+import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -80,6 +83,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -518,7 +523,8 @@ class MainActivity : ComponentActivity() {
                         results.forEach { rows.put(JSONObject().put("title", it.title).put("magnet", it.magnet).put("bytes",it.bytes).put("sizeText",it.sizeText).put("type",it.type).put("heat",it.heat).put("publishedAt",it.publishedAt).put("format",it.format).put("fileCount",it.fileCount)) }
                         java.io.File(filesDir, "search-check.json").writeText(JSONObject().put("engine", activeProvider)
                             .put("page", pageNumber).put("totalPages",sourcePages).put("complete",searchComplete).put("next", nextPage).put("query", activeQuery).put("state", searchState).put("message", searchMessage).put("results", rows)
-                            .put("webUrl", magnetWebView?.url.orEmpty()).put("webProgress", magnetWebView?.progress ?: 0)
+                            .put("webUrl", magnetWebView?.url.orEmpty()).put("webTitle", magnetWebView?.title.orEmpty())
+                            .put("webProgress", magnetWebView?.progress ?: 0)
                             .put("navigationPending", searchNavigationPending).put("pendingUrl", pendingSearchUrl)
                             .put("automaticRetries", automaticSearchRetryCount).toString())
                     }
@@ -753,6 +759,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                      } }, onMagnet = { pageUrl, title, link, sourceMatched, resultPage ->
                                         runOnUiThread {
+                                            if (debug) android.util.Log.i(
+                                                "MagnetSearchCandidate",
+                                                "title=$title sourceMatched=$sourceMatched useful=${isUsefulMagnetResultTitle(title)} relevant=${isRelevantSearchTitle(activeQuery, title)} page=$resultPage current=$pageNumber urlMatches=${pageUrl == magnetWebView?.url}"
+                                            )
                                             if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && isUsefulMagnetResultTitle(title) && isRelevantSearchTitle(activeQuery, title)) {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
                                                 val name = title.takeIf(::isUsefulMagnetResultTitle) ?: magnetTitle(link)
@@ -952,6 +962,7 @@ class MainActivity : ComponentActivity() {
                                         searchNavigationPending = true
                                         pendingSearchUrl = target
                                         view.stopLoading()
+                                        clearSearchWebViewProxy()
                                         view.loadUrl(target)
                                         return@LaunchedEffect
                                     }
@@ -1117,6 +1128,27 @@ class MainActivity : ComponentActivity() {
                 .putExtra("source", item.magnet)
                 .putExtra("title", item.title)
                 .putExtra("mode", mode))
+        }
+    }
+
+    private suspend fun clearSearchWebViewProxy() {
+        val supported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+        android.util.Log.i("MagnetSearchProxy", "direct route requested; overrideSupported=$supported")
+        if (!supported) return
+        suspendCancellableCoroutine { continuation ->
+            runCatching {
+                ProxyController.getInstance().setProxyOverride(
+                    ProxyConfig.Builder().addDirect().build(),
+                    java.util.concurrent.Executor { it.run() },
+                    Runnable {
+                        android.util.Log.i("MagnetSearchProxy", "direct route callback completed")
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                )
+            }.onFailure {
+                android.util.Log.w("MagnetSearchProxy", "Could not clear stale WebView proxy", it)
+                if (continuation.isActive) continuation.resume(Unit)
+            }
         }
     }
 

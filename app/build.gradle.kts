@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
 android { namespace = "com.omniplayer"; compileSdk = 35
-    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 224; versionName = "0.6.30"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 225; versionName = "0.6.31"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         providers.gradleProperty("targetAbi").orNull?.let { requested ->
             require(requested in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64"))
             ndk { abiFilters += requested }
@@ -60,4 +60,5 @@ dependencies {
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.webkit:webkit:1.12.1")
 }

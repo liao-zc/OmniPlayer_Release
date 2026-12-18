@@ -26,8 +26,8 @@ class RealCiliduoSearchTest {
         stateFile.delete()
         val scenario = ActivityScenario.launch<MainActivity>(
             Intent(context, MainActivity::class.java)
-                .putExtra("test-engine", "ciliduo.org")
-                .putExtra("test-query", "中文字幕")
+                .putExtra("test-engine", "磁力狗")
+                .putExtra("test-query", "SW 中文")
         )
         try {
             val deadline = SystemClock.elapsedRealtime() + 100_000L

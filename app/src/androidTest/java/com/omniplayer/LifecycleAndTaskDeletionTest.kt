@@ -446,6 +446,31 @@ class LifecycleAndTaskDeletionTest {
         }
     }
 
+    @Test fun permanentDeleteKeepsOrphanedDownloadVisibleInTrash() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        TorrentTasks.initialize(context)
+        val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
+        val source = "magnet:?xt=urn:btih:$hash&dn=orphaned-fixture.mp4"
+        val siblingSource = "magnet:?xt=urn:btih:$hash&so=1&dn=orphaned-sibling.mp4"
+        val title = "orphaned-fixture.mp4"
+        TorrentTasks.tasks.remove(hash)
+        LibraryStore.updateDownload(context, title, source, "下载完成", 128, 128)
+        LibraryStore.updateDownload(context, "orphaned-sibling.mp4", siblingSource, "下载完成", 256, 256)
+        try {
+            assertNull(StoredVideos.delete(context, "下载", setOf(source), deleteData = true))
+            assertFalse(LibraryStore.readDownloads(context).any { TorrentTasks.taskIdForSource(it.source) == hash })
+            val trashEntry = StoredVideos.trash(context).single { it.source == source }
+            assertEquals(title, trashEntry.title)
+            assertEquals("本机文件已删除，资源可重新下载", trashEntry.status)
+            assertEquals(0L, trashEntry.downloadedBytes)
+        } finally {
+            StoredVideos.purge(context, source)
+            StoredVideos.purge(context, siblingSource)
+            LibraryStore.removeDownload(context, source)
+            TorrentTasks.tasks.remove(hash)
+        }
+    }
+
     @Test fun updatingAnotherTorrentFileKeepsPreviouslyDownloadedLibraryEntry() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { (context.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }

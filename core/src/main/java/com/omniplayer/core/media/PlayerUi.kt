@@ -155,6 +155,7 @@ fun PlayerGestureLayer(
     /** 手势开始时读取当前音量，避免使用过期状态。 */
     volumeProvider: (() -> Float)? = null,
     seekThreshold: Dp = 80.dp,
+    gestureExclusionBottom: Dp = 150.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -189,18 +190,14 @@ fun PlayerGestureLayer(
 
     Box(
         modifier = modifier
-            .pointerInput(enabled, thresholdPx, volumeRangePx, onVolumeChange != null) {
+            .pointerInput(enabled, thresholdPx, volumeRangePx, onVolumeChange != null, gestureExclusionBottom) {
                 if (!enabled) return@pointerInput
-                val controlsHeight = with(density) { 150.dp.toPx() }
+                val controlsHeight = with(density) { gestureExclusionBottom.toPx() }
                 awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        // Leave the bottom control strip to its own controls. Consuming
-                        // pointer events here prevents the timeline slider from receiving
-                        // horizontal drags, so users can only tap to seek.
+                        // Leave the control strip gesture to its own controls, especially
+                        // the seek bar's horizontal drag recognizer.
                         if (down.position.y >= size.height - controlsHeight) {
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                            } while (event.changes.any { it.pressed })
                             return@awaitEachGesture
                         }
                         var previous = down.position

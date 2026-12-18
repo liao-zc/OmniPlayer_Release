@@ -46,6 +46,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onCreate() {
         super.onCreate()
+        clearStaleWebViewProxy()
         com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.magnet.MagnetFeatureCacheHandler)
         com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.live.LiveFeatureCacheHandler)
         com.omniplayer.core.FeatureCacheRegistry.register(com.omniplayer.network.MediaFeatureCacheHandler("movie"))
@@ -213,6 +214,24 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
             } finally {
                 storageBootstrap.complete(Unit)
             }
+        }
+    }
+
+    private fun clearStaleWebViewProxy() {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) return
+        val completed = java.util.concurrent.CountDownLatch(1)
+        runCatching {
+            androidx.webkit.ProxyController.getInstance().clearProxyOverride(
+                java.util.concurrent.Executor { command ->
+                    Thread(command, "omni-webview-proxy-reset").start()
+                },
+                Runnable { completed.countDown() }
+            )
+            if (!completed.await(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                android.util.Log.w("WebViewProxy", "Timed out clearing stale proxy override")
+            }
+        }.onFailure {
+            android.util.Log.w("WebViewProxy", "Could not clear stale proxy override", it)
         }
     }
 

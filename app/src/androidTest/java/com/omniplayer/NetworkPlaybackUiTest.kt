@@ -89,14 +89,12 @@ class NetworkPlaybackUiTest {
         }
     }
 
-    @Test fun networkPlayerFullscreenVerticalGestureChangesSystemVolume() {
+    @Test fun networkPlayerFullscreenVerticalGestureChangesAppVolumeWithoutChangingSystemVolume() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val ui = instrumentation.uiAutomation
         val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-        val maximum = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-        val initial = (maximum / 2).coerceAtLeast(1)
-        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, initial, 0)
+        val initialSystemVolume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
         val intent = Intent(context, NetworkPlayerActivity::class.java)
             .putExtra(NetworkPlayerActivity.EXTRA_URL, "https://media.example/gesture-check.mp4")
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "Gesture check")
@@ -117,8 +115,8 @@ class NetworkPlaybackUiTest {
             }
             assertTrue("Player surface has a fullscreen touch area", bounds[2] > 0 && bounds[3] > 0)
             val x = bounds[0] + bounds[2] / 8
-            val fromY = bounds[1] + bounds[3] * 3 / 4
-            val toY = bounds[1] + bounds[3] / 2
+            val fromY = bounds[1] + bounds[3] / 4
+            val toY = bounds[1] + bounds[3] * 3 / 4
             val downTime = android.os.SystemClock.uptimeMillis()
             fun sendTouch(action: Int, y: Float, offsetMs: Long) {
                 val event = android.view.MotionEvent.obtain(downTime, downTime + offsetMs, action, x.toFloat(), y, 0)
@@ -131,11 +129,9 @@ class NetworkPlaybackUiTest {
                 sendTouch(android.view.MotionEvent.ACTION_MOVE, y, step * 50L)
             }
             sendTouch(android.view.MotionEvent.ACTION_UP, toY.toFloat(), 600)
-            val deadline = System.currentTimeMillis() + 3_000
-            while (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) <= initial && System.currentTimeMillis() < deadline) Thread.sleep(50)
-            assertTrue("Fullscreen upward swipe raises system media volume", audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > initial)
+            assertNotNull("Fullscreen swipe shows app volume", awaitVolumeNode(ui))
+            assertTrue("Fullscreen swipe leaves system media volume unchanged", audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == initialSystemVolume)
         } finally {
-            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, initial, 0)
             scenario.close()
         }
     }
@@ -568,6 +564,23 @@ class NetworkPlaybackUiTest {
         }
         val visible = buildList { collectLabels(root, this) }.distinct().take(80)
         android.util.Log.e("NetworkPlaybackUiTest", "Missing '$label'; visible=$visible")
+        return null
+    }
+
+    private fun awaitVolumeNode(ui: android.app.UiAutomation): AccessibilityNodeInfo? {
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < deadline) {
+            val root = ui.rootInActiveWindow
+            findVolumeNode(root)?.let { return it }
+            Thread.sleep(50)
+        }
+        return null
+    }
+
+    private fun findVolumeNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.contentDescription?.toString()?.startsWith("音量 ") == true) return node
+        for (index in 0 until node.childCount) findVolumeNode(node.getChild(index))?.let { return it }
         return null
     }
 

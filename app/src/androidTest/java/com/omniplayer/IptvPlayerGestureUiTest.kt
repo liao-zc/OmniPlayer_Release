@@ -21,14 +21,12 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class IptvPlayerGestureUiTest {
-    @Test fun fullscreenVerticalSwipeChangesSystemMediaVolume() {
+    @Test fun fullscreenVerticalSwipeChangesAppVolumeWithoutChangingSystemVolume() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val ui = instrumentation.uiAutomation
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val initial = (maximum / 2).coerceAtLeast(1)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, initial, 0)
+        val initialSystemVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         val intent = Intent(context, IptvPlayerActivity::class.java)
             .putExtra("channel-name", "Gesture fixture")
             .putExtra("channel-url", "https://media.example/live-gesture-fixture.m3u8")
@@ -58,8 +56,8 @@ class IptvPlayerGestureUiTest {
             }
             assertTrue("Live playback surface covers a fullscreen area", bounds[2] > 0 && bounds[3] > 0)
             val x = bounds[0] + bounds[2] / 8
-            val fromY = bounds[1] + bounds[3] * 3 / 4
-            val toY = bounds[1] + bounds[3] / 2
+            val fromY = bounds[1] + bounds[3] / 4
+            val toY = bounds[1] + bounds[3] * 3 / 4
             val downTime = SystemClock.uptimeMillis()
             fun sendTouch(action: Int, y: Float, offsetMs: Long) {
                 val event = MotionEvent.obtain(downTime, downTime + offsetMs, action, x.toFloat(), y, 0)
@@ -72,15 +70,28 @@ class IptvPlayerGestureUiTest {
                 sendTouch(MotionEvent.ACTION_MOVE, y, step * 50L)
             }
             sendTouch(MotionEvent.ACTION_UP, toY.toFloat(), 600)
-            val deadline = SystemClock.elapsedRealtime() + 3_000L
-            while (audio.getStreamVolume(AudioManager.STREAM_MUSIC) <= initial && SystemClock.elapsedRealtime() < deadline) {
-                SystemClock.sleep(50)
-            }
-            assertTrue("Fullscreen live upward swipe raises system media volume", audio.getStreamVolume(AudioManager.STREAM_MUSIC) > initial)
+            assertTrue("Fullscreen live swipe shows app volume", awaitVolumeNode(ui) != null)
+            assertTrue("Fullscreen live swipe leaves system media volume unchanged", audio.getStreamVolume(AudioManager.STREAM_MUSIC) == initialSystemVolume)
         } finally {
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, initial, 0)
             scenario.close()
         }
+    }
+
+    private fun awaitVolumeNode(ui: android.app.UiAutomation): AccessibilityNodeInfo? {
+        val deadline = SystemClock.elapsedRealtime() + 2_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            ui.rootInActiveWindow?.let { root ->
+                findVolumeNode(root)?.let { return it }
+            }
+            SystemClock.sleep(50)
+        }
+        return null
+    }
+
+    private fun findVolumeNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.contentDescription?.toString()?.startsWith("音量 ") == true) return node
+        for (index in 0 until node.childCount) findVolumeNode(node.getChild(index))?.let { return it }
+        return null
     }
 
     private fun clickNode(ui: android.app.UiAutomation, label: String) {

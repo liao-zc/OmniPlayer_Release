@@ -158,6 +158,35 @@
   }
   const MAX_DETAIL_LINKS=40, DETAIL_REQUEST_TIMEOUT_MS=8000;
   let running = false, pending = 0, completedLinks = 0, generation = 0; const linkErrors=[]; const metadata = new Map(), activeControllers = new Set();
+  async function fetchDetailPage(url, signal) {
+    let response = await fetch(url, {credentials:'include', signal:signal});
+    for (let attempt = 0; attempt < 2 && response.ok; attempt++) {
+      const html = await response.text();
+      const challenge = new DOMParser().parseFromString(html, 'text/html');
+      const bodyText = clean(challenge.body && challenge.body.innerText);
+      if (!/(?:verification page|please click.{0,80}(?:button|continue|visit)|请点击.{0,40}(?:按钮|继续|访问))/i.test(bodyText)) return html;
+      const control = [...challenge.querySelectorAll('button,a,[role="button"],input[type="submit"]')]
+        .find(element => /^(?:click(?:here|tocontinue|tovisit)?|continue(?:tovisit|toaccess)?|visit(?:site|website)?|点击(?:继续|访问)?|继续(?:访问)?|访问(?:网站)?)$/i
+          .test(clean(element.innerText || element.value || element.getAttribute('aria-label') || element.title).toLowerCase().replace(/[\s\u00a0/.:_-]+/g, '')));
+      if (!control) return html;
+      const scriptText = [...challenge.scripts].map(script => script.textContent || '').join('\n');
+      const request = /fetch\s*\(\s*(['"])([^'"]*)\1\s*,\s*\{([\s\S]*?)\}\s*\)/i.exec(scriptText);
+      if (!request || !/method\s*:\s*['"]POST['"]/i.test(request[3])) return html;
+      const body = /body\s*:\s*(['"])(.*?)\1/i.exec(request[3])?.[2];
+      if (!body) return html;
+      const action = new URL(request[2] || url, url);
+      if (action.origin !== new URL(url).origin) return html;
+      const headers = {'Content-Type':'application/x-www-form-urlencoded'};
+      const contentType = /['"]Content-Type['"]\s*:\s*['"]([^'"]+)['"]/i.exec(request[3])?.[1];
+      if (contentType) headers['Content-Type'] = contentType;
+      const accepted = await fetch(action.href, {method:'POST', headers:headers, body:body, credentials:'include', signal:signal});
+      if (!accepted.ok) return html;
+      const payload = await accepted.json().catch(() => null);
+      if (!payload || Number(payload.code) !== 1) return html;
+      response = await fetch(url, {credentials:'include', signal:signal});
+    }
+    return response.ok ? response.text() : '';
+  }
   const pagerSelector='.pagination,.pager,.pages,.page-numbers,.fenye,.pagebar,.layui-laypage,.laypage,.pagination-container,.page-navigator';
   function activeNumericPageNumber(includeLayui) {
     const selectors = includeLayui
@@ -338,7 +367,7 @@
       if(!uri)return;
       const row=resourceRow(a);
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
-      const detailHeading=doc!==document?doc.querySelector('.magnet-title,.file-title,.filename,.file-name,.torrent-title,.resource-title'):null;
+      const detailHeading=doc!==document?doc.querySelector('main h1,article h1,#content h1,#wall h1,h1,h2,.entry-title,.detail-title,.magnet-title,.file-title,.filename,.file-name,.torrent-title,.resource-title'):null;
       const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,(fallback&&fallback!==doc.title?'':fallback)].map(filenameText).find(Boolean)||'';
       emit(uri,name,row || (doc!==document?doc.body:null));
     });
@@ -386,6 +415,7 @@
       .map(candidate=>candidate.anchor);
     pending=urls.length;
     linkErrors.push('detail-candidates='+urls.length);
+    urls.slice(0,12).forEach(link=>linkErrors.push('detail-candidate='+link.href+'|'+clean(link.textContent||link.title).slice(0,100)));
     if(!pending){running=false;info();return;}
     info();
     async function worker(){
@@ -393,10 +423,9 @@
       while(urls.length&&workerGeneration===generation){
         const link=urls.shift();visited.add(link.href);const controller=new AbortController();activeControllers.add(controller);const timer=setTimeout(()=>controller.abort(),DETAIL_REQUEST_TIMEOUT_MS);
         try{
-          const response=await fetch(link.href,{credentials:'include',signal:controller.signal});
-          if(!response.ok)throw Error(response.status);
+          const detailHtml=await fetchDetailPage(link.href,controller.signal);
+          if(!detailHtml)throw Error('empty detail response');
           const fallback=[link.title,link.innerText||link.textContent,link.closest('article,.result,.item,li,.card,tr')?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(descriptiveName).find(Boolean)||'';
-          const detailHtml=await response.text();
           if(!window.__fmpStopped&&workerGeneration===generation)parse(new DOMParser().parseFromString(detailHtml,'text/html'),fallback);
           failed.delete(link.href);
         }catch(_){if(workerGeneration===generation)failed.add(link.href);}

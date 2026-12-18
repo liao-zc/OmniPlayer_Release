@@ -26,6 +26,9 @@ class CustomSearchSiteAcceptanceTest {
             "Live custom-site acceptance is opt-in",
             InstrumentationRegistry.getArguments().getString("customSearchAcceptance") == "true"
         )
+        // Older live-site acceptance runs may leave a process-wide HTTP selector behind.
+        // These five-engine checks must exercise the emulator's real network route.
+        java.net.ProxySelector.setDefault(null)
         val context = instrumentation.targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
@@ -33,7 +36,7 @@ class CustomSearchSiteAcceptanceTest {
         val requestedSite = InstrumentationRegistry.getArguments().getString("customSearchSite")
         val cases = listOf(
             "磁力多" to "https://clg.im/",
-            "磁力狗" to "https://ciliduo.org/",
+            "磁力狗" to "https://am.cilido.top/",
             "0mag" to "https://0mag.biz/",
             "磁力宝" to "https://cilibao.top/",
             "磁力狐" to "https://btfox.xyz/"
@@ -47,8 +50,10 @@ class CustomSearchSiteAcceptanceTest {
                 SearchEngineStore.save(context, retained + SearchProvider(name, url), name)
                 val stateFile = File(context.filesDir, "search-check.json")
                 val scanFile = File(context.filesDir, "search-scan.json")
+                val webErrorFile = File(context.filesDir, "search-web-error.json")
                 stateFile.delete()
                 scanFile.delete()
+                webErrorFile.delete()
                 val scenario = ActivityScenario.launch<MainActivity>(
                     Intent(context, MainActivity::class.java)
                         .putExtra("test-engine", name)
@@ -70,7 +75,9 @@ class CustomSearchSiteAcceptanceTest {
                         if ((state.optBoolean("complete") && automaticRetrySettled) || (magnetCount > 0 && scannerSettled)) break
                         SystemClock.sleep(500L)
                     }
+                    val webError = runCatching { JSONObject(webErrorFile.readText()) }.getOrDefault(JSONObject())
                     val case = JSONObject().put("site", url).put("state", state).put("scanner", scanner)
+                        .put("webError", webError)
                     if (state.optString("next").isNotBlank() && (state.optJSONArray("results")?.length() ?: 0) > 0) {
                         assertTrue("${name} exposed next page but not its page count: $state", state.optInt("totalPages") > state.optInt("page"))
                     }
@@ -84,6 +91,7 @@ class CustomSearchSiteAcceptanceTest {
                 ?: original.first().name
             SearchEngineStore.save(context, original, restoreName)
         }
+        java.net.ProxySelector.setDefault(null)
         val report = JSONObject().put("cases", reports)
         File(context.filesDir, "custom-search-acceptance.json").writeText(report.toString(2))
         val summary = JSONArray()

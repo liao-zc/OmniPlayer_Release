@@ -45,6 +45,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var ended = false
     private var released = false
     private var speed = 1f
+    private var volume = 1f
     private var error: PlaybackException? = null
     private var videoSize = VideoSize.UNKNOWN
     private var rendered = false
@@ -238,12 +239,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).setIsSeekable(true).build()
         val commands = Player.Commands.Builder().addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
-            Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_SET_VOLUME, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
             Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TRACKS, Player.COMMAND_SET_VIDEO_SURFACE, Player.COMMAND_RELEASE).build()
         val playbackState = if (error != null) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else if (canPlay) Player.STATE_READY else Player.STATE_BUFFERING
         val state = State.Builder().setAvailableCommands(commands).setPlaylist(listOf(data)).setCurrentMediaItemIndex(0)
             .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(playbackState).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed))
+            .setPlaybackState(playbackState).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed)).setVolume(volume)
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000).setVideoSize(videoSize)
             .setNewlyRenderedFirstFrame(rendered).setContentPositionMs(decoder.time.coerceAtLeast(0))
             .setContentBufferedPositionMs { decoder.time.coerceAtLeast(0) }
@@ -260,6 +261,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     override fun handleStop(): ListenableFuture<*> { wanted = false; decoder.stop(); return Futures.immediateVoidFuture() }
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
         speed = playbackParameters.speed; decoder.setRate(speed); return Futures.immediateVoidFuture()
+    }
+    override fun handleSetVolume(volume: Float): ListenableFuture<*> {
+        this.volume = volume.coerceIn(0f, 1f)
+        decoder.setVolume((this.volume * 100).toInt())
+        invalidateState()
+        return Futures.immediateVoidFuture()
     }
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val target = positionMs.coerceAtLeast(0)

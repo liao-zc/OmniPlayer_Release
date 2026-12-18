@@ -115,10 +115,27 @@ object StoredVideos {
         val grouped = sources.groupBy { source -> TorrentTasks.taskIdForSource(source) }
         if (deleteData && grouped.keys.any { id -> TorrentTasks.tasks[id]?.let { it.stopping || it.clearing || it.moving } == true }) return "文件正在移动或清理，请稍后重试"
         if (deleteData && grouped.keys.any { (TorrentTasks.tasks[it]?.viewers ?: 0) > 0 }) return "请先退出所选视频的播放器，再删除文件"
+        val orphanedEntrySources = mutableSetOf<String>()
         for ((id, links) in grouped) {
-            val task = TorrentTasks.tasks[id] ?: continue
             val indices = links.mapNotNull(::fileIndex).toSet()
             val fileSpecificDelete = indices.isNotEmpty() && links.all { fileIndex(it) != null }
+            val task = TorrentTasks.tasks[id]
+            if (task == null) {
+                if (deleteData) {
+                    val storedRows = (LibraryStore.readDownloads(context) + LibraryStore.readCaches(context))
+                        .distinctBy { it.source }
+                        .filter { runCatching { TorrentTasks.taskIdForSource(it.source) == id }.getOrDefault(false) }
+                        .filter { !fileSpecificDelete || fileIndex(it.source) in indices }
+                    val rowsToRetain = storedRows.ifEmpty {
+                        links.map { source -> LibraryEntry(sourceTitle(source), source) }
+                    }
+                    orphanedEntrySources += storedRows.map { it.source }
+                    addTrashEntries(context, rowsToRetain.map { entry ->
+                        entry.copy(status = "本机文件已删除，资源可重新下载", downloadedBytes = 0L)
+                    })
+                }
+                continue
+            }
             val removesWholeTask = TorrentFileManagementPolicy.shouldDeleteWholeTask(
                 fileSpecificRequest = fileSpecificDelete
             )
@@ -157,7 +174,7 @@ object StoredVideos {
                 }
             }
         }
-        LibraryStore.removeEntries(context, kind, sources)
+        LibraryStore.removeEntries(context, kind, sources + orphanedEntrySources)
         return null
     }
 
@@ -170,4 +187,10 @@ object StoredVideos {
         }
         saveTrash(context, currentTrash.takeLast(500))
     }
+
+    private fun sourceTitle(source: String): String = Ed2kLink.parse(source)?.name ?: runCatching {
+        Regex("(?i)[?&]dn=([^&]+)").find(source)?.groupValues?.get(1)
+            ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+            ?.takeIf(String::isNotBlank)
+    }.getOrNull() ?: "已删除的下载任务"
 }

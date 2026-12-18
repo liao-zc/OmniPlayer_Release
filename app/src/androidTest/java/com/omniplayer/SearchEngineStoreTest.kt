@@ -86,9 +86,9 @@ class SearchEngineStoreTest {
             SearchEngineStore.save(context, legacy, "BT搜索（dobt）")
             val upgraded = SearchEngineStore.load(context)
             val migrated = upgraded.single { it.name == "磁力狗" }
-            assertEquals("https://ciliduo.org/", migrated.homepage)
+            assertEquals("https://am.cilido.top/", migrated.homepage)
             assertEquals("磁力狗", prefs.getString("search-name", null))
-            assertEquals("https://ciliduo.org/", prefs.getString("search-url", null))
+            assertEquals("https://am.cilido.top/", prefs.getString("search-url", null))
             org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("mg.dobt.cc", true) })
         } finally {
             SearchEngineStore.save(context, original, originalDefault)
@@ -103,7 +103,7 @@ class SearchEngineStoreTest {
         try {
             org.junit.Assert.assertTrue(original.size >= 5)
             org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("clg.im", true) })
-            org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("ciliduo.org", true) })
+            org.junit.Assert.assertTrue(original.map { it.homepage }.any { it.contains("am.cilido.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mg.dobt.cc", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("clg63.top", true) })
             org.junit.Assert.assertTrue(original.none { it.homepage.contains("mjf2020.com", true) })

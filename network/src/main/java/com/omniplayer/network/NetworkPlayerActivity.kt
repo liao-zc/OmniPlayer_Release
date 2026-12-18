@@ -3,7 +3,6 @@ package com.omniplayer.network
 import com.omniplayer.network.model.*
 
 import android.content.Intent
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -145,6 +144,7 @@ private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
+    private var appPlaybackVolume = 1f
     private var renderedVideoFrame by mutableStateOf(false)
     private var autoCacheFeature = "network"
     private var autoCacheId = ""
@@ -273,6 +273,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory)
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory).build()
+        player.volume = appPlaybackVolume
         exoPlayer = player
         if (autoCacheEnabled) lifecycleScope.launch {
             while (!isDestroyed) {
@@ -534,15 +535,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                     it.category == (if (siteId == "movie-cms") "movie" else "") &&
                         (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
                 }
-                val audioManager = remember { getSystemService(AUDIO_SERVICE) as AudioManager }
                 fun readVolumeFraction(): Float {
-                    val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                    return audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maximum
+                    return exoPlayer?.volume ?: appPlaybackVolume
                 }
                 fun applyVolumeFraction(value: Float) {
-                    val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                    val volume = (value.coerceIn(0f, 1f) * maximum).toInt()
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                    appPlaybackVolume = value.coerceIn(0f, 1f)
+                    exoPlayer?.volume = appPlaybackVolume
                 }
                 var episodeSwitching by remember { mutableStateOf(false) }
                 LaunchedEffect(parserResult) {
