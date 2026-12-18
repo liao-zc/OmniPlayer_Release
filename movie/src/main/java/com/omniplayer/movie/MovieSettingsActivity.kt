@@ -56,14 +56,6 @@ class MovieSettingsActivity : ComponentActivity() {
                 var showFolderChooser by remember { mutableStateOf(false) }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 val scope = rememberCoroutineScope()
-                LaunchedEffect(Unit) {
-                    while (true) {
-                        sources = MovieSources.load(this@MovieSettingsActivity)
-                        refreshingAll = MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)
-                        checkingIds = if (refreshingAll) sources.map { it.id }.toSet() else manualCheckingIds
-                        kotlinx.coroutines.delay(1000)
-                    }
-                }
 
                 Column(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
@@ -79,6 +71,30 @@ class MovieSettingsActivity : ComponentActivity() {
                                 refreshingAll = true
                                 checkingIds = sources.map { it.id }.toSet()
                                 MovieSourceRefreshService.start(this@MovieSettingsActivity)
+                                message = ""
+                                scope.launch {
+                                    val startupDeadline = System.currentTimeMillis() + 10_000
+                                    var serviceStarted = false
+                                    while (!serviceStarted && System.currentTimeMillis() < startupDeadline) {
+                                        serviceStarted = MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)
+                                        sources = MovieSources.load(this@MovieSettingsActivity)
+                                        if (!serviceStarted) kotlinx.coroutines.delay(250)
+                                    }
+                                    if (!serviceStarted) {
+                                        sources = MovieSources.load(this@MovieSettingsActivity)
+                                        refreshingAll = false
+                                        checkingIds = manualCheckingIds
+                                        message = "\u63a5\u53e3\u6e90\u5237\u65b0\u542f\u52a8\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5"
+                                        return@launch
+                                    }
+                                    while (MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)) {
+                                        sources = MovieSources.load(this@MovieSettingsActivity)
+                                        kotlinx.coroutines.delay(750)
+                                    }
+                                    sources = MovieSources.load(this@MovieSettingsActivity)
+                                    refreshingAll = false
+                                    checkingIds = manualCheckingIds
+                                }
                             }
                         ) {
                             if (refreshingAll) {

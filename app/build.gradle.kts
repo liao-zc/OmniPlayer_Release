@@ -14,7 +14,7 @@ val requestedFeatureAcceptances = gradle.startParameter.taskNames.map { it.subst
     .distinct()
 
 android { namespace = "com.omniplayer"; compileSdk = 35
-    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 227; versionName = "0.6.33"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 228; versionName = "0.6.34"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (requestedFeatureAcceptances.isNotEmpty()) {
             testInstrumentationRunnerArguments["class"] = requestedFeatureAcceptances
                 .flatMap { appIntegrationTestsByFeature.getValue(it) }

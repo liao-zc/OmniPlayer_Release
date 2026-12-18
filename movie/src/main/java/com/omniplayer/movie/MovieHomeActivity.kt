@@ -219,9 +219,6 @@ class MovieHomeActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
-                LaunchedEffect(selected?.id) {
-                    load()
-                }
                 BackHandler(enabled = tab != MovieTab.Browse) { showLibrary(MovieTab.Browse) }
 
                 LaunchedEffect(tab, showTrash) {
@@ -230,6 +227,10 @@ class MovieHomeActivity : ComponentActivity() {
                         downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
                         kotlinx.coroutines.delay(1000)
                     }
+                }
+
+                LaunchedEffect(selected?.id) {
+                    load(query.trim())
                 }
 
                 Scaffold(
@@ -269,8 +270,7 @@ class MovieHomeActivity : ComponentActivity() {
                                     keyboardActions = KeyboardActions(onSearch = { load(query.trim()) })
                                 )
                                 IconButton(onClick = { load(query.trim()) }, modifier = Modifier.size(48.dp)) {
-                                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    else Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Default.Search, "\u641c\u7d22", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Box {
                                     IconButton(onClick = { searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity); showSearchHistory = true }, modifier = Modifier.size(48.dp)) {
@@ -417,6 +417,14 @@ class MovieHomeActivity : ComponentActivity() {
                             }
                             if (tab == MovieTab.Browse && error.isNotBlank() && browseRows.isNotEmpty()) item(key = "movie-feed-error") {
                                 Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 4.dp))
+                            }
+                            if (tab == MovieTab.Browse && !busy && error.isBlank() && browseRows.isEmpty()) item(key = "movie-search-empty-state") {
+                                Text(
+                                    "\u8f93\u5165\u5173\u952e\u8bcd\u5e76\u70b9\u51fb\u641c\u7d22",
+                                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                             if (tab == MovieTab.History) item(key = "movie-history-kind") {
                                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

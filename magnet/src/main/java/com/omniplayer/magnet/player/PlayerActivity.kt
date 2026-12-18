@@ -511,6 +511,11 @@ class PlayerActivity : ComponentActivity() {
                     if (current == null) {
                         Text("任务启动失败：${result.exceptionOrNull()?.localizedMessage}")
                     } else {
+                        val resumeMagnetSearch = {
+                            showEd2kSearchPanel = false
+                            runCatching { Ed2kTransferEngine.stopSearch() }
+                            TorrentTasks.resume(current)
+                        }
                         val playbackSurfaceHeight = inlineVideoHeight + PlayerControlsLayoutPolicy.embeddedHeight()
                         // Paint the video region black from the first composition.
                         // The surface overlay is zero-sized until onGloballyPositioned
@@ -522,6 +527,41 @@ class PlayerActivity : ComponentActivity() {
                             inlineVideoPosition = IntOffset(position.x.toInt(), position.y.toInt())
                             inlineVideoSize = coordinates.size
                         })
+                        if (showEd2kSearchPanel) Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("电驴搜索", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                    IconButton(onClick = resumeMagnetSearch) {
+                                        Icon(Icons.Default.ArrowBack, "返回磁力搜索")
+                                    }
+                                }
+                                Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
+                                LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ed2kSearchResults, key = { it.link }) { result ->
+                                        Card(Modifier.fillMaxWidth().clickable {
+                                            showEd2kSearchPanel = false
+                                            runCatching { Ed2kTransferEngine.stopSearch() }
+                                            switchToEd2kResult(result.link, result.name)
+                                        }) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(result.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                Text("${bytes(result.size)} · 来源 ${result.sources} · 完整来源 ${result.completeSources}", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (current.source.startsWith("magnet:", ignoreCase = true)) {
+                            TextButton(onClick = {
+                                if (showEd2kSearchPanel) resumeMagnetSearch() else fallbackConfirmationVisible = true
+                            }) {
+                                Text(if (showEd2kSearchPanel) "使用磁力搜索此资源" else "通过电驴搜索此资源")
+                            }
+                        }
                         val downloadingTask = TorrentTasks.isDownloading(current)
                         val statusText = current.unplayableReason.ifBlank { current.status }
                         val compactStatus = statusText.length <= 12
@@ -596,11 +636,6 @@ class PlayerActivity : ComponentActivity() {
                                 if (!compactStatus) {
                                     Text(statusText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 10.sp, color = if (current.unplayableReason.isBlank()) Color(0xFF607D8B) else MaterialTheme.colorScheme.error)
                                 }
-                            }
-                        }
-                        if (current.source.startsWith("magnet:", ignoreCase = true)) {
-                            TextButton(onClick = { fallbackConfirmationVisible = true }) {
-                                Text("通过电驴网络搜索此资源")
                             }
                         }
                         if (current.files.isNotEmpty()) {
@@ -806,34 +841,6 @@ class PlayerActivity : ComponentActivity() {
                         }) { Text("开始搜索") } },
                         dismissButton = { TextButton(onClick = { fallbackConfirmationVisible = false }) { Text("取消") } }
                     )
-                    if (showEd2kSearchPanel) Card(
-                        Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("电驴搜索", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                IconButton(onClick = { showEd2kSearchPanel = false; runCatching { Ed2kTransferEngine.stopSearch() } }) {
-                                    Icon(Icons.Default.ArrowBack, "返回播放器")
-                                }
-                            }
-                            Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
-                            LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(ed2kSearchResults, key = { it.link }) { result ->
-                                    Card(Modifier.fillMaxWidth().clickable {
-                                        showEd2kSearchPanel = false
-                                        runCatching { Ed2kTransferEngine.stopSearch() }
-                                        switchToEd2kResult(result.link, result.name)
-                                    }) {
-                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(result.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            Text("${bytes(result.size)} · 来源 ${result.sources} · 完整来源 ${result.completeSources}", style = MaterialTheme.typography.bodySmall)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
