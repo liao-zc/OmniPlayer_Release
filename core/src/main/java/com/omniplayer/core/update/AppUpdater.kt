@@ -16,15 +16,13 @@ import java.net.URL
 
 /** Release lookup and durable state for resumable app updates. */
 object AppUpdater {
-    private class MissingReleaseManifestException : IOException("Release has no update manifest.")
-
     data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "", val sha256: String? = null)
     const val ACTION_INSTALL_READY = "com.omniplayer.UPDATE_INSTALL_READY"
-    private const val MANIFEST_API = "https://github.com/liao-zc/OmniPlayer/releases/latest/download/update-manifest.json"
-    private const val MANIFEST_FALLBACK = "https://github.com/liao-zc/OmniPlayer_Release/releases/latest/download/update-manifest.json"
+    private const val MANIFEST_FALLBACK = "https://github.com/liao-zc/OmniPlayer/releases/latest/download/update-manifest.json"
+    private const val MIRROR_MANIFEST_FALLBACK = "https://github.com/liao-zc/OmniPlayer_Release/releases/latest/download/update-manifest.json"
     private const val API = "https://api.github.com/repos/liao-zc/OmniPlayer/releases/latest"
     private const val FALLBACK_API = "https://api.github.com/repos/liao-zc/OmniPlayer_Release/releases/latest"
-    private const val CACHE_TTL_MS = 24L * 60 * 60 * 1_000
+    private const val CACHE_TTL_MS = 12L * 60 * 60 * 1_000
     private const val FAILURE_RETRY_MS = 15L * 60 * 1_000
     private const val RELEASE_CHECK_CONNECT_TIMEOUT_MS = 10_000
     private const val RELEASE_CHECK_READ_TIMEOUT_MS = 20_000
@@ -32,6 +30,8 @@ object AppUpdater {
     private const val MANIFEST_FETCHED_AT = "update-manifest-fetched-at"
     private const val API_CACHE = "update-release-api-cache"
     private const val API_FETCHED_AT = "update-release-api-fetched-at"
+    private const val API_ENDPOINT_CACHE_PREFIX = "update-release-api-endpoint-"
+    private const val API_ENDPOINT_ETAG_PREFIX = "update-release-api-etag-"
     private const val API_RATE_LIMIT_UNTIL = "update-release-api-rate-limit-until"
     private const val CHECK_RETRY_UNTIL = "update-check-retry-until"
 
@@ -40,37 +40,6 @@ object AppUpdater {
         val prefs = SettingsStore.prefs(context)
         val now = System.currentTimeMillis()
         val abis = if (Build.VERSION.SDK_INT >= 21) Build.SUPPORTED_ABIS.toList() else listOf(Build.CPU_ABI)
-        val cachedManifest = prefs.getString(MANIFEST_CACHE, null)
-        val cachedManifestRelease = cachedManifest?.let { UpdateManifestParser.parseManifest(it, abis) }
-        if (!forceRefresh && cachedManifestRelease != null && UpdateManifestParser.isCacheFresh(
-                prefs.getLong(MANIFEST_FETCHED_AT, 0L), now, CACHE_TTL_MS
-            )) {
-            return@withContext newerRelease(context, cachedManifestRelease)
-        }
-
-        var lastManifestError: IOException? = null
-        var apiFallbackEligible = false
-        for (manifestUrl in listOf(MANIFEST_API, MANIFEST_FALLBACK)) {
-            try {
-                val manifest = fetchManifest(context, prefs, manifestUrl, forceRefresh)
-                if (manifest != null) {
-                    apiFallbackEligible = true
-                    val release = UpdateManifestParser.parseManifest(manifest, abis)
-                        ?: throw IOException("Update manifest has no valid release asset for this device.")
-                    return@withContext newerRelease(context, release)
-                }
-            } catch (error: IOException) {
-                lastManifestError = error
-                if (error is MissingReleaseManifestException) apiFallbackEligible = true
-            }
-        }
-
-        // Automatic checks prefer stale data to spending REST API quota. A user
-        // initiated refresh can continue to the compatibility API fallback.
-        if (!forceRefresh && cachedManifestRelease != null) {
-            return@withContext newerRelease(context, cachedManifestRelease)
-        }
-
         val cachedApi = prefs.getString(API_CACHE, null)
         val cachedApiRelease = cachedApi?.let { UpdateManifestParser.parseReleaseApi(it, abis) }
         if (!forceRefresh && cachedApiRelease != null && UpdateManifestParser.isCacheFresh(
@@ -79,50 +48,72 @@ object AppUpdater {
             return@withContext newerRelease(context, cachedApiRelease)
         }
 
+        val cachedManifest = prefs.getString(MANIFEST_CACHE, null)
+        val cachedManifestRelease = cachedManifest?.let { UpdateManifestParser.parseManifest(it, abis) }
         val rateLimitUntil = prefs.getLong(API_RATE_LIMIT_UNTIL, 0L)
         if (rateLimitUntil > now) {
-            cachedManifestRelease?.let { return@withContext newerRelease(context, it) }
             cachedApiRelease?.let { return@withContext newerRelease(context, it) }
-            throw IOException(rateLimitError(rateLimitUntil))
         }
 
         val retryUntil = prefs.getLong(CHECK_RETRY_UNTIL, 0L)
         if (!forceRefresh && retryUntil > now) {
-            cachedManifestRelease?.let { return@withContext newerRelease(context, it) }
             cachedApiRelease?.let { return@withContext newerRelease(context, it) }
+            cachedManifestRelease?.let { return@withContext newerRelease(context, it) }
             throw IOException("\u66f4\u65b0\u68c0\u67e5\u5df2\u5ef6\u540e\uff0c\u5c06\u4e8e ${UpdateManifestParser.retryDescription(retryUntil)} \u540e\u91cd\u8bd5\u3002")
         }
 
-        if (!apiFallbackEligible) {
-            val retryAt = System.currentTimeMillis() + FAILURE_RETRY_MS
-            prefs.edit().putLong(CHECK_RETRY_UNTIL, retryAt).apply()
-            throw IOException(lastManifestError?.localizedMessage ?: "Unable to fetch the public update manifest.", lastManifestError)
-        }
-
-        var lastApiError: IOException? = lastManifestError
-        // REST API is compatibility fallback for releases created before the
-        // manifest asset existed. A rate-limited 403 is shared by both repos;
-        // do not spend another request against the same exhausted quota.
-        for (api in listOf(API, FALLBACK_API)) {
-            try {
-                val releaseJson = fetchReleaseApi(context, api, prefs)
-                if (releaseJson != null) {
-                    prefs.edit().putString(API_CACHE, releaseJson)
-                        .putLong(API_FETCHED_AT, System.currentTimeMillis())
-                        .remove(API_RATE_LIMIT_UNTIL).remove(CHECK_RETRY_UNTIL).apply()
-                    val release = UpdateManifestParser.parseReleaseApi(releaseJson, abis)
-                        ?: return@withContext null
-                    return@withContext newerRelease(context, release)
+        var lastApiError: IOException? = null
+        // Query the public Releases API first. A rate limit applies to both
+        // repositories, so do not spend another request against the mirror.
+        if (rateLimitUntil <= now) {
+            for (api in listOf(API, FALLBACK_API)) {
+                try {
+                    val releaseJson = fetchReleaseApi(context, api, prefs, forceRefresh)
+                    if (releaseJson != null) {
+                        prefs.edit().putString(API_CACHE, releaseJson)
+                            .putLong(API_FETCHED_AT, System.currentTimeMillis())
+                            .remove(API_RATE_LIMIT_UNTIL).remove(CHECK_RETRY_UNTIL).apply()
+                        UpdateManifestParser.parseReleaseApi(releaseJson, abis)?.let { release ->
+                            return@withContext newerRelease(context, release)
+                        }
+                        lastApiError = IOException("Latest GitHub release has no APK for this device ABI.")
+                    }
+                } catch (error: IOException) {
+                    lastApiError = error
+                    if (prefs.getLong(API_RATE_LIMIT_UNTIL, 0L) > System.currentTimeMillis()) break
                 }
-            } catch (error: IOException) {
-                lastApiError = error
-                if (prefs.getLong(API_RATE_LIMIT_UNTIL, 0L) > System.currentTimeMillis()) break
             }
         }
-        throw IOException(
-            "\u65e0\u6cd5\u83b7\u53d6\u7248\u672c\u4fe1\u606f\u3002${lastApiError?.localizedMessage.orEmpty()}",
-            lastApiError
-        )
+
+        // Static manifests remain an API-independent fallback for weak networks,
+        // temporary GitHub API failures, and unauthenticated API rate limits.
+        var lastManifestError: IOException? = null
+        for (manifestUrl in listOf(MANIFEST_FALLBACK, MIRROR_MANIFEST_FALLBACK)) {
+            try {
+                val manifest = fetchManifest(context, prefs, manifestUrl, forceRefresh)
+                if (manifest != null) {
+                    UpdateManifestParser.parseManifest(manifest, abis)?.let { release ->
+                        prefs.edit().remove(CHECK_RETRY_UNTIL).apply()
+                        return@withContext newerRelease(context, release)
+                    }
+                    lastManifestError = IOException("Update manifest has no valid APK for this device ABI.")
+                }
+            } catch (error: IOException) {
+                lastManifestError = error
+            }
+        }
+
+        if (!forceRefresh) {
+            cachedApiRelease?.let { return@withContext newerRelease(context, it) }
+            cachedManifestRelease?.let { return@withContext newerRelease(context, it) }
+        }
+        val retryAt = System.currentTimeMillis() + FAILURE_RETRY_MS
+        prefs.edit().putLong(CHECK_RETRY_UNTIL, retryAt).apply()
+        val rateLimitedUntil = prefs.getLong(API_RATE_LIMIT_UNTIL, 0L)
+        val failure = if (rateLimitedUntil > System.currentTimeMillis()) {
+            IOException(rateLimitError(rateLimitedUntil), lastManifestError ?: lastApiError)
+        } else lastManifestError ?: lastApiError
+        throw IOException("\u65e0\u6cd5\u83b7\u53d6\u7248\u672c\u4fe1\u606f\u3002${failure?.localizedMessage.orEmpty()}", failure)
     }
 
     private fun fetchManifest(context: Context, prefs: android.content.SharedPreferences, endpoint: String, forceRefresh: Boolean): String? {
@@ -149,7 +140,7 @@ object AppUpdater {
                     .putLong(MANIFEST_FETCHED_AT, System.currentTimeMillis()).apply()
                 return value
             }
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) throw MissingReleaseManifestException()
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) throw IOException("Update manifest was not found.")
             if (code !in 200..299) throw IOException("Update manifest returned HTTP $code.")
             val value = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             MediaNetworkDiagnostics.logComplete(context, "update-manifest", endpoint, value.length.toLong(), SystemClock.elapsedRealtime() - startedAt)
@@ -170,7 +161,14 @@ object AppUpdater {
         }
     }
 
-    private suspend fun fetchReleaseApi(context: Context, endpoint: String, prefs: android.content.SharedPreferences): String? {
+    private suspend fun fetchReleaseApi(
+        context: Context,
+        endpoint: String,
+        prefs: android.content.SharedPreferences,
+        forceRefresh: Boolean
+    ): String? {
+        val endpointKey = endpoint.hashCode().toUInt().toString(16)
+        val endpointCacheKey = API_ENDPOINT_CACHE_PREFIX + endpointKey
         var lastError: IOException? = null
         for (attempt in 0..2) {
             val startedAt = SystemClock.elapsedRealtime()
@@ -182,8 +180,27 @@ object AppUpdater {
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "OmniPlayer-Android")
+                connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (forceRefresh) connection.setRequestProperty("Cache-Control", "no-cache")
+                prefs.getString(API_ENDPOINT_ETAG_PREFIX + endpointKey, null)?.let {
+                    connection.setRequestProperty("If-None-Match", it)
+                }
                 val code = connection.responseCode
                 MediaNetworkDiagnostics.logResponse(context, "update-release-api", endpoint, code, SystemClock.elapsedRealtime() - startedAt)
+                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    val value = prefs.getString(endpointCacheKey, null)
+                        ?: throw IOException("GitHub Releases API returned HTTP 304 without a cached response.")
+                    prefs.edit().putString(API_CACHE, value)
+                        .putLong(API_FETCHED_AT, System.currentTimeMillis()).remove(CHECK_RETRY_UNTIL).apply()
+                MediaNetworkDiagnostics.logComplete(
+                    context,
+                    "update-release-api",
+                    endpoint,
+                    value.length.toLong(),
+                    SystemClock.elapsedRealtime() - startedAt
+                )
+                    return value
+                }
                 if (code !in 200..299) {
                     val body = runCatching {
                         connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
@@ -203,6 +220,9 @@ object AppUpdater {
                 }
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 MediaNetworkDiagnostics.logComplete(context, "update-release-api", endpoint, body.length.toLong(), SystemClock.elapsedRealtime() - startedAt)
+                val editor = prefs.edit().putString(endpointCacheKey, body)
+                connection.getHeaderField("ETag")?.let { editor.putString(API_ENDPOINT_ETAG_PREFIX + endpointKey, it) }
+                editor.apply()
                 return body
             } catch (error: IOException) {
                 MediaNetworkDiagnostics.logFailure(context, "update-release-api", endpoint, error, attempt + 1)
