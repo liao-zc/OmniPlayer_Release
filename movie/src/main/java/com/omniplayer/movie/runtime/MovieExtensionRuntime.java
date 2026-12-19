@@ -5,6 +5,7 @@ import com.github.catvod.Runtime;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.net.Net;
 import com.github.catvod.utils.Local;
+import com.omniplayer.core.FeatureDownloadDirectories;
 import com.omniplayer.core.media.MediaHttpTimeouts;
 import com.omniplayer.movie.MovieHttpConnection;
 import dalvik.system.DexClassLoader;
@@ -56,7 +57,9 @@ public final class MovieExtensionRuntime {
         if (jarUrl.isEmpty()) throw new IllegalArgumentException("TVBox Java extension JAR URL is missing");
         boolean inferredClass = className.isEmpty();
         if (inferredClass) className = "com.github.catvod.spider." + provider.getApi().replaceFirst("^csp_", "");
-        Runtime.initialize(context);
+        Context extensionContext = MovieExtensionStorageContext.create(context, provider.getKey());
+        Runtime.initialize(context, extensionContext);
+        try {
         String cacheKey = jarUrl + "#" + className + "#" + expectedMd5;
         final String requestedClass = className;
         final String checksum = expectedMd5;
@@ -76,7 +79,7 @@ public final class MovieExtensionRuntime {
         bootstrap.net.setDefaultHeaders(provider.getHeaders());
         bootstrap.net.setBaseUrl(isHttpUrl(provider.getApi()) ? provider.getApi() : provider.getConfigUrl());
         bootstrap.local = new Local(provider.getKey());
-        bootstrap.context = context;
+        bootstrap.context = extensionContext;
         Spider.register(bootstrap);
         try {
             Spider extension = type.getDeclaredConstructor().newInstance();
@@ -85,12 +88,12 @@ public final class MovieExtensionRuntime {
             extension.net.setDefaultHeaders(provider.getHeaders());
             extension.net.setBaseUrl(isHttpUrl(provider.getApi()) ? provider.getApi() : provider.getConfigUrl());
             extension.local = new Local(provider.getKey());
-            extension.context = context;
+            extension.context = extensionContext;
             Spider.register(extension);
             try {
-                extension.init(context, provider.getExtension());
+                extension.init(extensionContext, provider.getExtension());
                 // Some third-party extensions override init without calling the SDK base implementation.
-                extension.context = context;
+                extension.context = extensionContext;
                 return call.call(extension);
             } catch (Error error) {
                 if ((context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -104,6 +107,9 @@ public final class MovieExtensionRuntime {
         } finally {
             Spider.unregister(bootstrap);
             bootstrap.close();
+        }
+        } finally {
+            Runtime.clearStorageContext();
         }
     }
 
@@ -128,9 +134,13 @@ public final class MovieExtensionRuntime {
     }
 
     private static Class<? extends Spider> loadExtension(Context context, String jarUrl, String className, String expectedMd5, boolean allowGuardClassFallback) throws Exception {
-        File directory = new File(context.getCodeCacheDir(), "movie-extensions");
+        File directory = new File(FeatureDownloadDirectories.INSTANCE.cachePath(context, "movie"), "extensions/runtime/jars");
         if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
             throw new IllegalStateException("Cannot create extension cache");
+        }
+        File optimizedDirectory = new File(context.getCodeCacheDir(), "movie-extensions");
+        if (!optimizedDirectory.isDirectory() && !optimizedDirectory.mkdirs() && !optimizedDirectory.isDirectory()) {
+            throw new IllegalStateException("Cannot create extension code cache");
         }
         File jar = new File(directory, Integer.toHexString(jarUrl.hashCode()) + ".jar");
         String invalidArchiveKey = jarUrl + "#" + expectedMd5;
@@ -183,7 +193,7 @@ public final class MovieExtensionRuntime {
             throw invalidArchive;
         }
         DexClassLoader loader = LOADERS.computeIfAbsent(jarUrl, ignored ->
-                new DexClassLoader(jar.getAbsolutePath(), directory.getAbsolutePath(), null, context.getClassLoader()));
+                new DexClassLoader(jar.getAbsolutePath(), optimizedDirectory.getAbsolutePath(), null, context.getClassLoader()));
         Class<?> loaded;
         try {
             loaded = loader.loadClass(className);

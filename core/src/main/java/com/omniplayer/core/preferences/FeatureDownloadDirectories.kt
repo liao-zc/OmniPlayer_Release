@@ -15,11 +15,20 @@ object FeatureDownloadDirectories {
             File(cachePath(context, feature), "images").let { if (!it.isDirectory) it.mkdirs() }
         }
         removeEmptyLegacyMoviesDirectory(context)
+        removeEmptyLegacyMediaDirectory(context)
     }
 
     internal fun removeEmptyLegacyMoviesDirectory(context: Context) {
         val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
         val legacy = File(appFiles, "Movies")
+        if (legacy.isDirectory && legacy.list()?.isEmpty() == true) legacy.delete()
+    }
+
+    private fun removeEmptyLegacyMediaDirectory(context: Context) {
+        val legacy = File(
+            File(Environment.getExternalStorageDirectory(), "Android/media"),
+            context.packageName
+        )
         if (legacy.isDirectory && legacy.list()?.isEmpty() == true) legacy.delete()
     }
 

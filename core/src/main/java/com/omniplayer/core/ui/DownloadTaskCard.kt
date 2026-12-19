@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -83,14 +84,29 @@ fun DownloadTaskCard(
                     }
                     IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Delete, "删除") }
                 }
+                val remainingSeconds = DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)
                 Text(
-                    "${formatBytes(displayedSpeed)}/s${DownloadTaskEstimate.remainingSeconds(task.total, task.bytes, displayedSpeed)?.let { " \u00b7 \u5269\u4f59 ${formatDuration(it)}" }.orEmpty()} \u00b7 ${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} \u00b7 ${task.progress}%",
+                    "${formatBytes(task.bytes)}${if (task.total > 0L) "/${formatBytes(task.total)}" else ""} \u00b7 ${formatBytes(displayedSpeed)}/s \u00b7 ${task.progress}%",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (remainingSeconds != null) {
+                    Icon(
+                        Icons.Default.Schedule,
+                        contentDescription = "\u5269\u4f59\u65f6\u95f4 ${formatDuration(remainingSeconds)}",
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        formatDuration(remainingSeconds),
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

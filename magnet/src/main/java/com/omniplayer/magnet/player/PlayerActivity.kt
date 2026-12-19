@@ -105,6 +105,17 @@ private data class PlayerEd2kResult(
     val completeSources: Int,
     val link: String
 )
+private data class NetworkPeerDiagnostic(val address: String, val client: String, val downloadRate: Int, val uploadRate: Int)
+private data class NetworkDiagnosticSnapshot(
+    val currentTracker: String,
+    val trackers: List<Pair<String, Boolean>>,
+    val webSeeds: List<String>,
+    val peers: List<NetworkPeerDiagnostic>,
+    val error: String,
+    val downloadRate: Int,
+    val uploadRate: Int,
+    val connectionLimit: Int
+)
 
 class PlayerActivity : ComponentActivity() {
     private var player by mutableStateOf<Player?>(null)
@@ -292,10 +303,36 @@ class PlayerActivity : ComponentActivity() {
                 var videoOnly by remember { mutableStateOf(false) }
                 var qualityDialog by remember { mutableStateOf(false) }
                 var deleteDialog by remember { mutableStateOf(false) }
+                var networkDiagnosticsVisible by remember(current) { mutableStateOf(false) }
+                var networkDiagnosticSnapshot by remember(current) { mutableStateOf(NetworkDiagnosticSnapshot("", emptyList(), emptyList(), emptyList(), "", 0, 0, 0)) }
                 var deleteFileIndex by remember { mutableIntStateOf(-1) }
                 var inlineVideoPosition by remember(current) { mutableStateOf(IntOffset.Zero) }
                 var inlineVideoSize by remember(current) { mutableStateOf(IntSize.Zero) }
                 BackHandler(enabled = fullscreen && !floating) { changeFullscreen(false) }
+                LaunchedEffect(current, networkDiagnosticsVisible) {
+                    if (!networkDiagnosticsVisible || current == null) return@LaunchedEffect
+                    while (networkDiagnosticsVisible) {
+                        networkDiagnosticSnapshot = runCatching {
+                            val handle = current.handle?.takeIf { it.isValid }
+                            val status = handle?.status()
+                            NetworkDiagnosticSnapshot(
+                                currentTracker = status?.currentTracker().orEmpty(),
+                                trackers = handle?.trackers()?.map { it.url() to it.isVerified() }.orEmpty(),
+                                webSeeds = handle?.urlSeeds().orEmpty(),
+                                peers = handle?.peerInfo()?.take(30)?.map {
+                                    NetworkPeerDiagnostic(it.ip(), it.client(), it.downSpeed(), it.upSpeed())
+                                }.orEmpty(),
+                                error = status?.errorCode()?.takeIf { it.isError() }?.getMessage().orEmpty(),
+                                downloadRate = status?.downloadPayloadRate() ?: 0,
+                                uploadRate = status?.uploadPayloadRate() ?: 0,
+                                connectionLimit = status?.connectionsLimit() ?: 0
+                            )
+                        }.getOrElse {
+                            networkDiagnosticSnapshot.copy(error = it.localizedMessage.orEmpty())
+                        }
+                        delay(1_000L)
+                    }
+                }
                 if (current != null) {
                         LaunchedEffect(current) {
                             while (true) {
@@ -601,6 +638,9 @@ class PlayerActivity : ComponentActivity() {
                                     }, enabled = current.files.any { it.index !in current.deletedFiles }, modifier = Modifier.size(36.dp)) {
                                         Icon(Icons.Default.Delete, "删除当前文件", tint = Color(0xFF263238), modifier = Modifier.size(20.dp))
                                     }
+                                    IconButton(onClick = { networkDiagnosticsVisible = true }, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.Wifi, "查看实时网络诊断", tint = Color(0xFF263238), modifier = Modifier.size(20.dp))
+                                    }
                                     if (current.files.isEmpty() || current.peers == 0 && !current.complete) {
                                         IconButton(onClick = { TorrentTasks.retryDiscovery(current) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Refresh, "重新解析 / 连接", tint = Color(0xFF263238), modifier = Modifier.size(18.dp)) }
                                     }
@@ -753,6 +793,39 @@ class PlayerActivity : ComponentActivity() {
                                 }) { Text("删除文件") } },
                                 dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("取消") } })
                         }
+                        if (networkDiagnosticsVisible) AlertDialog(
+                            onDismissRequest = { networkDiagnosticsVisible = false },
+                            title = { Text("实时网络诊断") },
+                            text = {
+                                val read = current.readState
+                                val activeFile = current.files.firstOrNull { it.index == current.playingIndex }
+                                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("资源：${current.title}", style = MaterialTheme.typography.bodySmall)
+                                    Text("阶段：${current.discoveryStage} · 状态：${current.networkMessage.ifBlank { current.status }}")
+                                    Text("连接：${current.connectionCount} · 节点：${current.peers} · 种子：${current.seeds} · DHT：${current.dhtNodes}")
+                                    Text("下载：${bytes(networkDiagnosticSnapshot.downloadRate.toLong())}/秒 · 上传：${bytes(networkDiagnosticSnapshot.uploadRate.toLong())}/秒 · 累计接收：${bytes(current.payloadBytes)}")
+                                    Text("传输：${if (current.outgoingUtp) "uTP" else "TCP / 混合"} · 连接上限：${networkDiagnosticSnapshot.connectionLimit.takeIf { it > 0 } ?: "未知"}")
+                                    activeFile?.let { file ->
+                                        Text("播放文件：${file.path.substringAfterLast('/')}")
+                                        Text("分片读取：${read?.let { "piece ${it.piece}, block ${it.block} · ${it.stage} · 覆盖节点 ${if (it.peersWithPiece < 0) "未知" else it.peersWithPiece}" } ?: "当前无等待读取"}")
+                                    }
+                                    Text("当前 announce Tracker：${networkDiagnosticSnapshot.currentTracker.ifBlank { "引擎暂未报告" }}")
+                                    Text("已配置 Tracker：${networkDiagnosticSnapshot.trackers.size}（不代表都已连接）", style = MaterialTheme.typography.titleSmall)
+                                    networkDiagnosticSnapshot.trackers.take(20).forEach { (url, verified) ->
+                                        Text("${if (verified) "引擎标记 verified" else "引擎未标记 verified"} · $url", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text("Web seed：${networkDiagnosticSnapshot.webSeeds.size}", style = MaterialTheme.typography.titleSmall)
+                                    networkDiagnosticSnapshot.webSeeds.take(10).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    Text("已连接节点：${networkDiagnosticSnapshot.peers.size}", style = MaterialTheme.typography.titleSmall)
+                                    networkDiagnosticSnapshot.peers.forEach { peer ->
+                                        Text("${peer.address} · ${peer.client.ifBlank { "未知客户端" }} · ↓ ${bytes(peer.downloadRate.toLong())}/秒 · ↑ ${bytes(peer.uploadRate.toLong())}/秒", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (networkDiagnosticSnapshot.error.isNotBlank()) Text("引擎错误：${networkDiagnosticSnapshot.error}", color = MaterialTheme.colorScheme.error)
+                                    Text("每秒自动刷新", style = MaterialTheme.typography.labelSmall)
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = { networkDiagnosticsVisible = false }) { Text("关闭") } }
+                        )
                     }
                     }
                 }

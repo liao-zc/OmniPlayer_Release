@@ -155,7 +155,7 @@ fun PlayerGestureLayer(
     /** 手势开始时读取当前音量，避免使用过期状态。 */
     volumeProvider: (() -> Float)? = null,
     seekThreshold: Dp = 80.dp,
-    gestureExclusionBottom: Dp = 150.dp,
+    gestureExclusionBottom: Dp = 48.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current

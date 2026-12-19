@@ -225,7 +225,8 @@ class IptvPlayerActivity : ComponentActivity() {
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 val videoTop = if (landscape) 8.dp else 90.dp
-                val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else 220.dp
+                val videoHeight = if (landscape) (configuration.screenHeightDp * 0.48f).dp else
+                    (configuration.screenWidthDp / 1.68f).coerceIn(236f, 300f).dp
                 val videoControlsHeight = 56.dp
                 val availableGuideHeight = (configuration.screenHeightDp - videoTop.value - videoHeight.value - videoControlsHeight.value - 8f - 72f).coerceAtLeast(0f)
                 val guideStripHeight = if (!fullScreen && channelProgrammes.isNotEmpty()) minOf(112f, availableGuideHeight).dp else 0.dp
@@ -350,19 +351,25 @@ class IptvPlayerActivity : ComponentActivity() {
                         val mediaHeight = if (fullScreen) maxHeight.value else videoHeight.value
                         val fitted = LiveVideoLayoutPolicy.fit(maxWidth.value, mediaHeight, videoAspectRatio)
                         val videoOffset = if (fullScreen) 0.dp else (mediaHeight - fitted.height).coerceAtLeast(0f).dp
-                        val videoBounds = Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter).offset(y = videoOffset).width(fitted.width.dp).height(fitted.height.dp)
+                        val videoBounds = if (!fullScreen && !landscape) {
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(mediaHeight.dp)
+                        } else {
+                            Modifier.align(if (fullScreen) Alignment.Center else Alignment.TopCenter)
+                                .offset(y = videoOffset).width(fitted.width.dp).height(fitted.height.dp)
+                        }
                         Box(videoBounds) {
                         val activePlayer = player
                         val playerView: @Composable () -> Unit = {
                             AndroidView(factory = { context ->
-                                PlayerView(context).apply {
-                                    useController = false
-                                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                                    setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                (android.view.LayoutInflater.from(context)
+                                    .inflate(R.layout.live_player_view, null, false) as PlayerView).apply {
                                     findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
                                         ?.setAspectRatioListener { ratio, _, _ -> if (ratio.isFinite() && ratio in .5f..3.5f) videoAspectRatio = ratio }
                                 }
-                            }, update = { it.player = activePlayer }, modifier = Modifier.fillMaxSize())
+                            }, update = { view ->
+                                view.setResizeMode(if (!landscape && !fullScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                                view.player = activePlayer
+                            }, modifier = Modifier.fillMaxSize())
                         }
                         if (activePlayer != null) {
                             PlayerGestureLayer(
@@ -375,7 +382,7 @@ class IptvPlayerActivity : ComponentActivity() {
                                 },
                                 onVolumeChange = { value -> appPlaybackVolume = value.coerceIn(0f, 1f); activePlayer.volume = appPlaybackVolume },
                                 volumeProvider = { activePlayer.volume },
-                                gestureExclusionBottom = if (fullScreen) 150.dp else 0.dp
+                                gestureExclusionBottom = if (fullScreen) 64.dp else 0.dp
                             ) { playerView() }
                         } else playerView()
 
@@ -460,13 +467,13 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                                         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
                                             Text(
                                                 "${formatProgrammeTime(programme.startsAt)}–${formatProgrammeTime(programme.endsAt)}${if (isCurrent) " · 正在播出" else ""}",
-                                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = Color.Black,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 maxLines = 1
                                             )
                                             Text(
                                                 programme.title,
-                                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                color = Color.Black,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
@@ -480,11 +487,21 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                     }
                     if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(top = channelListTop).fillMaxWidth().fillMaxHeight().background(DisplaySettings.background(this@IptvPlayerActivity))) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("频道列表 · ${channelChoices.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                            Text("按分组快速切换", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("频道列表 · ${channelChoices.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.Black)
+                            Text("按分组快速切换", style = MaterialTheme.typography.bodyMedium, color = Color.Black)
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            channelGroups.forEach { item -> FilterChip(selected = channelGroup == item, onClick = { channelGroup = item }, label = { Text(item, maxLines = 1) }) }
+                            channelGroups.forEach { item -> FilterChip(
+                                selected = channelGroup == item,
+                                onClick = { channelGroup = item },
+                                label = { Text(item, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color.Transparent,
+                                    labelColor = Color.Black,
+                                    selectedContainerColor = Color(0xFFE5E7EB),
+                                    selectedLabelColor = Color.Black
+                                )
+                            ) }
                         }
                         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(filteredChannelChoices, key = { it.id }) { item ->
@@ -494,10 +511,10 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                                     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         IptvChannelLogo(item.name, item.logo, Modifier.size(46.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                            Text("${item.group} · $latency", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = if (latency.contains("失败")) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.Black)
+                                            Text("${item.group} · $latency", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
                                         }
-                                        if (item.id == currentChannel.id) Text("播放中", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        if (item.id == currentChannel.id) Text("播放中", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.Black)
                                     }
                                 }
                             }
@@ -538,26 +555,37 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                         Surface(
                             Modifier.widthIn(max = 500.dp).fillMaxWidth(0.92f)
                                 .heightIn(min = 260.dp, max = (LocalConfiguration.current.screenHeightDp * 0.78f).dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(22.dp), shadowElevation = 18.dp
+                            color = MaterialTheme.colorScheme.surfaceVariant, contentColor = Color.Black,
+                            shape = RoundedCornerShape(22.dp), shadowElevation = 18.dp
                         ) {
                             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { showChannels = false }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Default.ArrowBack, "返回播放器", tint = MaterialTheme.colorScheme.onSurface)
+                                        Icon(Icons.Default.ArrowBack, "返回播放器", tint = Color.Black)
                                     }
                                     Column(Modifier.weight(1f)) {
-                                        Text("选择频道", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                                        Text("${filteredChannelChoices.size} 个频道 · ${channelGroup}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("选择频道", style = MaterialTheme.typography.titleLarge, color = Color.Black)
+                                        Text("${filteredChannelChoices.size} 个频道 · ${channelGroup}", style = MaterialTheme.typography.bodySmall, color = Color.Black)
                                     }
                                 }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    channelGroups.forEach { item -> FilterChip(selected = channelGroup == item, onClick = { channelGroup = item }, label = { Text(item, maxLines = 1) }) }
+                                    channelGroups.forEach { item -> FilterChip(
+                                        selected = channelGroup == item,
+                                        onClick = { channelGroup = item },
+                                        label = { Text(item, maxLines = 1) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color.Transparent,
+                                            labelColor = Color.Black,
+                                            selectedContainerColor = Color(0xFFE5E7EB),
+                                            selectedLabelColor = Color.Black
+                                        )
+                                    ) }
                                 }
                                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     items(filteredChannelChoices, key = { it.id }) { item ->
-                                        TextButton(onClick = { currentChannel = item; showChannels = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                        TextButton(onClick = { currentChannel = item; showChannels = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), colors = ButtonDefaults.textButtonColors(contentColor = Color.Black)) {
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                                                Text(if (item.id == currentChannel.id) "▶  ${item.name}" else item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (item.id == currentChannel.id) FontWeight.SemiBold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface)
+                                                Text(if (item.id == currentChannel.id) "▶  ${item.name}" else item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (item.id == currentChannel.id) FontWeight.SemiBold else FontWeight.Normal, color = Color.Black)
                                             }
                                         }
                                     }

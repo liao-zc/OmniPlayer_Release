@@ -1686,8 +1686,7 @@ object TorrentTasks {
                 if (delete) {
                     val folders = listOfNotNull(task.folder, task.destination).map { it.canonicalFile }.distinct()
                     for (folder in folders) {
-                        require(TaskFilePathPolicy.isOwnedTaskDirectory(folder, task.id))
-                        require(!folder.exists() || folder.deleteRecursively()) { "任务文件删除失败：$folder" }
+                        require(TaskFilePathPolicy.deleteTaskDirectory(folder, task.id)) { "任务文件删除失败：$folder" }
                     }
                     val metadata = File(context.filesDir, "${task.id}.torrent")
                     require(!metadata.exists() || metadata.delete()) { "种子元数据删除失败" }

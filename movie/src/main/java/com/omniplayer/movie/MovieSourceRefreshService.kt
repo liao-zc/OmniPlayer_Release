@@ -10,117 +10,207 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.util.ArrayDeque
 
-/** Runs a user-requested full source check independently of the settings screen. */
+/** Runs user-requested source checks independently of the settings screen. */
 class MovieSourceRefreshService : Service() {
+    private data class RefreshRequest(val sourceId: String?)
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val requestLock = Any()
+    private val pendingRequests = ArrayDeque<RefreshRequest>()
     private var refreshJob: Job? = null
+    private var activeRequest: RefreshRequest? = null
+    private var latestStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
-        // A process death can leave the last persisted UI indicator stale.
-        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(STATE_RUNNING, false).apply()
+        setRunningRequests(emptySet())
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "影视接口源检查", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "\u5f71\u89c6\u63a5\u53e3\u6e90\u68c0\u67e5", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, notification("准备检查接口源"))
-        if (refreshJob?.isActive == true) return START_REDELIVER_INTENT
+        val sourceId = if (intent?.action == ACTION_REFRESH_SOURCE) {
+            intent.getStringExtra(EXTRA_SOURCE_ID)?.takeIf(String::isNotBlank)
+        } else null
+        val request = RefreshRequest(sourceId)
 
-        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(STATE_RUNNING, true).apply()
-        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OmniPlayer:MovieSourceRefresh")
-            .apply { setReferenceCounted(false); acquire() }
-        refreshJob = serviceScope.launch {
-            try {
-                val sources = MovieSources.load(this@MovieSourceRefreshService)
-                val recentSearchQueries = MovieLibrary.searchHistory(this@MovieSourceRefreshService).take(2)
-                var completed = 0
-                val checkSlots = Semaphore(SOURCE_CHECK_CONCURRENCY)
-                val checkResults = Channel<Pair<MovieSource, MovieSourceCheckResult>>(SOURCE_CHECK_CONCURRENCY)
-                val checks = sources.map { source ->
-                    launch(Dispatchers.IO) {
-                        val result = checkSlots.withPermit {
-                            try {
-                                MovieCatalog.checkSource(source, this@MovieSourceRefreshService, recentSearchQueries)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                MovieSourceCheckResult(null, error.localizedMessage.orEmpty())
-                            }
-                        }
-                        checkResults.send(source to result)
-                    }
-                }
-                repeat(sources.size) {
-                    val (source, result) = checkResults.receive()
-                    val current = MovieSources.load(this@MovieSourceRefreshService)
-                    if (current.any { it.id == source.id && it.url == source.url }) {
-                        MovieSources.save(
-                            this@MovieSourceRefreshService,
-                            current.map {
-                                if (it.id == source.id && it.url == source.url) {
-                                    it.copy(
-                                        enabled = MovieSourceRefreshPolicy.enabledAfterCheck(it.enabled, result.available),
-                                        available = result.available,
-                                        checkMessage = result.message
-                                    )
-                                } else it
-                            }
-                        )
-                    }
-                    completed++
-                    getSystemService(NotificationManager::class.java).notify(
-                        NOTIFICATION_ID,
-                        notification("已检查 $completed/${sources.size} 个接口源：${source.name}")
-                    )
-                }
-                checks.joinAll()
-                checkResults.close()
-                getSystemService(NotificationManager::class.java).notify(
-                    NOTIFICATION_ID,
-                    notification("接口源检查完成：$completed/${sources.size}", ongoing = false)
-                )
-                stopForeground(STOP_FOREGROUND_DETACH)
-            } finally {
-                getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit().putBoolean(STATE_RUNNING, false).apply()
-                wakeLock?.let { if (it.isHeld) it.release() }
-                wakeLock = null
-                stopSelf(startId)
+        synchronized(requestLock) {
+            latestStartId = startId
+            startForeground(NOTIFICATION_ID, notification("\u6b63\u5728\u51c6\u5907\u5237\u65b0"))
+            pendingRequests.addLast(request)
+            updateRunningRequestsLocked()
+            if (refreshJob?.isActive != true) {
+                acquireWakeLock()
+                refreshJob = serviceScope.launch { drainRequests() }
             }
         }
         return START_REDELIVER_INTENT
     }
 
-    private fun notification(message: String, ongoing: Boolean = true): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.stat_notify_sync)
-        .setContentTitle("影视接口源检查")
-        .setContentText(message)
-        .setOngoing(ongoing)
-        .setAutoCancel(!ongoing)
-        .setOnlyAlertOnce(true)
-        .build()
+    private suspend fun drainRequests() {
+        while (true) {
+            val request = synchronized(requestLock) {
+                pendingRequests.pollFirst().also { next ->
+                    activeRequest = next
+                    updateRunningRequestsLocked()
+                    if (next == null) refreshJob = null
+                }
+            } ?: break
 
-    override fun onDestroy() {
+            try {
+                refresh(request)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_ID,
+                    notification("\u63a5\u53e3\u6e90\u5237\u65b0\u5931\u8d25\uff1a${error.localizedMessage.orEmpty()}", ongoing = false)
+                )
+            } finally {
+                synchronized(requestLock) {
+                    activeRequest = null
+                    updateRunningRequestsLocked()
+                }
+            }
+        }
+
+        synchronized(requestLock) {
+            if (pendingRequests.isEmpty() && activeRequest == null) {
+                refreshJob = null
+                updateRunningRequestsLocked()
+                releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelfResult(latestStartId)
+            }
+        }
+    }
+
+    private suspend fun refresh(request: RefreshRequest) {
+        val allSources = MovieSources.load(this)
+        val sources = request.sourceId?.let { id -> allSources.filter { it.id == id } } ?: allSources
+        if (sources.isEmpty()) {
+            getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ID,
+                notification("\u6ca1\u6709\u627e\u5230\u9700\u8981\u5237\u65b0\u7684\u63a5\u53e3\u6e90", ongoing = false)
+            )
+            return
+        }
+
+        val recentSearchQueries = MovieLibrary.searchHistory(this).take(2)
+        var completed = 0
+        val checkSlots = Semaphore(SOURCE_CHECK_CONCURRENCY)
+        coroutineScope {
+            val results = kotlinx.coroutines.channels.Channel<Pair<MovieSource, MovieSourceCheckResult>>(SOURCE_CHECK_CONCURRENCY)
+            val checks = sources.map { source ->
+                launch(Dispatchers.IO) {
+                    val result = checkSlots.withPermit {
+                        try {
+                            MovieCatalog.checkSource(source, this@MovieSourceRefreshService, recentSearchQueries)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            MovieSourceCheckResult(null, error.localizedMessage.orEmpty())
+                        }
+                    }
+                    results.send(source to result)
+                }
+            }
+            repeat(sources.size) {
+                val (source, result) = results.receive()
+                val current = MovieSources.load(this@MovieSourceRefreshService)
+                if (current.any { it.id == source.id && it.url == source.url }) {
+                    MovieSources.save(
+                        this@MovieSourceRefreshService,
+                        current.map {
+                            if (it.id == source.id && it.url == source.url) {
+                                it.copy(
+                                    enabled = MovieSourceRefreshPolicy.enabledAfterCheck(it.enabled, result.available),
+                                    available = result.available,
+                                    checkMessage = result.message
+                                )
+                            } else it
+                        }
+                    )
+                }
+                completed++
+                val label = if (request.sourceId == null) "\u5df2\u5237\u65b0 $completed/${sources.size}" else "\u6b63\u5728\u5237\u65b0"
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_ID,
+                    notification("$label\uff1a${source.name}")
+                )
+            }
+            checks.joinAll()
+            results.close()
+        }
+        val finishedMessage = if (request.sourceId == null) {
+            "\u5168\u90e8\u63a5\u53e3\u6e90\u5237\u65b0\u5b8c\u6210\uff1a$completed/${sources.size}"
+        } else {
+            "\u63a5\u53e3\u6e90\u5df2\u5237\u65b0\uff1a${sources.first().name}"
+        }
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ID,
+            notification(finishedMessage, ongoing = false)
+        )
+    }
+
+    private fun updateRunningRequestsLocked() {
+        val ids = buildSet {
+            activeRequest?.let { add(it.sourceId ?: ALL_SOURCES_ID) }
+            pendingRequests.forEach { add(it.sourceId ?: ALL_SOURCES_ID) }
+        }
+        setRunningRequests(ids)
+    }
+
+    private fun setRunningRequests(ids: Set<String>) {
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putStringSet(STATE_REQUEST_IDS, ids)
+            .putBoolean(STATE_RUNNING, ids.isNotEmpty())
+            .apply()
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OmniPlayer:MovieSourceRefresh")
+            .apply { setReferenceCounted(false); acquire() }
+    }
+
+    private fun releaseWakeLock() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+    }
+
+    private fun notification(message: String, ongoing: Boolean = true): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("\u5f71\u89c6\u63a5\u53e3\u6e90\u5237\u65b0")
+            .setContentText(message)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
+            .setOnlyAlertOnce(true)
+            .build()
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        setRunningRequests(emptySet())
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -132,13 +222,37 @@ class MovieSourceRefreshService : Service() {
         private const val NOTIFICATION_ID = 7402
         private const val STATE_PREFS = "movie-source-refresh-state"
         private const val STATE_RUNNING = "running"
+        private const val STATE_REQUEST_IDS = "request-ids"
+        private const val EXTRA_SOURCE_ID = "source-id"
+        private const val ACTION_REFRESH_SOURCE = "com.omniplayer.movie.action.REFRESH_SOURCE"
+        private const val ALL_SOURCES_ID = "*"
         private const val SOURCE_CHECK_CONCURRENCY = 2
 
         fun isRunning(context: Context): Boolean =
             context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(STATE_RUNNING, false)
 
-        fun start(context: Context) {
-            val intent = Intent(context, MovieSourceRefreshService::class.java)
+        fun isRunning(context: Context, sourceId: String): Boolean =
+            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+                .getStringSet(STATE_REQUEST_IDS, emptySet())
+                .orEmpty()
+                .let { ALL_SOURCES_ID in it || sourceId in it }
+
+        fun isRefreshingAll(context: Context): Boolean =
+            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+                .getStringSet(STATE_REQUEST_IDS, emptySet())
+                .orEmpty()
+                .contains(ALL_SOURCES_ID)
+
+        fun start(context: Context) = startService(context, Intent(context, MovieSourceRefreshService::class.java))
+
+        fun startSource(context: Context, sourceId: String) = startService(
+            context,
+            Intent(context, MovieSourceRefreshService::class.java)
+                .setAction(ACTION_REFRESH_SOURCE)
+                .putExtra(EXTRA_SOURCE_ID, sourceId)
+        )
+
+        private fun startService(context: Context, intent: Intent) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
         }

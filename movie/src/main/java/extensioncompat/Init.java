@@ -43,13 +43,16 @@ public final class Init {
 
     /** Async work hook used by bundled Java spiders. */
     public static void run(Runnable runnable) {
-        if (runnable != null) executor.execute(() -> {
-            try {
-                runnable.run();
-            } catch (Throwable error) {
-                android.util.Log.w("MovieSpiderCompatibility", "TVBox spider background task failed", error);
-            }
-        });
+        if (runnable != null) {
+            android.content.Context storageContext = com.github.catvod.Runtime.context();
+            executor.execute(() -> com.github.catvod.Runtime.runWithStorageContext(storageContext, () -> {
+                try {
+                    runnable.run();
+                } catch (Throwable error) {
+                    android.util.Log.w("MovieSpiderCompatibility", "TVBox spider background task failed", error);
+                }
+            }));
+        }
     }
 
     /** Executor alias used by another bundled Java spider generation. */
