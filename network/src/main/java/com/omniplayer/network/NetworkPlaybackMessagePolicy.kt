@@ -5,6 +5,7 @@ internal object NetworkPlaybackMessagePolicy {
         val value = message.trim()
         return when {
             value.isBlank() -> ""
+            value.contains("重新连接") -> value
             value.contains("声音") && value.contains("画面") -> "线路无画面，正在切换…"
             value.contains("正在使用官方剧集页重新请求") -> "线路受限，正在重试…"
             value.contains("下一解析") || value.contains("切换解析") || value.contains("尝试下一") || value.contains("正在尝试") ||

@@ -47,6 +47,15 @@ object CachePlaybackPolicy {
         return (piece + 1..minOf(startupRangeEnd, piece + count)).toList()
     }
 
+    /** Map a torrent-wide byte offset (file offset + local position) to its piece inside the file. */
+    fun readPieceAt(absoluteOffset: Long, fileStart: Long, fileSize: Long, pieceLength: Long): Int? {
+        if (fileSize <= 0L || pieceLength <= 0L) return null
+        if (absoluteOffset !in fileStart until fileStart + fileSize) return null
+        val firstPiece = (fileStart / pieceLength).toInt()
+        val lastPiece = ((fileStart + fileSize - 1L) / pieceLength).toInt()
+        return (absoluteOffset / pieceLength).toInt().coerceIn(firstPiece, lastPiece)
+    }
+
     /** Seek time is only a byte estimate; prioritize nearby candidates until the demuxer gives its exact offset. */
     fun seekCandidatePieces(estimatedPiece: Int, firstPiece: Int, lastPiece: Int): List<Int> =
         (estimatedPiece - 1..estimatedPiece + 1).filter { it in firstPiece..lastPiece }

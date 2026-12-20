@@ -13,6 +13,8 @@ import android.view.WindowManager
 import android.view.LayoutInflater
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -69,6 +71,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,6 +143,7 @@ private const val VIDEO_FRAME_TIMEOUT_MS = 30_000L
 private const val WIFI_VIDEO_FRAME_TIMEOUT_MS = 30_000L
 private const val WSYZY_VIDEO_FRAME_TIMEOUT_MS = 45_000L
 private const val PARSER_REFERER_RETRY_GRACE_MS = 3_000L
+private const val PLAYBACK_RECONNECT_MESSAGE = "网络波动，正在从当前进度重新连接…"
 
 /** Native Media3 player for explicitly linked public media. It never opens a site's embedded page or ad frame. */
 class NetworkPlayerActivity : ComponentActivity() {
@@ -299,6 +303,8 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
         }
         player.addListener(object : Player.Listener {
+            private var reconnectedGeneration = -1
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (!local && trackedMediaUrl.isNotBlank()) {
                     Log.i(TAG, "playback-state host=${mediaHost(trackedMediaUrl)} state=$playbackState isPlaying=${player.isPlaying} video=${player.videoSize.width}x${player.videoSize.height}")
@@ -307,6 +313,7 @@ class NetworkPlayerActivity : ComponentActivity() {
 
             override fun onRenderedFirstFrame() {
                 renderedVideoFrame = true
+                if (playbackGateMessage == PLAYBACK_RECONNECT_MESSAGE) playbackGateMessage = ""
                 pendingParserRetry?.let(parserRetryHandler::removeCallbacks)
                 pendingParserRetry = null
                 if (!local) Log.i(TAG, "playback-first-frame host=${mediaHost(trackedMediaUrl)} network=${MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)} elapsedMs=${android.os.SystemClock.elapsedRealtime() - playbackAttemptStartedAtElapsedMs}")
@@ -325,13 +332,30 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (!NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId)) {
-                    if (!renderedVideoFrame) playbackGateMessage = "\u5f53\u524d\u89c6\u9891\u65e0\u6cd5\u7ee7\u7eed\u64ad\u653e\uff0c\u8bf7\u91cd\u8bd5\u3002"
-                    return
-                }
                 val responseCode = generateSequence(error.cause) { it.cause }
                     .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                     .firstOrNull()?.responseCode
+                val transientFailure = if (responseCode != null) {
+                    com.omniplayer.core.media.MediaTransferRetry.isRetryableStatus(responseCode)
+                } else com.omniplayer.core.media.MediaTransferRetry.isTransient(error)
+                if (!local && offlineCacheTaskId.isBlank() && player.playWhenReady && transientFailure &&
+                    reconnectedGeneration != mediaItemGeneration
+                ) {
+                    val generation = mediaItemGeneration
+                    reconnectedGeneration = generation
+                    playbackGateMessage = PLAYBACK_RECONNECT_MESSAGE
+                    lifecycleScope.launch {
+                        delay(1_500L)
+                        if (mediaItemGeneration == generation && player.playerError === error) {
+                            player.prepare()
+                        }
+                    }
+                    return
+                }
+                if (!NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId)) {
+                    playbackGateMessage = "当前视频无法继续播放，请重试。"
+                    return
+                }
                 val causeType = generateSequence(error.cause) { it.cause }
                     .firstOrNull()?.javaClass?.simpleName.orEmpty()
                 Log.w(TAG, "playback-error host=${mediaHost(trackedMediaUrl)} network=${MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)} code=${error.errorCodeName} response=$responseCode cause=$causeType state=${player.playbackState} video=${player.videoSize.width}x${player.videoSize.height}")
@@ -531,9 +555,24 @@ class NetworkPlayerActivity : ComponentActivity() {
                     else -> playbackGateMessage
                 }
                 val visiblePlaybackMessage = NetworkPlaybackMessagePolicy.concise(rawPlaybackMessage)
-                val activeDownloadTask = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
-                    it.category == (if (siteId == "movie-cms") "movie" else "") &&
-                        (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
+                var activeDownloadTask by remember(activeMediaUrl, currentEpisodeId) {
+                    mutableStateOf<NetworkDownloadTask?>(null)
+                }
+                LaunchedEffect(activeMediaUrl, currentEpisodeId) {
+                    val category = if (siteId == "movie-cms") "movie" else ""
+                    val url = activeMediaUrl
+                    val episodeId = currentEpisodeId
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        while (true) {
+                            activeDownloadTask = withContext(Dispatchers.IO) {
+                                NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
+                                    it.category == category &&
+                                        (it.url == url || it.refreshContext?.episodeId == episodeId)
+                                }
+                            }
+                            delay(750L)
+                        }
+                    }
                 }
                 fun readVolumeFraction(): Float {
                     return exoPlayer?.volume ?: appPlaybackVolume
@@ -764,9 +803,10 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                             if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f),
                                             if (isFavorite) Color(0xFFE53935) else Color.White)
-                                        val downloading = activeDownloadTask?.status in setOf("downloading", "queued")
+                                        val downloadTask = activeDownloadTask
+                                        val downloading = downloadTask?.status in setOf("downloading", "queued")
                                         PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
-                                            if (activeDownloadTask == null) "下载" else if (activeDownloadTask.status == "completed") "已完成" else if (downloading) "暂停下载" else "继续下载",
+                                            if (downloadTask == null) "下载" else if (downloadTask.status == "completed") "已完成" else if (downloading) "暂停下载" else "继续下载",
                                             Modifier.weight(1f), if (downloading) Color(0xFFE53935) else Color.White)
                                     }
                                 )

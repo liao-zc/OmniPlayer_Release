@@ -162,6 +162,9 @@ class TorrentFileDataSource(
             debugFileOffset = torrentOffset
             position = dataSpec.position
             fileSize = size
+            // This instance may be reused across load tasks; judge random jumps
+            // relative to the freshly opened request rather than the old cursor.
+            maxReadOffset = 0L
             remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size - position else minOf(dataSpec.length, size - position)
             uri = dataSpec.uri
             // 在等待文件创建前就把首个需要的分片标为最高优先级，避免起播阶段空等。
@@ -215,8 +218,10 @@ class TorrentFileDataSource(
         val blockKey = (piece.toLong() shl 32) or block.toLong()
         onReadPosition(absolute, piece)
         // A jump far beyond everything read so far is a random-access probe
-        // (the AVI tail index), not sequential payload.
-        val jumpedFar = absolute > maxReadOffset + fileSize / 4
+        // (the AVI tail index), not sequential payload. Compare file-local
+        // positions: a torrent-wide offset includes preceding files and is not
+        // comparable with this file's size.
+        val jumpedFar = position > maxReadOffset + fileSize / 4
         val readStartedAt = android.os.SystemClock.elapsedRealtime()
         if (waitingBlockKey != blockKey) {
             waitingBlockKey = blockKey
@@ -325,7 +330,7 @@ class TorrentFileDataSource(
                 throw IOException("读取已取消", interrupted)
             }
         }
-        maxReadOffset = maxOf(maxReadOffset, absolute)
+        maxReadOffset = maxOf(maxReadOffset, position)
         val disk = file ?: throw IOException("视频文件已关闭")
         var read: Int
         var waitingForDisk = false

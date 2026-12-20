@@ -1,5 +1,7 @@
 package com.omniplayer.core
 
+import com.omniplayer.core.media.MediaTransferRetry
+
 /** Validates HTTP range responses before bytes are appended to an update package. */
 object UpdateTransferPolicy {
     private const val PROGRESS_INTERVAL_MS = 500L
@@ -25,7 +27,7 @@ object UpdateTransferPolicy {
         return ResponsePlan(start, resolvedTotal)
     }
 
-    fun isRetryableStatus(statusCode: Int): Boolean = statusCode == 408 || statusCode == 425 || statusCode == 429 || statusCode in 500..599
+    fun isRetryableStatus(statusCode: Int): Boolean = MediaTransferRetry.isRetryableStatus(statusCode)
 
     fun isSha256(value: String?): Boolean = value?.matches(Regex("(?i)[a-f0-9]{64}")) == true
 }

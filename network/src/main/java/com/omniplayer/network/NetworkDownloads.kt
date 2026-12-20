@@ -2,6 +2,7 @@ package com.omniplayer.network
 
 import com.omniplayer.core.media.DownloadRateEstimator
 import com.omniplayer.core.media.MediaHttpTimeouts
+import com.omniplayer.core.media.MediaTransferRetry
 import com.omniplayer.core.media.MediaNetworkDiagnostics
 import com.omniplayer.network.model.*
 
@@ -9,7 +10,12 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +26,8 @@ import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.EOFException
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -64,7 +72,6 @@ object NetworkDownloads {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val paused = ConcurrentHashMap.newKeySet<String>()
     private val resumeAfterPause = ConcurrentHashMap.newKeySet<String>()
-    private val retryAttempts = ConcurrentHashMap<String, Int>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
     private val recordsLock = Any()
     // Keep weak links usable by limiting concurrent transfers across network and movie downloads.
@@ -169,7 +176,6 @@ object NetworkDownloads {
 
     fun pause(context: Context, id: String) {
         resumeAfterPause -= id
-        retryAttempts.remove(id)
         paused += id
         connections.remove(id)?.disconnect()
         NetworkAdaptiveDownload.cancel(id, list(context).firstOrNull { it.id == id }?.category.orEmpty())
@@ -177,9 +183,9 @@ object NetworkDownloads {
         update(context, id) { it.copy(status = "paused", speed = 0, speedSampleAtElapsedMs = 0L) }
     }
 
-    fun resume(context: Context, id: String) {
-        ensureService(context.applicationContext)
+    fun resume(context: Context, id: String): Unit = synchronized(jobs) {
         jobs[id]?.takeIf { !it.isCompleted }?.let { active ->
+            if (!idPaused(id)) return
             resumeAfterPause += id
             update(context, id) { it.copy(status = "downloading", speed = 0L, speedSampleAtElapsedMs = 0L) }
             active.invokeOnCompletion {
@@ -193,25 +199,23 @@ object NetworkDownloads {
             return
         }
         val task = list(context).firstOrNull { it.id == id } ?: return
-        if (task.status == "deleting") return
+        if (task.status == "deleting" || task.status == "completed") return
+        val appContext = context.applicationContext
+        ensureService(appContext)
         resumeAfterPause -= id
         paused -= id
-        update(context, id) { it.copy(status = "downloading", speed = 0L, speedSampleAtElapsedMs = 0L) }
-        jobs[id] = scope.launch {
-            update(context, id) { it.copy(status = "queued", speed = 0L, speedSampleAtElapsedMs = 0L) }
-            transferSlots.withPermit {
-                if (!idPaused(id) && list(context).any { it.id == id && it.status != "deleting" }) {
-                    update(context, id) { it.copy(status = "downloading") }
-                    transfer(context.applicationContext, task)
-                }
-            }
-        }
+        val status = if (transferSlots.availablePermits > 0) "downloading" else "queued"
+        update(context, id) { it.copy(status = status, speed = 0L, speedSampleAtElapsedMs = 0L) }
+        val job = scope.launch(start = CoroutineStart.LAZY) { transferWithRetry(appContext, id) }
+        jobs[id] = job
+        job.invokeOnCompletion { jobs.remove(id, job) }
+        job.start()
+        Unit
     }
 
     fun delete(context: Context, id: String, removeFile: Boolean = true) {
         val row = list(context).firstOrNull { it.id == id } ?: return
         resumeAfterPause -= id
-        retryAttempts.remove(id)
         paused += id
         connections.remove(id)?.disconnect()
         NetworkAdaptiveDownload.cancel(id, row.category)
@@ -243,7 +247,49 @@ object NetworkDownloads {
         }
     }
 
-    private suspend fun transfer(context: Context, original: NetworkDownloadTask, retryGeneration: Int = 0) {
+    private suspend fun transferWithRetry(context: Context, id: String) {
+        var attempts = 0
+        while (!idPaused(id)) {
+            val task = list(context).firstOrNull { it.id == id && it.status != "deleting" } ?: return
+            val kind = if (task.category == "movie") "movie-download" else "network-download"
+            try {
+                val addressRefreshed = transferSlots.withPermit {
+                    if (idPaused(id)) return
+                    update(context, id) { it.copy(status = "downloading") }
+                    transfer(context, task)
+                }
+                if (!addressRefreshed) return
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (error is CancellationException) throw error
+                if (idPaused(id)) return
+                val httpFailure = when (error) {
+                    is DownloadHttpException -> error
+                    is HttpDataSource.InvalidResponseCodeException -> DownloadHttpException(
+                        error.responseCode,
+                        error.headerFields.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }?.value?.firstOrNull()
+                    )
+                    else -> null
+                }
+                val retryDelay = MediaTransferRetry.delayMs(attempts++, httpFailure?.retryAfter)
+                if (retryDelay != null && MediaTransferRetry.isTransient(httpFailure ?: error)) {
+                    MediaNetworkDiagnostics.logFailure(context, kind, task.url, error, attempts)
+                    update(context, id) { it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "queued") }
+                    delay(retryDelay)
+                    continue
+                }
+                MediaNetworkDiagnostics.logFailure(context, "$kind-terminal", task.url, error, attempts)
+                val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
+                update(context, id) {
+                    it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
+                }
+                return
+            }
+        }
+    }
+
+    /** Returns true when the next attempt should use a refreshed media address. */
+    private suspend fun transfer(context: Context, original: NetworkDownloadTask): Boolean {
         val isDocument = original.path.startsWith("content://")
         val target = if (isDocument) null else File(original.path)
         val partial = target?.let { File(it.path + ".part") }
@@ -254,7 +300,7 @@ object NetworkDownloads {
             if (NetworkAdaptiveDownload.isAdaptiveUrl(original.url)) {
                 MediaNetworkDiagnostics.logStart(context, transferKind, original.url, original.bytes)
                 transferAdaptive(context, original)
-                return
+                return false
             }
             target?.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建下载目录" } }
             val document = if (isDocument) DocumentFile.fromSingleUri(context, Uri.parse(original.path)) ?: error("下载文件不可用") else null
@@ -275,6 +321,7 @@ object NetworkDownloads {
                 original.headers.forEach { (name, value) ->
                     if (name.lowercase() != "user-agent") setRequestProperty(name, value)
                 }
+                setRequestProperty("Accept-Encoding", "identity")
                 if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
             }
             connections[original.id] = connection
@@ -294,18 +341,18 @@ object NetworkDownloads {
                     connections.remove(original.id, connection)
                     connection.disconnect()
                     update(context, original.id) { refreshed }
-                    transfer(context, refreshed, retryGeneration + 1)
-                    return
+                    return true
                 }
             }
-            check(code in 200..299) { "服务器返回 HTTP $code" }
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                throw DownloadHttpException(code, connection.getHeaderField("Retry-After"))
+            }
             val append = offset > 0 && code == HttpURLConnection.HTTP_PARTIAL
-            if (append) {
+            if (code == HttpURLConnection.HTTP_PARTIAL) {
                 val rangeStart = Regex("^bytes\\s+(\\d+)-", RegexOption.IGNORE_CASE)
                     .find(connection.getHeaderField("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
                 check(rangeStart == offset) { "服务器续传范围与本地分片不一致，已拒绝拼接" }
             }
-            if (offset > 0 && !append && partial != null) partial.delete()
             val start = if (append) offset else 0L
             val rangeTotal = Regex("^bytes\\s+\\d+-\\d+/(\\d+)$", RegexOption.IGNORE_CASE)
                 .find(connection.getHeaderField("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
@@ -325,7 +372,8 @@ object NetworkDownloads {
                 output.buffered().use { outputStream ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        if (idPaused(original.id)) { update(context, original.id) { it.copy(bytes = written, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "paused") }; return }
+                        currentCoroutineContext().ensureActive()
+                        if (idPaused(original.id)) return false
                         val count = input.read(buffer)
                         if (count < 0) break
                         outputStream.write(buffer, 0, count); written += count
@@ -351,53 +399,39 @@ object NetworkDownloads {
                     }
                 }
             }
-            val completed = if (document != null) document.length() == total || total == 0L else {
-                partial!!.renameTo(target!!) || (partial.copyTo(target, overwrite = true).length() == partial.length() && partial.delete())
+            currentCoroutineContext().ensureActive()
+            val finalBytes = document?.length() ?: partial!!.length()
+            if (finalBytes != written || (total > 0L && written != total) || written == 0L) {
+                update(context, original.id) { it.copy(bytes = finalBytes, total = total) }
+                throw EOFException("下载内容不完整，已保留接收的数据")
             }
-            if (completed) {
-                val finalBytes = document?.length() ?: target!!.length()
-                update(context, original.id) { it.copy(bytes = finalBytes, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed") }
-                MediaNetworkDiagnostics.logComplete(context, transferKind, original.url, finalBytes, android.os.SystemClock.elapsedRealtime() - transferStartedAt)
-                retryAttempts.remove(original.id)
+            if (partial != null) {
+                check(partial.renameTo(target) ||
+                    (partial.copyTo(target, overwrite = true).length() == finalBytes && partial.delete())
+                ) { "无法保存下载文件" }
             }
-        } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            val current = list(context).firstOrNull { it.id == original.id }
-            if (!idPaused(original.id) && current?.status != "deleting" && isRetryableDownloadFailure(error)) {
-                val attempt = retryAttempts.merge(original.id, 1, Int::plus) ?: 1
-                MediaNetworkDiagnostics.logFailure(context, transferKind, original.url, error, attempt)
-                connections.remove(original.id, connection)
-                connection?.disconnect()
-                connection = null
-                update(context, original.id) { it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "queued") }
-                delay((5_000L shl (attempt - 1).coerceAtMost(4)).coerceAtMost(60_000L))
-                if (!idPaused(original.id) && list(context).any { it.id == original.id && it.status != "deleting" }) {
-                    transfer(context, original, retryGeneration + 1)
-                }
-            } else if (!idPaused(original.id)) {
-                MediaNetworkDiagnostics.logFailure(context, "$transferKind-terminal", original.url, error, retryAttempts[original.id])
-                update(context, original.id) {
-                    val safeMessage = error.message.orEmpty().replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "媒体地址")
-                    it.copy(speed = 0, speedSampleAtElapsedMs = 0L, status = "failed: $safeMessage".take(220))
-                }
+            update(context, original.id) {
+                it.copy(bytes = finalBytes, total = total, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed")
             }
+            MediaNetworkDiagnostics.logComplete(context, transferKind, original.url, finalBytes, android.os.SystemClock.elapsedRealtime() - transferStartedAt)
+            return false
+        } catch (error: IOException) {
+            if (!idPaused(original.id) && partial?.isFile == true) {
+                update(context, original.id) { it.copy(bytes = partial.length()) }
+            }
+            throw error
         } finally {
-            connections.remove(original.id)
-            connection?.disconnect()
-            if (retryGeneration == 0) jobs.remove(original.id)
+            connection?.let {
+                connections.remove(original.id, it)
+                it.disconnect()
+            }
         }
     }
 
-    private fun isRetryableDownloadFailure(error: Throwable): Boolean {
-        val message = error.message.orEmpty()
-        val responseCode = Regex("HTTP (\\d{3})").find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        if (responseCode != null) return responseCode == 408 || responseCode == 429 || responseCode >= 500
-        return generateSequence(error) { it.cause }.any {
-            it is java.net.SocketTimeoutException || it is java.net.SocketException ||
-                it is java.net.ConnectException || it is java.net.UnknownHostException ||
-                it is java.io.EOFException || it is javax.net.ssl.SSLException
-        }
-    }
+    private class DownloadHttpException(
+        override val statusCode: Int,
+        val retryAfter: String?
+    ) : IOException("服务器返回 HTTP $statusCode"), MediaTransferRetry.HttpFailure
 
     private const val MAX_CONCURRENT_TRANSFERS = 2
 

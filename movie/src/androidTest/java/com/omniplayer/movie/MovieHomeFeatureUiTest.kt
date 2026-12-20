@@ -7,6 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.movie.MovieHomeActivity
 import com.omniplayer.movie.MovieLibrary
+import com.omniplayer.movie.MovieHomeFeedCache
+import com.omniplayer.movie.MovieHomeFeedSnapshot
+import com.omniplayer.movie.MovieItem
 import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSource
 import com.omniplayer.movie.MovieSources
@@ -19,6 +22,42 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MovieHomeFeatureUiTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Test fun reopeningMovieHomeShowsCachedRecommendationsWithoutFetchingAgain() {
+        val previousSources = MovieSources.load(context)
+        val previousSelection = MovieSources.selected(context, previousSources)?.id
+        val server = java.net.ServerSocket(0)
+        val requestReceived = java.util.concurrent.CountDownLatch(1)
+        val serverThread = Thread {
+            runCatching { server.accept().use { requestReceived.countDown() } }
+        }.apply { isDaemon = true; start() }
+        val source = MovieSource("home-cache-${server.localPort}", "Cached home source", "http://127.0.0.1:${server.localPort}/config")
+        val cachedTitle = "Cached item"
+        MovieSources.save(context, listOf(source))
+        MovieSources.select(context, source.id)
+        MovieHomeFeedCache.put(
+            source,
+            MovieHomeFeedSnapshot(listOf(MovieItem("cached-home-item", cachedTitle, "", source.name, source.url)))
+        )
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        try {
+            repeat(2) {
+                val home = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
+                try {
+                    checkNode(ui, cachedTitle)
+                } finally {
+                    home.close()
+                }
+            }
+            assertEquals("Cached home entry must not issue a new recommendation request", false, requestReceived.await(1, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            MovieHomeFeedCache.remove(source)
+            server.close()
+            serverThread.join(1_000)
+            MovieSources.save(context, previousSources)
+            previousSelection?.let { MovieSources.select(context, it) }
+        }
+    }
 
     @Test fun sourceMenuAndLibraryTabsUseDedicatedMovieControls() {
             val eligibleSource = MovieSources.load(context).firstOrNull { it.enabled && it.available != false }

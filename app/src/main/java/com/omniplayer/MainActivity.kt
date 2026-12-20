@@ -80,7 +80,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,6 +96,12 @@ import java.net.URLEncoder
 internal val ink = Color(0xFF14202B)
 internal val teal = Color(0xFF087F79)
 private const val PREFS_NAME = "player-settings"
+
+private fun <T> SnapshotStateList<T>.replaceIfChanged(rows: List<T>) {
+    if (toList() == rows) return
+    clear()
+    addAll(rows)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -182,8 +191,6 @@ class MainActivity : ComponentActivity() {
         useDarkSystemBarIconsOnEdgeToEdge()
         UpdateInstallNotice.clear(this)
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()
-        val updateState = SettingsStore.prefs(this).getString("update-state", "")
-        if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this)
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) || it.scheme.equals("ed2k", true) }
             ?.toString()?.let(::normalizeP2pResourceUri)
@@ -206,6 +213,7 @@ class MainActivity : ComponentActivity() {
                 var startupReady by remember { mutableStateOf(false) }
                 val updateScope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
+                    delay(1_500L)
                     val updatePrefs = SettingsStore.prefs(this@MainActivity)
                     while (true) {
                         if (updatePrefs.getBoolean("auto-update-check", true)) {
@@ -292,12 +300,9 @@ class MainActivity : ComponentActivity() {
                                     LibraryStore.readPlaybacks(this@MainActivity)
                                 )
                             }
-                            downloads.clear()
-                            downloads.addAll(snapshot.first)
-                            favorites.clear()
-                            favorites.addAll(snapshot.second)
-                            playbacks.clear()
-                            playbacks.addAll(snapshot.third)
+                            downloads.replaceIfChanged(snapshot.first)
+                            favorites.replaceIfChanged(snapshot.second)
+                            playbacks.replaceIfChanged(snapshot.third)
                         } finally {
                             reloadingLibrary.set(false)
                         }
@@ -307,10 +312,13 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     try {
                         (application as OmniPlayerApplication).awaitStorageBootstrap()
+                        val updateState = SettingsStore.prefs(this@MainActivity).getString("update-state", "")
+                        if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this@MainActivity)
                         initializeTorrentTasks()
-                        reloadLibrary()
                         startupReady = true
                         startupInitializedForTest = true
+                    } catch (error: CancellationException) {
+                        throw error
                     } catch (error: Exception) {
                         android.util.Log.e("OmniPlayer", "Background media restore failed", error)
                         // Keep the home screen available if an old or manually
@@ -338,7 +346,6 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            if (startupReady) reloadLibrary()
                             if (requestedEngine == null) {
                             searchProviders = SearchEngineStore.load(this@MainActivity)
                             val selectable = SearchEngineStore.selectable(this@MainActivity, searchProviders)
@@ -356,9 +363,22 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
-                LaunchedEffect(startupReady) {
+                LaunchedEffect(startupReady, selectedTab) {
                     if (!startupReady) return@LaunchedEffect
-                    while (true) { reloadLibrary(); syncSearchResultSizes(); delay(1500) }
+                    val tab = selectedTab
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        when (tab) {
+                            "任务", "播放", "下载", "收藏" -> while (true) {
+                                reloadLibrary()
+                                delay(1_500L)
+                            }
+                            "搜索结果" -> while (true) {
+                                syncSearchResultSizes()
+                                delay(1_500L)
+                            }
+                            else -> Unit
+                        }
+                    }
                 }
 
                 LaunchedEffect(searchTrigger) {
@@ -1136,19 +1156,21 @@ class MainActivity : ComponentActivity() {
         val supported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
         android.util.Log.i("MagnetSearchProxy", "direct route requested; overrideSupported=$supported")
         if (!supported) return
-        suspendCancellableCoroutine { continuation ->
-            runCatching {
-                ProxyController.getInstance().setProxyOverride(
-                    ProxyConfig.Builder().addDirect().build(),
-                    java.util.concurrent.Executor { it.run() },
-                    Runnable {
-                        android.util.Log.i("MagnetSearchProxy", "direct route callback completed")
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                )
-            }.onFailure {
-                android.util.Log.w("MagnetSearchProxy", "Could not clear stale WebView proxy", it)
-                if (continuation.isActive) continuation.resume(Unit)
+        withTimeoutOrNull(1_500L) {
+            suspendCancellableCoroutine { continuation ->
+                runCatching {
+                    ProxyController.getInstance().setProxyOverride(
+                        ProxyConfig.Builder().addDirect().build(),
+                        java.util.concurrent.Executor { it.run() },
+                        Runnable {
+                            android.util.Log.i("MagnetSearchProxy", "direct route callback completed")
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    )
+                }.onFailure {
+                    android.util.Log.w("MagnetSearchProxy", "Could not clear stale WebView proxy", it)
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
             }
         }
     }

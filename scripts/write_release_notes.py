@@ -4,6 +4,10 @@ from pathlib import Path
 import sys
 
 NOTES = {
+    "0.6.37": (
+        "增强弱网环境下影视推荐缓存、视频播放与下载续传；改进直播恢复和磁力边下边播的数据读取。"
+        "优化应用更新断点续传与启动恢复，降低短时网络中断导致任务停滞的概率。"
+    ),
     "0.6.36": (
         "\u4f18\u5316\u5e94\u7528\u66f4\u65b0\u68c0\u67e5\uff0c\u4f18\u5148\u67e5\u8be2 GitHub Release API\uff0c\u5e76\u4f7f\u7528 ETag \u548c\u6309\u63a5\u53e3\u72ec\u7acb\u7f13\u5b58\u3002"
         "\u589e\u52a0\u4e3b\u4ed3\u4e0e\u955c\u50cf\u4ed3\u9759\u6001\u6e05\u5355\u56de\u9000\uff0c\u4e25\u683c\u6309\u8bbe\u5907 ABI \u9009\u62e9 APK\uff0c\u907f\u514d\u83b7\u53d6\u9519\u8bef\u67b6\u6784\u3002"

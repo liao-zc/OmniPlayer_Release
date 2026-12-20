@@ -58,6 +58,13 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 private enum class NetworkTab { Browse, Playlist, Tasks, Favorites, History }
 
@@ -68,7 +75,6 @@ class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NetworkScriptLoader.preload(applicationContext)
-        NetworkDownloads.resumePending(this, category = "")
         window.statusBarColor = android.graphics.Color.WHITE
         window.navigationBarColor = android.graphics.Color.WHITE
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -93,11 +99,15 @@ class NetworkHomeActivity : ComponentActivity() {
                 var showResultSortMenu by remember { mutableStateOf(false) }
                 var resultSort by remember { mutableStateOf(NetworkResultSort.Relevance) }
                 var listRefresh by remember { mutableIntStateOf(0) }
-                val searchRequestTracker = remember { NetworkSearchRequestTracker() }
+                var searchJob by remember { mutableStateOf<Job?>(null) }
                 var activeSearchKey by remember { mutableStateOf("") }
+                val browseCache = remember { android.util.LruCache<String, NetworkSearchPage>(8) }
+                var managementRows by remember(tab) { mutableStateOf(emptyList<NetworkRecord>()) }
+                var tasks by remember { mutableStateOf(emptyList<NetworkDownloadTask>()) }
+                var trashTasks by remember { mutableStateOf(emptyList<NetworkDownloadTask>()) }
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
                 val scope = rememberCoroutineScope()
                 val site = sites.firstOrNull { it.id == selectedId } ?: sites.firstOrNull() ?: NetworkSites.defaults.first()
-                val hasCurrentSiteVideos = videos.any { it.siteId.equals(site.id, ignoreCase = true) }
                 val configuration = LocalConfiguration.current
                 val screenWidthDp = configuration.screenWidthDp
                 val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -122,33 +132,68 @@ class NetworkHomeActivity : ComponentActivity() {
                 fun loadPage(url: String, target: NetworkSite = site, page: Int = 1) {
                     val requestKey = "${target.id}|$url"
                     if (loading && activeSearchKey == requestKey) return
+                    searchJob?.cancel()
                     activeSearchKey = requestKey
-                    val request = searchRequestTracker.begin()
-                    loading = true; error = ""; tab = NetworkTab.Browse
+                    loading = true
+                    error = ""
+                    tab = NetworkTab.Browse
                     currentSearchPage = page.coerceAtLeast(1)
-                    hasNextSearchPage = false
-                    nextSearchPageUrl = ""
-                    scope.launch {
+                    val cached = browseCache.get(requestKey)
+                    videos = cached?.videos.orEmpty()
+                    hasNextSearchPage = cached?.hasNext ?: false
+                    nextSearchPageUrl = cached?.nextPageUrl.orEmpty()
+                    searchJob = scope.launch {
                         val result = runCatching {
                             NetworkSearchAcceptance.fetchPage(this@NetworkHomeActivity, target, url)
                         }
-                        if (!searchRequestTracker.isCurrent(request)) return@launch
-                        activeSearchKey = ""
-                        result.onSuccess {
-                            videos = it.videos
-                            hasNextSearchPage = it.hasNext
-                            nextSearchPageUrl = it.nextPageUrl
-                            if (it.videos.isEmpty()) error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
-                        }
-                            .onFailure {
-                                // Keep the last usable page visible during a transient weak-network failure.
-                                if (!videos.any { it.siteId.equals(target.id, ignoreCase = true) }) {
-                                    error = "加载失败，请检查网络连接或稍后重试。"
-                                }
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        result.onSuccess { loaded ->
+                            if (loaded.videos.isNotEmpty()) {
+                                browseCache.put(requestKey, loaded)
+                                videos = loaded.videos
+                                hasNextSearchPage = loaded.hasNext
+                                nextSearchPageUrl = loaded.nextPageUrl
+                            } else {
+                                error = "网站暂未提供可用的搜索结果，请检查网络或稍后重试。"
                             }
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            error = "加载失败，请检查网络连接或稍后重试。"
+                        }
                         loading = false
                     }
                 }
+
+                LaunchedEffect(Unit) {
+                    withContext(Dispatchers.IO) { NetworkDownloads.resumePending(this@NetworkHomeActivity, category = "") }
+                }
+
+                LaunchedEffect(tab, listRefresh) {
+                    val activeTab = tab
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        when (activeTab) {
+                            NetworkTab.Tasks -> while (true) {
+                                val (downloads, trash) = withContext(Dispatchers.IO) {
+                                    NetworkDownloads.list(this@NetworkHomeActivity).filter { it.category.isEmpty() } to
+                                        NetworkDownloads.trash(this@NetworkHomeActivity).filter { it.category.isEmpty() }
+                                }
+                                tasks = downloads
+                                trashTasks = trash
+                                delay(1_000L)
+                            }
+                            NetworkTab.Playlist, NetworkTab.Favorites, NetworkTab.History ->
+                                managementRows = withContext(Dispatchers.IO) {
+                                    when (activeTab) {
+                                        NetworkTab.Playlist -> NetworkLibrary.playlist(this@NetworkHomeActivity)
+                                        NetworkTab.Favorites -> NetworkLibrary.favorites(this@NetworkHomeActivity)
+                                        else -> NetworkLibrary.history(this@NetworkHomeActivity)
+                                    }
+                                }
+                            NetworkTab.Browse -> Unit
+                        }
+                    }
+                }
+
                 // 切换视频源时，搜索栏有内容就直接搜索；没有内容才加载新站点首页。
                 LaunchedEffect(site.id, query.isBlank()) {
                     if (query.isBlank()) loadPage(site.homepage)
@@ -200,10 +245,13 @@ class NetworkHomeActivity : ComponentActivity() {
                         }
                     }
                     if (tab == NetworkTab.Browse) {
-                        if (loading && hasCurrentSiteVideos) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (loading && videos.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (error.isNotBlank() && videos.isNotEmpty()) {
+                            Text(error, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         when {
-                            loading && !hasCurrentSiteVideos -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                            error.isNotBlank() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            loading && videos.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            error.isNotBlank() && videos.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             query.isBlank() -> LazyVerticalGrid(
                                 columns = GridCells.Fixed(recommendationColumns),
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -278,18 +326,15 @@ class NetworkHomeActivity : ComponentActivity() {
                         NetworkManagementTab(
                             modifier = Modifier.weight(1f),
                             tab = tab,
-                            playlist = NetworkLibrary.playlist(this@NetworkHomeActivity),
-                            favorites = NetworkLibrary.favorites(this@NetworkHomeActivity),
-                            history = NetworkLibrary.history(this@NetworkHomeActivity),
-                            tasks = NetworkDownloads.list(this@NetworkHomeActivity).filter { it.category == "" },
-                            trashTasks = NetworkDownloads.trash(this@NetworkHomeActivity).filter { it.category == "" },
+                            rows = managementRows,
+                            tasks = tasks,
+                            trashTasks = trashTasks,
                             onRestoreTask = { id -> NetworkDownloads.restore(this@NetworkHomeActivity, id); listRefresh++ },
                             onEmptyTrash = {
                                 NetworkDownloads.trash(this@NetworkHomeActivity).filter { it.category == "" }
                                     .forEach { NetworkDownloads.purgeTrash(this@NetworkHomeActivity, it.id) }
                                 listRefresh++
                             },
-                            onRefresh = { listRefresh++ },
                             onOpenRecord = { record -> openRecord(record) },
                             onDeleteRecord = { list, id -> NetworkLibrary.remove(this@NetworkHomeActivity, list, id); listRefresh++ },
                             onClearHistory = { NetworkLibrary.clear(this@NetworkHomeActivity, NetworkLibrary.HISTORY_KEY); listRefresh++ },
@@ -330,7 +375,6 @@ class NetworkHomeActivity : ComponentActivity() {
                             ) { Text("下一页") }
                         }
                     }
-                    listRefresh.hashCode()
                     OmniBottomNavigation(listOf(
                         OmniNavigationItem("\u64ad\u653e", OmniNavigationIcons.Play, tab == NetworkTab.Browse || tab == NetworkTab.Playlist) { tab = NetworkTab.Playlist; listRefresh++ },
                         OmniNavigationItem("\u4efb\u52a1", OmniNavigationIcons.Tasks, tab == NetworkTab.Tasks) { tab = NetworkTab.Tasks; listRefresh++ },
@@ -501,14 +545,11 @@ private fun NetworkPoster(url: String, modifier: Modifier = Modifier) {
 private fun NetworkManagementTab(
     modifier: Modifier = Modifier,
     tab: NetworkTab,
-    playlist: List<NetworkRecord>,
-    favorites: List<NetworkRecord>,
-    history: List<NetworkRecord>,
+    rows: List<NetworkRecord>,
     tasks: List<NetworkDownloadTask>,
     trashTasks: List<NetworkDownloadTask>,
     onRestoreTask: (String) -> Unit,
     onEmptyTrash: () -> Unit,
-    onRefresh: () -> Unit,
     onOpenRecord: (NetworkRecord) -> Unit,
     onDeleteRecord: (String, String) -> Unit,
     onClearHistory: () -> Unit,
@@ -520,7 +561,6 @@ private fun NetworkManagementTab(
     onPurgeTask: (String) -> Unit,
     onOpenTask: (NetworkDownloadTask) -> Unit
 ) {
-    LaunchedEffect(tab) { while (true) { kotlinx.coroutines.delay(1000); onRefresh() } }
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(tab) { mutableStateOf(emptySet<String>()) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -539,7 +579,6 @@ private fun NetworkManagementTab(
         }.thenBy { it.id }
         if (taskDescending) displayedTasks.sortedWith(comparator.reversed()) else displayedTasks.sortedWith(comparator)
     }
-    val rows = when (tab) { NetworkTab.Playlist -> playlist; NetworkTab.Favorites -> favorites; NetworkTab.History -> history; else -> emptyList() }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(when (tab) { NetworkTab.Playlist -> "\u64ad\u653e\u5217\u8868"; NetworkTab.Tasks -> if (showRecycleBin) "\u4e0b\u8f7d\u56de\u6536\u7ad9" else "\u4e0b\u8f7d\u4efb\u52a1"; NetworkTab.Favorites -> "\u6211\u7684\u6536\u85cf"; NetworkTab.History -> "\u64ad\u653e\u5386\u53f2"; else -> "\u7f51\u64ad" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))

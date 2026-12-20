@@ -23,15 +23,26 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.ArrayDeque
 
+internal data class MovieSourceRefreshRequest(val sourceId: String?) {
+    companion object {
+        const val ACTION_REFRESH_ALL = "com.omniplayer.movie.action.REFRESH_ALL"
+        const val ACTION_REFRESH_SOURCE = "com.omniplayer.movie.action.REFRESH_SOURCE"
+
+        fun fromIntent(action: String?, sourceId: String?): MovieSourceRefreshRequest? = when (action) {
+            ACTION_REFRESH_ALL -> MovieSourceRefreshRequest(sourceId = null)
+            ACTION_REFRESH_SOURCE -> sourceId?.takeIf(String::isNotBlank)?.let(::MovieSourceRefreshRequest)
+            else -> null
+        }
+    }
+}
+
 /** Runs user-requested source checks independently of the settings screen. */
 class MovieSourceRefreshService : Service() {
-    private data class RefreshRequest(val sourceId: String?)
-
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requestLock = Any()
-    private val pendingRequests = ArrayDeque<RefreshRequest>()
+    private val pendingRequests = ArrayDeque<MovieSourceRefreshRequest>()
     private var refreshJob: Job? = null
-    private var activeRequest: RefreshRequest? = null
+    private var activeRequest: MovieSourceRefreshRequest? = null
     private var latestStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -47,10 +58,10 @@ class MovieSourceRefreshService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val sourceId = if (intent?.action == ACTION_REFRESH_SOURCE) {
-            intent.getStringExtra(EXTRA_SOURCE_ID)?.takeIf(String::isNotBlank)
-        } else null
-        val request = RefreshRequest(sourceId)
+        val request = MovieSourceRefreshRequest.fromIntent(
+            intent?.action,
+            intent?.getStringExtra(EXTRA_SOURCE_ID)
+        ) ?: return START_NOT_STICKY
 
         synchronized(requestLock) {
             latestStartId = startId
@@ -62,7 +73,8 @@ class MovieSourceRefreshService : Service() {
                 refreshJob = serviceScope.launch { drainRequests() }
             }
         }
-        return START_REDELIVER_INTENT
+        // An explicit settings action may continue after its screen closes. Never replay stale refreshes after process recreation.
+        return START_NOT_STICKY
     }
 
     private suspend fun drainRequests() {
@@ -103,7 +115,7 @@ class MovieSourceRefreshService : Service() {
         }
     }
 
-    private suspend fun refresh(request: RefreshRequest) {
+    private suspend fun refresh(request: MovieSourceRefreshRequest) {
         val allSources = MovieSources.load(this)
         val sources = request.sourceId?.let { id -> allSources.filter { it.id == id } } ?: allSources
         if (sources.isEmpty()) {
@@ -224,7 +236,6 @@ class MovieSourceRefreshService : Service() {
         private const val STATE_RUNNING = "running"
         private const val STATE_REQUEST_IDS = "request-ids"
         private const val EXTRA_SOURCE_ID = "source-id"
-        private const val ACTION_REFRESH_SOURCE = "com.omniplayer.movie.action.REFRESH_SOURCE"
         private const val ALL_SOURCES_ID = "*"
         private const val SOURCE_CHECK_CONCURRENCY = 2
 
@@ -243,12 +254,16 @@ class MovieSourceRefreshService : Service() {
                 .orEmpty()
                 .contains(ALL_SOURCES_ID)
 
-        fun start(context: Context) = startService(context, Intent(context, MovieSourceRefreshService::class.java))
+        fun start(context: Context) = startService(
+            context,
+            Intent(context, MovieSourceRefreshService::class.java)
+                .setAction(MovieSourceRefreshRequest.ACTION_REFRESH_ALL)
+        )
 
         fun startSource(context: Context, sourceId: String) = startService(
             context,
             Intent(context, MovieSourceRefreshService::class.java)
-                .setAction(ACTION_REFRESH_SOURCE)
+                .setAction(MovieSourceRefreshRequest.ACTION_REFRESH_SOURCE)
                 .putExtra(EXTRA_SOURCE_ID, sourceId)
         )
 

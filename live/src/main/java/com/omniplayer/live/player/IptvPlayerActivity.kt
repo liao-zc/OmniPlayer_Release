@@ -259,6 +259,7 @@ class IptvPlayerActivity : ComponentActivity() {
                     val exo = ExoPlayer.Builder(this@IptvPlayerActivity).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
                     exo.volume = appPlaybackVolume
                     var hasStartedPlaying = false
+                    var recoveredLiveWindow = false
                     exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                         .build()
@@ -285,7 +286,13 @@ class IptvPlayerActivity : ComponentActivity() {
                         }
                         override fun onPlayerError(error: PlaybackException) {
                             if (player !== exo || playbackUrl != requestUrl) return
-                            if (!hasStartedPlaying && switchToNextStream()) return
+                            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && !recoveredLiveWindow) {
+                                recoveredLiveWindow = true
+                                exo.seekToDefaultPosition()
+                                exo.prepare()
+                                return
+                            }
+                            if ((!hasStartedPlaying || exo.isCurrentMediaItemLive) && switchToNextStream()) return
                             playbackError = if (hasStartedPlaying) "当前线路播放中断" else error.localizedMessage ?: "频道流无法播放"
                             fallbackStatus = ""
                             buffering = false
@@ -337,7 +344,7 @@ class IptvPlayerActivity : ComponentActivity() {
                         if (detectedMimeType.isNotBlank()) setMimeType(detectedMimeType)
                         if (detectedMimeType == MimeTypes.APPLICATION_M3U8 || detectedMimeType == "application/x-mpegURL") {
                             setLiveConfiguration(androidx.media3.common.MediaItem.LiveConfiguration.Builder()
-                                .setTargetOffsetMs(3_000).setMinOffsetMs(1_000).setMaxOffsetMs(12_000).build())
+                                .setTargetOffsetMs(6_000).setMinOffsetMs(3_000).setMaxOffsetMs(20_000).build())
                         }
                     }.build()
                     exo.setMediaItem(item); exo.prepare(); exo.playWhenReady = true
