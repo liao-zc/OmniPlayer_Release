@@ -1,5 +1,5 @@
-﻿<resources>
-    <style name="PlayerTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+<resources>
+    <style name="CorePlayerTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:colorAccent">#44D7B6</item>
     </style>

@@ -18,6 +18,7 @@ import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.PlayerActivity
 import com.omniplayer.magnet.VlcTorrentPlayer
 import com.omniplayer.magnet.TorrentTasks
+import com.omniplayer.magnet.MagnetSettingsStore
 import com.omniplayer.magnet.model.TaskFile
 import com.omniplayer.magnet.model.TorrentTask
 import org.junit.Assert.assertFalse
@@ -150,7 +151,7 @@ class LifecycleAndTaskDeletionTest {
 
     @Test fun missingDownloadedTaskFilesDoNotBlockHomeStartup() {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val prefs = SettingsStore.prefs(context)
+            val prefs = MagnetSettingsStore.prefs(context)
             val oldTasks = prefs.getString("torrent-tasks", "[]") ?: "[]"
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val missingFolder = java.io.File(context.cacheDir, "manually-deleted-$hash")
@@ -172,8 +173,21 @@ class LifecycleAndTaskDeletionTest {
                     main.onActivity { initialized = it.startupInitializedForTest && !it.isFinishing }
                     initialized
                 }
-                assertTrue("missing-file task data should not block startup", TorrentTasks.tasks.containsKey(hash))
+                assertTrue("home startup must not initialize Magnet task state", !TorrentTasks.tasks.containsKey(hash))
                 assertTrue("backing task folder remains absent", !missingFolder.exists())
+
+                main.close()
+                val magnet = ActivityScenario.launch<MainActivity>(
+                    Intent(context, MainActivity::class.java).putExtra("open-tab", "搜索")
+                )
+                try {
+                    assertEventually("Magnet initializes its own stored tasks when opened") {
+                        TorrentTasks.tasks.containsKey(hash)
+                    }
+                    assertTrue("opening Magnet does not recreate a deleted task folder", !missingFolder.exists())
+                } finally {
+                    magnet.close()
+                }
             } finally {
                 main.close()
                 TorrentTasks.tasks.remove(hash)

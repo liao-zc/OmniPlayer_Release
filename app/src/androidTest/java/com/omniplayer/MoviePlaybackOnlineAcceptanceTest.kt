@@ -4,13 +4,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.omniplayer.core.media.PlaybackGatewayRegistry
-import com.omniplayer.core.media.PlaybackRequest
 import com.omniplayer.movie.MovieCatalog
 import com.omniplayer.movie.MovieLibrary
 import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSources
-import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.movie.MoviePlayerActivity
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -55,22 +54,19 @@ class MoviePlaybackOnlineAcceptanceTest {
                     context,
                     MovieRecord(movie.id, movie.title, url, movie.sourceName, movie.poster, provider = movie.provider, headers = media.headers)
                 )
-                val opened = PlaybackGatewayRegistry.play(
-                    context,
-                    PlaybackRequest(url, movie.title, movie.title, movie.sourceName, "movie-cms", headers = media.headers)
-                )
-                if (!opened) {
-                    failures += "${android.net.Uri.parse(url).host}: host player unavailable"
-                    continue
-                }
+                context.startActivity(android.content.Intent(context, MoviePlayerActivity::class.java)
+                    .putExtra(MoviePlayerActivity.EXTRA_URL, url)
+                    .putExtra(MoviePlayerActivity.EXTRA_TITLE, movie.title)
+                    .putExtra(MoviePlayerActivity.EXTRA_HEADERS, JSONObject(media.headers).toString())
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 
-                var activity: NetworkPlayerActivity? = null
+                var activity: MoviePlayerActivity? = null
                 val activityDeadline = System.currentTimeMillis() + 15_000
                 while (System.currentTimeMillis() < activityDeadline && activity == null) {
                     instrumentation.runOnMainSync {
                         activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                            .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                            .filterIsInstance<MoviePlayerActivity>().firstOrNull()
                     }
                     Thread.sleep(150)
                 }
@@ -78,7 +74,7 @@ class MoviePlaybackOnlineAcceptanceTest {
                     failures += "${android.net.Uri.parse(url).host}: player activity did not open"
                     continue
                 }
-                val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                val playerField = MoviePlayerActivity::class.java.getDeclaredField("player").apply { isAccessible = true }
                 val player = playerField.get(activity) as ExoPlayer
                 val frameDeadline = System.currentTimeMillis() + 15_000
                 var rendered = false
@@ -106,12 +102,12 @@ class MoviePlaybackOnlineAcceptanceTest {
                 failures += "$playbackDiagnostics, episode=${episode.second.substringBefore('|')}"
                 instrumentation.runOnMainSync { activity?.finish() }
             }
-            assertTrue("Spider-Man candidates did not render in the host player: ${failures.joinToString("; ")}", failures.isEmpty())
+            assertTrue("Spider-Man candidates did not render in the Movie player: ${failures.joinToString("; ")}", failures.isEmpty())
         } finally {
             instrumentation.runOnMainSync {
                 androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+                    .filterIsInstance<MoviePlayerActivity>().forEach { it.finish() }
             }
             MovieLibrary.clear(context, MovieLibrary.HISTORY_KEY)
             previousHistory.asReversed().forEach { MovieLibrary.addHistory(context, it) }

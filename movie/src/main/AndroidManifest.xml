@@ -3,9 +3,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <application android:usesCleartextTraffic="true">
+    <application>
         <service android:name="com.omniplayer.movie.MovieSourceRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name="com.omniplayer.movie.MovieHomeActivity" android:exported="false" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name="com.omniplayer.movie.MovieSettingsActivity" android:exported="false" android:resizeableActivity="true" />
+        <activity android:name="com.omniplayer.movie.MoviePlayerActivity" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:theme="@style/CorePlayerTheme" />
     </application>
 </manifest>

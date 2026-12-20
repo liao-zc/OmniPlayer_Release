@@ -6,12 +6,7 @@ import org.junit.Test
 
 class NetworkPlaybackFallbackPolicyTest {
     @Test
-    fun moviePlaybackDoesNotLaunchNetworkParserFallback() {
-        assertFalse(NetworkPlaybackFallbackPolicy.allowsParserFallback("movie-cms"))
-    }
-
-    @Test
-    fun networkPlaybackKeepsParserFallbackAvailable() {
-        assertTrue(NetworkPlaybackFallbackPolicy.allowsParserFallback("tencent"))
+    fun playerUsesGenericParserFallbackPolicy() {
+        assertTrue(NetworkPlaybackFallbackPolicy.allowsParserFallback())
     }
 }

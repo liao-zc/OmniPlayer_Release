@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 class SearchEngineStoreTest {
     @Test fun persistsAvailabilityAndHidesDisabledEnginesFromPicker() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
@@ -40,7 +40,7 @@ class SearchEngineStoreTest {
 
     @Test fun removesLegacyMjfEngineAndMigratesSelectedDefault() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
@@ -57,7 +57,7 @@ class SearchEngineStoreTest {
 
     @Test fun migratesLegacyClg63EngineAndSelectedDefaultToClgIm() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
@@ -77,7 +77,7 @@ class SearchEngineStoreTest {
 
     @Test fun migratesLegacyDobtEngineAndSelectedDefaultToCiliduo() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
@@ -96,7 +96,7 @@ class SearchEngineStoreTest {
 
     @Test fun keepsEnginesAndSupportsEditDeleteAndTwentyEngineLimit() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
@@ -128,7 +128,7 @@ class SearchEngineStoreTest {
 
     @Test fun catalogUpgradeAddsNewSourcesOnceAndKeepsUserDeletion() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {

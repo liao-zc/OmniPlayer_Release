@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 class NetworkDownloadDeletionTest {
     @Test fun deletingCompletedTaskRemovesMediaPartFileAndItsOwnFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = context.getSharedPreferences("network-player-downloads", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("media-downloads", Context.MODE_PRIVATE)
         val previous = prefs.getString("tasks", null)
         val id = UUID.randomUUID().toString()
         val root = File(context.cacheDir, "network-delete-test-${UUID.randomUUID()}")

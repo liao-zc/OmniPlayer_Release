@@ -1,5 +1,6 @@
 package com.omniplayer.network
 
+import com.omniplayer.media.AdaptiveMediaDownload
 import com.omniplayer.network.model.*
 
 import android.content.Intent
@@ -47,14 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.omniplayer.core.media.FloatingPlayback
 import com.omniplayer.core.media.PlaybackCommands
-import com.omniplayer.core.media.PlaybackLibraryEntry
-import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
-import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
 import com.omniplayer.core.media.MediaHttpTimeouts
 import com.omniplayer.core.media.MediaNetworkDiagnostics
-import com.omniplayer.core.media.PlaybackPositionGatewayRegistry
-import com.omniplayer.core.media.MediaDownloadGatewayRegistry
-import com.omniplayer.core.media.MediaDownloadRequest
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerGestureLayer
@@ -172,6 +167,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     private val parserRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingParserRetry: Runnable? = null
     private var playbackGateMessage by mutableStateOf("")
+    private var retryAvailable by mutableStateOf(false)
     private var fullScreen by mutableStateOf(false)
     private var floating by mutableStateOf(false)
     private var pipRequested by mutableStateOf(false)
@@ -196,7 +192,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
         val offlineCacheRoot = intent.getStringExtra(EXTRA_OFFLINE_CACHE_ROOT).orEmpty()
-        autoCacheFeature = if (intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") "movie" else "network"
+        autoCacheFeature = "network"
         autoCacheId = savedInstanceState?.getString("auto-cache-id") ?: autoCacheKey(rawUrl)
         autoCacheEnabled = rawUrl.isNotBlank() && !local && offlineCacheTaskId.isBlank()
         effectivePlaybackMs = savedInstanceState?.getLong("effective-playback-ms", 0L) ?: 0L
@@ -206,9 +202,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         if (!parserPending && !local && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("http://", true)) { finish(); return }
         val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
         val requestedPosition = intent.getLongExtra(EXTRA_POSITION, 0L)
-        val rememberedPosition = if (siteId == "movie-cms") {
-            PlaybackPositionGatewayRegistry.position(this, siteId, resumeKeyUrl)
-        } else NetworkLibrary.history(this).firstOrNull { it.url == resumeKeyUrl || it.id == resumeKeyUrl }?.positionMs ?: 0L
+        val rememberedPosition = NetworkLibrary.history(this).firstOrNull { it.url == resumeKeyUrl || it.id == resumeKeyUrl }?.positionMs ?: 0L
         val initialPosition = savedInstanceState?.getLong("position")
             ?: requestedPosition.takeIf { it > 0L }
             ?: rememberedPosition
@@ -266,14 +260,14 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         val httpDataSourceFactory: DataSource.Factory = okHttpDataSourceFactory ?: defaultHttpDataSourceFactory
         val mediaDataSourceFactory = if (offlineCacheTaskId.isNotBlank()) {
-            NetworkAdaptiveDownload.openPlaybackFactory(
+            AdaptiveMediaDownload.openPlaybackFactory(
                 this,
                 offlineCacheTaskId,
                 offlineCacheRoot,
-                if (intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") "movie" else "network"
+                "network"
             )
         } else if (autoCacheEnabled) {
-            NetworkAdaptiveDownload.openAutoPlaybackFactory(
+            AdaptiveMediaDownload.openAutoPlaybackFactory(
                 this,
                 autoCacheId,
                 autoCacheFeature,
@@ -294,7 +288,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 val end = mediaLoadData.mediaEndTimeMs
                 if (start == C.TIME_UNSET || end == C.TIME_UNSET || end <= start) return
                 val url = trackedMediaUrl
-                if (url.isBlank() || !NetworkAdaptiveDownload.isAdaptiveUrl(url)) return
+                if (url.isBlank() || !AdaptiveMediaDownload.isAdaptiveUrl(url)) return
                 val ranges = (cachedTimelineRanges[url].orEmpty() + (start to end)).sortedBy { it.first }
                 val merged = mutableListOf<Pair<Long, Long>>()
                 ranges.forEach { range ->
@@ -323,7 +317,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 if (renderedVideoFrame && active.isPlaying && lastCacheSamplePosition >= 0L && position > lastCacheSamplePosition) {
                     effectivePlaybackMs += (now - lastCacheSampleAt).coerceIn(0L, 1_000L)
                     if (!autoCacheRetained && com.omniplayer.core.AutoCachePolicy.shouldRetain(effectivePlaybackMs)) {
-                        NetworkAdaptiveDownload.markAutoPlaybackRetained(this@NetworkPlayerActivity, autoCacheId, autoCacheFeature)
+                        AdaptiveMediaDownload.markAutoPlaybackRetained(this@NetworkPlayerActivity, autoCacheId, autoCacheFeature)
                         autoCacheRetained = true
                     }
                     lastCacheSampleAt = now
@@ -387,7 +381,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                     return
                 }
-                if (!NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId)) {
+                if (!NetworkPlaybackFallbackPolicy.allowsParserFallback()) {
                     playbackGateMessage = "当前视频无法继续播放，请重试。"
                     return
                 }
@@ -435,6 +429,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 if (!local && (!parserPending || NetworkParserUiState.result.value is ScriptExtractionResult.Video)) launchNextParser()
                 if (!parserRecoveryLaunched) {
+                    retryAvailable = true
                     playbackGateMessage = "播放地址暂不可用。请重试，或返回剧集列表选择其他线路。"
                 }
             }
@@ -454,7 +449,7 @@ class NetworkPlayerActivity : ComponentActivity() {
             }
             player.prepare()
             com.omniplayer.core.media.PlaybackCommands.seekTo(player, initialPosition)
-            if (siteId != "movie-cms") NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
+            NetworkLibrary.recordHistory(this, NetworkRecord(rawUrl, title, rawUrl, siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty(), initialPosition))
         }
         player.playWhenReady = !parserPending && !intent.getBooleanExtra(EXTRA_TEST_HOLD, false)
         originalOrientation = requestedOrientation
@@ -483,16 +478,16 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
                 var cachedMediaCoverage by remember(activeMediaUrl) {
-                    mutableStateOf(NetworkAdaptiveDownload.CachedMediaCoverage(-1L, emptyList()))
+                    mutableStateOf(AdaptiveMediaDownload.CachedMediaCoverage(-1L, emptyList()))
                 }
                 LaunchedEffect(activeMediaUrl, offlineCacheTaskId, autoCacheEnabled) {
                     if (activeMediaUrl.isBlank() || (!autoCacheEnabled && offlineCacheTaskId.isBlank())) {
-                        cachedMediaCoverage = NetworkAdaptiveDownload.CachedMediaCoverage(-1L, emptyList())
+                        cachedMediaCoverage = AdaptiveMediaDownload.CachedMediaCoverage(-1L, emptyList())
                         return@LaunchedEffect
                     }
                     while (true) {
                         cachedMediaCoverage = withContext(Dispatchers.IO) {
-                            NetworkAdaptiveDownload.cachedMediaCoverage(
+                            AdaptiveMediaDownload.cachedMediaCoverage(
                                 context = this@NetworkPlayerActivity,
                                 id = offlineCacheTaskId.ifBlank { autoCacheId },
                                 rootPath = offlineCacheRoot,
@@ -523,6 +518,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 fun playResolvedMedia(media: ResolvedMedia.Direct, episode: NetworkEpisode? = null,
                                       scriptResult: ScriptExtractionResult.Video? = null) {
+                    retryAvailable = false
                     playbackSourceLabel = media.sourceName.takeIf(String::isNotBlank)?.let { name ->
                         NetworkParseSources.lineLabel((media.attemptNumber - 1).coerceAtLeast(0), name)
                     }.orEmpty()
@@ -578,21 +574,20 @@ class NetworkPlayerActivity : ComponentActivity() {
                     val remainingPages = scriptResult?.remainingPages
                         ?: episode?.let { NetworkParseSources.fallbackWebPages(this@NetworkPlayerActivity, it.pageUrl, siteId) }
                     remainingPages?.let { intent.putStringArrayListExtra(EXTRA_FALLBACK_URLS, ArrayList(it)) }
-                    if (siteId != "movie-cms") {
-                        val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
-                            siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
-                        NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
-                        NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
-                    }
+                    val record = NetworkRecord(episodeId.ifBlank { media.url }, episodeTitle, media.url,
+                        siteName, intent.getStringExtra(EXTRA_POSTER).orEmpty())
+                    NetworkLibrary.addToPlaylist(this@NetworkPlayerActivity, record)
+                    NetworkLibrary.recordHistory(this@NetworkPlayerActivity, record)
                 }
                 LaunchedEffect(activeMediaUrl, parserPending, playbackRequested, mediaItemGeneration) {
-                    if (local || !NetworkPlaybackFallbackPolicy.allowsParserFallback(siteId) || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
+                    if (local || !NetworkPlaybackFallbackPolicy.allowsParserFallback() || parserPending || activeMediaUrl.isBlank() || !playbackRequested || renderedVideoFrame) return@LaunchedEffect
                     val networkRoute = MediaNetworkDiagnostics.route(this@NetworkPlayerActivity)
                     delay(networkVideoFrameTimeoutMs(siteId, networkRoute))
                     if (renderedVideoFrame || parserRecoveryLaunched || player.playerError != null || !player.playWhenReady) return@LaunchedEffect
                     val audioWithoutVideo = player.isPlaying && player.videoSize.width == 0
                     Log.w(TAG, "playback-frame-timeout host=${mediaHost(activeMediaUrl)} network=$networkRoute state=${player.playbackState} isPlaying=${player.isPlaying} audioOnly=$audioWithoutVideo video=${player.videoSize.width}x${player.videoSize.height}")
                     player.pause()
+                    retryAvailable = true
                     playbackGateMessage = if (audioWithoutVideo) {
                         "当前解析地址只有声音、没有视频画面，正在尝试下一解析线路。"
                     } else {
@@ -612,18 +607,18 @@ class NetworkPlayerActivity : ComponentActivity() {
                     else -> playbackGateMessage
                 }
                 val visiblePlaybackMessage = NetworkPlaybackMessagePolicy.concise(rawPlaybackMessage)
+                    .ifBlank { if (retryAvailable) "播放暂不可用，可重试" else "" }
                 var activeDownloadTask by remember(activeMediaUrl, currentEpisodeId) {
                     mutableStateOf<NetworkDownloadTask?>(null)
                 }
                 LaunchedEffect(activeMediaUrl, currentEpisodeId) {
-                    val category = if (siteId == "movie-cms") "movie" else ""
                     val url = activeMediaUrl
                     val episodeId = currentEpisodeId
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         while (true) {
                             activeDownloadTask = withContext(Dispatchers.IO) {
                                 NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
-                                    it.category == category &&
+                                    it.category.isEmpty() &&
                                         (it.url == url || it.refreshContext?.episodeId == episodeId)
                                 }
                             }
@@ -633,7 +628,7 @@ class NetworkPlayerActivity : ComponentActivity() {
                 }
                 LaunchedEffect(activeDownloadTask?.id, activeDownloadTask?.path, activeDownloadTask?.status) {
                     val task = activeDownloadTask ?: return@LaunchedEffect
-                    if (local || task.status != "completed" || task.path.startsWith("network-cache://")) return@LaunchedEffect
+                    if (local || task.status != "completed" || task.path.startsWith("network-cache://") || task.path.startsWith("media-cache://")) return@LaunchedEffect
                     val uri = Uri.parse(task.path)
                     val fileReady = withContext(Dispatchers.IO) {
                         if (uri.scheme == "content") {
@@ -677,10 +672,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                     if ((!force && episode.id == currentEpisodeId) || episodeSwitching) return
                     playerScope.launch {
                         episodeSwitching = true
-                        if (trackedMediaUrl.isNotBlank()) {
-                            if (siteId != "movie-cms") NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
-                                player.currentPosition, player.duration.coerceAtLeast(0))
-                        }
+                        if (trackedMediaUrl.isNotBlank()) NetworkLibrary.updateProgress(this@NetworkPlayerActivity, trackedMediaUrl,
+                            player.currentPosition, player.duration.coerceAtLeast(0))
                         showEmptyMedia("正在提取所选剧集的公开播放地址")
                         currentEpisodeId = episode.id
                         currentTitle = NetworkEpisodeDisplay.title(seriesTitle, episode, preferSelectedSeries = siteId == "wsyzy")
@@ -749,19 +742,12 @@ class NetworkPlayerActivity : ComponentActivity() {
                     }
                 }
                 fun toggleDownload() {
-                    val category = if (siteId == "movie-cms") "movie" else ""
                     val task = NetworkDownloads.list(this@NetworkPlayerActivity).firstOrNull {
-                        it.category == category && (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
+                        it.category.isEmpty() && (it.url == activeMediaUrl || it.refreshContext?.episodeId == currentEpisodeId)
                     }
                     if (task == null) {
                         val headers = requestHeaders.toMap()
-                        if (siteId == "movie-cms") MediaDownloadGatewayRegistry.enqueue(
-                            this@NetworkPlayerActivity,
-                            MediaDownloadRequest(
-                                currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl,
-                                siteName, category, headers
-                            )
-                        ) else NetworkDownloads.enqueue(
+                        NetworkDownloads.enqueue(
                             this@NetworkPlayerActivity,
                             NetworkVideo(currentEpisodeId.ifBlank { activeMediaUrl }, currentTitle, activeMediaUrl,
                                 intent.getStringExtra(EXTRA_POSTER).orEmpty(), mediaUrl = activeMediaUrl),
@@ -789,11 +775,8 @@ class NetworkPlayerActivity : ComponentActivity() {
                         duration = active.duration.takeIf { it > 0 } ?: duration
                         position = active.currentPosition.coerceAtLeast(0)
                         if (!parserPending && activeMediaUrl.isNotBlank()) {
-                            if (siteId != "movie-cms") {
-                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
-                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, resumeKeyUrl, position, duration)
-                            }
-                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, resumeKeyUrl, position, duration)
+                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
+                            NetworkLibrary.updateProgress(this@NetworkPlayerActivity, resumeKeyUrl, position, duration)
                         }
                     }
                 }
@@ -862,18 +845,20 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         PlayerControlButton({ revealControls(); episodeListDialog = true },
                                             Icons.Default.PlaylistPlay, "剧集列表", Modifier.weight(1f))
                                         val currentRecordId = currentEpisodeId.ifBlank { activeMediaUrl }
-                                        val libraryEntry = PlaybackLibraryEntry(
+                                        val libraryEntry = NetworkRecord(
                                             currentRecordId, currentTitle, activeMediaUrl, siteName,
-                                            intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration, requestHeaders
+                                            intent.getStringExtra(EXTRA_POSTER).orEmpty(), position, duration
                                         )
                                         var isFavorite by remember(activeMediaUrl, siteId) {
-                                            mutableStateOf(PlaybackLibraryGatewayRegistry.isFavorite(this@NetworkPlayerActivity, siteId, libraryEntry))
+                                            mutableStateOf(NetworkLibrary.favorites(this@NetworkPlayerActivity).any { it.url == libraryEntry.url || it.id == libraryEntry.id })
                                         }
                                         PlayerControlButton({
                                             revealControls()
-                                            isFavorite = PlaybackLibraryGatewayRegistry.toggleFavorite(
-                                                this@NetworkPlayerActivity, siteId, libraryEntry
-                                            )
+                                            val matches = NetworkLibrary.favorites(this@NetworkPlayerActivity)
+                                                .filter { it.url == libraryEntry.url || it.id == libraryEntry.id }
+                                            if (matches.isNotEmpty()) matches.forEach { NetworkLibrary.remove(this@NetworkPlayerActivity, NetworkLibrary.FAVORITES_KEY, it.id) }
+                                            else NetworkLibrary.addFavorite(this@NetworkPlayerActivity, libraryEntry)
+                                            isFavorite = matches.isEmpty()
                                         }, if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                             if (isFavorite) "取消收藏" else "收藏", Modifier.weight(1f),
                                             if (isFavorite) Color(0xFFE53935) else Color.White)
@@ -949,14 +934,24 @@ class NetworkPlayerActivity : ComponentActivity() {
                                                     player.playWhenReady = true
                                                     playbackGateMessage = ""
                                                 } else NetworkParserUiState.requestRetry()
-                                            }) { Text("重试") }
+                                            }, modifier = Modifier.semantics { contentDescription = "重试" }) { Text("重试") }
                                             else if (resolutionTerminal && episodes.any { it.id == currentEpisodeId }) TextButton(onClick = {
                                                 episodes.firstOrNull { it.id == currentEpisodeId }?.let { selectEpisode(it, force = true) }
-                                            }) { Text("重试") }
+                                            }, modifier = Modifier.semantics { contentDescription = "重试" }) { Text("重试") }
                                             else if (player.playerError != null) TextButton(onClick = {
                                                 player.prepare()
                                                 player.playWhenReady = true
                                                 playbackGateMessage = ""
+                                            }, modifier = Modifier.semantics { contentDescription = "重试" }) { Text("重试") }
+                                            else if (playbackGateMessage.isNotBlank()) TextButton(onClick = {
+                                                player.prepare()
+                                                player.playWhenReady = true
+                                                playbackGateMessage = ""
+                                            }, modifier = Modifier.semantics { contentDescription = "重试" }) { Text("重试") }
+                                            else if (retryAvailable) TextButton(onClick = {
+                                                retryAvailable = false
+                                                player.prepare()
+                                                player.playWhenReady = true
                                             }) { Text("重试") }
                                             TextButton(onClick = { finish() }) { Text("返回") }
                                         }
@@ -1109,7 +1104,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     }
 
     private fun launchNextParser() {
-        if (parserRecoveryLaunched || isFinishing || intent.getStringExtra(EXTRA_SITE_ID) == "movie-cms") return
+        if (parserRecoveryLaunched || isFinishing) return
         val episodeUrl = intent.getStringExtra(EXTRA_PROVIDER_EPISODE_URL).orEmpty()
             .ifBlank { intent.getStringExtra(EXTRA_REFERER).orEmpty() }
         if (!episodeUrl.startsWith("https://", true)) return
@@ -1150,14 +1145,13 @@ class NetworkPlayerActivity : ComponentActivity() {
 
     private fun playAdjacent(offset: Int) {
         val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
-        val rows = PlaybackLibraryGatewayRegistry.playlist(this, siteId)
+        val rows = NetworkLibrary.playlist(this)
         val currentUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
         val current = rows.indexOfFirst { it.url == currentUrl }
         val next = rows.getOrNull(current + offset) ?: return
         val intent = android.content.Intent(this, NetworkPlayerActivity::class.java)
-            .putExtra(EXTRA_URL, next.url).putExtra(EXTRA_TITLE, next.title).putExtra(EXTRA_SITE, next.sourceName)
+            .putExtra(EXTRA_URL, next.url).putExtra(EXTRA_TITLE, next.title).putExtra(EXTRA_SITE, next.siteName)
             .putExtra(EXTRA_SITE_ID, siteId).putExtra(EXTRA_POSTER, next.poster).putExtra(EXTRA_POSITION, next.positionMs)
-            .putExtra(EXTRA_HEADERS, JSONObject(next.headers).toString())
         startActivity(intent)
         finish()
     }
@@ -1194,21 +1188,16 @@ class NetworkPlayerActivity : ComponentActivity() {
         pendingParserRetry = null
         exoPlayer?.let { player ->
             if (trackedMediaUrl.isNotBlank()) {
-                if (intent.getStringExtra(EXTRA_SITE_ID) != "movie-cms") {
-                    NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
-                    NetworkLibrary.updateProgress(this, resumeKeyUrl, player.currentPosition, player.duration.coerceAtLeast(0))
-                } else {
-                    PlaybackProgressGatewayRegistry.update(this, "movie-cms", resumeKeyUrl,
-                        player.currentPosition, player.duration.coerceAtLeast(0))
-                }
+                NetworkLibrary.updateProgress(this, trackedMediaUrl, player.currentPosition, player.duration.coerceAtLeast(0))
+                NetworkLibrary.updateProgress(this, resumeKeyUrl, player.currentPosition, player.duration.coerceAtLeast(0))
             }
             player.release()
         }
         exoPlayer = null
         intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID)?.takeIf(String::isNotBlank)
-            ?.let(NetworkAdaptiveDownload::release)
+            ?.let(AdaptiveMediaDownload::release)
         if (autoCacheEnabled && !isChangingConfigurations && autoCacheId.isNotBlank()) {
-            runCatching { NetworkAdaptiveDownload.finishAutoPlayback(this, autoCacheId, autoCacheFeature, autoCacheRetained) }
+            runCatching { AdaptiveMediaDownload.finishAutoPlayback(this, autoCacheId, autoCacheFeature, autoCacheRetained) }
                 .onFailure { Log.e(TAG, "Could not finalize playback cache", it) }
         }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

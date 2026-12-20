@@ -7,6 +7,7 @@ import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.*
 import com.omniplayer.magnet.*
 import com.omniplayer.magnet.search.PublishedSearchRouteResolver
+import com.omniplayer.magnet.search.MagnetSearchWebController
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.network.NetworkHomeActivity
 import com.omniplayer.movie.MovieHomeActivity
@@ -95,7 +96,6 @@ import java.net.URLEncoder
 
 internal val ink = Color(0xFF14202B)
 internal val teal = Color(0xFF087F79)
-private const val PREFS_NAME = "player-settings"
 
 private fun <T> SnapshotStateList<T>.replaceIfChanged(rows: List<T>) {
     if (toList() == rows) return
@@ -113,19 +113,17 @@ class MainActivity : ComponentActivity() {
     private var searchBridge: MagnetSearchBridge? = null
     private var searchNeedsFormSubmit = false
     private var navigateHome: (() -> Unit)? = null
-    private var torrentTasksReady = false
     private var hadAllFilesAccess = false
     internal var startupInitializedForTest = false
         private set
+    private val magnetSearchWebController by lazy { MagnetSearchWebController(this) }
 
     private var activeSearchProfile: SearchProviderProfile? = null
     private val searchRetryAttempts = mutableMapOf<String, Int>()
     private var followedSearchFrame = false
 
     // 缓存扫描脚本，避免每次注入都读取资源文件。
-    private var magnetScanScript: String? = null
-    private var lastScanUrl = ""
-    private var lastScanAt = 0L
+
     private var magnetSearchSession = 0L
     // 丢弃 WebView 导航前一页的扫描回调。
     private var searchNavigationPending = false
@@ -150,16 +148,6 @@ class MainActivity : ComponentActivity() {
         } == true
     }
 
-    private suspend fun initializeTorrentTasks() = withContext(Dispatchers.IO) {
-        if (!torrentTasksReady) {
-            // 恢复任务会解析任务 JSON、校正目录并检查文件系统。
-            // 第二次启动数据较多，须离开主线程，避免首帧卡顿。
-            TorrentTasks.initialize(this@MainActivity)
-            torrentTasksReady = true
-        }
-        TorrentTasks.migrateStorageRoots(this@MainActivity)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -179,7 +167,6 @@ class MainActivity : ComponentActivity() {
                     SettingsStore.root(this@MainActivity, download = true)
                     SettingsStore.root(this@MainActivity, download = false)
                 }
-                initializeTorrentTasks()
             }
         }
         hadAllFilesAccess = hasAccess
@@ -194,7 +181,7 @@ class MainActivity : ComponentActivity() {
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) || it.scheme.equals("ed2k", true) }
             ?.toString()?.let(::normalizeP2pResourceUri)
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val magnetPrefs = MagnetSettingsStore.prefs(this)
         val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val requestedEngine = if (debug) intent.getStringExtra("test-engine") else null
         val requestedQuery = if (debug) intent.getStringExtra("test-query") ?: intent.getStringExtra("test-query-base64")?.let { encoded -> runCatching { String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull() } else null
@@ -243,10 +230,10 @@ class MainActivity : ComponentActivity() {
                 SideEffect { navigateHome = { selectedTab = "门户" } }
                 var showEngineMenu by remember { mutableStateOf(false) }
                 var showCustomDialog by remember { mutableStateOf(false) }
-                var customName by remember { mutableStateOf(prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
-                var customUrl by remember { mutableStateOf(prefs.getString("custom-url", "") ?: "") }
+                var customName by remember { mutableStateOf(magnetPrefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
+                var customUrl by remember { mutableStateOf(magnetPrefs.getString("custom-url", "") ?: "") }
                 val selectableSearchProviders = SearchEngineStore.selectable(this@MainActivity, searchProviders)
-                val storedSearchName = requestedEngine ?: prefs.getString("search-name", null)
+                val storedSearchName = requestedEngine ?: magnetPrefs.getString("search-name", null)
                 val storedProvider = selectableSearchProviders.firstOrNull { provider -> provider.name == storedSearchName || (requestedEngine != null && SearchEngineStore.profile(this@MainActivity, provider)?.matchesHost(requestedEngine) == true) }
                 val storedCustomIsValid = (storedSearchName == customName && (customUrl.startsWith("https://") || customUrl.startsWith("http://"))) &&
                     selectableSearchProviders.any { it.name == customName }
@@ -309,12 +296,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(magnetSection) {
+                    if (magnetSection) {
+                        try {
+                            (application as OmniPlayerApplication).awaitStorageBootstrap()
+                            MagnetFeatureRuntime.ensureInitialized(this@MainActivity)
+                            reloadLibrary()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            android.util.Log.e("OmniPlayer", "Magnet feature initialization failed", error)
+                        }
+                    }
+                }
+
                 LaunchedEffect(Unit) {
                     try {
                         (application as OmniPlayerApplication).awaitStorageBootstrap()
                         val updateState = SettingsStore.prefs(this@MainActivity).getString("update-state", "")
                         if (updateState == "queued" || updateState == "downloading") AppUpdater.resume(this@MainActivity)
-                        initializeTorrentTasks()
                         startupReady = true
                         startupInitializedForTest = true
                     } catch (error: CancellationException) {
@@ -349,14 +349,14 @@ class MainActivity : ComponentActivity() {
                             if (requestedEngine == null) {
                             searchProviders = SearchEngineStore.load(this@MainActivity)
                             val selectable = SearchEngineStore.selectable(this@MainActivity, searchProviders)
-                            val savedName = prefs.getString("search-name", null)
+                            val savedName = magnetPrefs.getString("search-name", null)
                             val selected = selectable.firstOrNull { it.name == savedName } ?: selectable.firstOrNull()
                             selectedName = selected?.name.orEmpty()
                             selectedUrl = selected?.homepage.orEmpty()
                             if (selected != null && selected.name != savedName) SearchEngineStore.select(this@MainActivity, selected)
                             }
-                            customName = prefs.getString("custom-name", "自定义搜索") ?: "自定义搜索"
-                            customUrl = prefs.getString("custom-url", "") ?: ""
+                            customName = magnetPrefs.getString("custom-name", "自定义搜索") ?: "自定义搜索"
+                            customUrl = magnetPrefs.getString("custom-url", "") ?: ""
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -451,10 +451,10 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     if (selectedTab != "搜索结果" || activeQuery.isNotBlank() || !requestedQuery.isNullOrBlank()) return@LaunchedEffect
-                    val saved = getSharedPreferences("magnet-search-session", MODE_PRIVATE)
-                        .getString("active-results", null) ?: return@LaunchedEffect
+                    val saved = MagnetSettingsStore.searchSession(this@MainActivity)
+                        ?: return@LaunchedEffect
                     runCatching {
-                        val snapshot = JSONObject(saved)
+                        val snapshot = saved
                         activeQuery = snapshot.optString("query")
                         activeProvider = snapshot.optString("provider")
                         pageNumber = snapshot.optInt("page", 1).coerceAtLeast(1)
@@ -533,11 +533,11 @@ class MainActivity : ComponentActivity() {
                             .put("title", result.title).put("magnet", result.magnet).put("bytes", result.bytes)
                             .put("sizeText", result.sizeText).put("type", result.type).put("heat", result.heat)
                             .put("publishedAt", result.publishedAt).put("format", result.format).put("fileCount", result.fileCount)) }
-                        getSharedPreferences("magnet-search-session", MODE_PRIVATE).edit().putString("active-results",
+                        MagnetSettingsStore.saveSearchSession(this@MainActivity,
                             JSONObject().put("query", activeQuery).put("provider", activeProvider).put("page", pageNumber)
                                 .put("totalPages", sourcePages).put("next", nextPage).put("complete", searchComplete)
-                                .put("state", searchState).put("message", searchMessage).put("results", rows).toString()
-                        ).apply()
+                                .put("state", searchState).put("message", searchMessage).put("results", rows)
+                        )
                     }
                     if (debug && searchTrigger > 0) {
                         val rows = JSONArray()
@@ -1054,97 +1054,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun searchInputPresenceScript(profile: SearchProviderProfile? = activeSearchProfile): String {
-        val selectors = profile?.queryInputSelectors?.takeIf { it.isNotEmpty() }
-            ?: listOf("input[type=search]", "input[type=text]", "input:not([type])", "textarea")
-        val quoted = JSONArray(selectors).toString()
-        return """(function(){const selectors=$quoted;const blocked=/(?:user|email|pass|captcha|verify|code|phone|login)/i;return [...document.querySelectorAll(selectors.join(','))].some(e=>{const s=getComputedStyle(e);const hint=[e.name,e.id,e.placeholder,e.getAttribute('aria-label')||''].join(' ');return e.offsetWidth>0&&!e.disabled&&!e.readOnly&&!blocked.test(hint)&&s.visibility!=='hidden'&&s.display!=='none';});})()"""
+        return magnetSearchWebController.inputPresenceScript(profile)
     }
 
     private fun injectSearch(view: WebView?, query: String, profile: SearchProviderProfile?) {
-        view?.url?.takeIf(String::isNotBlank)?.let { currentUrl ->
+        magnetSearchWebController.submitQuery(view, query, profile) { currentUrl ->
             searchNavigationPending = true
             pendingSearchUrl = currentUrl
         }
-        val quoted = JSONObject.quote(query)
-        val selectors = JSONArray(profile?.queryInputSelectors?.takeIf { it.isNotEmpty() }
-            ?: listOf("input[type=search]", "input[type=text]", "input:not([type])", "textarea")).toString()
-        val script = """(function() {
-            const query = $quoted;
-            const selectors = $selectors;
-            let attempts = 0;
-            const timer = setInterval(function() {
-                if (++attempts > 50) { clearInterval(timer); return; }
-                const blocked = /(?:user|email|pass|captcha|verify|code|phone|login)/i;
-                const inputs = [...document.querySelectorAll(selectors.join(','))]
-                    .filter(element => {
-                        const style = getComputedStyle(element);
-                        const hint = [element.name, element.id, element.placeholder,
-                            element.getAttribute('aria-label') || ''].join(' ');
-                        return element.offsetWidth > 0 && !element.disabled && !element.readOnly &&
-                            style.visibility !== 'hidden' && style.display !== 'none' && !blocked.test(hint);
-                    });
-                const score = element => {
-                    const hint = [element.name, element.id, element.placeholder,
-                        element.getAttribute('aria-label') || ''].join(' ');
-                    let value = element.matches('input[type=search]') ? 100 : 0;
-                    if (/(?:^|[_-])(q|wd|kw|query|keyword|search|key|word)(?:$|[_-])/i.test(hint)) value += 80;
-                    if (element.form && element.form.querySelector('button[type=submit],input[type=submit],button[lay-submit]')) value += 20;
-                    if (element.matches('textarea')) value -= 10;
-                    return value;
-                };
-                const input = inputs.sort((a, b) => score(b) - score(a))[0];
-                if (!input) return;
-                const form = input.form;
-                if (form && !input.name && form.hasAttribute('onsubmit') &&
-                    typeof window.onSubmit !== 'function') return;
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                setter.call(input, query);
-                input.dispatchEvent(new Event('input', {bubbles: true}));
-                input.dispatchEvent(new Event('change', {bubbles: true}));
-                if (input.value !== query) return;
-                clearInterval(timer);
-                const button = form && form.querySelector(
-                    'button[type=submit],input[type=submit],button[lay-submit],button:not([type])'
-                );
-                if (button) button.click();
-                else if (form) {
-                    if (form.requestSubmit) form.requestSubmit();
-                    else form.submit();
-                } else input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-                const submittedUrl = location.href;
-                setTimeout(function() {
-                    if (location.href === submittedUrl && window.FreeMagnetResults &&
-                        typeof window.FreeMagnetResults.onSearchSubmitted === 'function') {
-                        window.FreeMagnetResults.onSearchSubmitted(location.href);
-                    }
-                }, 500);
-            }, 250);
-        })()"""
-        view?.evaluateJavascript(script, null)
     }
 
     private fun isPendingPreSearchPage(pageUrl: String): Boolean =
         searchNavigationPending && pendingSearchUrl.isNotBlank() && pageUrl == pendingSearchUrl
 
     private fun scanForMagnets(view: WebView?, query: String, profile: SearchProviderProfile?, force: Boolean = false) {
-        if (view == null) return
-        val currentUrl = view.url.orEmpty()
-        val now = android.os.SystemClock.uptimeMillis()
-        if (!force && currentUrl == lastScanUrl && now - lastScanAt < 800L) return
-        lastScanUrl = currentUrl
-        lastScanAt = now
-        val quotedQuery = JSONObject.quote(query)
-        val profileJson = profile?.toScannerJson()?.toString() ?: JSONObject().toString()
-        val template = magnetScanScript ?: assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }.also { magnetScanScript = it }
-        val script = template.replace("__QUERY_JSON__", quotedQuery)
-            .replace("__PROFILE_JSON__", profileJson)
-            .replace("__SESSION_JSON__", magnetSearchSession.toString())
-        view.evaluateJavascript(script, null)
+        magnetSearchWebController.scan(view, query, profile, magnetSearchSession, force)
     }
     private fun openTorrent(item: MagnetResult, mode: String) {
         lifecycleScope.launch {
             (application as OmniPlayerApplication).awaitStorageBootstrap()
-            initializeTorrentTasks()
+            MagnetFeatureRuntime.ensureInitialized(this@MainActivity)
             startActivity(Intent(this@MainActivity, PlayerActivity::class.java)
                 .putExtra("source", item.magnet)
                 .putExtra("title", item.title)

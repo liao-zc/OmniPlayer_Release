@@ -22,7 +22,7 @@ data class LibraryEntry(
 )
 
 object LibraryStore {
-    private const val PREFS = "player-settings"
+    private const val PREFS = MagnetSettingsStore.FILE
     private const val DOWNLOADS = "download-entries"
     private const val FAVORITES = "favorite-entries"
     private const val PLAYBACKS = "playback-entries"
@@ -312,7 +312,7 @@ object LibraryStore {
         }
     }
     private fun read(context: Context, key: String): List<LibraryEntry> = runCatching {
-        val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))
+        val array = JSONArray(MagnetSettingsStore.prefs(context).getString(key, "[]"))
         (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val source = item.optString("source")
@@ -340,7 +340,7 @@ object LibraryStore {
                 .put("unplayableReason", entry.unplayableReason)
                 .put("favoriteScope", entry.favoriteScope))
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
+        MagnetSettingsStore.prefs(context).edit().putString(key, array.toString()).apply()
         if(key==DOWNLOADS || key=="cache-entries") values.forEach { entry -> HistoryStore.update(context,if(key==DOWNLOADS) "下载" else "缓存", HistoryEntry(entry.title,entry.source,entry.time,entry.status,done=entry.downloadedBytes,size=entry.totalBytes)) }
     }
 }

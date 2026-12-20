@@ -39,28 +39,29 @@ interface MediaDownloadGateway {
 }
 
 object MediaDownloadGatewayRegistry {
-    @Volatile private var gateway: MediaDownloadGateway? = null
+    private val gateways = java.util.concurrent.ConcurrentHashMap<String, MediaDownloadGateway>()
 
-    fun register(value: MediaDownloadGateway) {
-        gateway = value
+    fun register(group: String, value: MediaDownloadGateway) {
+        require(group.isNotBlank()) { "Download group must not be blank" }
+        gateways[group] = value
     }
 
     fun enqueue(context: Context, request: MediaDownloadRequest): Boolean =
-        gateway?.enqueue(context, request) != null
+        gateways[request.group]?.enqueue(context, request) != null
 
-    fun resumePending(context: Context, group: String) = gateway?.resumePending(context, group)
+    fun resumePending(context: Context, group: String) = gateways[group]?.resumePending(context, group)
 
     fun tasks(context: Context, group: String): List<MediaDownloadTask> =
-        gateway?.tasks(context, group).orEmpty()
+        gateways[group]?.tasks(context, group).orEmpty()
 
     fun trash(context: Context, group: String): List<MediaDownloadTask> =
-        gateway?.trash(context, group).orEmpty()
+        gateways[group]?.trash(context, group).orEmpty()
 
-    fun pause(context: Context, id: String) = gateway?.pause(context, id)
-    fun resume(context: Context, id: String) = gateway?.resume(context, id)
-    fun delete(context: Context, id: String, removeFile: Boolean) = gateway?.delete(context, id, removeFile)
-    fun restore(context: Context, id: String) = gateway?.restore(context, id)
-    fun purge(context: Context, id: String) = gateway?.purge(context, id)
-    fun emptyTrash(context: Context, group: String) = gateway?.emptyTrash(context, group)
-    fun open(context: Context, id: String): Boolean = gateway?.open(context, id) ?: false
+    fun pause(context: Context, group: String, id: String) = gateways[group]?.pause(context, id)
+    fun resume(context: Context, group: String, id: String) = gateways[group]?.resume(context, id)
+    fun delete(context: Context, group: String, id: String, removeFile: Boolean) = gateways[group]?.delete(context, id, removeFile)
+    fun restore(context: Context, group: String, id: String) = gateways[group]?.restore(context, id)
+    fun purge(context: Context, group: String, id: String) = gateways[group]?.purge(context, id)
+    fun emptyTrash(context: Context, group: String) = gateways[group]?.emptyTrash(context, group)
+    fun open(context: Context, group: String, id: String): Boolean = gateways[group]?.open(context, id) ?: false
 }

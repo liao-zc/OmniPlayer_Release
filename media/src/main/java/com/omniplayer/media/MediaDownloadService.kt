@@ -1,4 +1,4 @@
-package com.omniplayer.network
+package com.omniplayer.media
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -16,8 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Keeps active network downloads scheduled while the UI is in the background. */
-class NetworkDownloadService : Service() {
+/** Keeps active media downloads scheduled while the UI is in the background. */
+class MediaDownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var monitor: Job? = null
 
@@ -32,7 +32,7 @@ class NetworkDownloadService : Service() {
         monitor = scope.launch {
             delay(750)
             while (isActive) {
-                if (NetworkDownloads.activeJobCount() == 0) {
+                if (MediaDownloads.activeJobCount() == 0) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
                     break
@@ -55,7 +55,7 @@ class NetworkDownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "网络下载", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "OmniPlayer \u5a92\u4f53\u4e0b\u8f7d", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
@@ -69,14 +69,14 @@ class NetworkDownloadService : Service() {
         }
         return builder
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("OmniPlayer 网络下载")
-            .setContentText("下载任务正在后台运行")
+            .setContentTitle("OmniPlayer \u5a92\u4f53\u4e0b\u8f7d")
+            .setContentText("\u4e0b\u8f7d\u4efb\u52a1\u6b63\u5728\u540e\u53f0\u8fd0\u884c")
             .setOngoing(true)
             .build()
     }
 
     companion object {
-        private const val CHANNEL_ID = "network-downloads"
+        private const val CHANNEL_ID = "media-downloads"
         private const val NOTIFICATION_ID = 4205
     }
 }

@@ -1,4 +1,4 @@
-package com.omniplayer.network
+package com.omniplayer.media
 
 import android.content.Context
 import android.net.Uri
@@ -41,7 +41,7 @@ import kotlin.coroutines.resumeWithException
 
 /** Media3 offline segment storage and playback for public HLS/DASH streams. */
 @UnstableApi
-internal object NetworkAdaptiveDownload {
+object AdaptiveMediaDownload {
     data class CachedMediaCoverage(val contentLength: Long, val ranges: List<Pair<Long, Long>>)
 
     private val lock = Any()
@@ -63,10 +63,10 @@ internal object NetworkAdaptiveDownload {
 
     suspend fun download(
         context: Context,
-        task: NetworkDownloadTask,
+        task: MediaDownloadRecord,
         onProgress: (Long, Long, Float) -> Unit
     ) {
-        val cacheKey = cacheKey(task.id, task.category)
+        val cacheKey = cacheKey(task.id, task.featureId)
         val item = mediaItem(task.url)
         val upstream = httpFactory(task.headers)
         val helper = DownloadHelper.forMediaItem(
@@ -83,7 +83,7 @@ internal object NetworkAdaptiveDownload {
             runCatching { helper.release() }
         }
         val cacheFactory = CacheDataSource.Factory()
-            .setCache(openCache(context, task.id, task.rootPath, task.category, durableDownload = true))
+            .setCache(openCache(context, task.id, task.rootPath, task.featureId, durableDownload = true))
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context, upstream))
         val selectedItem = item.buildUpon().setStreamKeys(keys).build()
         val downloader = when (mimeType(task.url)) {
@@ -100,7 +100,7 @@ internal object NetworkAdaptiveDownload {
     }
 
     /** Assemble cached HLS segments or export cached DASH media to a local playable file. */
-    suspend fun exportMedia(context: Context, task: NetworkDownloadTask): String {
+    suspend fun exportMedia(context: Context, task: MediaDownloadRecord): String {
         if (mimeType(task.url) == androidx.media3.common.MimeTypes.APPLICATION_M3U8) {
             return exportCachedHls(context, task)
                 ?: error("HLS uses encrypted tracks, separate audio, or an unsupported segment format")
@@ -109,7 +109,7 @@ internal object NetworkAdaptiveDownload {
         output.file.parentFile?.let { check(it.isDirectory || it.mkdirs()) { "无法创建视频导出目录" } }
         output.file.delete()
         val cacheFactory = CacheDataSource.Factory()
-            .setCache(openCache(context, task.id, task.rootPath, task.category, durableDownload = true))
+            .setCache(openCache(context, task.id, task.rootPath, task.featureId, durableDownload = true))
             .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
         val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, cacheFactory))
         val assetLoaderFactory = DefaultAssetLoaderFactory(
@@ -160,8 +160,8 @@ internal object NetworkAdaptiveDownload {
 
     private data class ExportTarget(val file: File, val path: String, val commit: () -> Unit, val discard: () -> Unit)
 
-    private suspend fun exportCachedHls(context: Context, task: NetworkDownloadTask): String? {
-        val cache = openCache(context, task.id, task.rootPath, task.category, durableDownload = true)
+    private suspend fun exportCachedHls(context: Context, task: MediaDownloadRecord): String? {
+        val cache = openCache(context, task.id, task.rootPath, task.featureId, durableDownload = true)
         val cacheFactory = CacheDataSource.Factory().setCache(cache)
         val baseUri = java.net.URI(task.url)
         fun cached(uri: String): ByteArray? = runCatching { readCached(cacheFactory.createDataSource(), uri) }.getOrNull()
@@ -236,7 +236,7 @@ internal object NetworkAdaptiveDownload {
     private fun ByteArray.hasMp4BoxHeader(): Boolean =
         size >= 8 && (get(4) == 'm'.code.toByte() || get(4) == 'f'.code.toByte() || get(4) == 's'.code.toByte())
 
-    private fun exportTarget(context: Context, task: NetworkDownloadTask, extension: String): ExportTarget {
+    private fun exportTarget(context: Context, task: MediaDownloadRecord, extension: String): ExportTarget {
         val safeName = task.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifBlank { "video" } + ".$extension"
         val rootPath = task.rootPath
         if (rootPath.startsWith("content://")) {
@@ -257,7 +257,7 @@ internal object NetworkAdaptiveDownload {
             }, { temp.delete(); document.delete() })
         }
         val base = rootPath.takeIf(String::isNotBlank)?.let(::File)
-            ?: File(com.omniplayer.core.FeatureDownloadDirectories.path(context, cacheFeature(task.category)))
+            ?: File(com.omniplayer.core.FeatureDownloadDirectories.path(context, cacheFeature(task.featureId)))
         val directory = File(base, task.id)
         val file = File(directory, safeName)
         return ExportTarget(file, file.absolutePath, {}, { file.delete() })
@@ -465,7 +465,7 @@ internal object NetworkAdaptiveDownload {
         return File(File(appFiles, "Downloads"), cacheFeature(category))
     }
 
-    private fun cacheFeature(category: String): String = if (category == "movie") "movie" else "network"
+    private fun cacheFeature(featureId: String): String = featureId.ifBlank { "network" }
 
     private fun database(context: Context): StandaloneDatabaseProvider = synchronized(lock) {
         databaseProvider ?: StandaloneDatabaseProvider(context.applicationContext).also { databaseProvider = it }

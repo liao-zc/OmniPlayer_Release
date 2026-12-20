@@ -7,11 +7,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ActivityScenario
 import androidx.media3.common.util.UnstableApi
-import com.omniplayer.network.NetworkAdaptiveDownload
 import com.omniplayer.network.NetworkDownloadTask
 import com.omniplayer.network.NetworkDownloads
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.model.NetworkVideo
+import com.omniplayer.media.AdaptiveMediaDownload
+import com.omniplayer.media.MediaDownloadRecord
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
@@ -127,22 +128,23 @@ class NetworkAdaptiveExportTest {
             #EXT-X-ENDLIST
         """.trimIndent().toByteArray(Charsets.UTF_8)
         val server = HlsFixtureServer(mapOf("movie.m3u8" to playlist, "segment.ts" to segment)).also(HlsFixtureServer::start)
-        val task = NetworkDownloadTask(
+        val task = MediaDownloadRecord(
             id = id,
             title = "adaptive fixture",
             url = "http://127.0.0.1:${server.port}/movie.m3u8",
-            path = "network-cache://$id",
+            path = "media-cache://$id",
             siteName = "local-fixture",
             createdAt = System.currentTimeMillis(),
-            rootPath = root.absolutePath
+            rootPath = root.absolutePath,
+            featureId = "network"
         )
 
         try {
-            runCatching { NetworkAdaptiveDownload.download(context, task) { _, _, _ -> } }
+            runCatching { AdaptiveMediaDownload.download(context, task) { _, _, _ -> } }
                 .getOrElse { throw AssertionError("HLS fixture requests: ${server.requests}", it) }
-            assertTrue("HLS segments were saved in the adaptive cache", NetworkAdaptiveDownload.cachedBytes(context, id, root.absolutePath) > 0L)
+            assertTrue("HLS segments were saved in the adaptive cache", AdaptiveMediaDownload.cachedBytes(context, id, root.absolutePath, "network") > 0L)
 
-            val outputPath = NetworkAdaptiveDownload.exportMedia(context, task)
+            val outputPath = AdaptiveMediaDownload.exportMedia(context, task)
             val output = File(outputPath)
             assertTrue("Assembled video exists and contains data", output.isFile && output.length() > 0L)
             assertTrue("MPEG-TS streams use a playable transport-stream container", output.extension == "ts")
@@ -156,8 +158,8 @@ class NetworkAdaptiveExportTest {
             }
         } finally {
             server.close()
-            NetworkAdaptiveDownload.release(id)
-            runCatching { NetworkAdaptiveDownload.delete(context, id, root.absolutePath) }
+            AdaptiveMediaDownload.release(id, "network")
+            runCatching { AdaptiveMediaDownload.delete(context, id, root.absolutePath, "network") }
             root.deleteRecursively()
         }
     }
@@ -174,21 +176,22 @@ class NetworkAdaptiveExportTest {
         )
         val resources = assetNames.associateWith { name -> instrumentation.context.assets.open(name).use { it.readBytes() } }
         val server = HlsFixtureServer(resources).also(HlsFixtureServer::start)
-        val task = NetworkDownloadTask(
+        val task = MediaDownloadRecord(
             id = id,
             title = "adaptive dash fixture",
             url = "http://127.0.0.1:${server.port}/adaptive-sample.mpd",
-            path = "network-cache://$id",
+            path = "media-cache://$id",
             siteName = "local-fixture",
             createdAt = System.currentTimeMillis(),
-            rootPath = root.absolutePath
+            rootPath = root.absolutePath,
+            featureId = "network"
         )
 
         try {
-            runCatching { NetworkAdaptiveDownload.download(context, task) { _, _, _ -> } }
+            runCatching { AdaptiveMediaDownload.download(context, task) { _, _, _ -> } }
                 .getOrElse { throw AssertionError("DASH fixture requests: ${server.requests}", it) }
-            assertTrue("DASH fragments were saved in the adaptive cache", NetworkAdaptiveDownload.cachedBytes(context, id, root.absolutePath) > 0L)
-            val outputPath = NetworkAdaptiveDownload.exportMedia(context, task)
+            assertTrue("DASH fragments were saved in the adaptive cache", AdaptiveMediaDownload.cachedBytes(context, id, root.absolutePath, "network") > 0L)
+            val outputPath = AdaptiveMediaDownload.exportMedia(context, task)
             val output = File(outputPath)
             assertTrue("Exported MP4 exists and contains data", output.isFile && output.length() > 0L)
             assertTrue("DASH output is an MP4 container", output.extension == "mp4")
@@ -201,8 +204,8 @@ class NetworkAdaptiveExportTest {
             }
         } finally {
             server.close()
-            NetworkAdaptiveDownload.release(id)
-            runCatching { NetworkAdaptiveDownload.delete(context, id, root.absolutePath) }
+            AdaptiveMediaDownload.release(id, "network")
+            runCatching { AdaptiveMediaDownload.delete(context, id, root.absolutePath, "network") }
             root.deleteRecursively()
         }
     }

@@ -154,7 +154,7 @@ class WeakNetworkRecoveryTest {
             }
             val episodeUrl = server.url("series/episode-2.mp4")
             val intent = Intent(context, NetworkPlayerActivity::class.java)
-                .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "movie-cms")
+                .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "network-fixture")
                 .putExtra(NetworkPlayerActivity.EXTRA_TITLE, "测试剧集 第 2 集")
                 .putExtra(NetworkPlayerActivity.EXTRA_SERIES_TITLE, "测试剧集")
                 .putExtra(NetworkPlayerActivity.EXTRA_URL, episodeUrl)

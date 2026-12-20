@@ -36,7 +36,7 @@ object PeerPool {
             rows.put(JSONObject().put("endpoint", peer.endpoint).put("time", peer.seenAt)
                 .put("contributedAt", peer.contributedAt))
         }
-        SettingsStore.prefs(context).edit().putString("peers-$id", rows.toString()).apply()
+        MagnetSettingsStore.prefs(context).edit().putString("peers-$id", rows.toString()).apply()
     }
 
     @Synchronized
@@ -55,7 +55,7 @@ object PeerPool {
     }
 
     private fun readCache(context: Context, id: String, now: Long): List<CachedPeer> {
-        val stored = SettingsStore.prefs(context).getString("peers-$id", "[]")
+        val stored = MagnetSettingsStore.prefs(context).getString("peers-$id", "[]")
         val rows = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
         return (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index) ?: return@mapNotNull null
@@ -70,6 +70,6 @@ object PeerPool {
     @Synchronized
     fun remove(context: Context, id: String) {
         lastAttempt.remove(id)
-        SettingsStore.prefs(context).edit().remove("peers-$id").apply()
+        MagnetSettingsStore.prefs(context).edit().remove("peers-$id").apply()
     }
 }

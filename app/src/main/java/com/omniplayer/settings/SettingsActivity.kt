@@ -86,6 +86,7 @@ class SettingsActivity : ComponentActivity() {
         useDarkSystemBarIconsOnEdgeToEdge()
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val prefs = SettingsStore.prefs(this)
+        val magnetPrefs = com.omniplayer.magnet.MagnetSettingsStore.prefs(this)
         val settingsSections = SettingsCatalog.sections(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
@@ -102,7 +103,7 @@ class SettingsActivity : ComponentActivity() {
                 var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
                 var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }
                 var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
-                var engine by remember { mutableStateOf(prefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)) }
+                var engine by remember { mutableStateOf(magnetPrefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)) }
                 var message by remember { mutableStateOf("") }
                 var directoryMessage by remember { mutableStateOf("") }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
@@ -125,7 +126,7 @@ class SettingsActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
                         providers = SearchEngineStore.load(this@SettingsActivity)
-                        engine = prefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)
+                        engine = magnetPrefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)
                     } }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -312,7 +313,7 @@ class SettingsActivity : ComponentActivity() {
                                 onEnginesChanged = { providers = it },
                                 onSelectionChanged = { selected ->
                                     engine = selected.name
-                                    prefs.edit().putString("search-name", selected.name)
+                                    magnetPrefs.edit().putString("search-name", selected.name)
                                         .putString("search-url", selected.homepage).apply()
                                 },
                                 modifier = Modifier.weight(1.25f).fillMaxWidth()

@@ -47,8 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.omniplayer.core.media.PlaybackGatewayRegistry
-import com.omniplayer.core.media.PlaybackRequest
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadTask
 import com.omniplayer.core.media.MediaDownloadRequest
@@ -72,6 +70,7 @@ private enum class MovieHistoryKind(val label: String, val key: String) {
 class MovieHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MovieMediaDownloadGateway.install()
         useDarkSystemBarIconsOnEdgeToEdge()
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
@@ -410,12 +409,12 @@ class MovieHomeActivity : ComponentActivity() {
                                         inTrash = showTrash,
                                         onSelected = { checked -> selectedIds = if (checked) selectedIds + task.id else selectedIds - task.id },
                                         onPauseResume = {
-                                            if (task.status in setOf("downloading", "queued")) MediaDownloadGatewayRegistry.pause(this@MovieHomeActivity, task.id)
-                                            else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, task.id)
+                                            if (task.status in setOf("downloading", "queued")) MediaDownloadGatewayRegistry.pause(this@MovieHomeActivity, "movie", task.id)
+                                            else MediaDownloadGatewayRegistry.resume(this@MovieHomeActivity, "movie", task.id)
                                         },
-                                        onOpen = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, task.id) },
+                                        onOpen = { MediaDownloadGatewayRegistry.open(this@MovieHomeActivity, "movie", task.id) },
                                         onDelete = { deleteTaskFiles = false; requestTaskDelete(setOf(task.id)) },
-                                        onRestore = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, task.id) },
+                                        onRestore = { MediaDownloadGatewayRegistry.restore(this@MovieHomeActivity, "movie", task.id) },
                                         onPurge = { requestTaskDelete(setOf(task.id)) },
                                         onClick = {
                                             if (!showTrash) {
@@ -576,8 +575,8 @@ class MovieHomeActivity : ComponentActivity() {
                     },
                     confirmButton = { TextButton(onClick = {
                         selectedIds.forEach { id ->
-                            if (showTrash) MediaDownloadGatewayRegistry.purge(this@MovieHomeActivity, id)
-                            else MediaDownloadGatewayRegistry.delete(this@MovieHomeActivity, id, deleteTaskFiles)
+                            if (showTrash) MediaDownloadGatewayRegistry.purge(this@MovieHomeActivity, "movie", id)
+                            else MediaDownloadGatewayRegistry.delete(this@MovieHomeActivity, "movie", id, deleteTaskFiles)
                         }
                         selectedIds = emptySet()
                         confirmTaskDelete = false
@@ -676,11 +675,14 @@ class MovieHomeActivity : ComponentActivity() {
         recordId: String = "$seriesTitle:$title",
         provider: MovieApiProvider? = null
     ) {
-        if (PlaybackGatewayRegistry.play(this, PlaybackRequest(url, title, seriesTitle, source, "movie-cms", poster, headers, positionMs))) {
-            MovieLibrary.addHistory(this, MovieRecord(recordId, title, url, source, poster, positionMs, provider = provider, headers = headers))
-        } else {
-            android.widget.Toast.makeText(this, "当前 App 未配置播放器", android.widget.Toast.LENGTH_LONG).show()
-        }
+        MovieLibrary.addHistory(this, MovieRecord(recordId, title, url, source, poster, positionMs, provider = provider, headers = headers))
+        startActivity(android.content.Intent(this, MoviePlayerActivity::class.java)
+            .putExtra(MoviePlayerActivity.EXTRA_URL, url)
+            .putExtra(MoviePlayerActivity.EXTRA_TITLE, title)
+            .putExtra(MoviePlayerActivity.EXTRA_SOURCE_NAME, source)
+            .putExtra(MoviePlayerActivity.EXTRA_POSTER, poster)
+            .putExtra(MoviePlayerActivity.EXTRA_HEADERS, org.json.JSONObject(headers).toString())
+            .putExtra(MoviePlayerActivity.EXTRA_POSITION, positionMs))
     }
 }
 

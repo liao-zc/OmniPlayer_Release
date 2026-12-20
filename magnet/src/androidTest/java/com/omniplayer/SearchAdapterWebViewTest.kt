@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.magnet.SearchProvider
 import com.omniplayer.magnet.SearchProviderCatalog
 import com.omniplayer.magnet.SearchProviderProfile
+import com.omniplayer.magnet.search.MagnetSearchWebController
 import com.omniplayer.magnet.isUsefulMagnetResultTitle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,6 +37,50 @@ class SearchAdapterWebViewTest {
         val query: String = "蜘蛛侠",
         val expectedSourceMatched: Boolean? = null
     )
+
+    @Test fun featureSearchControllerSubmitsQueryThroughGenericSearchForm() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val submitted = CountDownLatch(1)
+        val value = java.util.concurrent.atomic.AtomicReference<String>()
+        val web = arrayOfNulls<WebView>(1)
+        val controller = MagnetSearchWebController(context)
+        val bridge = object {
+            @JavascriptInterface fun onSearchSubmitted(pageUrl: String) {
+                instrumentation.runOnMainSync {
+                    web[0]?.evaluateJavascript("document.querySelector('input[type=search]').value") {
+                        value.set(it)
+                        submitted.countDown()
+                    }
+                }
+            }
+        }
+        val html = """<html><meta charset="utf-8"><body>
+            <form onsubmit="event.preventDefault(); window.didSubmit=true; return false">
+              <input type="search" name="q"><button type="submit">Search</button>
+            </form></body></html>"""
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        controller.submitQuery(view, "family film", null) {}
+                    }
+                }
+                view.loadDataWithBaseURL("https://search.example/", html, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("feature controller did not submit a generic search form", submitted.await(4, TimeUnit.SECONDS))
+            assertEquals("\"family film\"", value.get())
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply { stopLoading(); removeJavascriptInterface("FreeMagnetResults"); destroy() }
+            }
+        }
+    }
 
     @Test fun catalogProfilesMatchConfiguredWildcardHosts() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

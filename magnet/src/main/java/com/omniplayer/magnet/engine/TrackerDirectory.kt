@@ -41,7 +41,7 @@ object TrackerDirectory {
     fun localList(context: Context): List<String> = sources.flatMap { localList(context, it) }.distinct()
 
     private fun localList(context: Context, source: Source): List<String> {
-        val preferences = SettingsStore.prefs(context)
+        val preferences = MagnetSettingsStore.prefs(context)
         val cached = parse(preferences.getString("public-trackers-${source.id}", "").orEmpty())
         if (cached.isNotEmpty()) return cached
         val bundled = runCatching {
@@ -60,7 +60,7 @@ object TrackerDirectory {
                 for (endpoint in source.endpoints) {
                     val trackers = fetch(endpoint)
                     if (trackers.isNotEmpty()) {
-                        SettingsStore.prefs(context).edit()
+                        MagnetSettingsStore.prefs(context).edit()
                             .putString("public-trackers-${source.id}", trackers.joinToString("\n"))
                             .apply()
                         return@async trackers

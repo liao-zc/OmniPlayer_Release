@@ -63,7 +63,7 @@ class SearchEngineRefreshService : Service() {
                             checkMessage = result.message
                         )
                         val updated = current.map { if (it == matching) checked else it }
-                        val preferred = SettingsStore.prefs(this@SearchEngineRefreshService)
+                        val preferred = MagnetSettingsStore.prefs(this@SearchEngineRefreshService)
                             .getString("search-name", null)
                         val selected = updated.firstOrNull { it.name == preferred && it.enabled && it.available != false }
                             ?: updated.firstOrNull { it.enabled && it.available != false }

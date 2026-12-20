@@ -26,7 +26,7 @@ object HistoryStore {
     private fun key(kind: String) = "history-$kind"
     private fun normalizedKind(kind: String) = if (kind == "缓存" || kind == "任务") "下载" else kind
     private fun rawRead(c: Context, kind: String): List<HistoryEntry> = runCatching {
-        val a=JSONArray(SettingsStore.prefs(c).getString(key(kind),"[]"))
+        val a=JSONArray(MagnetSettingsStore.prefs(c).getString(key(kind),"[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             HistoryEntry(it.getString("title"),it.getString("source"),it.getLong("time"),it.optString("status"),it.optLong("position"),it.optLong("duration"),it.optLong("done"),it.optLong("size"))
         }.sortedByDescending { it.time }
@@ -46,7 +46,7 @@ object HistoryStore {
     }
     private fun rawWrite(c: Context, kind: String, rows: List<HistoryEntry>) {
         val a=JSONArray();rows.forEach { a.put(JSONObject().put("title",it.title).put("source",it.source).put("time",it.time).put("status",it.status).put("position",it.position).put("duration",it.duration).put("done",it.done).put("size",it.size)) }
-        SettingsStore.prefs(c).edit().putString(key(kind),a.toString()).apply()
+        MagnetSettingsStore.prefs(c).edit().putString(key(kind),a.toString()).apply()
     }
     private fun write(c: Context, kind: String, rows: List<HistoryEntry>) = rawWrite(c, normalizedKind(kind), rows)
     @Synchronized fun record(c: Context, kind: String, entry: HistoryEntry) {

@@ -54,6 +54,7 @@ android { namespace = "com.omniplayer"; compileSdk = 35
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
+    implementation(project(":media"))
     implementation(project(":magnet"))
     implementation(files("../magnet/libs/ed2k-engine.aar"))
     implementation(project(":live"))

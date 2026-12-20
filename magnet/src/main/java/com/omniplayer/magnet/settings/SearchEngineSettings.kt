@@ -52,7 +52,7 @@ object SearchEngineStore {
     @Synchronized
     fun load(context: Context): List<SearchProvider> {
         val catalog = SearchProviderCatalog.load(context)
-        val prefs = SettingsStore.prefs(context)
+        val prefs = MagnetSettingsStore.prefs(context)
         val raw = prefs.getString(KEY, null)
         if (raw != null) {
             val loaded = runCatching {
@@ -129,7 +129,7 @@ object SearchEngineStore {
         engines.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("homepage", it.homepage.trim()).put("queryUrl", it.queryUrl?.trim().orEmpty()).put("enabled", it.enabled).put("available", it.available ?: JSONObject.NULL).put("checkMessage", it.checkMessage)) }
         val selected = engines.firstOrNull { it.name == defaultName && it.enabled && it.available != false }
             ?: engines.firstOrNull { it.enabled && it.available != false } ?: engines.first()
-        SettingsStore.prefs(context).edit().putString(KEY, rows.toString())
+        MagnetSettingsStore.prefs(context).edit().putString(KEY, rows.toString())
             .putString("search-name", selected.name).putString("search-url", selected.homepage)
             .putBoolean(NAME_MIGRATION_KEY, true)
             .putInt(CATALOG_REVISION_KEY, SearchProviderCatalog.load(context).revision)
@@ -144,7 +144,7 @@ object SearchEngineStore {
         require(load(context).any { canonicalHomepage(it.homepage) == canonicalHomepage(engine.homepage) && it.enabled && it.available != false }) {
             "\u641c\u7d22\u5f15\u64ce\u5df2\u4e0d\u5b58\u5728"
         }
-        SettingsStore.prefs(context).edit()
+        MagnetSettingsStore.prefs(context).edit()
             .putString("search-name", engine.name)
             .putString("search-url", engine.homepage)
             .apply()
@@ -297,7 +297,7 @@ class SearchEngineSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useDarkSystemBarIconsOnEdgeToEdge()
-        val prefs = SettingsStore.prefs(this)
+        val prefs = MagnetSettingsStore.prefs(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
                 var engines by remember { mutableStateOf(SearchEngineStore.load(this@SearchEngineSettingsActivity)) }

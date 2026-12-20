@@ -5,14 +5,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.omniplayer.core.media.PlaybackGatewayRegistry
-import com.omniplayer.core.media.PlaybackRequest
 import com.omniplayer.movie.MovieCatalog
 import com.omniplayer.movie.MovieLibrary
 import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSources
 import com.omniplayer.movie.runtime.MovieExtensionRuntime
-import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.movie.MoviePlayerActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -142,40 +140,30 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
                             appContext,
                             MovieRecord(movie.id, movie.title, media.url, movie.sourceName, movie.poster, provider = movie.provider, headers = media.headers)
                         )
-                        val opened = PlaybackGatewayRegistry.play(
-                            hostContext,
-                            PlaybackRequest(
-                                media.url,
-                                episode.second.substringBefore('|'),
-                                movie.title,
-                                movie.sourceName,
-                                "movie-cms",
-                                movie.poster,
-                                media.headers
-                            )
-                        )
-                        if (!opened) {
-                            diagnostics += "$query / ${movie.title} / ${episode.second.substringBefore('|')}: shared player did not open"
-                            continue
+                        instrumentation.runOnMainSync {
+                            hostContext.startActivity(android.content.Intent(hostContext, MoviePlayerActivity::class.java)
+                                .putExtra(MoviePlayerActivity.EXTRA_URL, media.url)
+                                .putExtra(MoviePlayerActivity.EXTRA_TITLE, episode.second.substringBefore('|'))
+                                .putExtra(MoviePlayerActivity.EXTRA_HEADERS, JSONObject(media.headers).toString()))
                         }
 
-                        var activity: NetworkPlayerActivity? = null
+                        var activity: MoviePlayerActivity? = null
                         val activityDeadline = System.currentTimeMillis() + 15_000
                         while (System.currentTimeMillis() < activityDeadline && activity == null) {
                             instrumentation.runOnMainSync {
                                 activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                                    .filterIsInstance<MoviePlayerActivity>().firstOrNull()
                             }
                             Thread.sleep(150)
                         }
                         if (activity == null) {
-                            diagnostics += "$query / ${movie.title}: shared player activity did not start"
+                            diagnostics += "$query / ${movie.title}: Movie player activity did not start"
                             continue
                         }
                         val activeActivity = activity!!
 
-                        val playerField = NetworkPlayerActivity::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }
+                        val playerField = MoviePlayerActivity::class.java.getDeclaredField("player").apply { isAccessible = true }
                         val player = playerField.get(activeActivity) as ExoPlayer
                         var playback = ""
                         val frameDeadline = System.currentTimeMillis() + 30_000
@@ -212,7 +200,7 @@ class MovieDefaultSourcePlaybackAcceptanceTest {
             instrumentation.runOnMainSync {
                 androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+                    .filterIsInstance<MoviePlayerActivity>().forEach { it.finish() }
             }
             MovieLibrary.clear(appContext, MovieLibrary.HISTORY_KEY)
             previousHistory.asReversed().forEach { MovieLibrary.addHistory(appContext, it) }

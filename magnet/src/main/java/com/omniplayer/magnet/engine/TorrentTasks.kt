@@ -59,7 +59,7 @@ object TorrentTasks {
     private const val HEAD_MAX_PIECES = 256
 
     private fun deletedTaskIds(c: Context): Set<String> =
-        SettingsStore.prefs(c).getStringSet(DELETED_TASKS, emptySet()).orEmpty().toSet()
+        MagnetSettingsStore.prefs(c).getStringSet(DELETED_TASKS, emptySet()).orEmpty().toSet()
 
     fun wasExplicitlyDeleted(c: Context, taskId: String): Boolean = taskId in deletedTaskIds(c)
 
@@ -75,12 +75,12 @@ object TorrentTasks {
 
     private fun clearDeletedMarker(taskId: String) {
         val ids = deletedTaskIds(context).toMutableSet()
-        if (ids.remove(taskId)) SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
+        if (ids.remove(taskId)) MagnetSettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
     }
 
     private fun markDeleted(taskId: String) {
         val ids = deletedTaskIds(context).toMutableSet()
-        if (ids.add(taskId)) SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
+        if (ids.add(taskId)) MagnetSettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
     }
     private val bootstrapTrackers = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
@@ -97,6 +97,7 @@ object TorrentTasks {
         Ed2kDownloadBackend.initialize(context)
         initialized = true
         restorePersistedTasks(c)
+        refreshPublicTrackers(context)
     }
 
     fun refreshPublicTrackers(c: Context) {
@@ -148,7 +149,7 @@ object TorrentTasks {
 
     /** Load state restored from shared storage after runtime storage access is granted. */
     private fun restorePersistedTasks(c: Context) {
-        val saved = runCatching { JSONArray(SettingsStore.prefs(c).getString("torrent-tasks", "[]")) }.getOrDefault(JSONArray())
+        val saved = runCatching { JSONArray(MagnetSettingsStore.prefs(c).getString("torrent-tasks", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until saved.length()) runCatching {
             val row = saved.getJSONObject(i)
             val id = row.getString("id")
@@ -1704,7 +1705,7 @@ object TorrentTasks {
             } catch (error: Exception) {
                 val ids = deletedTaskIds(context).toMutableSet()
                 ids.remove(task.id)
-                SettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
+                MagnetSettingsStore.prefs(context).edit().putStringSet(DELETED_TASKS, ids).commit()
                 task.stopping = false; task.deleteQueued = false; task.clearing = false
                 task.status = "清理失败：${error.localizedMessage}"
                 persist()
@@ -1736,7 +1737,7 @@ object TorrentTasks {
         tasks.values.filter { !it.clearing && it.id !in deleted }.forEach { rows.put(JSONObject().put("id", it.id).put("source", it.source).put("title", it.title)
             .put("folder", it.folder.absolutePath).put("destination", it.destination?.absolutePath ?: "").put("download", it.download).put("paused", it.paused)
             .put("files", JSONArray().also { a -> it.files.forEach { f -> a.put(JSONObject().put("index", f.index).put("path", f.path).put("size", f.size).put("done", f.done)) } }).put("deletedFiles", JSONArray(it.deletedFiles.toList())).put("retainedCache", it.retainedCache).put("downloadCreatedAt", it.downloadCreatedAt).put("cancelled", it.cancelled).put("complete", it.complete).put("verifiedComplete", it.verifiedComplete).put("selected", JSONArray(it.selected.toList())).put("playing", it.playingIndex).put("unplayableReason", it.unplayableReason)) }
-        SettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()
+        MagnetSettingsStore.prefs(context).edit().putString("torrent-tasks", rows.toString()).apply()
     }
     fun stopAll(reason: String = "后台服务已停止，已下载数据保留") {
         val values = tasks.values.toList()

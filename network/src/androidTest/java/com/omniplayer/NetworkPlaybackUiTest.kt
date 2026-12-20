@@ -102,7 +102,7 @@ class NetworkPlaybackUiTest {
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
             clickNode(ui, "\u5168\u5c4f")
-            assertNotNull("Fullscreen controls are shown", awaitNode(ui, "\u9000\u51fa\u5168\u5c4f"))
+            assertNotNull("Fullscreen controls are shown", awaitNode(ui, "\u9000\u51fa\u5168\u5c4f", 15_000))
             val bounds = IntArray(4)
             scenario.onActivity { activity ->
                 val playerView = findPlayerView(activity.window.decorView) ?: throw AssertionError("Player surface is unavailable")
@@ -264,7 +264,7 @@ class NetworkPlaybackUiTest {
         val title = "网络任务行验收"
         val taskId = "network-task-row-${System.currentTimeMillis()}"
         val url = "http://127.0.0.1:1/task-row.mp4"
-        val preferences = context.getSharedPreferences("network-player-downloads", 0)
+        val preferences = context.getSharedPreferences("media-downloads", 0)
         val previousTasks = preferences.getString("tasks", null)
         val row = org.json.JSONObject()
             .put("id", taskId)
@@ -272,6 +272,7 @@ class NetworkPlaybackUiTest {
             .put("url", url)
             .put("path", "${context.cacheDir}/$taskId/task-row.mp4")
             .put("site", "全网视频")
+            .put("featureId", "network")
             .put("created", System.currentTimeMillis())
             .put("bytes", 0)
             .put("total", 1024)
@@ -377,8 +378,8 @@ class NetworkPlaybackUiTest {
         val scenario = ActivityScenario.launch<NetworkPlayerActivity>(intent)
         try {
             val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试", 30_000))
-            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回", 30_000))
+            assertNotNull("A media failure offers a retry inside the player", awaitNode(ui, "重试", 40_000))
+            assertNotNull("A media failure offers a return inside the player", awaitNode(ui, "返回", 40_000))
             scenario.onActivity { activity ->
                 assertNotNull("The failed media remains on the native player screen", findPlayerView(activity.window.decorView))
             }

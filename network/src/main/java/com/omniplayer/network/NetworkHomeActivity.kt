@@ -413,7 +413,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkPlayerActivity.EXTRA_REFERER, header("Referer"))
             .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, header("Origin"))
             .putExtra(NetworkPlayerActivity.EXTRA_COOKIE, header("Cookie"))
-        if (task.status == "completed" && task.path.startsWith("network-cache://")) {
+        if (task.status == "completed" && (task.path.startsWith("network-cache://") || task.path.startsWith("media-cache://"))) {
             intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)
                 .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_TASK_ID, task.id)
                 .putExtra(NetworkPlayerActivity.EXTRA_OFFLINE_CACHE_ROOT, task.rootPath)

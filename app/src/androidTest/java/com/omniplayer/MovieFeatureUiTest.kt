@@ -14,14 +14,12 @@ import com.omniplayer.movie.MovieLibrary
 import com.omniplayer.movie.MovieRecord
 import com.omniplayer.movie.MovieSource
 import com.omniplayer.movie.MovieSources
-import com.omniplayer.core.media.PlaybackProgressGatewayRegistry
-import com.omniplayer.core.media.PlaybackLibraryEntry
-import com.omniplayer.core.media.PlaybackLibraryGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
-import com.omniplayer.network.NetworkPlayerActivity
+import com.omniplayer.movie.MoviePlayerActivity
+import com.omniplayer.movie.MovieMediaDownloadGateway
 import com.omniplayer.network.NetworkLibrary
-import com.omniplayer.network.NetworkDownloads
+import com.omniplayer.media.MediaDownloads
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -64,7 +62,8 @@ class MovieFeatureUiTest {
         } finally {
             scenario.close()
             listOf(first.url, second.url).forEach { url ->
-                NetworkDownloads.list(context).firstOrNull { it.url == url }?.let { NetworkDownloads.delete(context, it.id, true) }
+                MediaDownloads.list(context).firstOrNull { it.featureId == "movie" && it.url == url }
+                    ?.let { MediaDownloads.delete(context, it.id, true) }
                 MovieLibrary.downloadRecords(context).filter { it.url == url }.forEach {
                     MovieLibrary.remove(context, MovieLibrary.DOWNLOAD_RECORDS_KEY, it.recordKey)
                 }
@@ -91,7 +90,7 @@ class MovieFeatureUiTest {
         }
     }
 
-            @Test fun searchAndEpisodeSelectionReachTheHostPlayer() {
+            @Test fun searchAndEpisodeSelectionOpenTheMovieFeaturePlayer() {
         val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         val title = "蜘蛛侠：本地搜索结果"
@@ -108,21 +107,21 @@ class MovieFeatureUiTest {
             clickNode(ui, title)
             clickNode(ui, "本地线路 · 正片")
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            var player: NetworkPlayerActivity? = null
+            var player: MoviePlayerActivity? = null
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 player = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().firstOrNull()
+                    .filterIsInstance<MoviePlayerActivity>().firstOrNull()
             }
-            assertNotNull("Movie episode uses the host app's existing network player", player)
+            assertNotNull("Movie episode opens the Movie feature player", player)
             val movieRecord = MovieLibrary.history(context).firstOrNull { it.provider?.headers?.get("X-Fixture-Token") == "movie-token" }
             assertNotNull("Opening playback records a movie history item", movieRecord)
             org.junit.Assert.assertFalse("Movie playback does not write network playback history", NetworkLibrary.history(context).any { it.title == movieRecord!!.title })
-            val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
+            val headers = org.json.JSONObject(player!!.intent.getStringExtra(MoviePlayerActivity.EXTRA_HEADERS).orEmpty())
             assertEquals("movie-token", headers.optString("X-Fixture-Token"))
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<NetworkPlayerActivity>().forEach { it.finish() }
+                    .filterIsInstance<MoviePlayerActivity>().forEach { it.finish() }
             }
             scenario.close()
         }
@@ -142,19 +141,19 @@ class MovieFeatureUiTest {
         val scenario = androidx.test.core.app.ActivityScenario.launch(MovieHomeActivity::class.java)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val ui = instrumentation.uiAutomation
-        val playerMonitor = instrumentation.addMonitor(NetworkPlayerActivity::class.java.name, null, false)
-        var player: NetworkPlayerActivity? = null
+        val playerMonitor = instrumentation.addMonitor(MoviePlayerActivity::class.java.name, null, false)
+        var player: MoviePlayerActivity? = null
         try {
             clickNode(ui, "历史")
             clickNode(ui, record.title)
             instrumentation.waitForIdleSync()
-            player = instrumentation.waitForMonitorWithTimeout(playerMonitor, 5_000) as? NetworkPlayerActivity
-            assertNotNull("Movie history opens the shared network player", player)
-            assertEquals(record.positionMs, player!!.intent.getLongExtra(NetworkPlayerActivity.EXTRA_POSITION, 0L))
-            val headers = org.json.JSONObject(player!!.intent.getStringExtra(NetworkPlayerActivity.EXTRA_HEADERS).orEmpty())
+            player = instrumentation.waitForMonitorWithTimeout(playerMonitor, 5_000) as? MoviePlayerActivity
+            assertNotNull("Movie history opens the Movie feature player", player)
+            assertEquals(record.positionMs, player!!.intent.getLongExtra(MoviePlayerActivity.EXTRA_POSITION, 0L))
+            val headers = org.json.JSONObject(player!!.intent.getStringExtra(MoviePlayerActivity.EXTRA_HEADERS).orEmpty())
             assertEquals("movie-token", headers.optString("X-Fixture-Token"))
 
-            PlaybackProgressGatewayRegistry.update(context, "movie-cms", record.url, 23_000, 90_000)
+            MovieLibrary.updateProgress(context, record.url, 23_000, 90_000)
             val updated = MovieLibrary.history(context).first { it.recordKey == record.recordKey }
             assertEquals(23_000L, updated.positionMs)
             assertEquals(90_000L, updated.durationMs)
@@ -182,11 +181,11 @@ class MovieFeatureUiTest {
             org.junit.Assert.assertFalse(MovieLibrary.history(context).any { it.id == downloaded.id })
             org.junit.Assert.assertFalse(MovieLibrary.downloadRecords(context).any { it.id == played.id })
 
-            val playerFavorite = PlaybackLibraryEntry("favorite-$suffix", "movie favorite $suffix", "https://media.test/favorite-$suffix.mp4", "movie source")
-            assertEquals(true, PlaybackLibraryGatewayRegistry.toggleFavorite(context, "movie-cms", playerFavorite))
+            val playerFavorite = MovieRecord("favorite-$suffix", "movie favorite $suffix", "https://media.test/favorite-$suffix.mp4", "movie source")
+            MovieLibrary.addFavorite(context, playerFavorite)
             assertEquals(true, MovieLibrary.favorites(context).any { it.url == playerFavorite.url })
             assertEquals(false, NetworkLibrary.favorites(context).any { it.url == playerFavorite.url })
-            PlaybackLibraryGatewayRegistry.toggleFavorite(context, "movie-cms", playerFavorite)
+            MovieLibrary.remove(context, MovieLibrary.FAVORITES_KEY, playerFavorite.recordKey)
         } finally {
             MovieLibrary.remove(context, MovieLibrary.SEARCH_RECORDS_KEY, MovieLibrary.searchRecords(context).firstOrNull { it.title == search }?.recordKey.orEmpty())
             MovieLibrary.remove(context, MovieLibrary.HISTORY_KEY, played.recordKey)
@@ -204,17 +203,18 @@ class MovieFeatureUiTest {
         try {
             assertEquals(true, MediaDownloadGatewayRegistry.enqueue(context, request))
             val deadline = System.currentTimeMillis() + 5_000
-            var task = NetworkDownloads.list(context).firstOrNull { it.url == request.url && it.category == "movie" }
+            var task = MediaDownloads.list(context).firstOrNull { it.featureId == "movie" && it.url == request.url && it.category == "movie" }
             while (task == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(100)
-                task = NetworkDownloads.list(context).firstOrNull { it.url == request.url && it.category == "movie" }
+                task = MediaDownloads.list(context).firstOrNull { it.featureId == "movie" && it.url == request.url && it.category == "movie" }
             }
             assertNotNull("The download is stored under the movie category", task)
             assertEquals(true, MediaDownloadGatewayRegistry.tasks(context, "movie").any { it.url == request.url })
             assertEquals(false, MediaDownloadGatewayRegistry.tasks(context, "").any { it.url == request.url })
             assertEquals(true, MovieLibrary.downloadRecords(context).any { it.url == request.url })
         } finally {
-            NetworkDownloads.list(context).firstOrNull { it.url == request.url }?.let { NetworkDownloads.delete(context, it.id, true) }
+            MediaDownloads.list(context).firstOrNull { it.featureId == "movie" && it.url == request.url }
+                ?.let { MediaDownloads.delete(context, it.id, true) }
             activity.close()
         }
     }

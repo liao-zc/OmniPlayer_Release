@@ -7,10 +7,10 @@ import java.io.File
 /** Shared per-feature download roots used by independent feature modules. */
 object FeatureDownloadDirectories {
     private const val PREFERENCES = "feature-download-directories"
-    private val features = setOf("magnet", "movie", "network", "live")
+    val featureIds = setOf("magnet", "movie", "network", "live")
 
     fun ensureDefaults(context: Context) {
-        features.forEach { feature ->
+        featureIds.forEach { feature ->
             path(context, feature)
             File(cachePath(context, feature), "images").let { if (!it.isDirectory) it.mkdirs() }
         }
@@ -33,7 +33,7 @@ object FeatureDownloadDirectories {
     }
 
     fun path(context: Context, feature: String): String {
-        require(feature in features) { "Unknown download feature: $feature" }
+        require(feature in featureIds) { "Unknown download feature: $feature" }
         val default = defaultDirectory(context, feature)
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val saved = preferences.getString(feature, null)?.takeIf(String::isNotBlank)
@@ -53,13 +53,13 @@ object FeatureDownloadDirectories {
     }
 
     fun cacheDirectory(context: Context, feature: String): File {
-        require(feature in features) { "Unknown cache feature: $feature" }
+        require(feature in featureIds) { "Unknown cache feature: $feature" }
         val appFiles = context.getExternalFilesDir(null) ?: context.filesDir
         return File(File(appFiles, "Cache"), feature)
     }
 
     fun migrateLegacyDefault(context: Context, feature: String, path: String): String {
-        require(feature in features) { "Unknown download feature: $feature" }
+        require(feature in featureIds) { "Unknown download feature: $feature" }
         if (path.startsWith("content://")) return path
         val oldDefault = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), feature)
         val newDefault = defaultDirectory(context, feature)
@@ -74,7 +74,7 @@ object FeatureDownloadDirectories {
     }
 
     fun setPath(context: Context, feature: String, path: String) {
-        require(feature in features) { "Unknown download feature: $feature" }
+        require(feature in featureIds) { "Unknown download feature: $feature" }
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putString(feature, path).apply()
     }
 }
