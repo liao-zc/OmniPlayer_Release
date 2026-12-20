@@ -103,7 +103,7 @@ object NetworkDownloads {
         list(context).filter { category == null || it.category == category }.forEach { task ->
             when {
                 task.status == "deleting" -> delete(context, task.id, removeFile = true)
-                task.status == "downloading" || task.status == "queued" || task.status.startsWith("failed:") -> resume(context, task.id)
+                task.status == "downloading" || task.status == "queued" || task.status == "converting" || task.status.startsWith("failed:") -> resume(context, task.id)
             }
         }
     }
@@ -487,8 +487,18 @@ object NetworkDownloads {
             val downloaded = NetworkAdaptiveDownload.cachedBytes(context, task.id, task.rootPath, task.category)
             check(downloaded > 0L) { "流媒体清单没有可下载的公开视频分片" }
             update(context, task.id) {
-                it.copy(bytes = downloaded, total = downloaded, speed = 0, speedSampleAtElapsedMs = 0L, status = "completed")
+                it.copy(bytes = downloaded, total = downloaded, speed = 0, speedSampleAtElapsedMs = 0L, status = "converting")
             }
+            val current = list(context).firstOrNull { it.id == task.id } ?: return
+            try {
+                val filePath = NetworkAdaptiveDownload.exportMedia(context, current)
+                update(context, task.id) { it.copy(path = filePath) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                MediaNetworkDiagnostics.logFailure(context, "$transferKind-export", task.url, error, 1)
+            }
+            update(context, task.id) { it.copy(status = "completed", speed = 0, speedSampleAtElapsedMs = 0L) }
             MediaNetworkDiagnostics.logComplete(context, transferKind, task.url, downloaded, android.os.SystemClock.elapsedRealtime() - initialElapsed)
         } finally {
             NetworkAdaptiveDownload.release(task.id, task.category)

@@ -61,7 +61,7 @@ ANDROID_CLASSES = {
     "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "IptvPlaybackVerifierAcceptanceTest",
              "IptvPlaylistRepositoryNetworkTest", "IptvRefreshFallbackTest", "IptvSettingsPreferenceTest",
              "IptvPlayerGestureUiTest"),
-    "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest",
+    "network": ("NetworkAdaptiveExportTest", "NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest",
                 "NetworkDownloadDeletionTest"),
     "movie": ("MovieFeatureUiTest", "MoviePlaybackOnlineAcceptanceTest", "MovieDefaultSourcePlaybackAcceptanceTest",
               "MovieSourcePresetCatalogTest", "MovieHomeFeatureUiTest", "MovieSourcePlaybackProbeTest",
@@ -403,8 +403,10 @@ def select_android_tests(paths: list[str], groups: list[str], full: bool) -> lis
             group = path.split("/", 1)[0]
             if "/src/test/" in path:
                 continue
-            if "/src/androidTest/" in path:
+            if "/src/androidTest/" in path and path.endswith((".kt", ".java")):
                 selected.add(Path(path).stem)
+                continue
+            if "/src/androidTest/" in path:
                 continue
             package_prefix = f"{group}/src/main/java/com/omniplayer/{group}/"
             relative = path[len(package_prefix):] if path.startswith(package_prefix) else Path(path).name
@@ -851,6 +853,9 @@ def self_test() -> int:
         return 1
     if select_android_tests(["network/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
         print("FAIL one Android test file must select only its own test class")
+        return 1
+    if select_android_tests(["network/src/androidTest/assets/adaptive-sample.ts"], ["network"], False):
+        print("FAIL Android test assets must not be selected as instrumentation classes")
         return 1
     common_settings_tests = select_android_tests(
         ["app/src/main/java/com/omniplayer/settings/SettingsActivity.kt"], ["magnet", "live", "movie", "network"], False

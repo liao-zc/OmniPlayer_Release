@@ -228,7 +228,7 @@ class IptvActivity : ComponentActivity() {
                                     enabled = initialized && !favoritesOnly && !showHistory,
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = Color.Black) }
+                                ) { Text(if (showHistory) "观看历史" else if (favoritesOnly) "我的收藏" else selectedSource, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = iptvTeal) }
                                 DropdownMenu(sourceMenu, { sourceMenu = false }) { sources.forEach { src -> DropdownMenuItem(text = { Text(src.name, color = Color.Black) }, onClick = {
                                     IptvStore.selectSource(context, src.name)
                                     selectedSource = src.name
@@ -279,7 +279,7 @@ class IptvActivity : ComponentActivity() {
                         }
                         if (!showHistory && !favoritesOnly) {
                             val refreshLabel = if (refreshedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply { timeZone = TimeZone.getTimeZone("Asia/Shanghai") }.format(Date(refreshedAt)) else "暂无"
-                            Text("最后刷新：$refreshLabel · 频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = Color.Black, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                            Text("最后刷新：$refreshLabel · 频道：${channels.size}", style = MaterialTheme.typography.labelSmall, color = iptvTeal, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                         }
                         if (loading) {
                             val targetProgress = if (refreshState.total > 0) {
@@ -352,7 +352,7 @@ class IptvActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        if (error.isNotBlank()) Text(error, color = Color.Black, modifier = Modifier.padding(vertical = 8.dp))
+                        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
                         if (!loading && visible.isEmpty() && error.isBlank()) Text(if (showHistory) "还没有观看记录" else if (favoritesOnly) "还没有收藏频道" else "没有匹配的频道", modifier = Modifier.padding(20.dp), color = Color.Black)
                         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                             items(visible, key = { it.id }) { channel ->
@@ -393,9 +393,13 @@ class IptvActivity : ComponentActivity() {
                                             val detail = if (showHistory && historyTime != null) {
                                                 "观看于 ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(historyTime))}"
                                             } else {
-                                                speeds[channel.id]?.takeIf { it.startsWith("连接响应：") }
+                                                speeds[channel.id]?.takeIf { it.startsWith("连接响应：") || it.startsWith("连接失败：") }
                                             }
-                                            if (detail != null) Text(detail, style = MaterialTheme.typography.labelSmall, color = Color.Black)
+                                            if (detail != null) Text(
+                                                detail,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (detail.startsWith("连接失败：")) MaterialTheme.colorScheme.error else iptvTeal
+                                            )
                                         }
                                         if (showHistory && managingHistory) {
                                             Checkbox(checked = channel.id in selectedHistoryIds, onCheckedChange = { checked -> selectedHistoryIds = if (checked) selectedHistoryIds + channel.id else selectedHistoryIds - channel.id })
@@ -405,7 +409,7 @@ class IptvActivity : ComponentActivity() {
                                                 val result = withContext(Dispatchers.IO) { speedSemaphore.withPermit { measureConnection(channel.url) } }
                                                 speeds = speeds + (channel.id to result)
                                             }
-                                        }) { Text("测速", color = Color.Black) }
+                                        }) { Text("测速", color = iptvTeal) }
                                         if (favoritesOnly && managingFavorites && !showHistory) {
                                             Checkbox(checked = channel.id in selectedFavoriteIds, onCheckedChange = { checked ->
                                                 selectedFavoriteIds = if (checked) selectedFavoriteIds + channel.id else selectedFavoriteIds - channel.id

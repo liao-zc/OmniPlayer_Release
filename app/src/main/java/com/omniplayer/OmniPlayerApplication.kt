@@ -172,6 +172,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE, task.siteName)
                     .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, "movie-cms")
                     .putExtra(NetworkPlayerActivity.EXTRA_HEADERS, JSONObject(task.headers).toString())
+                    .putExtra(NetworkPlayerActivity.EXTRA_PROGRESS_URL, task.url)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (task.status == "completed" && task.path.startsWith("network-cache://")) {
                     intent.putExtra(NetworkPlayerActivity.EXTRA_URL, task.url)

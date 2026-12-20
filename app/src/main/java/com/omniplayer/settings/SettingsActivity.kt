@@ -116,6 +116,10 @@ class SettingsActivity : ComponentActivity() {
                 var importedFontFace by remember { mutableStateOf<String?>(null) }
                 var updateDownloadPercent by remember { mutableStateOf<Int?>(null) }
                 var updateDownloadDetail by remember { mutableStateOf("") }
+                var updateDownloadSpeed by remember { mutableLongStateOf(0L) }
+                var updateRemainingSeconds by remember { mutableStateOf<Long?>(null) }
+                var lastUpdateSampleAt by remember { mutableLongStateOf(0L) }
+                var lastUpdateSampleBytes by remember { mutableLongStateOf(0L) }
                 var deferInstallPrompt by remember { mutableStateOf(false) }
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -131,9 +135,31 @@ class SettingsActivity : ComponentActivity() {
                         val state = prefs.getString("update-state", "") ?: ""
                         val downloaded = prefs.getLong("update-bytes", 0L)
                         val total = prefs.getLong("update-total", 0L)
+                        val sampleAt = android.os.SystemClock.elapsedRealtime()
+                        if (state == "downloading") {
+                            val sampleInterval = sampleAt - lastUpdateSampleAt
+                            if (lastUpdateSampleAt > 0L && sampleInterval > 0L) {
+                                updateDownloadSpeed = ((downloaded - lastUpdateSampleBytes).coerceAtLeast(0L) * 1_000L) / sampleInterval
+                            }
+                            lastUpdateSampleAt = sampleAt
+                            lastUpdateSampleBytes = downloaded
+                            updateRemainingSeconds = if (total > downloaded && updateDownloadSpeed > 0L) {
+                                kotlin.math.ceil((total - downloaded).toDouble() / updateDownloadSpeed).toLong()
+                            } else null
+                        } else {
+                            updateDownloadSpeed = 0L
+                            updateRemainingSeconds = null
+                            lastUpdateSampleAt = 0L
+                            lastUpdateSampleBytes = downloaded
+                        }
                         updateDownloadPercent = when { state == "ready" -> 100; total > 0 -> (downloaded * 100 / total).toInt().coerceIn(0, 99); else -> null }
                         updateDownloadDetail = when (state) {
-                            "downloading" -> "正在下载更新：${bytesForUpdate(downloaded)} / ${if (total > 0) bytesForUpdate(total) else "计算大小中"}"
+                            "downloading" -> {
+                                val totalText = if (total > 0L) bytesForUpdate(total) else "计算大小中"
+                                val percentText = if (total > 0L) "${updateDownloadPercent ?: 0}%" else "计算中"
+                                val remainingText = updateRemainingSeconds?.let(::formatRemainingTime) ?: "计算中"
+                                "${bytesForUpdate(downloaded)} / $totalText - ${bytesForUpdate(updateDownloadSpeed)}/s - $percentText - 剩余 $remainingText"
+                            }
                             "queued" -> "更新已排队，准备继续下载。"
                             "paused" -> "更新已暂停，已下载内容会保留。"
                             "failed" -> "下载中断，已保留已下载内容，可继续更新。"
@@ -242,7 +268,6 @@ class SettingsActivity : ComponentActivity() {
                                 val progress = updateDownloadPercent
                                 if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 else LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                                if (progress != null) Text("${progress}%", style = MaterialTheme.typography.labelSmall)
                                 val updateState = prefs.getString("update-state", "") ?: ""
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (updateState == "downloading" || updateState == "queued")
@@ -445,4 +470,15 @@ private fun bytesForUpdate(value: Long): String = when {
     value >= 1024L * 1024 -> "${"%.1f".format(value / (1024.0 * 1024))} MB"
     value >= 1024L -> "${"%.1f".format(value / 1024.0)} KB"
     else -> "$value B"
+}
+
+private fun formatRemainingTime(seconds: Long): String {
+    val hours = seconds / 3_600L
+    val minutes = (seconds % 3_600L) / 60L
+    val remainingSeconds = seconds % 60L
+    return when {
+        hours > 0L -> "${hours}小时${minutes}分"
+        minutes > 0L -> "${minutes}分${remainingSeconds}秒"
+        else -> "${remainingSeconds}秒"
+    }
 }

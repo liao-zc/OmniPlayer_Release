@@ -113,12 +113,16 @@ class MovieHomeActivity : ComponentActivity() {
                     confirmTaskDelete = ids.isNotEmpty()
                 }
 
+                fun refreshFavoriteKeys() {
+                    favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet()
+                }
+
                 fun toggleFavorite(movie: MovieItem) {
                     val record = MovieRecord(movie.id, movie.title, movie.sourceUrl, movie.sourceName, movie.poster, provider = movie.provider)
                     val existing = MovieLibrary.favorites(this@MovieHomeActivity).firstOrNull { it.recordKey == record.recordKey }
                     if (existing == null) MovieLibrary.addFavorite(this@MovieHomeActivity, record)
                     else MovieLibrary.remove(this@MovieHomeActivity, MovieLibrary.FAVORITES_KEY, existing.recordKey)
-                    favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet()
+                    refreshFavoriteKeys()
                 }
 
                 fun load(keyword: String = "", forceRefresh: Boolean = false) {
@@ -467,6 +471,7 @@ class MovieHomeActivity : ComponentActivity() {
                                         val listKey = if (tab == MovieTab.Favorites) MovieLibrary.FAVORITES_KEY else historyKind.key
                                         selectedIds.forEach { MovieLibrary.remove(this@MovieHomeActivity, listKey, it) }
                                         selectedIds = emptySet()
+                                        if (tab == MovieTab.Favorites) refreshFavoriteKeys()
                                         showLibrary(tab)
                                     },
                                     onClearAll = {
@@ -475,7 +480,11 @@ class MovieHomeActivity : ComponentActivity() {
                                         android.app.AlertDialog.Builder(this@MovieHomeActivity)
                                             .setTitle("清空$label？")
                                             .setMessage("此操作会删除当前列表中的全部记录。")
-                                            .setPositiveButton("清空") { _, _ -> MovieLibrary.clear(this@MovieHomeActivity, listKey); showLibrary(tab) }
+                                            .setPositiveButton("清空") { _, _ ->
+                                                MovieLibrary.clear(this@MovieHomeActivity, listKey)
+                                                if (tab == MovieTab.Favorites) refreshFavoriteKeys()
+                                                showLibrary(tab)
+                                            }
                                             .setNegativeButton("取消", null)
                                             .show()
                                     }
@@ -523,6 +532,7 @@ class MovieHomeActivity : ComponentActivity() {
                                                 IconButton(onClick = {
                                                     val key = if (tab == MovieTab.Favorites) MovieLibrary.FAVORITES_KEY else historyKind.key
                                                     MovieLibrary.remove(this@MovieHomeActivity, key, movie.recordKey)
+                                                    if (tab == MovieTab.Favorites) refreshFavoriteKeys()
                                                     showLibrary(tab)
                                                 }) { Icon(Icons.Default.Delete, "删除") }
                                             }

@@ -98,8 +98,8 @@ class MovieSourceRefreshLifecycleTest {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         val settings = androidx.test.core.app.ActivityScenario.launch(com.omniplayer.movie.MovieSettingsActivity::class.java)
         val isRefreshRunning = {
-            if (global) MovieSourceRefreshService.isRefreshingAll(context)
-            else MovieSourceRefreshService.isRunning(context, source.id)
+            if (global) MovieSourceRefreshService.isRefreshingAll()
+            else MovieSourceRefreshService.isRunning(source.id)
         }
         try {
             if (global) MovieSourceRefreshService.start(context)

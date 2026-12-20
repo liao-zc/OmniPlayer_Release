@@ -192,10 +192,7 @@ class MovieSourceRefreshService : Service() {
     }
 
     private fun setRunningRequests(ids: Set<String>) {
-        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
-            .putStringSet(STATE_REQUEST_IDS, ids)
-            .putBoolean(STATE_RUNNING, ids.isNotEmpty())
-            .apply()
+        activeRequestIds = ids.toSet()
     }
 
     private fun acquireWakeLock() {
@@ -232,27 +229,17 @@ class MovieSourceRefreshService : Service() {
     companion object {
         private const val CHANNEL_ID = "movie-source-refresh"
         private const val NOTIFICATION_ID = 7402
-        private const val STATE_PREFS = "movie-source-refresh-state"
-        private const val STATE_RUNNING = "running"
-        private const val STATE_REQUEST_IDS = "request-ids"
         private const val EXTRA_SOURCE_ID = "source-id"
         private const val ALL_SOURCES_ID = "*"
         private const val SOURCE_CHECK_CONCURRENCY = 2
+        @Volatile private var activeRequestIds: Set<String> = emptySet()
 
-        fun isRunning(context: Context): Boolean =
-            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).getBoolean(STATE_RUNNING, false)
+        fun isRunning(): Boolean = activeRequestIds.isNotEmpty()
 
-        fun isRunning(context: Context, sourceId: String): Boolean =
-            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-                .getStringSet(STATE_REQUEST_IDS, emptySet())
-                .orEmpty()
-                .let { ALL_SOURCES_ID in it || sourceId in it }
+        fun isRunning(sourceId: String): Boolean =
+            activeRequestIds.let { ALL_SOURCES_ID in it || sourceId in it }
 
-        fun isRefreshingAll(context: Context): Boolean =
-            context.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
-                .getStringSet(STATE_REQUEST_IDS, emptySet())
-                .orEmpty()
-                .contains(ALL_SOURCES_ID)
+        fun isRefreshingAll(): Boolean = ALL_SOURCES_ID in activeRequestIds
 
         fun start(context: Context) = startService(
             context,

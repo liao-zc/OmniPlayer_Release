@@ -408,6 +408,7 @@ class NetworkHomeActivity : ComponentActivity() {
             .putExtra(NetworkPlayerActivity.EXTRA_TITLE, task.title)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE, task.siteName)
             .putExtra(NetworkPlayerActivity.EXTRA_SITE_ID, task.refreshContext?.siteId.orEmpty())
+            .putExtra(NetworkPlayerActivity.EXTRA_PROGRESS_URL, task.url)
             .putExtra(NetworkPlayerActivity.EXTRA_USER_AGENT, header("User-Agent"))
             .putExtra(NetworkPlayerActivity.EXTRA_REFERER, header("Referer"))
             .putExtra(NetworkPlayerActivity.EXTRA_ORIGIN, header("Origin"))
@@ -702,6 +703,7 @@ private fun NetworkManagementTab(
 }
 
 private fun taskStatusLabel(status: String): String = when {
+    status == "converting" -> "正在整理视频文件"
     status == "downloading" -> "下载中"
     status == "queued" -> "排队中"
     status == "paused" -> "已暂停"

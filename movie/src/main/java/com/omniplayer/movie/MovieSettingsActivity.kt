@@ -45,9 +45,9 @@ class MovieSettingsActivity : ComponentActivity() {
                 var adding by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
                 var checkingIds by remember {
-                    mutableStateOf(sources.filter { MovieSourceRefreshService.isRunning(this@MovieSettingsActivity, it.id) }.map { it.id }.toSet())
+                    mutableStateOf(sources.filter { MovieSourceRefreshService.isRunning(it.id) }.map { it.id }.toSet())
                 }
-                var refreshingAll by remember { mutableStateOf(MovieSourceRefreshService.isRefreshingAll(this@MovieSettingsActivity)) }
+                var refreshingAll by remember { mutableStateOf(MovieSourceRefreshService.isRefreshingAll()) }
                 var downloadPath by remember { mutableStateOf(MovieDownloadSettings.path(this@MovieSettingsActivity)) }
                 var savedDownloadPath by remember { mutableStateOf(downloadPath) }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
@@ -55,12 +55,12 @@ class MovieSettingsActivity : ComponentActivity() {
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 LaunchedEffect(Unit) {
                     while (true) {
-                        if (MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)) {
+                        if (MovieSourceRefreshService.isRunning()) {
                             sources = MovieSources.load(this@MovieSettingsActivity)
                             checkingIds = sources.filter {
-                                MovieSourceRefreshService.isRunning(this@MovieSettingsActivity, it.id)
+                                MovieSourceRefreshService.isRunning(it.id)
                             }.map { it.id }.toSet()
-                            refreshingAll = MovieSourceRefreshService.isRefreshingAll(this@MovieSettingsActivity)
+                            refreshingAll = MovieSourceRefreshService.isRefreshingAll()
                         } else if (refreshingAll || checkingIds.isNotEmpty()) {
                             sources = MovieSources.load(this@MovieSettingsActivity)
                             checkingIds = emptySet()

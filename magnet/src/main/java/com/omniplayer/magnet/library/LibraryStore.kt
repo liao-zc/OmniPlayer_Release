@@ -162,6 +162,20 @@ object LibraryStore {
         val hash = runCatching { TorrentTasks.taskIdForSource(source) }.getOrNull()
         if (hash != null && TorrentTasks.wasExplicitlyDeleted(context, hash)) return
         val task = TorrentTasks.tasks[hash]
+        if (task != null && task.files.isEmpty()) {
+            // Metadata discovery calls this updater before a torrent has a file
+            // list. Persisting that task-level 0/0 row creates a visible
+            // «资源 <hash>» ghost in the download list. Remove legacy copies at
+            // this write boundary so periodic updates cannot recreate them.
+            val existingRows = read(context, DOWNLOADS)
+            val cleanedRows = existingRows.filterNot { entry ->
+                entry.downloadedBytes <= 0L && entry.totalBytes <= 0L &&
+                    !entry.source.contains(Regex("(?i)[?&]so=\\d+")) &&
+                    runCatching { TorrentTasks.taskIdForSource(entry.source) == task.id }.getOrDefault(false)
+            }
+            if (cleanedRows.size != existingRows.size) write(context, DOWNLOADS, cleanedRows)
+            return
+        }
         if (task != null && task.files.isNotEmpty()) {
             val existingRows = read(context, DOWNLOADS)
             val oldTaskRows = existingRows.filter { runCatching { TorrentTasks.taskIdForSource(it.source) == task.id }.getOrDefault(false) }

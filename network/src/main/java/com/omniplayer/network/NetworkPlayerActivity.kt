@@ -18,6 +18,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +70,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
@@ -158,6 +164,7 @@ class NetworkPlayerActivity : ComponentActivity() {
     private var lastCacheSampleAt = 0L
     private var lastCacheSamplePosition = -1L
     private var trackedMediaUrl: String = ""
+    private var cachedTimelineRanges by mutableStateOf<Map<String, List<Pair<Long, Long>>>>(emptyMap())
     private var playbackAttemptStartedAtElapsedMs = 0L
     private var resumeKeyUrl: String = ""
     private var parserRecoveryLaunched = false
@@ -185,7 +192,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         trackedMediaUrl = rawUrl
         playbackAttemptStartedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
-        resumeKeyUrl = rawUrl
+        resumeKeyUrl = intent.getStringExtra(EXTRA_PROGRESS_URL).orEmpty().ifBlank { rawUrl }
         val local = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val offlineCacheTaskId = intent.getStringExtra(EXTRA_OFFLINE_CACHE_TASK_ID).orEmpty()
         val offlineCacheRoot = intent.getStringExtra(EXTRA_OFFLINE_CACHE_ROOT).orEmpty()
@@ -200,8 +207,8 @@ class NetworkPlayerActivity : ComponentActivity() {
         val siteId = intent.getStringExtra(EXTRA_SITE_ID).orEmpty()
         val requestedPosition = intent.getLongExtra(EXTRA_POSITION, 0L)
         val rememberedPosition = if (siteId == "movie-cms") {
-            PlaybackPositionGatewayRegistry.position(this, siteId, rawUrl)
-        } else NetworkLibrary.history(this).firstOrNull { it.url == rawUrl || it.id == rawUrl }?.positionMs ?: 0L
+            PlaybackPositionGatewayRegistry.position(this, siteId, resumeKeyUrl)
+        } else NetworkLibrary.history(this).firstOrNull { it.url == resumeKeyUrl || it.id == resumeKeyUrl }?.positionMs ?: 0L
         val initialPosition = savedInstanceState?.getLong("position")
             ?: requestedPosition.takeIf { it > 0L }
             ?: rememberedPosition
@@ -277,6 +284,34 @@ class NetworkPlayerActivity : ComponentActivity() {
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory)
         val player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory).build()
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onLoadCompleted(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: LoadEventInfo,
+                mediaLoadData: MediaLoadData
+            ) {
+                val start = mediaLoadData.mediaStartTimeMs
+                val end = mediaLoadData.mediaEndTimeMs
+                if (start == C.TIME_UNSET || end == C.TIME_UNSET || end <= start) return
+                val url = trackedMediaUrl
+                if (url.isBlank() || !NetworkAdaptiveDownload.isAdaptiveUrl(url)) return
+                val ranges = (cachedTimelineRanges[url].orEmpty() + (start to end)).sortedBy { it.first }
+                val merged = mutableListOf<Pair<Long, Long>>()
+                ranges.forEach { range ->
+                    val last = merged.lastOrNull()
+                    if (last != null && range.first <= last.second + 100L) {
+                        merged[merged.lastIndex] = last.first to maxOf(last.second, range.second)
+                    } else merged += range
+                }
+                val updatedRanges = linkedMapOf<String, List<Pair<Long, Long>>>().apply {
+                    putAll(cachedTimelineRanges)
+                    remove(url)
+                    put(url, merged.takeLast(500))
+                }
+                while (updatedRanges.size > 8) updatedRanges.remove(updatedRanges.keys.first())
+                cachedTimelineRanges = updatedRanges
+            }
+        })
         player.volume = appPlaybackVolume
         exoPlayer = player
         if (autoCacheEnabled) lifecycleScope.launch {
@@ -447,6 +482,28 @@ class NetworkPlayerActivity : ComponentActivity() {
                 var currentEpisodeId by remember { mutableStateOf(initialEpisodeId) }
                 var currentTitle by remember { mutableStateOf(title) }
                 var activeMediaUrl by remember { mutableStateOf(rawUrl) }
+                var cachedMediaCoverage by remember(activeMediaUrl) {
+                    mutableStateOf(NetworkAdaptiveDownload.CachedMediaCoverage(-1L, emptyList()))
+                }
+                LaunchedEffect(activeMediaUrl, offlineCacheTaskId, autoCacheEnabled) {
+                    if (activeMediaUrl.isBlank() || (!autoCacheEnabled && offlineCacheTaskId.isBlank())) {
+                        cachedMediaCoverage = NetworkAdaptiveDownload.CachedMediaCoverage(-1L, emptyList())
+                        return@LaunchedEffect
+                    }
+                    while (true) {
+                        cachedMediaCoverage = withContext(Dispatchers.IO) {
+                            NetworkAdaptiveDownload.cachedMediaCoverage(
+                                context = this@NetworkPlayerActivity,
+                                id = offlineCacheTaskId.ifBlank { autoCacheId },
+                                rootPath = offlineCacheRoot,
+                                category = autoCacheFeature,
+                                mediaUrl = activeMediaUrl,
+                                autoPlayback = autoCacheEnabled
+                            )
+                        }
+                        delay(1_000L)
+                    }
+                }
                 fun showEmptyMedia(reason: String) {
                     Log.i(TAG, "empty-media session=$parserSessionId reason=$reason")
                     player.pause()
@@ -573,6 +630,23 @@ class NetworkPlayerActivity : ComponentActivity() {
                             delay(750L)
                         }
                     }
+                }
+                LaunchedEffect(activeDownloadTask?.id, activeDownloadTask?.path, activeDownloadTask?.status) {
+                    val task = activeDownloadTask ?: return@LaunchedEffect
+                    if (local || task.status != "completed" || task.path.startsWith("network-cache://")) return@LaunchedEffect
+                    val uri = Uri.parse(task.path)
+                    val fileReady = withContext(Dispatchers.IO) {
+                        if (uri.scheme == "content") {
+                            runCatching { contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
+                        } else File(task.path).isFile
+                    }
+                    if (!fileReady) return@LaunchedEffect
+                    val activePlayer = exoPlayer ?: return@LaunchedEffect
+                    val positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                    val shouldResume = activePlayer.playWhenReady
+                    activePlayer.setMediaItem(MediaItem.fromUri(uri), positionMs)
+                    activePlayer.prepare()
+                    activePlayer.playWhenReady = shouldResume
                 }
                 fun readVolumeFraction(): Float {
                     return exoPlayer?.volume ?: appPlaybackVolume
@@ -717,9 +791,9 @@ class NetworkPlayerActivity : ComponentActivity() {
                         if (!parserPending && activeMediaUrl.isNotBlank()) {
                             if (siteId != "movie-cms") {
                                 NetworkLibrary.updateProgress(this@NetworkPlayerActivity, activeMediaUrl, position, duration)
-                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, rawUrl, position, duration)
+                                NetworkLibrary.updateProgress(this@NetworkPlayerActivity, resumeKeyUrl, position, duration)
                             }
-                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, rawUrl, position, duration)
+                            PlaybackProgressGatewayRegistry.update(this@NetworkPlayerActivity, siteId, resumeKeyUrl, position, duration)
                         }
                     }
                 }
@@ -808,6 +882,39 @@ class NetworkPlayerActivity : ComponentActivity() {
                                         PlayerControlButton({ revealControls(); toggleDownload() }, Icons.Default.Download,
                                             if (downloadTask == null) "下载" else if (downloadTask.status == "completed") "已完成" else if (downloading) "暂停下载" else "继续下载",
                                             Modifier.weight(1f), if (downloading) Color(0xFFE53935) else Color.White)
+                                    },
+                                    timelineOverlay = {
+                                        val coverage = cachedMediaCoverage
+                                        val timelineRanges = cachedTimelineRanges[activeMediaUrl].orEmpty()
+                                        val offlineTaskComplete = offlineCacheTaskId.isNotBlank() &&
+                                            activeDownloadTask?.id == offlineCacheTaskId &&
+                                            activeDownloadTask?.status == "completed"
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            if ((local || offlineTaskComplete) && duration > 0L) {
+                                                val thickness = 4.dp.toPx()
+                                                drawRect(Color.White, Offset(0f, (size.height - thickness) / 2f), Size(size.width, thickness))
+                                                return@Canvas
+                                            }
+                                            if (timelineRanges.isNotEmpty() && duration > 0L) {
+                                                val thickness = 4.dp.toPx()
+                                                val top = (size.height - thickness) / 2f
+                                                timelineRanges.forEach { (start, end) ->
+                                                    val left = (size.width * start.toDouble() / duration).toFloat().coerceIn(0f, size.width)
+                                                    val right = (size.width * end.toDouble() / duration).toFloat().coerceIn(left, size.width)
+                                                    if (right > left) drawRect(Color.White, Offset(left, top), Size(right - left, thickness))
+                                                }
+                                                return@Canvas
+                                            }
+                                            val length = coverage.contentLength
+                                            if (length <= 0L) return@Canvas
+                                            val thickness = 4.dp.toPx()
+                                            val top = (size.height - thickness) / 2f
+                                            coverage.ranges.forEach { (start, end) ->
+                                                val left = (size.width * start.toDouble() / length).toFloat().coerceIn(0f, size.width)
+                                                val right = (size.width * end.toDouble() / length).toFloat().coerceIn(left, size.width)
+                                                if (right > left) drawRect(Color.White, Offset(left, top), Size(right - left, thickness))
+                                            }
+                                        }
                                     }
                                 )
                             }
@@ -1135,6 +1242,7 @@ class NetworkPlayerActivity : ComponentActivity() {
         const val EXTRA_REFERER = "network-media-referer"
         const val EXTRA_POSTER = "network-media-poster"
         const val EXTRA_POSITION = "network-media-position"
+        const val EXTRA_PROGRESS_URL = "network-media-progress-url"
         const val EXTRA_HEADERS = "network-media-headers"
         const val EXTRA_LOCAL = "network-media-local"
         const val EXTRA_TEST_HOLD = "network-media-test-hold"
