@@ -33,9 +33,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MovieSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,21 +44,29 @@ class MovieSettingsActivity : ComponentActivity() {
                 var editing by remember { mutableStateOf<MovieSource?>(null) }
                 var adding by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
-                var checkingIds by remember { mutableStateOf(emptySet<String>()) }
-                var manualCheckingIds by remember { mutableStateOf(emptySet<String>()) }
-                var refreshingAll by remember { mutableStateOf(false) }
+                var checkingIds by remember {
+                    mutableStateOf(sources.filter { MovieSourceRefreshService.isRunning(this@MovieSettingsActivity, it.id) }.map { it.id }.toSet())
+                }
+                var refreshingAll by remember { mutableStateOf(MovieSourceRefreshService.isRefreshingAll(this@MovieSettingsActivity)) }
                 var downloadPath by remember { mutableStateOf(MovieDownloadSettings.path(this@MovieSettingsActivity)) }
                 var savedDownloadPath by remember { mutableStateOf(downloadPath) }
                 var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
                 var showFolderChooser by remember { mutableStateOf(false) }
                 var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
-                val scope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
                     while (true) {
-                        sources = MovieSources.load(this@MovieSettingsActivity)
-                        refreshingAll = MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)
-                        checkingIds = if (refreshingAll) sources.map { it.id }.toSet() else manualCheckingIds
-                        kotlinx.coroutines.delay(1000)
+                        if (MovieSourceRefreshService.isRunning(this@MovieSettingsActivity)) {
+                            sources = MovieSources.load(this@MovieSettingsActivity)
+                            checkingIds = sources.filter {
+                                MovieSourceRefreshService.isRunning(this@MovieSettingsActivity, it.id)
+                            }.map { it.id }.toSet()
+                            refreshingAll = MovieSourceRefreshService.isRefreshingAll(this@MovieSettingsActivity)
+                        } else if (refreshingAll || checkingIds.isNotEmpty()) {
+                            sources = MovieSources.load(this@MovieSettingsActivity)
+                            checkingIds = emptySet()
+                            refreshingAll = false
+                        }
+                        kotlinx.coroutines.delay(750)
                     }
                 }
 
@@ -79,6 +84,7 @@ class MovieSettingsActivity : ComponentActivity() {
                                 refreshingAll = true
                                 checkingIds = sources.map { it.id }.toSet()
                                 MovieSourceRefreshService.start(this@MovieSettingsActivity)
+                                message = ""
                             }
                         ) {
                             if (refreshingAll) {
@@ -109,7 +115,7 @@ class MovieSettingsActivity : ComponentActivity() {
                                         val textColor = if (source.available == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         Text(source.name, style = MaterialTheme.typography.titleSmall, color = textColor, maxLines = 1)
                                         Text(source.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = textColor)
-                                        if (source.checkMessage.isNotBlank()) {
+                                        if (source.available != true && source.checkMessage.isNotBlank()) {
                                             Text(
                                                 source.checkMessage,
                                                 style = MaterialTheme.typography.bodySmall,
@@ -121,26 +127,8 @@ class MovieSettingsActivity : ComponentActivity() {
                                     IconButton(
                                         enabled = source.id !in checkingIds,
                                         onClick = {
-                                            manualCheckingIds = manualCheckingIds + source.id
                                             checkingIds = checkingIds + source.id
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        MovieCatalog.checkSource(
-                                                            source,
-                                                            this@MovieSettingsActivity,
-                                                            MovieLibrary.searchHistory(this@MovieSettingsActivity).take(2)
-                                                        )
-                                                    }
-                                                        .getOrElse { MovieSourceCheckResult(false, it.localizedMessage ?: "接口检查失败") }
-                                                }
-                                                sources = sources.map { row ->
-                                                    if (row.id == source.id) row.copy(available = result.available, checkMessage = result.message) else row
-                                                }
-                                                MovieSources.save(this@MovieSettingsActivity, sources)
-                                                manualCheckingIds = manualCheckingIds - source.id
-                                                checkingIds = checkingIds - source.id
-                                            }
+                                            MovieSourceRefreshService.startSource(this@MovieSettingsActivity, source.id)
                                         }
                                     ) { Icon(
                                         imageVector = when { source.id in checkingIds -> Icons.Default.Refresh; source.available == true -> Icons.Default.CheckCircle; source.available == false -> Icons.Default.Error; else -> Icons.Default.Refresh },

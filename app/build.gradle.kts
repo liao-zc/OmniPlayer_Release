@@ -1,7 +1,30 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 
+// App-hosted integration tests stay in :app, but feature acceptance can run
+// only the composition tests owned by that feature.
+val appIntegrationTestsByFeature = mapOf(
+    "core" to listOf("DisplaySettingsFontTest", "FeatureStorageDirectoriesTest", "UpdateInstallReconcileTest", "UserDataRetentionTest", "SettingsVisualConsistencyTest"),
+    "magnet" to listOf("CloudAviPlaybackTest", "CustomSearchSiteAcceptanceTest", "DisplaySettingsFontTest", "FeatureStorageDirectoriesTest", "FullscreenPlaybackControlsTest", "LifecycleAndTaskDeletionTest", "MagnetPlayerPlaybackIntegrationTest", "MagnetSettingsEncodingTest", "RealCiliduoSearchTest", "SettingsVisualConsistencyTest", "UpdateInstallReconcileTest", "UserDataRetentionTest"),
+    "live" to listOf("DisplaySettingsFontTest", "FeatureStorageDirectoriesTest", "SettingsVisualConsistencyTest", "UpdateInstallReconcileTest", "UserDataRetentionTest"),
+    "movie" to listOf("DisplaySettingsFontTest", "FeatureStorageDirectoriesTest", "MovieDefaultSourcePlaybackAcceptanceTest", "MovieFeatureUiTest", "MoviePlaybackOnlineAcceptanceTest", "SettingsVisualConsistencyTest", "UpdateInstallReconcileTest", "UserDataRetentionTest"),
+    "network" to listOf("DisplaySettingsFontTest", "FeatureStorageDirectoriesTest", "SettingsVisualConsistencyTest", "UpdateInstallReconcileTest", "UserDataRetentionTest"),
+)
+val requestedFeatureAcceptances = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+    .mapNotNull { task -> appIntegrationTestsByFeature.keys.firstOrNull { task == "${it}AcceptanceTest" } }
+    .distinct()
+
 android { namespace = "com.omniplayer"; compileSdk = 35
-    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 224; versionName = "0.6.30"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    defaultConfig { applicationId = "com.OmniPlayer"; minSdk = 24; targetSdk = 35; versionCode = 231; versionName = "0.6.37"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (requestedFeatureAcceptances.isNotEmpty()) {
+            testInstrumentationRunnerArguments["class"] = requestedFeatureAcceptances
+                .flatMap { appIntegrationTestsByFeature.getValue(it) }
+                .distinct()
+                .joinToString(",") { "com.omniplayer.$it" }
+        }
+        if ("movie" in requestedFeatureAcceptances) {
+            testInstrumentationRunnerArguments["movieOnlineAcceptance"] = "true"
+            testInstrumentationRunnerArguments["moviePlaybackAcceptance"] = "true"
+        }
         providers.gradleProperty("targetAbi").orNull?.let { requested ->
             require(requested in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64"))
             ndk { abiFilters += requested }
@@ -29,6 +52,7 @@ android { namespace = "com.omniplayer"; compileSdk = 35
 // when SELinux rejects its netlink route socket. Upgrade Java and every ABI
 // together; mixing JNI and Java versions is unsupported.
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
     implementation(project(":magnet"))
     implementation(files("../magnet/libs/ed2k-engine.aar"))
@@ -60,4 +84,67 @@ dependencies {
     implementation("androidx.media3:media3-common:1.5.1")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.webkit:webkit:1.12.1")
+}
+
+// Run a feature's unit and device tests from the App project without moving
+// feature-owned test code back into app/src/androidTest.
+val featureAcceptanceTasks = mapOf(
+    "Core" to listOf(":core:testDebugUnitTest"),
+    // Magnet playback uses shared Core gesture policies. Run their JVM suite
+    // from the Magnet acceptance entry so the split tests stay in its route.
+    "Magnet" to listOf(":core:testDebugUnitTest", ":magnet:testDebugUnitTest", ":magnet:connectedDebugAndroidTest"),
+    "Live" to listOf(":core:testDebugUnitTest", ":live:testDebugUnitTest", ":live:connectedDebugAndroidTest"),
+    "Movie" to listOf(":core:testDebugUnitTest", ":movie:testDebugUnitTest", ":movie:connectedDebugAndroidTest"),
+    "Network" to listOf(":core:testDebugUnitTest", ":network:testDebugUnitTest", ":network:connectedDebugAndroidTest"),
+)
+val featureInstrumentationTasks = featureAcceptanceTasks.mapValues { (_, taskPaths) ->
+    taskPaths.filter { it.endsWith(":connectedDebugAndroidTest") }
+}
+
+featureAcceptanceTasks.forEach { (feature, taskPaths) ->
+    tasks.register("${feature.replaceFirstChar(Char::lowercase)}AcceptanceTest") {
+        group = "verification"
+        description = "Run $feature feature unit and Android instrumentation tests."
+        dependsOn(taskPaths)
+        if (feature.lowercase() in appIntegrationTestsByFeature) dependsOn("connectedDebugAndroidTest")
+    }
+}
+
+featureInstrumentationTasks.forEach { (feature, taskPaths) ->
+    tasks.register("connected${feature}FeatureAndroidTest") {
+        group = "verification"
+        description = "Run $feature feature instrumentation tests on the connected emulator."
+        dependsOn(taskPaths)
+    }
+}
+
+tasks.register("connectedAllFeatureAndroidTests") {
+    group = "verification"
+    description = "Run every feature module instrumentation suite on the connected emulator."
+    dependsOn(featureInstrumentationTasks.values.flatten())
+}
+
+tasks.register("featureAcceptanceTest") {
+    group = "verification"
+    description = "Run unit and Android instrumentation tests for every feature module."
+    dependsOn(featureAcceptanceTasks.values.flatten())
+}
+
+tasks.register("assembledAppAcceptanceTest") {
+    group = "verification"
+    description = "Run App composition instrumentation tests."
+    dependsOn("connectedDebugAndroidTest")
+}
+
+tasks.register("fullAcceptanceTest") {
+    group = "verification"
+    description = "Run all feature tests and complete App composition instrumentation tests."
+    dependsOn("featureAcceptanceTest", "assembledAppAcceptanceTest")
+}
+
+tasks.register("connectedFullAcceptanceTest") {
+    group = "verification"
+    description = "Run App composition and every feature instrumentation suite on the connected emulator."
+    dependsOn("connectedDebugAndroidTest", "connectedAllFeatureAndroidTests")
 }

@@ -23,4 +23,23 @@ object TaskFilePathPolicy {
         canonical.isDirectory && isOwnedTaskDirectory(canonical, taskId) &&
             canonical.list()?.isEmpty() == true && canonical.delete()
     }.getOrDefault(false)
+
+    /** Removes the shared task parent only when the deleted task was its last child. */
+    fun deleteEmptyTaskParent(folder: File, taskId: String): Boolean = runCatching {
+        val canonical = folder.canonicalFile
+        val parent = canonical.parentFile ?: return false
+        canonical.name == taskId && parent.name in setOf("OmniPlayerTasks", "FreeMangnetPlayerTasks") &&
+            parent.isDirectory && parent.list()?.isEmpty() == true && parent.delete()
+    }.getOrDefault(false)
+
+    /** Deletes one task folder and then removes its shared parent only if no sibling remains. */
+    fun deleteTaskDirectory(folder: File, taskId: String): Boolean = runCatching {
+        val canonical = folder.canonicalFile
+        if (!isOwnedTaskDirectory(canonical, taskId)) return false
+        if (canonical.exists() && !canonical.deleteRecursively()) return false
+        val parent = canonical.parentFile ?: return false
+        if (parent.name !in setOf("OmniPlayerTasks", "FreeMangnetPlayerTasks")) return false
+        if (parent.isDirectory && parent.list()?.isEmpty() == true && !deleteEmptyTaskParent(canonical, taskId)) return false
+        !canonical.exists()
+    }.getOrDefault(false)
 }

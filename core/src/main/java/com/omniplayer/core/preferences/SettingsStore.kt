@@ -90,14 +90,7 @@ object SettingsStore {
                 }
             }
         }
-        val appOwnedRoots = (listOfNotNull(c.getExternalFilesDir(null)) + c.externalMediaDirs.filterNotNull())
-            .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
         if (configured != null && runCatching { configured.canonicalFile != legacy.canonicalFile }.getOrDefault(true)) {
-            val selected = runCatching { configured.canonicalFile }.getOrNull()
-            val isAppScoped = selected != null && appOwnedRoots.any {
-                selected == it || selected.path.startsWith(it.path + File.separator)
-            }
-            if (!isAppScoped) return configured
             return configured
         }
 

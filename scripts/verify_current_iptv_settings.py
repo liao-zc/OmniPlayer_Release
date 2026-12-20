@@ -13,7 +13,7 @@ repository = read("live/src/main/java/com/omniplayer/live/source/IptvPlaylistRep
 store = read("live/src/main/java/com/omniplayer/live/source/IptvStore.kt")
 global_settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
-test = read("app/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt")
+test = read("live/src/androidTest/java/com/omniplayer/IptvPlaylistParserTest.kt")
 policy_test = read("live/src/test/java/com/omniplayer/live/IptvM3uParserTest.kt")
 
 checks = {

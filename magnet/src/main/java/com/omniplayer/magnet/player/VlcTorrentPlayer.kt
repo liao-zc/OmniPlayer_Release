@@ -21,19 +21,47 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
 import org.json.JSONObject
 
+object TorrentNativeLibrary {
+    // Load libtorrent before LibVLC. Both native engines include OpenSSL;
+    // fixing symbol resolution order avoids allocator mismatches when a
+    // torrent session starts after local video playback.
+    private val loaded by lazy {
+        runCatching { System.loadLibrary("torrent4j") }
+            .onFailure { android.util.Log.e("OmniPlayer", "Could not preload libtorrent", it) }
+    }
+
+    fun preload() {
+        loaded
+    }
+}
+
 /** Media3 control-compatible software decoder for RealMedia containers. */
 class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: TaskFile, readVerifiedLocalFile: Boolean = false, forceSoftware: Boolean = false) : SimpleBasePlayer(Looper.getMainLooper()) {
     data class TrackChoice(val id: Int, val label: String, val selected: Boolean)
     private val libraryContext = context.applicationContext
     private val torrentTask = task
     private val stream = if (readVerifiedLocalFile) null else TorrentHttpStream(task, file)
+    // LibVLC's Android netconf reads Java's http.proxyHost/http.proxyPort and
+    // routes even 127.0.0.1 loopback requests through the system proxy, which
+    // cannot reach TorrentHttpStream. Clear them while this loopback player is
+    // alive; Java-side callers already bypass the proxy explicitly.
+    private val loopbackProxyBypass = if (stream != null) LoopbackVlcProxyBypass() else null
     private val mediaUri = stream?.uri ?: Uri.fromFile(StoredVideos.verifiedLocalFile(task, file) ?: java.io.File(task.folder, file.path))
     private val subtitleStreams = mutableListOf<TorrentHttpStream>()
     // The source already waits for a verified torrent piece. Long VLC network
     // caching thresholds therefore delay startup without adding data integrity.
     private val networkCachingMs = 250
+    init {
+        TorrentNativeLibrary.preload()
+    }
     private val library = LibVLC(context.applicationContext, arrayListOf(
-        "--network-caching=$networkCachingMs", "--file-caching=300", "--no-video-title-show", "--drop-late-frames"
+        "--network-caching=$networkCachingMs", "--file-caching=300", "--no-video-title-show", "--drop-late-frames",
+        // avformat attaches VLC's prefetch stream filter to HTTP sources and its
+        // default multi-megabyte buffer reads the entire container ahead of the
+        // demuxer, so playback only starts once the whole file is downloaded.
+        // Bound it to a single torrent piece and let the demuxer pull on demand.
+        // prefetch-buffer-size is expressed in KiB; 32 KiB matches one torrent piece.
+        "--prefetch-buffer-size=32", "--prefetch-read-size=32768", "--prefetch-seek-threshold=65536"
     ).apply {
         if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) add("--verbose=2")
     })
@@ -45,6 +73,7 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     private var ended = false
     private var released = false
     private var speed = 1f
+    private var volume = 1f
     private var error: PlaybackException? = null
     private var videoSize = VideoSize.UNKNOWN
     private var rendered = false
@@ -238,12 +267,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
             .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET).setIsSeekable(true).build()
         val commands = Player.Commands.Builder().addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP,
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
-            Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_SET_VOLUME, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
             Player.COMMAND_GET_METADATA, Player.COMMAND_GET_TRACKS, Player.COMMAND_SET_VIDEO_SURFACE, Player.COMMAND_RELEASE).build()
         val playbackState = if (error != null) Player.STATE_IDLE else if (ended) Player.STATE_ENDED else if (canPlay) Player.STATE_READY else Player.STATE_BUFFERING
         val state = State.Builder().setAvailableCommands(commands).setPlaylist(listOf(data)).setCurrentMediaItemIndex(0)
             .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(playbackState).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed))
+            .setPlaybackState(playbackState).setPlayerError(error).setPlaybackParameters(PlaybackParameters(speed)).setVolume(volume)
             .setSeekBackIncrementMs(15000).setSeekForwardIncrementMs(15000).setVideoSize(videoSize)
             .setNewlyRenderedFirstFrame(rendered).setContentPositionMs(decoder.time.coerceAtLeast(0))
             .setContentBufferedPositionMs { decoder.time.coerceAtLeast(0) }
@@ -260,6 +289,12 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
     override fun handleStop(): ListenableFuture<*> { wanted = false; decoder.stop(); return Futures.immediateVoidFuture() }
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
         speed = playbackParameters.speed; decoder.setRate(speed); return Futures.immediateVoidFuture()
+    }
+    override fun handleSetVolume(volume: Float): ListenableFuture<*> {
+        this.volume = volume.coerceIn(0f, 1f)
+        decoder.setVolume((this.volume * 100).toInt())
+        invalidateState()
+        return Futures.immediateVoidFuture()
     }
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val target = positionMs.coerceAtLeast(0)
@@ -414,6 +449,22 @@ class VlcTorrentPlayer(context: Context, task: TorrentTask, private val file: Ta
         outputLayoutListener = null
         decoder.setEventListener(null); decoder.vlcVout.detachViews(); decoder.stop(); decoder.release()
         stream?.close(); subtitleStreams.forEach { it.close() }; subtitleStreams.clear(); library.release()
+        loopbackProxyBypass?.close()
         return Futures.immediateVoidFuture()
+    }
+}
+
+private class LoopbackVlcProxyBypass : AutoCloseable {
+    private val savedHost = System.getProperty("http.proxyHost")
+    private val savedPort = System.getProperty("http.proxyPort")
+
+    init {
+        System.clearProperty("http.proxyHost")
+        System.clearProperty("http.proxyPort")
+    }
+
+    override fun close() {
+        savedHost?.let { System.setProperty("http.proxyHost", it) } ?: System.clearProperty("http.proxyHost")
+        savedPort?.let { System.setProperty("http.proxyPort", it) } ?: System.clearProperty("http.proxyPort")
     }
 }

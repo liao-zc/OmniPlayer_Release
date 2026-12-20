@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.omniplayer.movie"
     compileSdk = 35
-    defaultConfig { minSdk = 24; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { minSdk = 24; targetSdk = 35; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,6 +22,10 @@ tasks.withType<Test>().configureEach {
         systemProperty("omni.movie.searchQuery", providers.gradleProperty("movieSearchQuery").orNull.orEmpty())
         systemProperty("omni.movie.expectedTitleFragment", providers.gradleProperty("movieExpectedTitleFragment").orNull.orEmpty())
     }
+}
+
+tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+    doNotTrackState("Android Test Orchestrator creates transient locked result files on Windows.")
 }
 
 dependencies {

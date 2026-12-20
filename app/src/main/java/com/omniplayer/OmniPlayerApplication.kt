@@ -20,7 +20,6 @@ import com.omniplayer.core.media.PlaybackLibraryEntry
 import com.omniplayer.network.NetworkLibrary
 import com.omniplayer.network.model.NetworkRecord
 import com.omniplayer.magnet.TorrentTasks
-import com.omniplayer.network.NetworkScriptLoader
 import com.omniplayer.network.NetworkPlayerActivity
 import com.omniplayer.network.NetworkDownloads
 import com.omniplayer.network.model.NetworkVideo
@@ -137,17 +136,20 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
             override fun resumePending(context: android.content.Context, group: String) {
                 if (group == "movie") {
-                    NetworkDownloads.list(context).filter { it.category == group && !hasMovieDownloadRecord(context, it) }
+                    val recorded = movieDownloadKeys(context)
+                    NetworkDownloads.list(context).filter { it.category == group && (it.title to it.url) !in recorded }
                         .filter { it.status in setOf("queued", "downloading") }
                         .forEach { NetworkDownloads.pause(context, it.id) }
                 }
                 NetworkDownloads.resumePending(context, group)
             }
 
-            override fun tasks(context: android.content.Context, group: String): List<MediaDownloadTask> =
-                NetworkDownloads.list(context).filter { it.category == group }
-                    .filter { group != "movie" || hasMovieDownloadRecord(context, it) }
+            override fun tasks(context: android.content.Context, group: String): List<MediaDownloadTask> {
+                val recorded = if (group == "movie") movieDownloadKeys(context) else null
+                return NetworkDownloads.list(context)
+                    .filter { it.category == group && (recorded == null || (it.title to it.url) in recorded) }
                     .map { it.toMediaDownloadTask() }
+            }
 
             override fun trash(context: android.content.Context, group: String): List<MediaDownloadTask> =
                 NetworkDownloads.trash(context).filter { it.category == group }
@@ -185,21 +187,16 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
                 return true
             }
         })
-        // Load libtorrent before LibVLC. Both native engines include OpenSSL;
-        // fixing symbol resolution order avoids allocator mismatches when a
-        // torrent session starts after local video playback.
-        runCatching { System.loadLibrary("torrent4j") }
-            .onFailure { android.util.Log.e("OmniPlayer", "Could not preload libtorrent", it) }
         // SharedPreferences may be loaded and cached as soon as the first
         // Activity asks for them. Restore these small XML files before that;
         // large imported font/playlist files and directory moves stay async.
         runCatching { UserDataBackup.restorePreferencesIfNeeded(this) }
             .onFailure { android.util.Log.e("OmniPlayer", "Preference restore failed", it) }
-        NetworkScriptLoader.preload(this)
         registerActivityLifecycleCallbacks(this)
         // Directory migration may hash and copy large downloads if renameTo is
         // rejected by scoped storage. Never do that before the first frame.
         backgroundScope.launch {
+            com.omniplayer.magnet.TorrentNativeLibrary.preload()
             try {
                 UserDataBackup.restoreIfNeeded(this@OmniPlayerApplication)
                 AppUpdater.migrateLegacyUpdateDirectory(this@OmniPlayerApplication)
@@ -217,7 +214,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     }
 
     override fun onActivityStopped(activity: Activity) {
-        startedActivities--
+        if (--startedActivities != 0) return
         backgroundScope.launch {
             runCatching { UserDataBackup.snapshot(this@OmniPlayerApplication) }
                 .onFailure { android.util.Log.e("OmniPlayer", "User data snapshot failed", it) }
@@ -247,7 +244,5 @@ private fun com.omniplayer.network.NetworkDownloadTask.toMediaDownloadTask() = M
     speedSampleAtElapsedMs = speedSampleAtElapsedMs
 )
 
-private fun hasMovieDownloadRecord(context: android.content.Context, task: com.omniplayer.network.NetworkDownloadTask): Boolean =
-    com.omniplayer.movie.MovieLibrary.downloadRecords(context).any { record ->
-        record.title == task.title && record.url == task.url
-    }
+private fun movieDownloadKeys(context: android.content.Context): Set<Pair<String, String>> =
+    MovieLibrary.downloadRecords(context).mapTo(HashSet()) { it.title to it.url }

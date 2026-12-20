@@ -1202,6 +1202,7 @@ object TorrentTasks {
             task.sequentialStartupActive = false
             task.tailRefillPending = wantedPiece > first
             handle.clearPieceDeadlines()
+            if (!handle.havePiece(wantedPiece)) handle.piecePriority(wantedPiece, Priority.TOP_PRIORITY)
             handle.setSequentialRange(wantedPiece, last)
             handle.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
             // This ratio is an estimate. Keep a tiny neighboring window urgent
@@ -1218,17 +1219,17 @@ object TorrentTasks {
         return true
     }
 
-    /** Apply seek scheduling from the exact byte offset requested by the demuxer. */
-    fun prioritizeReadPosition(task: TorrentTask, fileOffset: Long): Boolean = synchronized(task.nativeLock) {
+    /** Apply seek scheduling from the exact torrent-wide byte offset requested by the demuxer. */
+    fun prioritizeReadPosition(task: TorrentTask, absoluteOffset: Long): Boolean = synchronized(task.nativeLock) {
         val handle = task.handle?.takeIf { it.isValid } ?: return@synchronized false
         val info = handle.torrentFile() ?: return@synchronized false
         val file = task.files.firstOrNull { it.index == task.playingIndex } ?: return@synchronized false
-        if (file.size <= 0L || fileOffset !in 0 until file.size) return@synchronized false
         val pieceLength = info.pieceLength().toLong().takeIf { it > 0L } ?: return@synchronized false
         val fileStart = info.files().fileOffset(file.index)
         val firstPiece = (fileStart / pieceLength).toInt()
         val lastPiece = ((fileStart + file.size - 1L) / pieceLength).toInt()
-        val requestedPiece = ((fileStart + fileOffset) / pieceLength).toInt().coerceIn(firstPiece, lastPiece)
+        val requestedPiece = CachePlaybackPolicy.readPieceAt(absoluteOffset, fileStart, file.size, pieceLength)
+            ?: return@synchronized false
         task.lastSeekPiece = requestedPiece
         task.streamRangeStart = requestedPiece
         task.streamRangeEnd = lastPiece
@@ -1686,8 +1687,7 @@ object TorrentTasks {
                 if (delete) {
                     val folders = listOfNotNull(task.folder, task.destination).map { it.canonicalFile }.distinct()
                     for (folder in folders) {
-                        require(TaskFilePathPolicy.isOwnedTaskDirectory(folder, task.id))
-                        require(!folder.exists() || folder.deleteRecursively()) { "任务文件删除失败：$folder" }
+                        require(TaskFilePathPolicy.deleteTaskDirectory(folder, task.id)) { "任务文件删除失败：$folder" }
                     }
                     val metadata = File(context.filesDir, "${task.id}.torrent")
                     require(!metadata.exists() || metadata.delete()) { "种子元数据删除失败" }

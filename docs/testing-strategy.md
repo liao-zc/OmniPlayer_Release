@@ -44,27 +44,16 @@
 - `network/src/test`：五站点×三关键词离线搜索矩阵、目录与解析规则、剧集展示、媒体解析、解析源和脚本元数据。
 - `scripts/verify_*.py`：可确定的代码结构、发布元数据、网络 CI 契约和格式检查。
 
-### 已拆到模块 JVM 的逻辑
+### 模块归属与 App 组合验收
 
-旧测试文件 `CacheCoverageTest`、`TaskLanePolicyTest`、`PlaybackSelectionTest`、`TaskListSortPolicyTest`、`ResourceFormatTest`、`CompletedStoredDataTest` 和 `LiveVideoLayoutPolicyTest` 都由所属模块的 JVM 套件覆盖。CI 规划器把这些旧测试文件的修改路由到模块 JVM 测试，并从全量 Android 测试集合排除。
+- 纯逻辑测试放在模块 `src/test`；功能模块自己的 Android、Activity、WebView 测试放在对应模块 `src/androidTest`。
+- `app/src/androidTest` 只保留需要真实 App 包名、跨功能注册、App 导航或多个模块协作的组合测试。用户数据路径、共同设置、App 更新、跨模块存储注册也依赖 App 运行环境，因此留在这里。
+- `PublishedSearchRouteResolver` 和测试已归到 Magnet 模块；路由规则用 JVM 测试覆盖。`SearchAdapterWebViewTest` 留在 Magnet 的 Android 测试，覆盖真实 WebView bridge 与搜索结果解析。
+- `MovieFeatureUiTest` 等会调用共享 `NetworkPlayerActivity` 或跨模块下载、收藏网关的测试仍留在 App；Movie 自己的首页、设置和源列表测试归到 Movie 模块。
+- App 的单功能入口会组合所属模块测试和该功能所需的 App 集成测试。例如 `:app:magnetAcceptanceTest` 同时跑 Core、Magnet JVM 测试、Magnet 设备测试及磁播 App 组合测试。`:app:liveAcceptanceTest`、`:app:movieAcceptanceTest`、`:app:networkAcceptanceTest` 同理。
+- `:app:fullAcceptanceTest` 跑所有模块测试和全部 App 组合测试；`:app:connectedFullAcceptanceTest` 跑 App 与所有功能模块的模拟器测试。
 
-磁力侧现有 JVM 用例还覆盖缓存播放/首帧优先策略、下载状态、任务路径安全、恢复身份和旧下载目录名。Android 测试保留实际 SharedPreferences 清理、轨道偏好持久化、播放文件访问和服务/播放器生命周期。
-
-Live 的 M3U 解析、频道缓存刷新判定、50,000 条上限和本地文件 URL 导入现已由 `live/src/test` 验证。SharedPreferences 大缓存迁移和 Activity 存活仍需 Android 测试。
-
-网播新增五站点×三关键词 fixture 矩阵，检查 URL 编码/解码、结果归属和官方 HTTPS 详情地址。它不访问公网；真实站点当前响应、剧集身份和实际媒体播放仍由显式在线验收负责。
-
-### 仍保留或待继续拆分的 Android 用例
-
-- `CachePlaybackPolicyTest` 只保留磁盘文件定位、SharedPreferences 轨道偏好和下载列表持久化。
-- `LegacyTaskAndDownloadPolicyTest` 只保留 Android SharedPreferences 中孤儿/重复下载行清理。
-- `IptvPlaylistParserTest` 只保留大缓存文件、旧 XML 迁移和 Activity 存活。
-- `MagnetSettingsEncodingTest`、`SearchEngineStoreTest`、`IptvWatchHistoryTest`：继续把可分离的编码、默认值和状态决策移到 JVM；系统持久化本身留少量 Android 覆盖。
-- `LifecycleAndTaskDeletionTest`、`NetworkDownloadDeletionTest`、`UserDataRetentionTest`：路径边界已有 JVM 覆盖；真实任务清理、系统目录权限和数据保留仍需 Android 验收。
-- `NetworkSearchParityAcceptanceTest`、`RealCiliduoSearchTest`、`NetworkBilibiliLiveAcceptanceTest`：fixture 覆盖与公网验收分离；只有公网响应和真实首帧需要在线/播放器环境。
-- `UserMagnetAcceptanceTest`、`NetworkPlaybackUiTest`、`SearchAdapterWebViewTest`、`CloudAviPlaybackTest` 和设置/历史/更新 UI 测试依赖 Android 运行时或真实解码，按改动定向运行。
-
-每个混合测试类按方法拆分；不要因类名包含 `Test` 就自动触发 instrumentation。
+每个混合测试类仍按方法拆分；不要只因类名包含 `Test` 就自动触发 instrumentation。
 
 ## CI 路由规则
 

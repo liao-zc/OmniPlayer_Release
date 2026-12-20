@@ -14,6 +14,12 @@ public final class Init {
         thread.setDaemon(true);
         return thread;
     });
+    /** Compatibility flag read by Java spiders compiled against the obfuscated CatVod host. */
+    public static boolean f = false;
+    /** Compatibility flag read by Java spiders compiled against another CatVod host revision. */
+    public static boolean i = false;
+    /** Compatibility state field referenced as an integer by bundled CatVod spiders. */
+    public static int d = 0;
 
     private Init() { }
 
@@ -37,18 +43,46 @@ public final class Init {
 
     /** Async work hook used by bundled Java spiders. */
     public static void run(Runnable runnable) {
-        if (runnable != null) executor.execute(() -> {
-            try {
-                runnable.run();
-            } catch (Throwable error) {
-                android.util.Log.w("MovieSpiderCompatibility", "TVBox spider background task failed", error);
-            }
-        });
+        if (runnable != null) {
+            android.content.Context storageContext = com.github.catvod.Runtime.context();
+            executor.execute(() -> com.github.catvod.Runtime.runWithStorageContext(storageContext, () -> {
+                try {
+                    runnable.run();
+                } catch (Throwable error) {
+                    android.util.Log.w("MovieSpiderCompatibility", "TVBox spider background task failed", error);
+                }
+            }));
+        }
     }
 
     /** Executor alias used by another bundled Java spider generation. */
     public static void execute(Runnable runnable) {
         run(runnable);
+    }
+
+    /** OmniPlayer does not expose the TVBox host WebView to extensions. */
+    public static boolean canOpenWebView() {
+        return false;
+    }
+
+    /** TVBox plugins can request a cloud drive proxy; OmniPlayer has no host proxy to initialize. */
+    public static boolean initAliProxy(String url) {
+        return false;
+    }
+
+    /** TVBox plugins can request a Sing-Box proxy; OmniPlayer has no host proxy to initialize. */
+    public static boolean initSingBox(String config, String localPort, String remotePort) {
+        return false;
+    }
+
+    /** TVBox plugins can request Telegram search integration; OmniPlayer has no host Telegram proxy. */
+    public static boolean initTGSearch(String config) {
+        return false;
+    }
+
+    /** TVBox plugins can request a WGCF proxy; OmniPlayer has no host proxy to initialize. */
+    public static boolean initWgcf(String config, String localPort, String remotePort) {
+        return false;
     }
 
     public static Application context() {

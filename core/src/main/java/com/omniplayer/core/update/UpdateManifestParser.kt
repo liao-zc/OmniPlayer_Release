@@ -6,7 +6,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Parses the public, API-free update manifest and GitHub's legacy release response. */
+/** Parses GitHub Releases API responses and the API-independent manifest fallback. */
 internal object UpdateManifestParser {
     fun parseManifest(raw: String, supportedAbis: List<String>): AppUpdater.Release? = runCatching {
         val json = JSONObject(raw)
@@ -22,7 +22,6 @@ internal object UpdateManifestParser {
         }
         val selected = supportedAbis.firstNotNullOfOrNull { abi -> candidates.firstOrNull { it.first == abi } }
             ?: candidates.firstOrNull { it.first == "universal" }
-            ?: candidates.firstOrNull()
             ?: return null
         AppUpdater.Release(version, selected.second, pageUrl, json.optString("notes").trim(), selected.third)
     }.getOrNull()
@@ -33,16 +32,18 @@ internal object UpdateManifestParser {
         val version = json.optString("tag_name").removePrefix("v").takeIf(::isVersion) ?: return null
         val pageUrl = trustedGithubUrl(json.optString("html_url")) ?: return null
         val assets = json.optJSONArray("assets") ?: return null
+        val apkPrefix = "OmniPlayer-$version-"
         val apks = (0 until assets.length()).mapNotNull { index ->
             val item = assets.optJSONObject(index) ?: return@mapNotNull null
-            if (!item.optString("name").endsWith(".apk", ignoreCase = true)) return@mapNotNull null
+            val name = item.optString("name")
+            if (!name.startsWith(apkPrefix, ignoreCase = true) || !name.endsWith(".apk", ignoreCase = true)) return@mapNotNull null
             val url = trustedGithubUrl(item.optString("browser_download_url")) ?: return@mapNotNull null
-            Triple(item.optString("name"), url, item.optString("digest").removePrefix("sha256:")
+            Triple(name, url, item.optString("digest").removePrefix("sha256:")
                 .takeIf(UpdateTransferPolicy::isSha256))
         }
-        val selected = supportedAbis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.first.contains(abi, true) } }
-            ?: apks.firstOrNull { it.first.contains("universal", true) }
-            ?: apks.firstOrNull()
+        val selected = supportedAbis.firstNotNullOfOrNull { abi ->
+            apks.firstOrNull { it.first.equals("$apkPrefix$abi.apk", ignoreCase = true) }
+        } ?: apks.firstOrNull { it.first.equals("${apkPrefix}universal.apk", ignoreCase = true) }
             ?: return null
         AppUpdater.Release(version, selected.second, pageUrl, json.optString("body").trim(), selected.third)
     }.getOrNull()

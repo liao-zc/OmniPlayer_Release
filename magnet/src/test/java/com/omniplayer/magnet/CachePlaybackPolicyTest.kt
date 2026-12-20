@@ -12,6 +12,21 @@ class CachePlaybackPolicyTest {
         assertEquals(10, CachePlaybackPolicy.startupRangeStart(10, 100, 8, preserveCurrent = true))
     }
 
+    @Test fun readPieceMapsTorrentWideOffsetWithoutCountingTheFileStartTwice() {
+        val piece = 1_000L
+        // Second file starts at byte 5_000 (piece 5) and has 4_000 bytes (pieces 5..8).
+        assertEquals(5, CachePlaybackPolicy.readPieceAt(5_000, 5_000, 4_000, piece))
+        assertEquals(6, CachePlaybackPolicy.readPieceAt(6_500, 5_000, 4_000, piece))
+        assertEquals(8, CachePlaybackPolicy.readPieceAt(8_999, 5_000, 4_000, piece))
+        // Offsets outside this file's range are rejected instead of double-shifted.
+        assertEquals(null, CachePlaybackPolicy.readPieceAt(0, 5_000, 4_000, piece))
+        assertEquals(null, CachePlaybackPolicy.readPieceAt(9_000, 5_000, 4_000, piece))
+        assertEquals(null, CachePlaybackPolicy.readPieceAt(5_000, 5_000, 0, piece))
+        assertEquals(null, CachePlaybackPolicy.readPieceAt(5_000, 5_000, 4_000, 0))
+        // Shared piece spanning the boundary between two files resolves to that piece.
+        assertEquals(2, CachePlaybackPolicy.readPieceAt(5_000, 5_000, 4_000, 2_000))
+    }
+
     @Test fun seekSchedulingBoundsEstimatedTargetsUntilExactReadArrives() {
         assertEquals(listOf(9, 10, 11), CachePlaybackPolicy.seekCandidatePieces(10, 0, 20))
         assertEquals(listOf(0, 1), CachePlaybackPolicy.seekCandidatePieces(0, 0, 20))

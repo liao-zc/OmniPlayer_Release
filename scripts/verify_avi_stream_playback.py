@@ -4,7 +4,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 source = (root / "magnet/src/main/java/com/omniplayer/magnet/engine/TorrentFileDataSource.kt").read_text(encoding="utf-8")
 player = (root / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
-android_test = (root / "app/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt").read_text(encoding="utf-8")
+android_test = (root / "magnet/src/androidTest/java/com/omniplayer/LifecycleAndTaskDeletionTest.kt").read_text(encoding="utf-8")
 assert "SystemClock.elapsedRealtime() + 60_000" not in source, "Slow verified-piece delivery must not be treated as a broken stream after 60 seconds"
 assert "pieceSignal.wait(250)" in source and "closed = true" in source and "pieceSignal.notifyAll()" in source, "A waiting read must remain cancellable and wake promptly when playback closes"
 assert "64L * 1024 * 1024 / pieceLength" not in source and "handle.setPieceDeadline(piece, 0)" in source, "Only the piece the demuxer is reading may receive an immediate deadline"
@@ -25,6 +25,6 @@ assert 'media.addOption(if (readVerifiedLocalFile) ":demux=avformat" else ":demu
 assert "publishVideoSizeFromSelectedTrack()" in player and "lastVoutCount <= 0" in player and "> 120_000" in player, "AVI Vout dimensions must survive missing layout callbacks without a 10-second false error"
 assert "AVI must render video instead of accepting an audio-only/decode failure" in android_test and "playbackEnded.await(25, TimeUnit.SECONDS)" in android_test and "player.duration - player.currentPosition in 0L..1_000L" in android_test, "Controlled AVI regression must play to end-of-file"
 assert "partialAviHeaderProvidesDurationBeforeTheTailIndexIsAvailable" in android_test and "MediaFacts.probeAviHeader" in android_test, "A truncated AVI header must provide duration and dimensions before its tail index arrives"
-real_test = (root / "app/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
+real_test = (root / "magnet/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
 assert "requireFullPlayback" in real_test and "duration - position in 0L..1_500L" in real_test and "bufferingTransitions <= 3" in real_test, "Real BTIH acceptance must reach the end with no more than three buffering transitions"
 print("PASS: AVI streams from verified startup data without waiting for complete download")

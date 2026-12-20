@@ -23,9 +23,7 @@ MODULES = {
                "scripts/verify_avi_stream_playback.py", "scripts/verify_streaming_tracks.py",
                "scripts/verify_torrent_tuning.py", "scripts/verify_user_magnet_workflow.py",
                "scripts/verify_video_decoder.py", "scripts/verify_local_player_ui.py", "scripts/verify_player_ui.py",
-               "scripts/verify_task_replay_controls.py", "scripts/verify_v0429.py",
-               "scripts/verify_v0430.py", "scripts/verify_v0434.py", "scripts/verify_v0435.py",
-               "scripts/verify_v0437.py", "scripts/verify_v0438.py"),
+               "scripts/verify_task_replay_controls.py", "scripts/verify_feature_contracts.py"),
     "live": ("live/", "scripts/verify_current_iptv_settings.py"),
     "movie": ("movie/", "scripts/verify_requested_updates.py"),
     "network": ("network/", "scripts/verify_current_network_playback.py",
@@ -52,30 +50,48 @@ SHARED_CHECKS = ("scripts/architecture-smoke-check.py", "scripts/verify_shared_a
                  "scripts/verify_user_data_retention.py")
 ANDROID_CLASSES = {
     "magnet": ("SearchAdapterWebViewTest", "SearchEngineStoreTest",
-               "CachePlaybackPolicyTest",
-               "FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest",
+               "CachePlaybackPolicyTest", "CompletedStoredDataTest", "HistoryStorePersistenceTest",
+               "PlaybackSelectionTest", "TaskLanePersistenceTest",
+               "FullscreenPlaybackControlsTest",
                "LifecycleAndTaskDeletionTest", "UserMagnetAcceptanceTest",
-               "MagnetSettingsEncodingTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest",
-               "RealCiliduoSearchTest"),
+               "MagnetPlayerPlaybackIntegrationTest",
+               "MagnetSettingsEncodingTest", "MagnetSearchEngineSettingsUiTest", "LegacyTaskAndDownloadPolicyTest", "CloudAviPlaybackTest",
+               "CustomSearchSiteAcceptanceTest", "RealCiliduoSearchTest", "Ed2kTransferEngineTest", "PeerAddressTest", "UserEd2kAcceptanceTest",
+               "UserMagnetEd2kFallbackAcceptanceTest"),
     "live": ("IptvPlaylistParserTest", "IptvWatchHistoryTest", "IptvPlaybackVerifierAcceptanceTest",
-             "IptvPlaylistRepositoryNetworkTest", "IptvRefreshFallbackTest", "IptvSettingsPreferenceTest"),
+             "IptvPlaylistRepositoryNetworkTest", "IptvRefreshFallbackTest", "IptvSettingsPreferenceTest",
+             "IptvPlayerGestureUiTest"),
     "network": ("NetworkPlaybackUiTest", "NetworkSearchParityAcceptanceTest", "NetworkBilibiliLiveAcceptanceTest",
-                "NetworkDownloadDeletionTest", "CustomSearchSiteAcceptanceTest", "PublishedSearchRouteResolverTest"),
-    "movie": ("MovieFeatureUiTest", "MoviePlaybackOnlineAcceptanceTest", "MovieAllSourcesPlaybackAcceptanceTest",
-              "MovieSourcePresetCatalogTest"),
+                "NetworkDownloadDeletionTest"),
+    "movie": ("MovieFeatureUiTest", "MoviePlaybackOnlineAcceptanceTest", "MovieDefaultSourcePlaybackAcceptanceTest",
+              "MovieSourcePresetCatalogTest", "MovieHomeFeatureUiTest", "MovieSourcePlaybackProbeTest",
+              "MovieSourcesOnlineAcceptanceTest", "MovieSourcesSearchAuditTest", "MovieSourceCompatibilityAuditTest",
+              "MovieExtensionRuntimeTest"),
 }
 SHARED_ANDROID_CLASSES = (
-    "DisplaySettingsColorTest", "HistoryAndFontTest", "UpdateInstallReconcileTest",
-    "UpdateTransferPolicyTest", "UserDataRetentionTest", "IptvPlayerGestureUiTest",
+    "DisplaySettingsFontTest", "UpdateInstallReconcileTest", "UserDataRetentionTest",
+    "FeatureStorageDirectoriesTest", "SettingsVisualConsistencyTest",
 )
 MIGRATED_JVM_TEST_GROUPS = {
+    "DisplaySettingsColorTest": "magnet",
+    "FullscreenPlaybackGestureTest": "magnet",
+    "UpdateTransferPolicyTest": "magnet",
     "CacheCoverageTest": "magnet",
     "TaskLanePolicyTest": "magnet",
-    "PlaybackSelectionTest": "magnet",
     "TaskListSortPolicyTest": "magnet",
     "ResourceFormatTest": "magnet",
-    "CompletedStoredDataTest": "magnet",
     "LiveVideoLayoutPolicyTest": "live",
+    "PublishedSearchRouteResolverTest": "magnet",
+}
+
+TEST_PACKAGE_PREFIXES = {
+    "Ed2kTransferEngineTest": "com.omniplayer.magnet",
+    "MovieExtensionRuntimeTest": "com.omniplayer.movie",
+    "MovieHomeFeatureUiTest": "com.omniplayer.movie",
+    "MovieSourceCompatibilityAuditTest": "com.omniplayer.movie",
+    "MovieSourcesOnlineAcceptanceTest": "com.omniplayer.movie",
+    "MovieSourcesSearchAuditTest": "com.omniplayer.movie",
+    "PublishedSearchRouteResolverTest": "com.omniplayer.magnet.search",
 }
 
 # A source file selects only the Android tests that exercise that surface.
@@ -85,7 +101,8 @@ SOURCE_ANDROID_TESTS = {
     "magnet": {
         "search/": ("SearchAdapterWebViewTest", "SearchEngineStoreTest", "UserMagnetAcceptanceTest"),
         "settings/": ("MagnetSettingsEncodingTest",),
-        "player/": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "magnet-search.js": ("SearchAdapterWebViewTest",),
+        "player/": ("FullscreenPlaybackControlsTest",),
         "CachePlaybackPolicy.kt": (),
         "CacheCoverage.kt": (),
         "TaskLanePolicy.kt": (),
@@ -98,8 +115,8 @@ SOURCE_ANDROID_TESTS = {
         "TrackPreferenceStore.kt": (
             "CachePlaybackPolicyTest#audioAndSubtitlePreferencesPersistIndependentlyPerTorrentFile",
         ),
-        "player_controls.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
-        "player_surface.xml": ("FullscreenPlaybackControlsTest", "FullscreenPlaybackGestureTest"),
+        "player_controls.xml": ("FullscreenPlaybackControlsTest",),
+        "player_surface.xml": ("FullscreenPlaybackControlsTest",),
         "TorrentFileDataSource.kt": (
             "CachePlaybackPolicyTest#everyContainerDefersOnlyDistantTailProbesUntilFirstFrame",
             "LifecycleAndTaskDeletionTest#startupTailProbeRemainsValidForMkvMp4AviAndOtherContainers",
@@ -150,11 +167,6 @@ APP_ANDROID_TESTS = {
         "live": ("IptvPlaylistParserTest",),
         "network": ("NetworkPlaybackUiTest",),
         "movie": ("MovieFeatureUiTest",),
-    },
-    # The search extraction itself is fixture-tested outside the app. Keep
-    # one WebView test because its JavaScript bridge and browser DOM are Android-only.
-    "app/src/main/assets/magnet-search.js": {
-        "magnet": ("SearchAdapterWebViewTest",),
     },
 }
 APP_SHARED_ANDROID_TESTS = {
@@ -270,7 +282,9 @@ def classify(paths: list[str]) -> tuple[list[str], bool]:
                 # invalidated by this component.
                 groups.extend(("magnet", "movie", "network"))
             elif path.startswith("core/src/test/"):
-                continue
+                owner = MIGRATED_JVM_TEST_GROUPS.get(Path(path).stem)
+                if owner:
+                    groups.append(owner)
             else:
                 groups.extend(("magnet", "live", "movie", "network"))
     for path in workflow_paths:
@@ -316,8 +330,11 @@ def files_for(group: str) -> list[str]:
     candidates.update(filter(None, git("ls-files", f"{group}/build.gradle.kts").splitlines()))
     candidates.update(filter(None, git("ls-files", f"{group}/src/test/").splitlines()))
     candidates.update(path for path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew") if (ROOT / path).exists())
-    candidates.update(class_test_path(name) for name in ANDROID_CLASSES[group])
-    candidates.update(class_test_path(name) for name, owner in MIGRATED_JVM_TEST_GROUPS.items() if owner == group)
+    for name in ANDROID_CLASSES[group]:
+        candidates.update(class_test_paths(name))
+    for name, owner in MIGRATED_JVM_TEST_GROUPS.items():
+        if owner == group:
+            candidates.update(class_test_paths(name))
     candidates.update(path for path, owner in RUNTIME_UI_SCRIPT_GROUPS.items() if owner == group)
     # The planner and shared runners define how every feature is exercised.
     # Their fingerprints invalidate feature passes if CI routing itself changes.
@@ -328,21 +345,41 @@ def files_for(group: str) -> list[str]:
     return sorted(candidates)
 
 
+def class_test_paths(class_name: str) -> list[str]:
+    candidates = [f"app/src/androidTest/java/com/omniplayer/{class_name}.kt"]
+    for module in ("core", "magnet", "live", "movie", "network"):
+        for source_set in ("androidTest", "test"):
+            candidates.extend((
+                f"{module}/src/{source_set}/java/com/omniplayer/{class_name}.kt",
+                f"{module}/src/{source_set}/java/com/omniplayer/{module}/{class_name}.kt",
+            ))
+    candidates.append(f"movie/src/androidTest/java/com/omniplayer/movie/{class_name}.kt")
+    if class_name == "PublishedSearchRouteResolverTest":
+        candidates.append(f"magnet/src/test/java/com/omniplayer/magnet/search/{class_name}.kt")
+    return [path for path in dict.fromkeys(candidates) if (ROOT / path).is_file()]
+
+
 def class_test_path(class_name: str) -> str:
-    return f"app/src/androidTest/java/com/omniplayer/{class_name}.kt"
+    paths = class_test_paths(class_name)
+    if class_name in MIGRATED_JVM_TEST_GROUPS:
+        unit_path = next((path for path in paths if "/src/test/" in path), None)
+        if unit_path:
+            return unit_path
+    return next(iter(paths), f"app/src/androidTest/java/com/omniplayer/{class_name}.kt")
 
 
 def qualified_test_selector(selector: str) -> str:
     class_name, separator, method_name = selector.partition("#")
     method_selector = f"#{method_name}" if separator else ""
-    return f"com.omniplayer.{class_name}{method_selector}"
+    qualified_name = class_name if class_name.startswith("com.omniplayer.") else f"{TEST_PACKAGE_PREFIXES.get(class_name, 'com.omniplayer')}.{class_name}"
+    return f"{qualified_name}{method_selector}"
 
 
 def select_android_tests(paths: list[str], groups: list[str], full: bool) -> list[str]:
     if full or not paths:
         selected = set(SHARED_ANDROID_CLASSES)
         selected.update(set().union(*(ANDROID_CLASSES[group] for group in groups)))
-        return sorted(f"com.omniplayer.{name}" for name in selected)
+        return sorted(qualified_test_selector(name) for name in selected)
     selected: set[str] = set()
     test_root = "app/src/androidTest/java/com/omniplayer/"
     for path in paths:
@@ -365,6 +402,9 @@ def select_android_tests(paths: list[str], groups: list[str], full: bool) -> lis
         if path.startswith(("magnet/", "live/", "movie/", "network/")):
             group = path.split("/", 1)[0]
             if "/src/test/" in path:
+                continue
+            if "/src/androidTest/" in path:
+                selected.add(Path(path).stem)
                 continue
             package_prefix = f"{group}/src/main/java/com/omniplayer/{group}/"
             relative = path[len(package_prefix):] if path.startswith(package_prefix) else Path(path).name
@@ -700,6 +740,8 @@ def self_test() -> int:
         (["network/src/main/X.kt"], (["network"], False)),
         (["network/src/main/X.kt", "magnet/src/main/Y.kt"], (["magnet", "network"], False)),
         (["core/src/main/java/com/omniplayer/core/media/PlayerUi.kt"], (["magnet", "movie", "network"], False)),
+        (["core/src/test/java/com/omniplayer/FullscreenPlaybackGestureTest.kt"], (["magnet"], False)),
+        (["core/src/test/java/com/omniplayer/DisplaySettingsColorTest.kt"], (["magnet"], False)),
         (["core/src/main/java/com/omniplayer/core/ui/OmniActions.kt"], (["magnet", "live", "movie", "network"], False)),
         (["scripts/ci_plan.py"], ([], False)),
         ([".github/workflows/library.yml"], ([], False)),
@@ -709,7 +751,7 @@ def self_test() -> int:
         (["scripts/verify_network_feature.py"], ([], False)),
         (["scripts/verify_search_pages.py"], (["magnet"], False)),
         (["docs/ci-selection.html"], ([], False)),
-        (["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], (["network"], False)),
+        (["network/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], (["network"], False)),
         (["network/src/test/java/com/omniplayer/network/NetworkCatalogTest.kt"], (["network"], False)),
         ([".github/workflows/pagination.yml"], (["magnet"], False)),
         ([".github/workflows/docs.yml"], ([], False)),
@@ -784,14 +826,14 @@ def self_test() -> int:
             print(f"FAIL pure parser/model source {source} must use JVM module tests: {selected}")
             return 1
     for migrated_class in MIGRATED_JVM_TEST_GROUPS:
-        test_path = f"app/src/androidTest/java/com/omniplayer/{migrated_class}.kt"
+        test_path = class_test_path(migrated_class)
         if select_android_tests([test_path], [MIGRATED_JVM_TEST_GROUPS[migrated_class]], False):
             print(f"FAIL migrated JVM test {migrated_class} must not run on Android")
             return 1
         if classify([test_path])[0] != [MIGRATED_JVM_TEST_GROUPS[migrated_class]]:
             print(f"FAIL migrated test edits must select their owning JVM module: {migrated_class}")
             return 1
-    asset_path = "app/src/main/assets/magnet-search.js"
+    asset_path = "magnet/src/main/assets/magnet-search.js"
     if classify([asset_path])[0] != ["magnet"]:
         print("FAIL magnet search asset must not invalidate unrelated app features")
         return 1
@@ -807,7 +849,7 @@ def self_test() -> int:
     if classify(["scripts/ci_plan.py", ".github/workflows/library.yml", "docs/ci-selection.html"])[1]:
         print("FAIL CI planner and release documentation changes must not request full product regression")
         return 1
-    if select_android_tests(["app/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
+    if select_android_tests(["network/src/androidTest/java/com/omniplayer/NetworkPlaybackUiTest.kt"], ["network"], False) != ["com.omniplayer.NetworkPlaybackUiTest"]:
         print("FAIL one Android test file must select only its own test class")
         return 1
     common_settings_tests = select_android_tests(
@@ -820,8 +862,11 @@ def self_test() -> int:
         *(set(names) for names in ANDROID_CLASSES.values())
     )
     full_android_tests = set(select_android_tests([], ["magnet", "live", "movie", "network"], True))
-    if not full_android_tests >= {f"com.omniplayer.{name}" for name in all_registered_android_tests}:
+    if not full_android_tests >= {qualified_test_selector(name) for name in all_registered_android_tests}:
         print("FAIL full regression selection must include every registered Android test")
+        return 1
+    if "com.omniplayer.MovieDefaultSourcePlaybackAcceptanceTest" not in full_android_tests:
+        print("FAIL full regression selection must include default movie source playback acceptance")
         return 1
     migrated_android_names = {f"com.omniplayer.{name}" for name in MIGRATED_JVM_TEST_GROUPS}
     if full_android_tests & migrated_android_names:

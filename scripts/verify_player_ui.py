@@ -14,11 +14,11 @@ network = read("network/src/main/java/com/omniplayer/network/NetworkPlayerActivi
 local = read("app/src/main/java/com/omniplayer/LocalMediaActivity.kt")
 main = read("app/src/main/java/com/omniplayer/MainActivity.kt")
 settings = read("app/src/main/java/com/omniplayer/settings/SettingsActivity.kt")
-search = read("app/src/main/assets/magnet-search.js")
+search = read("magnet/src/main/assets/magnet-search.js")
 layouts = [read(f"magnet/src/main/res/layout/{name}") for name in ("player_controls.xml", "player_overlay_controls.xml")]
 gesture = read("core/src/main/java/com/omniplayer/core/media/FullscreenPlaybackPolicy.kt")
 player_ui = read("core/src/main/java/com/omniplayer/core/media/PlayerUi.kt")
-gesture_tests = read("app/src/androidTest/java/com/omniplayer/FullscreenPlaybackGestureTest.kt")
+gesture_tests = read("core/src/test/java/com/omniplayer/FullscreenPlaybackGestureTest.kt")
 image_buttons = [button for layout in layouts for button in re.findall(r"<ImageButton\b[^>]*/>", layout) if "player_favorite" not in button]
 
 checks = {

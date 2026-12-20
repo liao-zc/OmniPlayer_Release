@@ -46,7 +46,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.omniplayer.core.media.PlaybackGatewayRegistry
 import com.omniplayer.core.media.PlaybackRequest
@@ -59,6 +58,9 @@ import com.omniplayer.core.ui.OmniNavigationItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.repeatOnLifecycle
 
 private enum class MovieTab { Browse, Tasks, Favorites, History }
 private enum class MovieHistoryKind(val label: String, val key: String) {
@@ -71,7 +73,6 @@ class MovieHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useDarkSystemBarIconsOnEdgeToEdge()
-        MediaDownloadGatewayRegistry.resumePending(this, "movie")
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79))) {
                 var sources by remember { mutableStateOf(MovieSources.load(this@MovieHomeActivity).filter { it.enabled && it.available != false }) }
@@ -81,7 +82,8 @@ class MovieHomeActivity : ComponentActivity() {
                 var browseRows by remember { mutableStateOf(emptyList<MovieItem>()) }
                 var browseCacheKey by remember { mutableStateOf<Pair<String, String>?>(null) }
                 var busy by remember { mutableStateOf(false) }
-                var browseRequestId by remember { mutableIntStateOf(0) }
+                var browseJob by remember { mutableStateOf<Job?>(null) }
+                var libraryRevision by remember { mutableIntStateOf(0) }
                 var error by remember { mutableStateOf("") }
                 var tab by remember { mutableStateOf(MovieTab.Browse) }
                 var historyKind by remember { mutableStateOf(MovieHistoryKind.Playback) }
@@ -119,8 +121,8 @@ class MovieHomeActivity : ComponentActivity() {
                     favoriteKeys = MovieLibrary.favorites(this@MovieHomeActivity).map { it.recordKey }.toSet()
                 }
 
-                fun load(keyword: String = "") {
-                    val requestId = ++browseRequestId
+                fun load(keyword: String = "", forceRefresh: Boolean = false) {
+                    browseJob?.cancel()
                     if (keyword.isNotBlank()) {
                         MovieLibrary.recordSearch(this@MovieHomeActivity, keyword)
                         searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity)
@@ -129,45 +131,67 @@ class MovieHomeActivity : ComponentActivity() {
                         browseRows = emptyList()
                         browseCacheKey = null
                         busy = false
-                        error = "请先在影播设置中添加并启用接口源"
+                        error = "\u8bf7\u5148\u5728\u5f71\u64ad\u8bbe\u7f6e\u4e2d\u6dfb\u52a0\u5e76\u542f\u7528\u63a5\u53e3\u6e90"
                         return
                     }
                     val requestKey = source.id to keyword
-                    val hasMatchingCachedRows = browseCacheKey == requestKey && browseRows.isNotEmpty()
-                    if (!hasMatchingCachedRows) browseRows = emptyList()
+                    val cachedFeed = if (keyword.isBlank()) MovieHomeFeedCache.get(source) else null
+                    val previousRows = when {
+                        browseCacheKey == requestKey -> browseRows
+                        cachedFeed != null -> cachedFeed.rows
+                        else -> emptyList()
+                    }
+                    val hasMatchingCachedRows = browseCacheKey == requestKey || cachedFeed != null
+                    if (cachedFeed != null && browseCacheKey != requestKey) {
+                        browseRows = cachedFeed.rows
+                        browseCacheKey = requestKey
+                        error = cachedFeed.error
+                    }
+                    if (!hasMatchingCachedRows) {
+                        browseRows = emptyList()
+                        browseCacheKey = null
+                    }
+                    if (hasMatchingCachedRows && !forceRefresh) {
+                        busy = false
+                        tab = MovieTab.Browse
+                        return
+                    }
                     busy = true
-                    error = ""
+                    if (forceRefresh || !hasMatchingCachedRows) error = ""
                     tab = MovieTab.Browse
-                    scope.launch {
+                    browseJob = scope.launch {
                         val result = runCatching { withContext(Dispatchers.IO) { MovieCatalog.fetch(source, keyword, this@MovieHomeActivity) } }
-                        if (requestId != browseRequestId) return@launch
                         result.onSuccess { found ->
+                            val emptyMessage = when {
+                                found.isNotEmpty() -> ""
+                                keyword.isBlank() -> "${source.name} \u6682\u65e0\u63a8\u8350\u5185\u5bb9\uff0c\u8bd5\u8bd5\u641c\u7d22\u6216\u5207\u6362\u63a5\u53e3\u6e90"
+                                else -> "\u6ca1\u6709\u627e\u5230\u76f8\u5173\u5f71\u89c6\u8d44\u6e90\uff0c\u8bd5\u8bd5\u66f4\u6362\u5173\u952e\u8bcd\u6216\u63a5\u53e3\u6e90"
+                            }
                             browseRows = found
                             browseCacheKey = requestKey
-                            if (found.isEmpty()) error = if (keyword.isBlank()) {
-                                "${source.name} 暂无推荐内容，试试搜索或切换接口源"
-                            } else {
-                                "没有找到相关影视资源，试试更换关键词或接口源"
-                            }
+                            error = emptyMessage
+                            if (keyword.isBlank()) MovieHomeFeedCache.put(source, MovieHomeFeedSnapshot(found, emptyMessage))
                         }.onFailure {
-                            if (!hasMatchingCachedRows) {
-                                browseRows = emptyList()
-                                browseCacheKey = null
-                            }
-                            error = "${source.name} 加载失败：${it.localizedMessage ?: "请检查网络"}"
+                            if (it is CancellationException) throw it
+                            browseRows = previousRows
+                            browseCacheKey = requestKey
+                            error = "${source.name} \u52a0\u8f7d\u5931\u8d25\uff1a${it.localizedMessage ?: "\u8bf7\u68c0\u67e5\u7f51\u7edc"}"
+                            if (keyword.isBlank()) MovieHomeFeedCache.put(source, MovieHomeFeedSnapshot(previousRows, error))
                         }
                         busy = false
                     }
                 }
 
-                fun historyRecords(): List<MovieRecord> = when (historyKind) {
+                fun historyRecords(kind: MovieHistoryKind = historyKind): List<MovieRecord> = when (kind) {
                     MovieHistoryKind.Search -> MovieLibrary.searchRecords(this@MovieHomeActivity)
                     MovieHistoryKind.Playback -> MovieLibrary.history(this@MovieHomeActivity)
                     MovieHistoryKind.Download -> MovieLibrary.downloadRecords(this@MovieHomeActivity)
                 }
 
                 fun showLibrary(target: MovieTab) {
+                    if (target != tab) rows = emptyList()
                     tab = target
+                    libraryRevision++
                     selectedIds = emptySet()
                     error = ""
                     when (target) {
@@ -177,12 +201,7 @@ class MovieHomeActivity : ComponentActivity() {
                                 load(query.trim())
                             }
                         }
-                        MovieTab.Tasks -> {
-                            downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
-                            downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
-                        }
-                        MovieTab.Favorites -> rows = MovieLibrary.favorites(this@MovieHomeActivity).map { it.toMovieItem() }
-                        MovieTab.History -> rows = historyRecords().map { it.toMovieItem() }
+                        MovieTab.Tasks, MovieTab.Favorites, MovieTab.History -> Unit
                     }
                 }
 
@@ -200,36 +219,39 @@ class MovieHomeActivity : ComponentActivity() {
                     com.omniplayer.core.ui.SharedSortPolicy.sort(displayTasks, comparator, taskDescending)
                 }
 
-                DisposableEffect(lifecycleOwner, tab, historyKind) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity)
-                            when (tab) {
-                                MovieTab.Tasks -> {
-                                    downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
-                                    downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
+                LaunchedEffect(Unit) {
+                    withContext(Dispatchers.IO) { MediaDownloadGatewayRegistry.resumePending(this@MovieHomeActivity, "movie") }
+                }
+
+                BackHandler(enabled = tab != MovieTab.Browse) { showLibrary(MovieTab.Browse) }
+                LaunchedEffect(tab, historyKind, libraryRevision) {
+                    val activeTab = tab
+                    val activeHistoryKind = historyKind
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        searchHistory = withContext(Dispatchers.IO) { MovieLibrary.searchHistory(this@MovieHomeActivity) }
+                        when (activeTab) {
+                            MovieTab.Tasks -> while (true) {
+                                val (tasks, trash) = withContext(Dispatchers.IO) {
+                                    MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie") to
+                                        MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
                                 }
-                                MovieTab.Favorites -> rows = MovieLibrary.favorites(this@MovieHomeActivity).map { it.toMovieItem() }
-                                MovieTab.History -> rows = historyRecords().map { it.toMovieItem() }
-                                MovieTab.Browse -> Unit
+                                downloadTasks = tasks
+                                downloadTrash = trash
+                                kotlinx.coroutines.delay(1_000L)
                             }
+                            MovieTab.Favorites -> rows = withContext(Dispatchers.IO) {
+                                MovieLibrary.favorites(this@MovieHomeActivity).map { it.toMovieItem() }
+                            }
+                            MovieTab.History -> rows = withContext(Dispatchers.IO) {
+                                historyRecords(activeHistoryKind).map { it.toMovieItem() }
+                            }
+                            MovieTab.Browse -> Unit
                         }
                     }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
                 LaunchedEffect(selected?.id) {
-                    load()
-                }
-                BackHandler(enabled = tab != MovieTab.Browse) { showLibrary(MovieTab.Browse) }
-
-                LaunchedEffect(tab, showTrash) {
-                    if (tab == MovieTab.Tasks) while (true) {
-                        downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
-                        downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
-                        kotlinx.coroutines.delay(1000)
-                    }
+                    load(query.trim())
                 }
 
                 Scaffold(
@@ -266,11 +288,10 @@ class MovieHomeActivity : ComponentActivity() {
                                         focusedContainerColor = MaterialTheme.colorScheme.surface
                                     ),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { load(query.trim()) })
+                                    keyboardActions = KeyboardActions(onSearch = { load(query.trim(), forceRefresh = true) })
                                 )
-                                IconButton(onClick = { load(query.trim()) }, modifier = Modifier.size(48.dp)) {
-                                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    else Icon(Icons.Default.Search, "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                IconButton(onClick = { load(query.trim(), forceRefresh = true) }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Default.Search, "\u641c\u7d22", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Box {
                                     IconButton(onClick = { searchHistory = MovieLibrary.searchHistory(this@MovieHomeActivity); showSearchHistory = true }, modifier = Modifier.size(48.dp)) {
@@ -342,7 +363,7 @@ class MovieHomeActivity : ComponentActivity() {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { load(query.trim()) }) { Text(if (query.isBlank()) "刷新推荐" else "重新搜索") }
+                            TextButton(onClick = { load(query.trim(), forceRefresh = true) }) { Text(if (query.isBlank()) "刷新推荐" else "重新搜索") }
                             TextButton(onClick = { showSources = true }) { Text("切换接口源") }
                         }
                         else -> LazyColumn(
@@ -418,12 +439,20 @@ class MovieHomeActivity : ComponentActivity() {
                             if (tab == MovieTab.Browse && error.isNotBlank() && browseRows.isNotEmpty()) item(key = "movie-feed-error") {
                                 Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 4.dp))
                             }
+                            if (tab == MovieTab.Browse && !busy && error.isBlank() && browseRows.isEmpty()) item(key = "movie-search-empty-state") {
+                                Text(
+                                    "\u8f93\u5165\u5173\u952e\u8bcd\u5e76\u70b9\u51fb\u641c\u7d22",
+                                    Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                             if (tab == MovieTab.History) item(key = "movie-history-kind") {
                                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                                     MovieHistoryKind.entries.forEachIndexed { index, kind ->
                                         SegmentedButton(
                                             selected = historyKind == kind,
-                                            onClick = { historyKind = kind; showLibrary(MovieTab.History) },
+                                            onClick = { if (historyKind != kind) rows = emptyList(); historyKind = kind; showLibrary(MovieTab.History) },
                                             shape = SegmentedButtonDefaults.itemShape(index, MovieHistoryKind.entries.size)
                                         ) { Text(kind.label) }
                                     }
@@ -542,8 +571,7 @@ class MovieHomeActivity : ComponentActivity() {
                         }
                         selectedIds = emptySet()
                         confirmTaskDelete = false
-                        downloadTasks = MediaDownloadGatewayRegistry.tasks(this@MovieHomeActivity, "movie")
-                        downloadTrash = MediaDownloadGatewayRegistry.trash(this@MovieHomeActivity, "movie")
+                        libraryRevision++
                     }) { Text("确认删除") } },
                     dismissButton = { TextButton(onClick = { confirmTaskDelete = false }) { Text("取消") } }
                 )

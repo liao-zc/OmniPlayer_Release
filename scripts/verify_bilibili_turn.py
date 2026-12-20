@@ -16,7 +16,7 @@ checks = {
     "legacy av lookup tries official web and Android view APIs": all(value in adapter for value in ("bilibiliViewRequestUrls", "x/web-interface/view/detail?aid=", "x/v2/view?aid=")),
     "wrapped Android View response is covered by a unit test": "unwrapBilibiliViewData" in adapter and "bilibiliLegacyAvViewFallsBackToPublicAndroidMetadataShape" in network_tests,
     "network acceptance uses the configured Windows API 35 emulator runner": "runs-on: [self-hosted, Windows, X64, omniplayer-release]" in workflow and "Run Bilibili acceptance on API 35 emulator" in workflow and "NetworkBilibiliLiveAcceptanceTest" in workflow,
-    "network acceptance runs app instrumentation tests": ":app:connectedDebugAndroidTest" in workflow,
+    "network acceptance runs app and feature instrumentation tests": ":app:connectedFullAcceptanceTest" in workflow,
 }
 
 for label, passed in checks.items():

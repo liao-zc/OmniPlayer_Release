@@ -11,7 +11,7 @@ tests = (root / "magnet/src/test/java/com/omniplayer/magnet/CachePlaybackPolicyT
 summary = (root / "scripts/summarize_user_magnet_state.py").read_text(encoding="utf-8")
 vlc = (root / "magnet/src/main/java/com/omniplayer/magnet/player/VlcTorrentPlayer.kt").read_text(encoding="utf-8")
 surface = (root / "magnet/src/main/res/layout/player_surface.xml").read_text(encoding="utf-8")
-acceptance = (root / "app/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
+acceptance = (root / "magnet/src/androidTest/java/com/omniplayer/UserMagnetAcceptanceTest.kt").read_text(encoding="utf-8")
 local_avi_test = (root / "app/src/androidTest/java/com/omniplayer/CloudAviPlaybackTest.kt").read_text(encoding="utf-8")
 checks = {
     "specified hash": "2BBBEE8956892338B47F0284F0C16D0C513092A5" in workflow,

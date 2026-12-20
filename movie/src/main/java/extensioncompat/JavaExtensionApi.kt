@@ -113,6 +113,9 @@ abstract class Spider : AutoCloseable {
         }
 
         @JvmStatic
+        fun currentContext(): Context? = current.get()?.context
+
+        @JvmStatic
         fun danmakuUrl(siteKey: String, id: String): String =
             Uri.parse("spider://${Uri.encode(siteKey)}/${Uri.encode(id)}").toString()
     }

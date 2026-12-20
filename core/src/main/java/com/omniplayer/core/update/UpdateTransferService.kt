@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import com.omniplayer.core.media.MediaNetworkDiagnostics
+import com.omniplayer.core.media.MediaTransferRetry
+import java.io.EOFException
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.RandomAccessFile
@@ -24,7 +26,7 @@ class UpdateTransferService : Service() {
     companion object {
         const val ACTION_START = "com.omniplayer.UPDATE_START"
         private const val CHANNEL = "app_updates"
-        private const val BUFFER_SIZE = 1024 * 1024
+        private const val BUFFER_SIZE = 64 * 1024
     }
     private val running = AtomicBoolean(false)
     @Volatile private var connection: HttpURLConnection? = null
@@ -62,6 +64,7 @@ class UpdateTransferService : Service() {
                     if (requestedOffset > 0L) setRequestProperty("Range", "bytes=$requestedOffset-")
                 }
                 connection = request
+                var retryDelay = 0L
                 try {
                     request.connect()
                     val code = request.responseCode
@@ -75,14 +78,14 @@ class UpdateTransferService : Service() {
                     if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                         throw RetryableUpdateHttpException(
                             "更新服务器返回 HTTP $code（${request.responseMessage.orEmpty()}）",
-                            code,
-                            UpdateTransferPolicy.isRetryableStatus(code)
+                            UpdateTransferPolicy.isRetryableStatus(code),
+                            request.getHeaderField("Retry-After")
                         )
                     }
                     val plan = UpdateTransferPolicy.plan(code, requestedOffset, request.getHeaderField("Content-Range"), request.contentLengthLong)
                     if (plan.restartFromZero) {
                         check(part.delete() || !part.exists()) { "无法清理错误的续传数据" }
-                        throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", code, retryable = true)
+                        throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", retryable = true)
                     }
                     if (plan.writeOffset == 0L && requestedOffset > 0L) check(part.delete() || !part.exists()) { "无法重置更新下载" }
                     total = plan.totalBytes
@@ -92,7 +95,8 @@ class UpdateTransferService : Service() {
                         if (writeOffset != plan.writeOffset) error("续传位置发生变化，请重新开始下载")
                         file.seek(writeOffset)
                         var lastProgressAt = SystemClock.elapsedRealtime()
-                        request.inputStream.buffered().use { input ->
+                        // Save each successful socket read before a later read can fail.
+                        request.inputStream.use { input ->
                             val buffer = ByteArray(BUFFER_SIZE)
                             while (true) {
                                 val transferState = prefs.getString("update-state", "")
@@ -126,7 +130,7 @@ class UpdateTransferService : Service() {
                         }
                         publishProgress(prefs, file.filePointer, total)
                     }
-                    if (total > 0L && part.length() != total) throw IOException("下载暂时中断，已保存 ${formatBytes(part.length())}，将继续续传")
+                    if (total > 0L && part.length() != total) throw EOFException("下载暂时中断，已保存 ${formatBytes(part.length())}，将继续续传")
                     completed = true
                     MediaNetworkDiagnostics.logComplete(
                         this,
@@ -138,21 +142,24 @@ class UpdateTransferService : Service() {
                 } catch (e: Exception) {
                     val retryable = when (e) {
                         is RetryableUpdateHttpException -> e.retryable
-                        is IOException -> true
-                        else -> false
+                        else -> MediaTransferRetry.isTransient(e)
                     }
                     if (e is IOException) {
                         MediaNetworkDiagnostics.logFailure(this, "app-update-download", url, e, attempt + 1)
                     }
-                    if (!retryable || attempt >= 5) throw e
-                    val waitMs = 1_000L shl attempt
-                    attempt++
+                    if (!retryable) throw e
+                    retryDelay = MediaTransferRetry.delayMs(attempt++, (e as? RetryableUpdateHttpException)?.retryAfter) ?: throw e
                     prefs.edit().putLong("update-bytes", part.length()).apply()
-                    getSystemService(NotificationManager::class.java).notify(41, notification("网络波动，${waitMs / 1_000L} 秒后从已下载位置继续更新"))
-                    Thread.sleep(waitMs)
+                    getSystemService(NotificationManager::class.java).notify(41, notification("网络波动，${retryDelay / 1_000L} 秒后从已下载位置继续更新"))
                 } finally {
                     request.disconnect()
                     if (connection === request) connection = null
+                }
+                val retryAt = SystemClock.elapsedRealtime() + retryDelay
+                while (retryDelay > 0L) {
+                    if (prefs.getString("update-state", "") == "paused") return
+                    SystemClock.sleep(minOf(retryDelay, 250L))
+                    retryDelay = retryAt - SystemClock.elapsedRealtime()
                 }
             }
             if (total > 0L && part.length() != total) error("下载内容不完整，已保留部分文件，可继续更新")
@@ -194,7 +201,11 @@ class UpdateTransferService : Service() {
         }
     }
 
-    private class RetryableUpdateHttpException(message: String, val statusCode: Int, val retryable: Boolean) : IOException(message)
+    private class RetryableUpdateHttpException(
+        message: String,
+        val retryable: Boolean,
+        val retryAfter: String? = null
+    ) : IOException(message)
 
     private fun publishProgress(prefs: android.content.SharedPreferences, bytes: Long, total: Long) {
         prefs.edit().putLong("update-bytes", bytes).apply()

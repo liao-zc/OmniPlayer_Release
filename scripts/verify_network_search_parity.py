@@ -14,7 +14,7 @@ search = read("network/src/main/java/com/omniplayer/network/NetworkSiteSearchAda
 )
 renderer = read("network/src/main/java/com/omniplayer/network/NetworkMangoSearchRenderer.kt")
 home = read("network/src/main/java/com/omniplayer/network/NetworkHomeActivity.kt")
-test = read("app/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
+test = read("network/src/androidTest/java/com/omniplayer/NetworkSearchParityAcceptanceTest.kt")
 workbook = read("scripts/build_requirements_workbook.ps1")
 workflow = read(".github/workflows/library.yml")
 local_ci = read("scripts/run_local_full_ci.ps1")

@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniActionButton
@@ -219,23 +220,23 @@ fun SearchEngineManagementPanel(
             engines.forEach { engine ->
                 OmniManagementCard {
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             Modifier.weight(1f).clickable(enabled = engine.enabled && engine.available != false) {
                                 SearchEngineStore.select(context, engine)
                                 onSelectionChanged(engine)
-                            }.padding(vertical = 8.dp),
+                            },
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            Text(if (engine.name == selectedName) "\u5f53\u524d\uff1a${engine.name}" else engine.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(engine.homepage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            if (engine.checkMessage.isNotBlank()) Text(
+                            if (engine.available == false && engine.checkMessage.isNotBlank()) Text(
                                 engine.checkMessage,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (engine.available == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1
                             )
                         }
                         Switch(engine.enabled, { enabled ->
