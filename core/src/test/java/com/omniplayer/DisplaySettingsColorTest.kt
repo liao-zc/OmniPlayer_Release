@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import com.omniplayer.core.DisplaySettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,5 +41,24 @@ class DisplaySettingsColorTest {
                 DisplaySettings.cardColor(DisplaySettings.backgroundColor(it)).toArgb()
             }.distinct().size
         )
+    }
+
+    @Test fun actionSurfacesFollowEachBackgroundPreset() {
+        val presetColors = DisplaySettings.backgroundChoices.values.map { argb ->
+            val background = DisplaySettings.backgroundColor(argb)
+            val action = DisplaySettings.actionColor(background)
+            val secondary = DisplaySettings.secondaryActionColor(background)
+            val primary = DisplaySettings.primaryColor(background, androidx.compose.ui.graphics.Color(0xFF087F79))
+
+            assertNotEquals("Action surface must adapt to its canvas", background.toArgb(), action.toArgb())
+            assertNotEquals("Secondary action surface must adapt to its canvas", background.toArgb(), secondary.toArgb())
+            assertNotEquals("Filled button color must adapt to its canvas", 0xFF087F79.toInt(), primary.toArgb())
+            assertTrue("Action surface must stay light and readable", action.luminance() > 0.75f)
+            assertTrue("Filled button must keep white text readable", 1.05f / (primary.luminance() + 0.05f) >= 4.5f)
+            action.toArgb() to primary.toArgb()
+        }
+
+        assertEquals(presetColors.size, presetColors.map { it.first }.distinct().size)
+        assertEquals(presetColors.size, presetColors.map { it.second }.distinct().size)
     }
 }

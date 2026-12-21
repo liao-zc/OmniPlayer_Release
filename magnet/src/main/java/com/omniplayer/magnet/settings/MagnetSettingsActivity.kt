@@ -6,6 +6,7 @@ import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -71,7 +72,7 @@ class MagnetSettingsActivity : ComponentActivity() {
                 }
 
                 Column(
-                    Modifier.fillMaxSize().safeDrawingPadding()
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
                         .padding(horizontal = OmniLayout.pageHorizontalPadding, vertical = OmniLayout.pageVerticalPadding),
                     verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
                 ) {

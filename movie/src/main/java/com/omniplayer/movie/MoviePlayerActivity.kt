@@ -11,7 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -161,7 +161,7 @@ class MoviePlayerActivity : ComponentActivity() {
                             Modifier.fillMaxWidth().background(Color(0xFF15191D)).padding(horizontal = 4.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                            IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White) }
                             Text(mediaTitle, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         val height = if (landscape) minOf(configuration.screenHeightDp - 100, configuration.screenWidthDp * 9 / 16).coerceAtLeast(120).dp

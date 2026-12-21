@@ -48,7 +48,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -536,7 +536,7 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.Default.ArrowBack, "返回上一级") }
+                        IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回上一级") }
                         Text(activeFileName, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         IconButton(onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) }) {
                             Icon(Icons.Default.Settings, "设置", tint = Color.Black)
@@ -572,7 +572,7 @@ class PlayerActivity : ComponentActivity() {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("电驴搜索", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                                     IconButton(onClick = resumeMagnetSearch) {
-                                        Icon(Icons.Default.ArrowBack, "返回磁力搜索")
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回磁力搜索")
                                     }
                                 }
                                 Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
@@ -860,7 +860,7 @@ class PlayerActivity : ComponentActivity() {
                             dismissButton = { TextButton(onClick = { showTorrentFavoriteDialog = false }) { Text("取消") } }
                         )
                         if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { fileDialog = false }) { Icon(Icons.Default.ArrowBack, "返回播放器") }
+                            IconButton(onClick = { fileDialog = false }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回播放器") }
                             Text("选择下载 / 切换视频")
                         } }, text = {
                             Column {

@@ -8,6 +8,7 @@ import com.omniplayer.magnet.*
 import com.omniplayer.magnet.search.PublishedSearchRouteResolver
 import com.omniplayer.magnet.search.MagnetSearchWebController
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
+import com.omniplayer.magnet.settings.MagnetSettingsActivity
 
 import android.content.Intent
 import android.net.Uri
@@ -36,7 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Download
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -173,16 +173,11 @@ class MagnetHomeActivity : ComponentActivity() {
                 var selectedTab by rememberSaveable { mutableStateOf(intent.getStringExtra("open-tab") ?: "\u641c\u7d22") }
                 SideEffect { navigateHome = { finish() } }
                 var showEngineMenu by remember { mutableStateOf(false) }
-                var showCustomDialog by remember { mutableStateOf(false) }
-                var customName by remember { mutableStateOf(magnetPrefs.getString("custom-name", "自定义搜索") ?: "自定义搜索") }
-                var customUrl by remember { mutableStateOf(magnetPrefs.getString("custom-url", "") ?: "") }
                 val selectableSearchProviders = SearchEngineStore.selectable(this@MagnetHomeActivity, searchProviders)
                 val storedSearchName = requestedEngine ?: magnetPrefs.getString("search-name", null)
                 val storedProvider = selectableSearchProviders.firstOrNull { provider -> provider.name == storedSearchName || (requestedEngine != null && SearchEngineStore.profile(this@MagnetHomeActivity, provider)?.matchesHost(requestedEngine) == true) }
-                val storedCustomIsValid = (storedSearchName == customName && (customUrl.startsWith("https://") || customUrl.startsWith("http://"))) &&
-                    selectableSearchProviders.any { it.name == customName }
-                var selectedName by remember { mutableStateOf(storedProvider?.name ?: if (storedCustomIsValid) customName else selectableSearchProviders.firstOrNull()?.name.orEmpty()) }
-                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: if (storedCustomIsValid) customUrl else selectableSearchProviders.firstOrNull()?.homepage.orEmpty()) }
+                var selectedName by remember { mutableStateOf(storedProvider?.name ?: selectableSearchProviders.firstOrNull()?.name.orEmpty()) }
+                var selectedUrl by remember { mutableStateOf(storedProvider?.homepage ?: selectableSearchProviders.firstOrNull()?.homepage.orEmpty()) }
                 var error by remember { mutableStateOf("") }
                 var searchState by remember { mutableStateOf("idle") }
                 var searchMessage by remember { mutableStateOf("") }
@@ -281,8 +276,6 @@ class MagnetHomeActivity : ComponentActivity() {
                             selectedUrl = selected?.homepage.orEmpty()
                             if (selected != null && selected.name != savedName) SearchEngineStore.select(this@MagnetHomeActivity, selected)
                             }
-                            customName = magnetPrefs.getString("custom-name", "自定义搜索") ?: "自定义搜索"
-                            customUrl = magnetPrefs.getString("custom-url", "") ?: ""
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -477,52 +470,15 @@ class MagnetHomeActivity : ComponentActivity() {
                     }
                 }
 
-                if (showCustomDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showCustomDialog = false },
-                        title = { Text("自定义搜索引擎") },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(customName, { customName = it }, label = { Text("引擎名称") }, singleLine = true)
-                                OutlinedTextField(customUrl, { customUrl = it }, label = { Text("搜索网站地址") }, singleLine = true)
-                                Text("填写搜索地址；用 %s 代表关键词。没有 %s 时会尝试自动填写网页搜索框。", style = MaterialTheme.typography.bodySmall)
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                val url = customUrl.trim()
-                                if (url.startsWith("https://") || url.startsWith("http://")) {
-                                    val name = customName.trim().ifBlank { "自定义搜索" }
-                                    val existing = searchProviders.indexOfFirst { it.name == name }
-                                    val endpoint = url.substringBefore("%s").trimEnd('?', '&', '=')
-                                    val row = SearchProvider(name, endpoint.ifBlank { url }, url.takeIf { it.contains("%s") })
-                                    val changed = searchProviders.toMutableList()
-                                    if (existing >= 0) changed[existing] = row else if (changed.size < 10) changed.add(row) else error = "最多支持 10 个搜索引擎，请先编辑或删除一个"
-                                    if (error.isBlank()) runCatching {
-                                        SearchEngineStore.save(this@MagnetHomeActivity, changed, name)
-                                        searchProviders = changed
-                                        selectedName = name
-                                        selectedUrl = row.homepage
-                                        showCustomDialog = false
-                                        // 保存自定义引擎即切换搜索源，关键词存在时直接开始搜索。
-                                        if (keyword.isNotBlank()) beginSearch()
-                                    }.onFailure { error = "无法保存搜索引擎：${it.localizedMessage}" }
-                                } else error = "地址需要以 http:// 或 https:// 开头"
-                            }) { Text("保存并使用") }
-                        },
-                        dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("取消") } }
-                    )
-                }
-
                 Scaffold(
                     containerColor = canvas,
                     topBar = {
                         if (magnetSection) TopAppBar(
                             title = { Text(if (selectedTab == "搜索结果") "搜索结果（$activeProvider）" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
-                            navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else finish() }) { Icon(Icons.Default.ArrowBack, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
+                            navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas),
                             actions = { IconButton(
-                                onClick = { startActivity(Intent(this@MagnetHomeActivity, SearchEngineSettingsActivity::class.java).putExtra("section", "magnet")) },
+                                onClick = { startActivity(Intent(this@MagnetHomeActivity, MagnetSettingsActivity::class.java)) },
                                 modifier = Modifier.semantics { contentDescription = "磁播模块设置" }
                             ) { Icon(Icons.Default.Settings, contentDescription = "磁播设置") } }
                         )
@@ -584,7 +540,6 @@ class MagnetHomeActivity : ComponentActivity() {
                                     // 搜索栏已有内容时，切换搜索引擎后立即用新引擎重新搜索。
                                     if (keyword.isNotBlank()) beginSearch()
                                 },
-                                onCustomEngine = { showEngineMenu = false; showCustomDialog = true },
                                 recentSearches = HistoryStore.read(this@MagnetHomeActivity, "搜索").map { it.title },
                                 onChooseSearchHistory = { keyword = it; beginSearch() },
                                 magnet = magnet,

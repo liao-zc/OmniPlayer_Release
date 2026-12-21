@@ -27,7 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Download
@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -81,7 +80,6 @@ fun SearchHome(
     onEngineMenu: (Boolean) -> Unit,
     builtIns: List<SearchProvider>,
     onSelectEngine: (SearchProvider) -> Unit,
-    onCustomEngine: () -> Unit,
     recentSearches: List<String>,
     onChooseSearchHistory: (String) -> Unit,
     magnet: String,
@@ -120,14 +118,13 @@ fun SearchHome(
                     Icon(Icons.Default.MoreVert, contentDescription = "选择搜索引擎", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                 }
                 DropdownMenu(expanded = showEngineMenu, onDismissRequest = { onEngineMenu(false) }) {
-                    DropdownMenuItem(text = { Text("搜索引擎：$selectedName") }, onClick = { onEngineMenu(false) }, enabled = false)
                     builtIns.forEach { provider ->
                         DropdownMenuItem(
-                            text = { Text(if (selectedName == provider.name) "✓  ${provider.name}" else provider.name) },
+                            text = { Text(provider.name) },
+                            leadingIcon = { RadioButton(selectedName == provider.name, onClick = null) },
                             onClick = { onSelectEngine(provider) }
                         )
                     }
-                    DropdownMenuItem(text = { Text("自定义搜索引擎…") }, onClick = onCustomEngine)
                 }
             }
         }
@@ -190,7 +187,7 @@ fun SearchResultsScreen(
     LaunchedEffect(page, keyword, sortMode, sortDescending) { list.scrollToItem(0) }
     Column(Modifier.fillMaxSize().background(DisplaySettings.background(context)).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPrevious, enabled = canGoPrevious, modifier = Modifier.size(48.dp).semantics { contentDescription = "上一页" }) { Icon(Icons.Default.KeyboardArrowLeft, "上一页") }
+            IconButton(onClick = onPrevious, enabled = canGoPrevious, modifier = Modifier.size(48.dp).semantics { contentDescription = "上一页" }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上一页") }
             Text(if (totalPages > 0) "第 $page / $totalPages 页" else "第 $page 页", style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { jumpPage = ""; jumpError = ""; jumpDialog = true }.semantics { contentDescription = "跳转结果页；当前第 $page 页，共 $totalPages 页" })
             com.omniplayer.core.ui.SharedSortMenu(

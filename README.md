@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/liao-zc/OmniPlayer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**当前版本：v0.6.40** · 支持 Android 7.0 及以上
+**当前版本：v0.6.41** · 支持 Android 7.0 及以上
 
 从直播频道到磁力资源，从影视海报到网页视频。用熟悉的卡片界面发现内容，再用统一的播放器和任务入口继续观看、下载与整理。
 

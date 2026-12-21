@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
@@ -397,7 +397,7 @@ class IptvPlayerActivity : ComponentActivity() {
 if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignment.BottomCenter).then(
                             if (fullScreen) Modifier.padding(bottom = 8.dp) else Modifier
                         ).fillMaxWidth().then(if (fullScreen) Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp, max = 58.dp).shadow(6.dp, RoundedCornerShape(12.dp)).background(Color(0xB8202124), RoundedCornerShape(12.dp)) else Modifier.height(videoControlsHeight).background(Color(0xFF202124), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = ::goBack, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
+                            IconButton(onClick = ::goBack, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White) }
                             Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                                 Text(currentChannel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -570,7 +570,7 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { showChannels = false }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.Default.ArrowBack, "返回播放器", tint = Color.Black)
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回播放器", tint = Color.Black)
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("选择频道", style = MaterialTheme.typography.titleLarge, color = Color.Black)

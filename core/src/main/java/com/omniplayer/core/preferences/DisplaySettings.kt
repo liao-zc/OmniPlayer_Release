@@ -17,6 +17,28 @@ object DisplaySettings {
     fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
     fun cardColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.72f)
     fun cardVariantColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.42f)
+    fun primaryColor(background: androidx.compose.ui.graphics.Color, brand: androidx.compose.ui.graphics.Color) =
+        mixColors(brand, background, 0.035f)
+    fun actionColor(background: androidx.compose.ui.graphics.Color) = mixColors(
+        background,
+        androidx.compose.ui.graphics.Color(0xFFDCEFEB),
+        0.56f
+    )
+    fun secondaryActionColor(background: androidx.compose.ui.graphics.Color) = mixColors(
+        background,
+        androidx.compose.ui.graphics.Color(0xFFE8F4F2),
+        0.48f
+    )
+    private fun mixColors(
+        base: androidx.compose.ui.graphics.Color,
+        tint: androidx.compose.ui.graphics.Color,
+        tintFraction: Float
+    ) = androidx.compose.ui.graphics.Color(
+        red = base.red * (1f - tintFraction) + tint.red * tintFraction,
+        green = base.green * (1f - tintFraction) + tint.green * tintFraction,
+        blue = base.blue * (1f - tintFraction) + tint.blue * tintFraction,
+        alpha = base.alpha * (1f - tintFraction) + tint.alpha * tintFraction
+    )
     private fun mixWithWhite(color: androidx.compose.ui.graphics.Color, whiteFraction: Float) =
         androidx.compose.ui.graphics.Color(
             red = color.red + (1f - color.red) * whiteFraction,
@@ -83,8 +105,11 @@ fun AppTheme(
     val background = DisplaySettings.background(c)
     val cardSurface = DisplaySettings.cardColor(background)
     val cardVariant = DisplaySettings.cardVariantColor(background)
+    val actionContainer = DisplaySettings.actionColor(background)
+    val secondaryActionContainer = DisplaySettings.secondaryActionColor(background)
     val themedColorScheme = if (harmonizeBrandColors) {
         colorScheme.copy(
+            primary = DisplaySettings.primaryColor(background, colorScheme.primary),
             background = background,
             surface = cardSurface,
             surfaceTint = cardSurface,
@@ -93,9 +118,9 @@ fun AppTheme(
             surfaceContainer = cardSurface,
             surfaceContainerHigh = cardSurface,
             surfaceContainerHighest = cardSurface,
-            primaryContainer = androidx.compose.ui.graphics.Color(0xFFDCEFEB),
+            primaryContainer = actionContainer,
             onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF075D58),
-            secondaryContainer = androidx.compose.ui.graphics.Color(0xFFE8F4F2),
+            secondaryContainer = secondaryActionContainer,
             onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF183B38),
             surfaceVariant = cardVariant,
             onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF59636D),

@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +33,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.omniplayer.core.*
+import com.omniplayer.core.ui.OmniBottomNavigation
+import com.omniplayer.core.ui.OmniNavigationItem
+import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.live.IptvActivity
 import com.omniplayer.magnet.MagnetHomeActivity
@@ -124,17 +126,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Scaffold(
-                    containerColor = canvas,
-                    topBar = {
-                        TopAppBar(
-                            title = { Text("OmniPlayer", style = MaterialTheme.typography.titleLarge) },
-                            actions = {
-                                IconButton(onClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "\u5e94\u7528\u8bbe\u7f6e")
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas)
-                        )
+                    containerColor = MaterialTheme.colorScheme.background,
+                    bottomBar = {
+                        OmniBottomNavigation(listOf(
+                            OmniNavigationItem("\u9996\u9875", OmniNavigationIcons.Home, true) {},
+                            OmniNavigationItem("\u8bbe\u7f6e", OmniNavigationIcons.Settings, false) {
+                                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+                            }
+                        ))
                     }
                 ) { insets ->
                     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -143,13 +142,14 @@ class MainActivity : ComponentActivity() {
                             .padding(if (landscape) 12.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Spacer(Modifier.height(if (landscape) 0.dp else 4.dp))
-                        Text("OmniPlayer", style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = teal)
-                        Text("\u4e07\u80fd\u64ad\u653e\u5668", style = MaterialTheme.typography.bodyLarge, color = ink)
-                        Spacer(Modifier.height(if (landscape) 0.dp else 12.dp))
+                        Spacer(Modifier.height(if (landscape) 0.dp else 2.dp))
+                        Text("OmniPlayer", style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = teal)
+                        Text("\u4e07\u80fd\u64ad\u653e\u5668", style = MaterialTheme.typography.bodySmall, color = ink)
+                        Spacer(Modifier.height(if (landscape) 0.dp else 6.dp))
                         if (landscape) {
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 featureCards(132.dp, true)
+                                featureCards(132.dp, true, firstRow = false)
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { featureCards(136.dp, false, firstRow = true) }
@@ -185,9 +185,6 @@ class MainActivity : ComponentActivity() {
             HomeFeatureCard("\u78c1\u529b\u64ad\u653e", null, Color(0xFF7B61A8), Modifier.weight(1f).height(height), compact = compact, symbol = "\uD83E\uDDF2") {
                 startActivity(Intent(this@MainActivity, MagnetHomeActivity::class.java))
             }
-            if (compact) HomeFeatureCard("\u7f51\u7ad9\u64ad\u653e", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(height), compact = true) {
-                startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java))
-            }
         } else {
             HomeFeatureCard("\u7f51\u7ad9\u64ad\u653e", Icons.Default.Language, Color(0xFF2878A8), Modifier.weight(1f).height(height), compact = compact) {
                 startActivity(Intent(this@MainActivity, NetworkHomeActivity::class.java))
@@ -195,9 +192,6 @@ class MainActivity : ComponentActivity() {
             HomeFeatureCard("\u5f71\u89c6\u64ad\u653e", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(height), compact = compact) {
                 startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java))
             }
-        }
-        if (compact && firstRow) HomeFeatureCard("\u5f71\u89c6\u64ad\u653e", Icons.Default.Movie, Color(0xFFB46B2A), Modifier.weight(1f).height(height), compact = true) {
-            startActivity(Intent(this@MainActivity, MovieHomeActivity::class.java))
         }
     }
 

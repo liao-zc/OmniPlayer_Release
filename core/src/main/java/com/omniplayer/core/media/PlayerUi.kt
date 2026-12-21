@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
@@ -376,7 +376,7 @@ fun PlayerControlsOverlay(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onBack() }) {
-                Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White)
             }
             Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
