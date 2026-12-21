@@ -2,8 +2,9 @@ package com.omniplayer
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.HistoryStore
+import com.omniplayer.magnet.MagnetSettingsStore
+import com.omniplayer.magnet.MagnetStoragePaths
 import com.omniplayer.magnet.LibraryStore
 import com.omniplayer.magnet.StoredVideos
 import com.omniplayer.magnet.TaskLanePolicy
@@ -36,14 +37,14 @@ class TaskLanePersistenceTest {
     @Test fun taskFoldersUseOmniPlayerNameAndMigrateLegacyData() {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val root = File(context.cacheDir, "task-folder-migration-check").apply { deleteRecursively(); mkdirs() }
-            val prefs = SettingsStore.prefs(context)
+            val prefs = MagnetSettingsStore.prefs(context)
             val previous = prefs.getString("download-path", null)
             prefs.edit().putString("download-path", root.absolutePath).commit()
             try {
                 val id = "migration-check"
                 val legacy = File(root, "FreeMangnetPlayerTasks/$id").apply { mkdirs() }
                 File(legacy, "resume.dat").writeText("keep")
-                val migrated = SettingsStore.taskFolder(context, true, id)
+                val migrated = MagnetStoragePaths.taskFolder(context, true, id)
                 assertEquals("OmniPlayerTasks", migrated.parentFile?.name)
                 assertTrue(File(migrated, "resume.dat").readText() == "keep")
                 assertTrue(!legacy.exists())

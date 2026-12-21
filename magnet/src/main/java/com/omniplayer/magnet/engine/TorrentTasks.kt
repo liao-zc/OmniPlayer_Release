@@ -156,7 +156,7 @@ object TorrentTasks {
             val source = normalizeP2pResourceUri(row.getString("source")) ?: row.getString("source")
             if (wasExplicitlyDeleted(c, id)) return@runCatching
             if (!PersistedTaskPolicy.validIdentity(id, source) || tasks.containsKey(id)) return@runCatching
-            val restoredFolder = SettingsStore.durableTaskPath(c, row.getString("folder"))
+            val restoredFolder = MagnetStoragePaths.durableTaskPath(c, row.getString("folder"))
             val task = TorrentTask(id, source, row.getString("title"),
                 restoredFolder, row.getBoolean("download"))
             task.retainedCache = row.optBoolean("retainedCache", row.getBoolean("download"))
@@ -175,8 +175,8 @@ object TorrentTasks {
                 task.playingIndex = 0
                 task.total = link.size
             }
-            task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { SettingsStore.durableTaskPath(c, it) }
-            if (task.retainedCache && task.folder.canonicalPath == SettingsStore.taskFolder(c, true, task.id).canonicalPath) task.destination = null
+            task.destination = row.optString("destination").takeIf { it.isNotBlank() }?.let { MagnetStoragePaths.durableTaskPath(c, it) }
+            if (task.retainedCache && task.folder.canonicalPath == MagnetStoragePaths.taskFolder(c, true, task.id).canonicalPath) task.destination = null
             task.cancelled = row.optBoolean("cancelled")
             if (!task.download && !task.retainedCache) {
                 task.cancelled = true; task.paused = true
@@ -249,8 +249,8 @@ object TorrentTasks {
             snapshot.map { task ->
                 Triple(
                     task,
-                    SettingsStore.durableTaskPath(context, task.folder.absolutePath),
-                    task.destination?.let { SettingsStore.durableTaskPath(context, it.absolutePath) }
+                    MagnetStoragePaths.durableTaskPath(context, task.folder.absolutePath),
+                    task.destination?.let { MagnetStoragePaths.durableTaskPath(context, it.absolutePath) }
                 )
             }
         }
@@ -276,14 +276,14 @@ object TorrentTasks {
         if (download) clearDeletedMarker(id)
         val task = tasks[id] ?: run {
             // Reuse existing download data before migrating historical playback data.
-            val downloadFolder = SettingsStore.taskFolder(c, true, id)
-            val cacheFolder = SettingsStore.existingTaskFolder(c, false, id)
+            val downloadFolder = MagnetStoragePaths.taskFolder(c, true, id)
+            val cacheFolder = MagnetStoragePaths.existingTaskFolder(c, false, id)
             if (cacheFolder != null && hasData(cacheFolder)) SettingsStore.relocateDirectory(cacheFolder, downloadFolder)
             val folder = when {
                 Ed2kLink.parse(source) != null -> downloadFolder
                 hasData(downloadFolder) -> downloadFolder
                 cacheFolder != null && hasData(cacheFolder) -> cacheFolder
-                else -> SettingsStore.taskFolder(c, true, id)
+                else -> MagnetStoragePaths.taskFolder(c, true, id)
             }
             TorrentTask(id, source, title.ifBlank { titleFromSource(source) }, folder, download).also { created ->
                 Ed2kLink.parse(source)?.let { link ->
@@ -331,7 +331,7 @@ object TorrentTasks {
             if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
             recordHistory(task,"下载")
             if (!task.download) {
-                task.destination = SettingsStore.taskFolder(c, true, id)
+                task.destination = MagnetStoragePaths.taskFolder(c, true, id)
             }
             task.download = true; task.retainedCache = true
         }
@@ -386,7 +386,7 @@ object TorrentTasks {
         for (download in listOf(true, false)) {
             val order = TaskLanePolicy.dispatchOrder(download)
             var active = TaskLanePolicy.activeCount(tasks.values, download)
-            val limit = if (download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
+            val limit = if (download) SettingsStore.maxDownloads(context) else MagnetSettingsStore.maxCaches(context)
             if (active > limit) {
                 // Evict the lowest-priority tasks first: never drop a playing task,
                 // and for downloads keep the earliest click while the newest waits.
@@ -933,7 +933,7 @@ object TorrentTasks {
     fun retainCache(task: TorrentTask): Boolean {
         if (!task.retainedCache && !task.download && tasks.values.count {
                 it.retainedCache && !it.download && !it.complete && !it.clearing && it.unplayableReason.isBlank()
-            } >= SettingsStore.maxCaches(context)) return false
+            } >= MagnetSettingsStore.maxCaches(context)) return false
         task.retainedCache = true
         recordHistory(task,"下载")
         StoredVideos.sync(context, task)
@@ -1517,7 +1517,7 @@ object TorrentTasks {
         recordHistory(task,"下载")
         if (task.downloadCreatedAt <= 0L) task.downloadCreatedAt = System.currentTimeMillis()
         task.download = true; task.retainedCache = true
-        val target = SettingsStore.taskFolder(context, true, task.id)
+        val target = MagnetStoragePaths.taskFolder(context, true, task.id)
         task.destination = target
         if (task.folder.canonicalPath != target.canonicalPath && task.handle != null) {
             task.moving = true
@@ -1593,7 +1593,7 @@ object TorrentTasks {
 
         if (task.stopping || task.moving) { task.queued = true; persist(); return }
         val active = TaskLanePolicy.activeCount(tasks.values.filter { it !== task }, task.download)
-        val limit = if (task.download) SettingsStore.maxDownloads(context) else SettingsStore.maxCaches(context)
+        val limit = if (task.download) SettingsStore.maxDownloads(context) else MagnetSettingsStore.maxCaches(context)
         task.queued = !task.complete && active >= limit
         if (task.queued) pauseTransfer(task)
         if (!task.queued && !task.complete) resumeEngine(task)
@@ -1726,7 +1726,7 @@ object TorrentTasks {
     }
     private fun trimCaches() {
         val values = tasks.values.filter { !it.download && !it.retainedCache && !it.clearing }.sortedBy { it.lastUsed }
-        var excess = values.size - SettingsStore.maxCaches(context)
+        var excess = values.size - MagnetSettingsStore.maxCaches(context)
         for (task in values) if (excess > 0 && task.viewers == 0) { cancel(task, true); excess-- }
     }
     fun persist() {

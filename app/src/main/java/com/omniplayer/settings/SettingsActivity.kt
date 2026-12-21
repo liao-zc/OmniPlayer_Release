@@ -1,16 +1,14 @@
 package com.omniplayer.settings
 
-import com.omniplayer.core.ui.OmniActionButton
 import com.omniplayer.core.ui.FeatureCacheManagementCard
 import com.omniplayer.core.ui.OmniSettingsHeader
 import com.omniplayer.core.ui.OmniLayout
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
-import com.omniplayer.core.ui.DeviceDirectoryBrowserDialog
 import com.omniplayer.core.ui.DeviceFileBrowserDialog
 import com.omniplayer.core.*
 import com.omniplayer.live.*
-import com.omniplayer.magnet.*
+import com.omniplayer.magnet.settings.MagnetSettingsActivity
 import com.omniplayer.network.NetworkSettingsActivity
 import com.omniplayer.movie.MovieSettingsActivity
 import android.content.Intent
@@ -32,7 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Language
@@ -48,14 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,7 +55,6 @@ import kotlinx.coroutines.withContext
 
 class SettingsActivity : ComponentActivity() {
     private var attemptedPendingUpdate = false
-    private var directorySelected: ((String) -> Unit)? = null
     private var hadAllFilesAccess = false
 
     private fun importCustomFont(source: java.io.File): Boolean {
@@ -84,9 +75,13 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useDarkSystemBarIconsOnEdgeToEdge()
+        if (intent.getStringExtra("section") == "magnet") {
+            startActivity(Intent(this, MagnetSettingsActivity::class.java))
+            finish()
+            return
+        }
         hadAllFilesAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val prefs = SettingsStore.prefs(this)
-        val magnetPrefs = com.omniplayer.magnet.MagnetSettingsStore.prefs(this)
         val settingsSections = SettingsCatalog.sections(this)
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF087F79))) {
@@ -100,17 +95,6 @@ class SettingsActivity : ComponentActivity() {
                 // 否则会退回到入口菜单。
                 var section by rememberSaveable { mutableStateOf(entrySection) }
                 BackHandler(enabled = section != entrySection) { section = "menu" }
-                var download by remember { mutableStateOf(SettingsStore.root(this, true).absolutePath) }
-                var downloads by remember { mutableStateOf(SettingsStore.maxDownloads(this).toString()) }
-                var providers by remember { mutableStateOf(SearchEngineStore.load(this)) }
-                var engine by remember { mutableStateOf(magnetPrefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)) }
-                var message by remember { mutableStateOf("") }
-                var directoryMessage by remember { mutableStateOf("") }
-                var showDirectoryPickerPrompt by remember { mutableStateOf(false) }
-                var showFolderChooser by remember { mutableStateOf(false) }
-                var folderTarget by remember { mutableStateOf("下载") }
-                var folderRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
-                var folderPath by remember { mutableStateOf(download) }
                 var showFontChooser by remember { mutableStateOf(false) }
                 var fontRoot by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
                 var fontPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
@@ -122,15 +106,6 @@ class SettingsActivity : ComponentActivity() {
                 var lastUpdateSampleAt by remember { mutableLongStateOf(0L) }
                 var lastUpdateSampleBytes by remember { mutableLongStateOf(0L) }
                 var deferInstallPrompt by remember { mutableStateOf(false) }
-                val lifecycleOwner = LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner) {
-                    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) {
-                        providers = SearchEngineStore.load(this@SettingsActivity)
-                        engine = magnetPrefs.getString("search-name", SearchEngineStore.defaultName(this@SettingsActivity)) ?: SearchEngineStore.defaultName(this@SettingsActivity)
-                    } }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
                 LaunchedEffect(Unit) {
                     while (true) {
                         val state = prefs.getString("update-state", "") ?: ""
@@ -179,7 +154,7 @@ class SettingsActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(OmniLayout.contentSpacing)
                 ) {
                     OmniSettingsHeader(
-                        title = when (section) { "magnet" -> "磁播设置"; "general" -> "通用设置"; "about" -> "软件说明"; else -> "设置" },
+                        title = when (section) { "general" -> "通用设置"; "about" -> "软件说明"; else -> "设置" },
                         onBack = { if (section == entrySection) finish() else section = "menu" },
                         backDescription = if (section == entrySection) "返回" else "返回设置分类"
                     )
@@ -213,12 +188,14 @@ class SettingsActivity : ComponentActivity() {
                                     else -> "版本信息与更新管理"
                                 }
                                 SettingCategory(item.title, description, icon, accent, symbol = if (item.icon == "magnet") "🧲" else null) {
-                                    if (item.route == "section") section = item.id
-                                    else when (item.id) {
-                                        "live" -> startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java))
-                                        "network" -> startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java))
-                                        "movie" -> startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java))
-                                        else -> section = item.id
+                                    when {
+                                        item.id == "magnet" -> startActivity(Intent(this@SettingsActivity, MagnetSettingsActivity::class.java))
+                                        item.route == "section" -> section = item.id
+                                        else -> when (item.id) {
+                                            "live" -> startActivity(Intent(this@SettingsActivity, IptvSettingsActivity::class.java))
+                                            "network" -> startActivity(Intent(this@SettingsActivity, NetworkSettingsActivity::class.java))
+                                            "movie" -> startActivity(Intent(this@SettingsActivity, MovieSettingsActivity::class.java))
+                                        }
                                     }
                                 }
                             }
@@ -258,6 +235,7 @@ class SettingsActivity : ComponentActivity() {
                                     val result = runCatching { AppUpdater.latest(this@SettingsActivity, forceRefresh = true) }
                                     checkingUpdate = false
                                     result.onSuccess { release ->
+                                        release?.let { AppUpdater.updateKnownAssetSize(this@SettingsActivity, it) }
                                         updateRelease = release
                                         updateStatus = if (release == null) "当前已是最新版本，或暂无可用更新。" else "发现版本 ${release.version}。"
                                     }.onFailure { updateStatus = "检查失败：${it.localizedMessage}" }
@@ -302,86 +280,6 @@ class SettingsActivity : ComponentActivity() {
                             )
                             Text("版本：${pkg.versionName}")
                         }
-                        "magnet" -> Column(
-                            Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SearchEngineManagementPanel(
-                                context = this@SettingsActivity,
-                                engines = providers,
-                                selectedName = engine,
-                                onEnginesChanged = { providers = it },
-                                onSelectionChanged = { selected ->
-                                    engine = selected.name
-                                    magnetPrefs.edit().putString("search-name", selected.name)
-                                        .putString("search-url", selected.homepage).apply()
-                                },
-                                modifier = Modifier.weight(1.25f).fillMaxWidth()
-                            )
-                            Column(
-                                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                            Text("\u6700\u5927\u4efb\u52a1\u6570\uff081\u201320\uff09", style = MaterialTheme.typography.titleMedium)
-                            OutlinedTextField(
-                                downloads,
-                                {
-                                    downloads = it
-                                    it.toIntOrNull()?.takeIf { count -> count in 1..20 }?.let { count ->
-                                        prefs.edit().putInt("max-downloads", count).apply()
-                                        TorrentTasks.schedule()
-                                    }
-                                },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                textStyle = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.width(160.dp).heightIn(min = 56.dp).semantics {
-                                    contentDescription = "\u6700\u5927\u5e76\u53d1\u4e0b\u8f7d\u6570"
-                                }
-                            )
-                            Text("\u4e0b\u8f7d\u4f4d\u7f6e", style = MaterialTheme.typography.titleMedium)
-                            Text(download, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                            OmniActionButton(onClick = {
-                                directorySelected = { path ->
-                                    val selected = SettingsStore.validateRoot(path)
-                                    download = selected.absolutePath
-                                    prefs.edit().putString("download-path", selected.absolutePath).apply()
-                                    FeatureDownloadDirectories.setPath(this@SettingsActivity, "magnet", selected.absolutePath)
-                                    TorrentTasks.schedule()
-                                    directoryMessage = "\u5df2\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939"
-                                }
-                                folderTarget = "\u4e0b\u8f7d"
-                                folderPath = download
-                                folderRoot = Environment.getExternalStorageDirectory().canonicalPath
-                                val current = java.io.File(folderPath).let { if (it.isDirectory) it.canonicalPath else folderRoot }
-                                folderPath = if (current == folderRoot || current.startsWith(folderRoot + java.io.File.separator)) current else folderRoot
-                                showDirectoryPickerPrompt = true
-                            }, modifier = Modifier.fillMaxWidth()) { Text("\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939") }
-                            Text(directoryMessage, style = MaterialTheme.typography.bodySmall)
-                            FeatureCacheManagementCard("magnet")
-                            if (showDirectoryPickerPrompt) AlertDialog(
-                                onDismissRequest = { showDirectoryPickerPrompt = false; directorySelected = null },
-                                title = { Text("\u9009\u62e9\u5b58\u50a8\u6587\u4ef6\u5939") },
-                                text = { Text("\u4f7f\u7528\u5e94\u7528\u5185\u6587\u4ef6\u5939\u9009\u62e9\u5668\u3002\u53ef\u6309\u201c\u8fd4\u56de\u4e0a\u7ea7\u201d\u6d4f\u89c8\uff0c\u4e5f\u53ef\u968f\u65f6\u53d6\u6d88\uff0c\u4e0d\u4f1a\u4fee\u6539\u5f53\u524d\u4e0b\u8f7d\u4f4d\u7f6e\u3002") },
-                                confirmButton = { TextButton(onClick = {
-                                    showDirectoryPickerPrompt = false
-                                    showFolderChooser = true
-                                }) { Text("\u5f00\u59cb\u6d4f\u89c8") } },
-                                dismissButton = { TextButton(onClick = { showDirectoryPickerPrompt = false; directorySelected = null }) { Text("\u53d6\u6d88\u5e76\u8fd4\u56de") } }
-                            )
-                            if (showFolderChooser) DeviceDirectoryBrowserDialog(
-                                title = "\u9009\u62e9\u4e0b\u8f7d\u6587\u4ef6\u5939",
-                                initialDirectory = java.io.File(folderPath),
-                                navigationRoot = java.io.File(folderRoot),
-                                onDismiss = { showFolderChooser = false; directorySelected = null },
-                                onSelected = { selected ->
-                                    runCatching { SettingsStore.validateRoot(selected.absolutePath) }
-                                        .onSuccess { directorySelected?.invoke(it.absolutePath); directorySelected = null; showFolderChooser = false }
-                                        .onFailure { directoryMessage = "\u76ee\u5f55\u4e0d\u53ef\u7528\uff1a${it.localizedMessage}"; directorySelected = null; showFolderChooser = false }
-                                }
-                            )
-                            }
-                        }
                     }
                 }
                 if (showFontChooser) DeviceFileBrowserDialog(
@@ -408,11 +306,8 @@ class SettingsActivity : ComponentActivity() {
         if (hasAccess && !hadAllFilesAccess) {
             lifecycleScope.launch {
                 (application as com.omniplayer.core.AppStartupBarrier).awaitReady()
-                SettingsStore.resetFailedRootMoves()
                 withContext(Dispatchers.IO) {
                     UserDataBackup.restoreIfNeeded(this@SettingsActivity)
-                    SettingsStore.root(this@SettingsActivity, download = true)
-                    SettingsStore.root(this@SettingsActivity, download = false)
                 }
             }
         }

@@ -18,6 +18,7 @@ object NetworkDownloads {
     private var addressRefresherInstalled = false
 
     fun install(context: Context) {
+        MediaDownloads.importLegacyStore(context, "network-player-downloads", "network")
         if (addressRefresherInstalled) return
         synchronized(this) {
             if (addressRefresherInstalled) return

@@ -104,7 +104,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Chinese release note generation failed.' }
           py -3.12 scripts/verify_release_notes.py (Join-Path $assetDir 'release-notes.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Release notes contain garbled text.' }
-          py -3.12 scripts/write_update_manifest.py $version $env:GITHUB_REPOSITORY (Join-Path $assetDir 'release-notes.txt') (Join-Path $assetDir 'SHA256SUMS') (Join-Path $assetDir 'update-manifest.json')
+          py -3.12 scripts/write_update_manifest.py $version $env:GITHUB_REPOSITORY (Join-Path $assetDir 'release-notes.txt') (Join-Path $assetDir 'SHA256SUMS') (Join-Path $assetDir 'update-manifest.json') (Join-Path $assetDir 'APK-SIZES.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Public update manifest generation failed.' }
           $outputDirectory = $env:LOCAL_OUTPUT_DIRECTORY
           if ([string]::IsNullOrWhiteSpace($outputDirectory)) { $outputDirectory = Join-Path $env:RUNNER_TEMP 'OmniPlayer-release-output' }
@@ -162,7 +162,7 @@ jobs:
           $files += (Join-Path $PWD 'release-assets\APK-SIZES.txt')
           $mirrorManifestDir = Join-Path $PWD 'release-assets\mirror'
           New-Item -ItemType Directory -Path $mirrorManifestDir -Force | Out-Null
-          py -3.12 scripts/write_update_manifest.py $version 'liao-zc/OmniPlayer_Release' (Join-Path $PWD 'release-assets\release-notes.txt') (Join-Path $PWD 'release-assets\SHA256SUMS') (Join-Path $mirrorManifestDir 'update-manifest.json')
+          py -3.12 scripts/write_update_manifest.py $version 'liao-zc/OmniPlayer_Release' (Join-Path $PWD 'release-assets\release-notes.txt') (Join-Path $PWD 'release-assets\SHA256SUMS') (Join-Path $mirrorManifestDir 'update-manifest.json') (Join-Path $PWD 'release-assets\APK-SIZES.txt')
           if ($LASTEXITCODE -ne 0) { throw 'Mirror update manifest generation failed.' }
           $files += (Join-Path $mirrorManifestDir 'update-manifest.json')
           $tag = "v$version"

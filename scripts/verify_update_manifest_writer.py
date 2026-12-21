@@ -14,8 +14,10 @@ with tempfile.TemporaryDirectory() as temporary:
     notes = directory / "notes.txt"
     sums = directory / "SHA256SUMS"
     output = directory / "update-manifest.json"
+    sizes = directory / "APK-SIZES.txt"
     notes.write_text("更新器优化说明", encoding="utf-8")
     sums.write_text("".join(f"{str(index) * 64}  OmniPlayer-0.5.72-{abi}.apk\n" for index, abi in enumerate(ABIS, 1)), encoding="utf-8")
+    sizes.write_text("".join(f"OmniPlayer-0.5.72-{abi}.apk {index * 1000} bytes\n" for index, abi in enumerate(ABIS, 1)), encoding="utf-8")
     subprocess.check_call([
         sys.executable,
         str(ROOT / "scripts/write_update_manifest.py"),
@@ -24,6 +26,7 @@ with tempfile.TemporaryDirectory() as temporary:
         str(notes),
         str(sums),
         str(output),
+        str(sizes),
     ])
     manifest = json.loads(output.read_text(encoding="utf-8"))
     assert manifest["version"] == "0.5.72"
@@ -32,5 +35,6 @@ with tempfile.TemporaryDirectory() as temporary:
     assert [asset["abi"] for asset in manifest["assets"]] == list(ABIS)
     assert all("OmniPlayer_Release/releases/download/v0.5.72/" in asset["url"] for asset in manifest["assets"])
     assert all(len(asset["sha256"]) == 64 for asset in manifest["assets"])
+    assert [asset["size"] for asset in manifest["assets"]] == [1000, 2000, 3000, 4000]
 
 print("Update manifest writer checks passed: 1/1")

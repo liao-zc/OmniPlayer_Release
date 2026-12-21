@@ -47,7 +47,7 @@ class UpdateTransferService : Service() {
             val target = prefs.getString("update-apk-path", null)?.let(::File) ?: error("更新文件路径缺失")
             target.parentFile?.mkdirs()
             val part = File(target.parentFile, target.name + ".part")
-            var total = -1L
+            var total = prefs.getLong("update-total", 0L).takeIf { it > 0L } ?: -1L
             var completed = false
             var attempt = 0
             while (!completed) {
@@ -88,7 +88,7 @@ class UpdateTransferService : Service() {
                         throw RetryableUpdateHttpException("服务器返回的断点范围不匹配，已从头重试", retryable = true)
                     }
                     if (plan.writeOffset == 0L && requestedOffset > 0L) check(part.delete() || !part.exists()) { "无法重置更新下载" }
-                    total = plan.totalBytes
+                    total = UpdateTransferPolicy.resolvedTotal(plan.totalBytes, total)
                     prefs.edit().putString("update-state", "downloading").putLong("update-total", total).putLong("update-bytes", part.length()).apply()
                     RandomAccessFile(part, "rw").use { file ->
                         val writeOffset = part.length()

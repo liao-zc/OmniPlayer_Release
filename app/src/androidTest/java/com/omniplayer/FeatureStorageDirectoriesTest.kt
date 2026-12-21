@@ -27,7 +27,7 @@ class FeatureStorageDirectoriesTest {
         val preferences = context.getSharedPreferences("feature-download-directories", 0)
         val features = listOf("magnet", "movie", "network", "live")
 
-        FeatureDownloadDirectories.ensureDefaults(context)
+        features.forEach { feature -> FeatureDownloadDirectories.ensureDefaults(context, feature) }
 
         features.forEach { feature ->
             val configured = preferences.getString(feature, null)?.takeIf(String::isNotBlank)

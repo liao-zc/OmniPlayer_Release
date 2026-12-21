@@ -8,6 +8,8 @@ import java.util.Locale
 
 /** Parses GitHub Releases API responses and the API-independent manifest fallback. */
 internal object UpdateManifestParser {
+    private data class ApkCandidate(val key: String, val url: String, val sha256: String?, val sizeBytes: Long)
+
     fun parseManifest(raw: String, supportedAbis: List<String>): AppUpdater.Release? = runCatching {
         val json = JSONObject(raw)
         val version = json.optString("version").takeIf(::isVersion) ?: return null
@@ -18,12 +20,12 @@ internal object UpdateManifestParser {
             val abi = item.optString("abi")
             val url = trustedGithubUrl(item.optString("url")) ?: return@mapNotNull null
             if (!item.optString("name").endsWith(".apk", ignoreCase = true)) return@mapNotNull null
-            Triple(abi, url, item.optString("sha256").takeIf(UpdateTransferPolicy::isSha256))
+            ApkCandidate(abi, url, item.optString("sha256").takeIf(UpdateTransferPolicy::isSha256), item.optLong("size", 0L).coerceAtLeast(0L))
         }
-        val selected = supportedAbis.firstNotNullOfOrNull { abi -> candidates.firstOrNull { it.first == abi } }
-            ?: candidates.firstOrNull { it.first == "universal" }
+        val selected = supportedAbis.firstNotNullOfOrNull { abi -> candidates.firstOrNull { it.key == abi } }
+            ?: candidates.firstOrNull { it.key == "universal" }
             ?: return null
-        AppUpdater.Release(version, selected.second, pageUrl, json.optString("notes").trim(), selected.third)
+        AppUpdater.Release(version, selected.url, pageUrl, json.optString("notes").trim(), selected.sha256, selected.sizeBytes)
     }.getOrNull()
 
     fun parseReleaseApi(raw: String, supportedAbis: List<String>): AppUpdater.Release? = runCatching {
@@ -38,14 +40,14 @@ internal object UpdateManifestParser {
             val name = item.optString("name")
             if (!name.startsWith(apkPrefix, ignoreCase = true) || !name.endsWith(".apk", ignoreCase = true)) return@mapNotNull null
             val url = trustedGithubUrl(item.optString("browser_download_url")) ?: return@mapNotNull null
-            Triple(name, url, item.optString("digest").removePrefix("sha256:")
-                .takeIf(UpdateTransferPolicy::isSha256))
+            ApkCandidate(name, url, item.optString("digest").removePrefix("sha256:")
+                .takeIf(UpdateTransferPolicy::isSha256), item.optLong("size", 0L).coerceAtLeast(0L))
         }
         val selected = supportedAbis.firstNotNullOfOrNull { abi ->
-            apks.firstOrNull { it.first.equals("$apkPrefix$abi.apk", ignoreCase = true) }
-        } ?: apks.firstOrNull { it.first.equals("${apkPrefix}universal.apk", ignoreCase = true) }
+            apks.firstOrNull { it.key.equals("$apkPrefix$abi.apk", ignoreCase = true) }
+        } ?: apks.firstOrNull { it.key.equals("${apkPrefix}universal.apk", ignoreCase = true) }
             ?: return null
-        AppUpdater.Release(version, selected.second, pageUrl, json.optString("body").trim(), selected.third)
+        AppUpdater.Release(version, selected.url, pageUrl, json.optString("body").trim(), selected.sha256, selected.sizeBytes)
     }.getOrNull()
 
     fun isCacheFresh(fetchedAt: Long, now: Long, maxAgeMillis: Long): Boolean =

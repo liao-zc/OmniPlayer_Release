@@ -5,6 +5,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.core.FeatureDownloadDirectories
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
+import com.omniplayer.magnet.MagnetSettingsStore
+import com.omniplayer.magnet.MagnetStoragePaths
 import org.junit.Assert.assertNotNull
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -18,8 +20,9 @@ class UserDataRetentionTest {
     @Test fun appOwnedDataAndSettingsRemainStableAcrossRootResolution() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
-        val oldDownload = prefs.getString("download-path", null)
-        val oldCache = prefs.getString("cache-path", null)
+        val magnetPrefs = MagnetSettingsStore.prefs(context)
+        val oldDownload = magnetPrefs.getString("download-path", null)
+        val oldCache = magnetPrefs.getString("cache-path", null)
         val markerKey = "ci-stable-data-marker"
         val oldMarker = prefs.getString(markerKey, null)
         val downloadRoot = SettingsStore.durableRoot(context, download = true)
@@ -28,42 +31,48 @@ class UserDataRetentionTest {
         val downloadMarker = File(downloadRoot, "OmniPlayerTasks/stable-path-probe/download.bin")
         val migratedDownloadMarker = File(featureDownloadRoot, "OmniPlayerTasks/stable-path-probe/download.bin")
         val cacheMarker = File(cacheRoot, "OmniPlayerTasks/stable-path-probe/cache.bin")
+        val migratedCacheMarker = File(context.getExternalFilesDir(null), "Cache/magnet/OmniPlayerTasks/stable-path-probe/cache.bin")
         try {
-            prefs.edit().putString("download-path", downloadRoot.absolutePath)
-                .putString("cache-path", cacheRoot.absolutePath).putString(markerKey, "retained").commit()
+            magnetPrefs.edit().putString("download-path", downloadRoot.absolutePath)
+                .putString("cache-path", cacheRoot.absolutePath).commit()
+            prefs.edit().putString(markerKey, "retained").commit()
             downloadMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 4, 9, 16)) }
             cacheMarker.apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(2, 8, 18, 32)) }
             repeat(3) {
-                assertEquals(featureDownloadRoot.canonicalPath, SettingsStore.root(context, download = true).canonicalPath)
-                assertEquals(cacheRoot.canonicalPath, SettingsStore.root(context, download = false).canonicalPath)
+                assertEquals(featureDownloadRoot.canonicalPath, MagnetStoragePaths.root(context, download = true).canonicalPath)
+                assertEquals(File(context.getExternalFilesDir(null), "Cache/magnet").canonicalPath, MagnetStoragePaths.root(context, download = false).canonicalPath)
                 assertEquals("retained", prefs.getString(markerKey, null))
                 assertEquals(listOf<Byte>(1, 4, 9, 16), migratedDownloadMarker.readBytes().toList())
-                assertEquals(listOf<Byte>(2, 8, 18, 32), cacheMarker.readBytes().toList())
+                assertEquals(listOf<Byte>(2, 8, 18, 32), migratedCacheMarker.readBytes().toList())
             }
         } finally {
-            downloadMarker.delete(); migratedDownloadMarker.delete(); cacheMarker.delete()
-            downloadMarker.parentFile?.delete(); migratedDownloadMarker.parentFile?.delete(); cacheMarker.parentFile?.delete()
+            downloadMarker.delete(); migratedDownloadMarker.delete(); cacheMarker.delete(); migratedCacheMarker.delete()
+            downloadMarker.parentFile?.delete(); migratedDownloadMarker.parentFile?.delete(); cacheMarker.parentFile?.delete(); migratedCacheMarker.parentFile?.delete()
             fun restore(key: String, value: String?) {
                 if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
             }
-            restore("download-path", oldDownload); restore("cache-path", oldCache); restore(markerKey, oldMarker)
+            fun restoreMagnet(key: String, value: String?) {
+                if (value == null) magnetPrefs.edit().remove(key).apply() else magnetPrefs.edit().putString(key, value).apply()
+            }
+            restoreMagnet("download-path", oldDownload); restoreMagnet("cache-path", oldCache)
+            restore(markerKey, oldMarker)
         }
     }
 
     @Test fun defaultBtFoldersAreInsideOmniPlayerAppDataFolder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val privateExternal = context.getExternalFilesDir(null)?.canonicalFile
-        val downloads = SettingsStore.root(context, download = true).canonicalFile
+        val downloads = MagnetStoragePaths.root(context, download = true).canonicalFile
         val networkDownloads = File(FeatureDownloadDirectories.path(context, "network")).canonicalFile
         val movieDownloads = File(FeatureDownloadDirectories.path(context, "movie")).canonicalFile
-        val caches = SettingsStore.durableRoot(context, download = false).canonicalFile
+        val caches = MagnetStoragePaths.root(context, download = false).canonicalFile
 
         assertNotNull("Android/data/<applicationId>/files should be available", privateExternal)
         val downloadsRoot = File(privateExternal, "Downloads")
         assertEquals(File(downloadsRoot, "magnet").canonicalPath, downloads.path)
         assertEquals(File(downloadsRoot, "network").canonicalPath, networkDownloads.path)
         assertEquals(File(downloadsRoot, "movie").canonicalPath, movieDownloads.path)
-        assertEquals(File(privateExternal, "Cache").canonicalPath, caches.path)
+        assertEquals(File(privateExternal, "Cache/magnet").canonicalPath, caches.path)
         assertTrue(privateExternal!!.path.replace('\\', '/').contains("/Android/data/com.OmniPlayer/files"))
     }
 
@@ -121,26 +130,30 @@ class UserDataRetentionTest {
     @Test fun persistedTaskPathsFollowTheRecordedLegacyRoot() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsStore.prefs(context)
-        val oldDownload = prefs.getString("download-path", null)
-        val oldCache = prefs.getString("cache-path", null)
-        val oldDownloadLegacy = prefs.getString("download-path-legacy", null)
-        val oldCacheLegacy = prefs.getString("cache-path-legacy", null)
+        val magnetPrefs = MagnetSettingsStore.prefs(context)
+        val oldDownload = magnetPrefs.getString("download-path", null)
+        val oldCache = magnetPrefs.getString("cache-path", null)
+        val oldDownloadLegacy = magnetPrefs.getString("download-path-legacy", null)
+        val oldCacheLegacy = magnetPrefs.getString("cache-path-legacy", null)
         val root = File(context.cacheDir, "retention-rebase-${System.nanoTime()}")
         val legacyDownload = File(root, "legacy/Downloads")
         val legacyCache = File(root, "legacy/Cache")
         val durableDownload = File(root, "durable/Downloads")
         val durableCache = File(root, "durable/Cache")
         try {
-            prefs.edit().putString("download-path", durableDownload.absolutePath).putString("download-path-legacy", legacyDownload.absolutePath)
+            magnetPrefs.edit().putString("download-path", durableDownload.absolutePath).putString("download-path-legacy", legacyDownload.absolutePath)
                 .putString("cache-path", durableCache.absolutePath).putString("cache-path-legacy", legacyCache.absolutePath).commit()
             assertEquals(File(durableDownload, "OmniPlayerTasks/abc").canonicalPath,
-                SettingsStore.durableTaskPath(context, File(legacyDownload, "OmniPlayerTasks/abc").absolutePath).canonicalPath)
+                MagnetStoragePaths.durableTaskPath(context, File(legacyDownload, "OmniPlayerTasks/abc").absolutePath).canonicalPath)
             assertEquals(File(durableCache, "OmniPlayerTasks/def").canonicalPath,
-                SettingsStore.durableTaskPath(context, File(legacyCache, "OmniPlayerTasks/def").absolutePath).canonicalPath)
+                MagnetStoragePaths.durableTaskPath(context, File(legacyCache, "OmniPlayerTasks/def").absolutePath).canonicalPath)
         } finally {
             fun restore(key: String, value: String?) { if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply() }
-            restore("download-path", oldDownload); restore("cache-path", oldCache)
-            restore("download-path-legacy", oldDownloadLegacy); restore("cache-path-legacy", oldCacheLegacy)
+            magnetPrefs.edit().remove("download-path").remove("cache-path").commit()
+            if (oldDownload != null) magnetPrefs.edit().putString("download-path", oldDownload).apply()
+            if (oldCache != null) magnetPrefs.edit().putString("cache-path", oldCache).apply()
+            if (oldDownloadLegacy != null) magnetPrefs.edit().putString("download-path-legacy", oldDownloadLegacy).apply()
+            if (oldCacheLegacy != null) magnetPrefs.edit().putString("cache-path-legacy", oldCacheLegacy).apply()
             root.deleteRecursively()
         }
     }

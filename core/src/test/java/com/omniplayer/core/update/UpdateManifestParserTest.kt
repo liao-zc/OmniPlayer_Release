@@ -22,8 +22,8 @@ class UpdateManifestParserTest {
               "releaseUrl":"https://github.com/liao-zc/OmniPlayer/releases/tag/v0.5.72",
               "notes":"updater change",
               "assets":[
-                {"abi":"x86","name":"OmniPlayer-0.5.72-x86.apk","url":"https://github.com/liao-zc/OmniPlayer/releases/download/v0.5.72/OmniPlayer-0.5.72-x86.apk","sha256":"${"a".repeat(64)}"},
-                {"abi":"arm64-v8a","name":"OmniPlayer-0.5.72-arm64-v8a.apk","url":"https://github.com/liao-zc/OmniPlayer/releases/download/v0.5.72/OmniPlayer-0.5.72-arm64-v8a.apk","sha256":"${"b".repeat(64)}"}
+                {"abi":"x86","name":"OmniPlayer-0.5.72-x86.apk","url":"https://github.com/liao-zc/OmniPlayer/releases/download/v0.5.72/OmniPlayer-0.5.72-x86.apk","sha256":"${"a".repeat(64)}","size":123},
+                {"abi":"arm64-v8a","name":"OmniPlayer-0.5.72-arm64-v8a.apk","url":"https://github.com/liao-zc/OmniPlayer/releases/download/v0.5.72/OmniPlayer-0.5.72-arm64-v8a.apk","sha256":"${"b".repeat(64)}","size":456}
               ]
             }
         """.trimIndent()
@@ -33,6 +33,7 @@ class UpdateManifestParserTest {
         assertEquals("0.5.72", release?.version)
         assertTrue(release?.apkUrl?.endsWith("arm64-v8a.apk") == true)
         assertEquals("b".repeat(64), release?.sha256)
+        assertEquals(456L, release?.sizeBytes)
         assertEquals("updater change", release?.notes)
     }
 
@@ -70,5 +71,20 @@ class UpdateManifestParserTest {
 
         assertTrue(UpdateManifestParser.isCacheFresh(fetchedAt, fetchedAt + 86_399_999L, 86_400_000L))
         assertFalse(UpdateManifestParser.isCacheFresh(fetchedAt, fetchedAt + 86_400_000L, 86_400_000L))
+    }
+
+    @Test
+    fun githubReleaseApiCarriesApkAssetSize() {
+        val raw = """
+            {"tag_name":"v0.6.40","html_url":"https://github.com/liao-zc/OmniPlayer/releases/tag/v0.6.40",
+             "assets":[{"name":"OmniPlayer-0.6.40-arm64-v8a.apk",
+             "browser_download_url":"https://github.com/liao-zc/OmniPlayer/releases/download/v0.6.40/OmniPlayer-0.6.40-arm64-v8a.apk",
+             "size":987654,"digest":"sha256:${"c".repeat(64)}"}]}
+        """.trimIndent()
+
+        val release = UpdateManifestParser.parseReleaseApi(raw, listOf("arm64-v8a"))
+
+        assertEquals(987654L, release?.sizeBytes)
+        assertEquals("c".repeat(64), release?.sha256)
     }
 }

@@ -147,7 +147,7 @@ class MagnetHomeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        FeatureDownloadDirectories.ensureDefaults(this)
+        FeatureDownloadDirectories.ensureDefaults(this, "magnet")
         useDarkSystemBarIconsOnEdgeToEdge()
         val inbound = intent?.data?.takeIf { it.scheme.equals("magnet", true) || it.scheme.equals("ed2k", true) }
             ?.toString()?.let(::normalizeP2pResourceUri)

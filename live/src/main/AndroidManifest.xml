@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <application android:usesCleartextTraffic="true">
+    <application>
         <service android:name="com.omniplayer.live.IptvRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name="com.omniplayer.live.IptvActivity" android:exported="false" android:resizeableActivity="true" />
         <activity android:name="com.omniplayer.live.IptvSettingsActivity" android:exported="false" android:resizeableActivity="true" />

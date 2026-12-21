@@ -52,6 +52,9 @@ object MagnetSettingsStore {
     private fun isMagnetKey(key: String): Boolean = key in setOf(
         "torrent-tasks", "explicitly-deleted-task-ids", "download-entries", "favorite-entries", "playback-entries",
         "search-engines-v1", "search-engine-names-canonicalized-v1", "search-engine-catalog-revision",
-        "search-name", "search-url", "custom-name", "custom-url", "public-trackers", "background-service-stop-reason"
+        "search-name", "search-url", "custom-name", "custom-url", "public-trackers", "background-service-stop-reason",
+        "download-path", "cache-path", "max-caches"
     ) || key.startsWith("peers-") || key.startsWith("public-trackers-") || key.startsWith("history-")
+
+    fun maxCaches(context: Context): Int = prefs(context).getInt("max-caches", 10).coerceIn(1, 100)
 }

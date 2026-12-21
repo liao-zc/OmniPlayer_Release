@@ -519,7 +519,9 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                                         IptvChannelLogo(item.name, item.logo, Modifier.size(46.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.Black)
-                                            Text("${item.group} · $latency", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
+                                            Text(item.group, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.Black)
+                                            Text(latency, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                                                color = if (latency.startsWith("连接失败：")) MaterialTheme.colorScheme.error else iptvTeal)
                                         }
                                         if (item.id == currentChannel.id) Text("播放中", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.Black)
                                     }

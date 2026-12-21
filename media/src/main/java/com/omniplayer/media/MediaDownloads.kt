@@ -50,7 +50,7 @@ data class MediaDownloadRecord(
     val refreshContext: MediaDownloadRefreshContext? = null,
     val refreshAttemptCount: Int = 0,
     val category: String = "",
-    val featureId: String = "network",
+    val featureId: String = "",
     val speedSampleAtElapsedMs: Long = 0L
 ) {
     val progress: Int get() = if (total > 0) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
@@ -110,28 +110,37 @@ object MediaDownloads {
     }
 
     fun list(context: Context): List<MediaDownloadRecord> {
-        migrateLegacyStore(context)
         return readRows(context, KEY)
     }
 
     fun trash(context: Context): List<MediaDownloadRecord> {
-        migrateLegacyStore(context)
         return readRows(context, TRASH_KEY)
     }
 
-    private fun migrateLegacyStore(context: Context) {
+    fun importLegacyStore(context: Context, legacyPreferencesName: String, featureId: String) {
+        require(featureId.isNotBlank())
         val current = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (current.getBoolean("legacy-store-migrated", false)) return
-        val legacy = context.getSharedPreferences("network-player-downloads", Context.MODE_PRIVATE)
+        val migrationKey = "legacy-store-migrated-$featureId"
+        if (current.getBoolean(migrationKey, false)) return
+        val legacy = context.getSharedPreferences(legacyPreferencesName, Context.MODE_PRIVATE)
         val edit = current.edit()
         listOf(KEY, TRASH_KEY).forEach { key ->
-            if (!current.contains(key)) legacy.getString(key, null)?.let { edit.putString(key, it) }
+            val rows = runCatching { JSONArray(current.getString(key, "[]")) }.getOrDefault(JSONArray())
+            val knownIds = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("id") }.toMutableSet()
+            val imported = runCatching { JSONArray(legacy.getString(key, "[]")) }.getOrNull() ?: return@forEach
+            for (index in 0 until imported.length()) {
+                val row = imported.optJSONObject(index) ?: continue
+                if (row.optString("featureId").isBlank()) row.put("featureId", featureId)
+                val id = row.optString("id")
+                if (id.isNotBlank() && knownIds.add(id)) rows.put(row)
+            }
+            if (rows.length() > 0 || current.contains(key)) edit.putString(key, rows.toString())
         }
-        edit.putBoolean("legacy-store-migrated", true).commit()
+        edit.putBoolean(migrationKey, true).commit()
     }
 
     fun migrateLegacyAdaptiveDownloads(context: Context, featureId: String? = null) {
-        (list(context) + trash(context)).filter { (featureId == null || it.featureId == featureId) && (it.path.startsWith("network-cache://") || it.path.startsWith("media-cache://")) }.forEach { task ->
+        (list(context) + trash(context)).filter { (featureId == null || it.featureId == featureId) && it.path.startsWith("media-cache://") }.forEach { task ->
             AdaptiveMediaDownload.migrateLegacyDownloadCache(context, task.id, task.rootPath, task.featureId)
         }
     }
@@ -140,7 +149,7 @@ object MediaDownloads {
         FeatureDownloadDirectories.featureIds.forEach { AdaptiveMediaDownload.cleanupInterruptedAutoPlayback(context, it) }
     }
 
-    /** Resume interrupted public downloads when the network playback area is opened again. */
+    /** Resume interrupted public media downloads for a selected feature. */
     fun resumePending(context: Context, category: String? = null, featureId: String? = null) {
         list(context).filter { (category == null || it.category == category) && (featureId == null || it.featureId == featureId) }.forEach { task ->
             when {
@@ -560,7 +569,7 @@ object MediaDownloads {
 
     private fun deleteTarget(context: Context, task: MediaDownloadRecord) {
         val path = task.path
-        if (path.startsWith("media-cache://") || path.startsWith("network-cache://")) {
+        if (path.startsWith("media-cache://")) {
             AdaptiveMediaDownload.delete(context, task.id, task.rootPath, task.featureId)
         } else if (path.startsWith("content://")) {
             val tree = task.rootPath.ifBlank { FeatureDownloadDirectories.path(context, task.featureId) }
@@ -615,7 +624,7 @@ object MediaDownloads {
         val array = JSONArray()
         rows.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title).put("url", it.url).put("path", it.path)
             .put("site", it.siteName).put("created", it.createdAt).put("bytes", it.bytes).put("total", it.total).put("speed", it.speed)
-            .put("speedSampleAtElapsedMs", it.speedSampleAtElapsedMs).put("status", it.status).put("rootPath", it.rootPath)
+            .put("speedSampleAtElapsedMs", it.speedSampleAtElapsedMs).put("status", it.status).put("rootPath", it.rootPath).put("featureId", it.featureId)
             .put("headers", JSONObject().apply { it.headers.forEach { (name, value) -> put(name, value) } })
             .put("refreshAttemptCount", it.refreshAttemptCount)
             .put("category", it.category)
@@ -644,7 +653,7 @@ object MediaDownloads {
                 refresh.optString("siteId"), refresh.optString("episodeId"), refresh.optString("episodeTitle"),
                 refresh.optString("episodePageUrl"), refresh.optString("seriesTitle")
             ) }, optInt("refreshAttemptCount"), category,
-            optString("featureId").ifBlank { if (category == "movie") "movie" else "network" },
+            optString("featureId"),
             optLong("speedSampleAtElapsedMs")
         )
     }

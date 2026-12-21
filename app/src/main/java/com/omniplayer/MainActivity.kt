@@ -66,11 +66,8 @@ class MainActivity : ComponentActivity() {
         val hasAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         if (hasAccess && !hadAllFilesAccess) lifecycleScope.launch {
             (application as OmniPlayerApplication).awaitReady()
-            SettingsStore.resetFailedRootMoves()
             withContext(Dispatchers.IO) {
                 UserDataBackup.restoreIfNeeded(this@MainActivity)
-                SettingsStore.root(this@MainActivity, download = true)
-                SettingsStore.root(this@MainActivity, download = false)
             }
         }
         hadAllFilesAccess = hasAccess
@@ -78,7 +75,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        FeatureDownloadDirectories.ensureDefaults(this)
         useDarkSystemBarIconsOnEdgeToEdge()
         UpdateInstallNotice.clear(this)
         if (savedInstanceState == null) PendingUpdateInstaller.resetForAppLaunch()

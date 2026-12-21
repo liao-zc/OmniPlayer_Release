@@ -7,6 +7,7 @@ import com.omniplayer.core.MediaFacts
 import com.omniplayer.core.MediaFormats
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.LibraryStore
+import com.omniplayer.magnet.MagnetStoragePaths
 import com.omniplayer.magnet.LibraryEntry
 import com.omniplayer.magnet.StoredVideos
 import com.omniplayer.magnet.HistoryEntry
@@ -138,7 +139,7 @@ class LifecycleAndTaskDeletionTest {
             TorrentTasks.initialize(context)
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val source = "magnet:?xt=urn:btih:$hash"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val task = TorrentTask(hash, source, "persistent-delete-fixture", folder, download = true).apply {
                 selected = setOf(0); complete = true; files = listOf(TaskFile(0, "fixture.mp4", 16, 16))
             }
@@ -184,7 +185,7 @@ class LifecycleAndTaskDeletionTest {
             TorrentTasks.initialize(context)
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val source = "magnet:?xt=urn:btih:$hash"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val task = TorrentTask(hash, source, "delete-refresh-fixture", folder, download = true).apply {
                 retainedCache = true
                 complete = true
@@ -240,7 +241,7 @@ class LifecycleAndTaskDeletionTest {
             TorrentTasks.initialize(context)
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
-            val task = TorrentTask(hash, magnet, "independent-download-fixture", SettingsStore.taskFolder(context, true, hash), true).apply {
+            val task = TorrentTask(hash, magnet, "independent-download-fixture", MagnetStoragePaths.taskFolder(context, true, hash), true).apply {
                 files = emptyList()
             }
             TorrentTasks.tasks[hash] = task
@@ -270,7 +271,7 @@ class LifecycleAndTaskDeletionTest {
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
             val source = "$magnet&so=0&dn=fixture.mp4"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val metadata = java.io.File(context.filesDir, "$hash.torrent")
             val task = TorrentTask(hash, magnet, "delete-last-file-fixture", folder, download = true).apply {
                 files = listOf(TaskFile(0, "fixture.mp4", 64, 64))
@@ -313,7 +314,7 @@ class LifecycleAndTaskDeletionTest {
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
             val source = "$magnet&so=0&dn=fixture.mp4"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val task = TorrentTask(hash, magnet, "trash-single-file-fixture", folder, download = true).apply {
                 files = listOf(TaskFile(0, "fixture.mp4", 64, 64))
                 selected = setOf(0)
@@ -349,7 +350,7 @@ class LifecycleAndTaskDeletionTest {
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
             val firstSource = "$magnet&so=0&dn=first.mp4"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val metadata = java.io.File(context.filesDir, "$hash.torrent")
             val task = TorrentTask(hash, magnet, "delete-single-file-fixture", folder, download = true).apply {
                 files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
@@ -388,7 +389,7 @@ class LifecycleAndTaskDeletionTest {
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
             val source = "$magnet&so=0&dn=only.mp4"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val parent = folder.parentFile!!
             val metadata = java.io.File(context.filesDir, "$hash.torrent")
             val task = TorrentTask(hash, magnet, "delete-last-file-folder-fixture", folder, download = true).apply {
@@ -426,7 +427,7 @@ class LifecycleAndTaskDeletionTest {
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
             val firstSource = "$magnet&so=0&dn=first.mp4"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val task = TorrentTask(hash, magnet, "remove-single-file-fixture", folder, download = true).apply {
                 retainedCache = true
                 files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))
@@ -461,7 +462,7 @@ class LifecycleAndTaskDeletionTest {
             TorrentTasks.initialize(context)
             val hash = (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "").take(40)
             val magnet = "magnet:?xt=urn:btih:$hash"
-            val folder = SettingsStore.taskFolder(context, download = true, id = hash)
+            val folder = MagnetStoragePaths.taskFolder(context, download = true, id = hash)
             val metadata = java.io.File(context.filesDir, "$hash.torrent")
             val task = TorrentTask(hash, magnet, "player-single-file-delete-fixture", folder, download = true).apply {
                 files = listOf(TaskFile(0, "first.mp4", 64, 64), TaskFile(1, "second.mp4", 96, 96))

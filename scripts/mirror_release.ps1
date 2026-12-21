@@ -103,7 +103,7 @@ try {
     $notesPath = Join-Path $mirrorRoot 'release-notes.txt'
     [System.IO.File]::WriteAllText($notesPath,$releaseNotes,[System.Text.UTF8Encoding]::new($false))
     $manifestPath = Join-Path $mirrorRoot 'update-manifest.json'
-    & py -3.12 (Join-Path $PSScriptRoot 'write_update_manifest.py') $normalized $ReleaseRepository $notesPath $sumsPath $manifestPath
+    & py -3.12 (Join-Path $PSScriptRoot 'write_update_manifest.py') $normalized $ReleaseRepository $notesPath $sumsPath $manifestPath (Join-Path $mirrorRoot 'APK-SIZES.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Could not generate the mirror update manifest.' }
     $assets = @($apks.FullName) + @($sumsPath,(Join-Path $mirrorRoot 'APK-SIZES.txt'),$manifestPath)
     & gh release create $tag @assets --repo $ReleaseRepository --title ([string]$primary.name) --notes-file $notesPath

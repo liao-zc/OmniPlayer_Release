@@ -74,6 +74,7 @@ internal fun detailProviderSiteId(searchSite: NetworkSite, video: NetworkVideo):
 class NetworkHomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NetworkMediaDownloadGateway.install()
         NetworkScriptLoader.preload(applicationContext)
         window.statusBarColor = android.graphics.Color.WHITE
         window.navigationBarColor = android.graphics.Color.WHITE

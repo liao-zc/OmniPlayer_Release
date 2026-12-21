@@ -1,6 +1,5 @@
 package com.omniplayer.magnet
 
-import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.engine.PersistedTaskPolicy
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,9 +14,9 @@ class TaskRestorePolicyTest {
     }
 
     @Test fun legacyDownloadFolderSpellingsAreRecognizedCaseInsensitively() {
-        assertTrue(SettingsStore.isLegacyDownloadFolderName("FreeMagnetPlayer"))
-        assertTrue(SettingsStore.isLegacyDownloadFolderName("FreeMangnetPlayer"))
-        assertTrue(SettingsStore.isLegacyDownloadFolderName("FreeMangetPlayer"))
-        assertFalse(SettingsStore.isLegacyDownloadFolderName("OmniPlayer"))
+        assertTrue(MagnetStoragePaths.isLegacyDownloadFolderName("FreeMagnetPlayer"))
+        assertTrue(MagnetStoragePaths.isLegacyDownloadFolderName("FreeMangnetPlayer"))
+        assertTrue(MagnetStoragePaths.isLegacyDownloadFolderName("FreeMangetPlayer"))
+        assertFalse(MagnetStoragePaths.isLegacyDownloadFolderName("OmniPlayer"))
     }
 }

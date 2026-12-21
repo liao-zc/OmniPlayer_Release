@@ -9,11 +9,10 @@ object FeatureDownloadDirectories {
     private const val PREFERENCES = "feature-download-directories"
     val featureIds = setOf("magnet", "movie", "network", "live")
 
-    fun ensureDefaults(context: Context) {
-        featureIds.forEach { feature ->
-            path(context, feature)
-            File(cachePath(context, feature), "images").let { if (!it.isDirectory) it.mkdirs() }
-        }
+    fun ensureDefaults(context: Context, feature: String) {
+        require(feature in featureIds) { "Unknown download feature: $feature" }
+        path(context, feature)
+        File(cachePath(context, feature), "images").let { if (!it.isDirectory) it.mkdirs() }
         removeEmptyLegacyMoviesDirectory(context)
         removeEmptyLegacyMediaDirectory(context)
     }

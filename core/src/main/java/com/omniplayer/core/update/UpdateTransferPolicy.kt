@@ -11,6 +11,10 @@ object UpdateTransferPolicy {
 
     data class ResponsePlan(val writeOffset: Long, val totalBytes: Long, val restartFromZero: Boolean = false)
 
+    fun resolvedTotal(responseTotal: Long, knownTotal: Long): Long = responseTotal.takeIf { it > 0L } ?: knownTotal
+
+    fun preserveActiveDownload(sameAsset: Boolean, state: String?): Boolean = sameAsset && state == "downloading"
+
     fun plan(statusCode: Int, requestedOffset: Long, contentRange: String?, contentLength: Long): ResponsePlan {
         require(requestedOffset >= 0L)
         if (statusCode == 200) return ResponsePlan(writeOffset = 0L, totalBytes = contentLength)

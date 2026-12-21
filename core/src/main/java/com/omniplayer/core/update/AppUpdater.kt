@@ -16,7 +16,7 @@ import java.net.URL
 
 /** Release lookup and durable state for resumable app updates. */
 object AppUpdater {
-    data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "", val sha256: String? = null)
+    data class Release(val version: String, val apkUrl: String, val pageUrl: String, val notes: String = "", val sha256: String? = null, val sizeBytes: Long = 0L)
     const val ACTION_INSTALL_READY = "com.omniplayer.UPDATE_INSTALL_READY"
     private const val MANIFEST_FALLBACK = "https://github.com/liao-zc/OmniPlayer/releases/latest/download/update-manifest.json"
     private const val MIRROR_MANIFEST_FALLBACK = "https://github.com/liao-zc/OmniPlayer_Release/releases/latest/download/update-manifest.json"
@@ -399,13 +399,26 @@ object AppUpdater {
             install(context, apk)
             return
         }
+        val state = prefs.getString("update-state", "")
+        val alreadyDownloading = UpdateTransferPolicy.preserveActiveDownload(same, state)
+        val knownTotal = if (same) maxOf(prefs.getLong("update-total", 0L), release.sizeBytes) else release.sizeBytes
         prefs.edit().putString("update-url", release.apkUrl).putString("update-version", release.version)
             .putString("update-notes", release.notes).putString("update-sha256", release.sha256).putString("update-apk-path", apk.absolutePath)
-            .putString("update-state", if (same && apk.exists()) "paused" else "queued")
-            .putLong("update-bytes", if (same) apk.length() else 0L)
-            .putLong("update-total", 0L).apply()
+            .putString("update-state", when { alreadyDownloading -> "downloading"; same && state == "queued" -> "queued"; same && state == "paused" -> "paused"; same && apk.exists() -> "paused"; else -> "queued" })
+            .putLong("update-bytes", if (same) maxOf(prefs.getLong("update-bytes", 0L), apk.length()) else 0L)
+            .putLong("update-total", knownTotal).apply()
         if (!same && apk.exists()) apk.delete()
-        start(context)
+        if (!alreadyDownloading) start(context)
+    }
+
+    fun updateKnownAssetSize(context: Context, release: Release) {
+        if (release.sizeBytes <= 0L) return
+        val prefs = SettingsStore.prefs(context)
+        if (prefs.getString("update-url", null) != release.apkUrl ||
+            prefs.getString("update-version", null) != release.version
+        ) return
+        val knownTotal = prefs.getLong("update-total", 0L)
+        if (knownTotal < release.sizeBytes) prefs.edit().putLong("update-total", release.sizeBytes).apply()
     }
 
     fun start(context: Context) {
