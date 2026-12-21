@@ -143,8 +143,8 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Spacer(Modifier.height(if (landscape) 0.dp else 2.dp))
-                        Text("OmniPlayer", style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = teal)
-                        Text("\u4e07\u80fd\u64ad\u653e\u5668", style = MaterialTheme.typography.bodySmall, color = ink)
+                        Text("OmniPlayer", style = MaterialTheme.typography.headlineLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = teal)
+                        Text("\u4e07\u80fd\u64ad\u653e\u5668", style = MaterialTheme.typography.bodyLarge, color = ink)
                         Spacer(Modifier.height(if (landscape) 0.dp else 6.dp))
                         if (landscape) {
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

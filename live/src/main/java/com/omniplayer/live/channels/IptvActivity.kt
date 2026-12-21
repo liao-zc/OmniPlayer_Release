@@ -3,6 +3,7 @@ package com.omniplayer.live
 import com.omniplayer.live.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.live.source.IptvRefreshProgressEstimator
 import com.omniplayer.live.channels.IptvChannelLogo
 import android.content.Intent
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Refresh
@@ -187,15 +187,15 @@ class IptvActivity : ComponentActivity() {
                 }
 
                 Scaffold(containerColor = DisplaySettings.background(context), topBar = {
-                    TopAppBar(
-                        title = { Text("电视直播", fontWeight = FontWeight.Bold, color = Color.Black) },
-                        navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.Black) } },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = DisplaySettings.background(context)),
+                    OmniPageHeader(
+                        title = "电视直播",
+                        onBack = { finish() },
                         actions = {
                             IconButton(onClick = { showHistory = !showHistory; managingHistory = false; selectedHistoryIds = emptySet(); group = "全部" }) { Icon(Icons.Default.History, if (showHistory) "返回频道列表" else "观看历史", tint = Color.Black) }
                             IconButton(onClick = { loadPlaylist(replaceActive = true) }, enabled = initialized) { Icon(Icons.Default.Refresh, "刷新直播源", tint = Color.Black) }
                             IconButton(onClick = { startActivity(Intent(this@IptvActivity, IptvSettingsActivity::class.java)) }) { Icon(Icons.Default.Settings, "直播源设置", tint = Color.Black) }
-                        })
+                        }
+                    )
                 }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -1,17 +1,18 @@
 package com.omniplayer.core.ui
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,11 +20,40 @@ import androidx.compose.ui.unit.dp
 object OmniLayout {
     val pageHorizontalPadding = 16.dp
     val pageVerticalPadding = 8.dp
-    val settingsHeaderHeight = 56.dp
     val actionHeight = 48.dp
     val contentSpacing = 8.dp
     val sectionSpacing = 16.dp
     val listSpacing = 8.dp
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OmniPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    backDescription: String = "\u8fd4\u56de",
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    TopAppBar(
+        modifier = modifier,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = backDescription)
+            }
+        },
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+    )
 }
 
 @Composable
@@ -31,22 +61,12 @@ fun OmniSettingsHeader(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    backDescription: String = "返回"
+    backDescription: String = "\u8fd4\u56de"
 ) {
-    Row(
-        modifier.fillMaxWidth().height(OmniLayout.settingsHeaderHeight),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = backDescription)
-        }
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    OmniPageHeader(
+        title = title,
+        onBack = onBack,
+        modifier = modifier.offset(x = -OmniLayout.pageHorizontalPadding, y = -OmniLayout.pageVerticalPadding),
+        backDescription = backDescription
+    )
 }

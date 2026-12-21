@@ -1,6 +1,7 @@
 package com.omniplayer.network
 
 import com.omniplayer.core.AppTheme
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import com.omniplayer.network.model.*
@@ -28,7 +29,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -126,17 +126,18 @@ class NetworkDetailActivity : ComponentActivity() {
                 }
                 BackHandler { finish() }
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "\u8fd4\u56de", tint = Color(0xFF263238)) }
-                        Text(displaySeriesTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF263238))
-                        IconButton(onClick = {
-                            val favorite = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
-                            if (isFavorite) NetworkLibrary.remove(this@NetworkDetailActivity, NetworkLibrary.FAVORITES_KEY, video.id)
-                            else NetworkLibrary.addFavorite(this@NetworkDetailActivity, favorite)
-                            isFavorite = !isFavorite
-                        }) { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFavorite) "取消收藏" else "收藏", tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF087F79)) }
-                    }
+                    OmniPageHeader(
+                        title = displaySeriesTitle,
+                        onBack = { finish() },
+                        actions = {
+                            IconButton(onClick = {
+                                val favorite = NetworkRecord(video.id, video.title, video.url, site.name, video.poster)
+                                if (isFavorite) NetworkLibrary.remove(this@NetworkDetailActivity, NetworkLibrary.FAVORITES_KEY, video.id)
+                                else NetworkLibrary.addFavorite(this@NetworkDetailActivity, favorite)
+                                isFavorite = !isFavorite
+                            }) { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFavorite) "取消收藏" else "收藏", tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF087F79)) }
+                        }
+                    )
                     Text(site.name, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = Color(0xFF607078))
                     detail?.description?.takeIf(String::isNotBlank)?.let {
                         Text(it, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)

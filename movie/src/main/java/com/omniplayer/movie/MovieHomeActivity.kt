@@ -2,6 +2,7 @@ package com.omniplayer.movie
 
 import com.omniplayer.core.AppTheme
 import com.omniplayer.core.ui.CachedRemoteImage
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 
 import android.content.Intent
@@ -19,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -262,18 +262,15 @@ class MovieHomeActivity : ComponentActivity() {
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         Column {
-                            Row(
-                                Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.background).padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(onClick = { if (tab == MovieTab.Browse) finish() else showLibrary(MovieTab.Browse) }) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回")
+                            OmniPageHeader(
+                                title = "影视播放",
+                                onBack = { if (tab == MovieTab.Browse) finish() else showLibrary(MovieTab.Browse) },
+                                actions = {
+                                    IconButton(onClick = { startActivity(Intent(this@MovieHomeActivity, MovieSettingsActivity::class.java)) }) {
+                                        Icon(Icons.Default.Settings, "影播设置")
+                                    }
                                 }
-                                Text("影视播放", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                IconButton(onClick = { startActivity(Intent(this@MovieHomeActivity, MovieSettingsActivity::class.java)) }) {
-                                    Icon(Icons.Default.Settings, "影播设置")
-                                }
-                            }
+                            )
                             Row(
                                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,

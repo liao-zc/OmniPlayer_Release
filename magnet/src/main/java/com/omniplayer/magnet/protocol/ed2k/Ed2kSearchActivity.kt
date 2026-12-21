@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import com.omniplayer.core.ui.OmniPageHeader
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -127,19 +127,14 @@ class Ed2kSearchActivity : ComponentActivity() {
                         delay(1_000)
                     }
                 }
-                Column(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "返回")
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("电驴网络搜索", style = MaterialTheme.typography.titleLarge)
-                            Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Icon(Icons.Default.Search, contentDescription = null)
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OmniPageHeader(
+                        title = "电驴网络搜索",
+                        onBack = { finish() },
+                        actions = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    )
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text(query, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     }
                     Text(
                         when {
@@ -148,9 +143,10 @@ class Ed2kSearchActivity : ComponentActivity() {
                             results.isEmpty() -> "搜索完成，没有找到可用文件。"
                             else -> "搜索完成，共找到 ${results.size} 个资源。"
                         },
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(results, key = { it.link }) { result ->
                             Card(
                                 Modifier.fillMaxWidth().clickable { openResult(result) },

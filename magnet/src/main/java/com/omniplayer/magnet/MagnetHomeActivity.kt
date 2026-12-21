@@ -1,6 +1,7 @@
 package com.omniplayer.magnet
 import com.omniplayer.core.*
 import com.omniplayer.core.ui.OmniBottomNavigation
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.ui.OmniNavigationItem
 import com.omniplayer.core.ui.OmniNavigationIcons
 import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
@@ -37,7 +38,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Download
@@ -473,10 +473,10 @@ class MagnetHomeActivity : ComponentActivity() {
                 Scaffold(
                     containerColor = canvas,
                     topBar = {
-                        if (magnetSection) TopAppBar(
-                            title = { Text(if (selectedTab == "搜索结果") "搜索结果（$activeProvider）" else "磁力播放", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
-                            navigationIcon = { IconButton(onClick = { if (selectedTab == "搜索结果") selectedTab = "搜索" else finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, if (selectedTab == "搜索结果") "返回搜索" else "返回主页") } },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = canvas),
+                        if (magnetSection) OmniPageHeader(
+                            title = if (selectedTab == "搜索结果") "搜索结果（$activeProvider）" else "磁力播放",
+                            onBack = { if (selectedTab == "搜索结果") selectedTab = "搜索" else finish() },
+                            backDescription = if (selectedTab == "搜索结果") "返回搜索" else "返回主页",
                             actions = { IconButton(
                                 onClick = { startActivity(Intent(this@MagnetHomeActivity, MagnetSettingsActivity::class.java)) },
                                 modifier = Modifier.semantics { contentDescription = "磁播模块设置" }

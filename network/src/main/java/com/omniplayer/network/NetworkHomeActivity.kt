@@ -7,6 +7,7 @@ import com.omniplayer.core.ui.CachedRemoteImage
 import com.omniplayer.core.ui.OmniBottomNavigation
 import com.omniplayer.core.ui.OmniNavigationItem
 import com.omniplayer.core.ui.OmniNavigationIcons
+import com.omniplayer.core.ui.OmniPageHeader
 
 import android.content.Intent
 import android.os.Bundle
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ContentCopy
@@ -204,14 +204,16 @@ class NetworkHomeActivity : ComponentActivity() {
                 }
 
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-                    Row(Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.background).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "\u8fd4\u56de", tint = MaterialTheme.colorScheme.onSurface) }
-                        Text("\u7f51\u7edc\u64ad\u653e", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
-                        IconButton(
-                            onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) },
-                            modifier = Modifier.semantics { contentDescription = "\u7f51\u64ad\u8bbe\u7f6e" }
-                        ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = MaterialTheme.colorScheme.onSurface) }
-                    }
+                    OmniPageHeader(
+                        title = "\u7f51\u7edc\u64ad\u653e",
+                        onBack = { finish() },
+                        actions = {
+                            IconButton(
+                                onClick = { startActivity(Intent(this@NetworkHomeActivity, NetworkSettingsActivity::class.java)) },
+                                modifier = Modifier.semantics { contentDescription = "\u7f51\u64ad\u8bbe\u7f6e" }
+                            ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = MaterialTheme.colorScheme.onSurface) }
+                        }
+                    )
                     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
