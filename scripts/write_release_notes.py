@@ -681,7 +681,7 @@ def main() -> None:
     notes = NOTES.get(version)
     if notes is None:
         raise SystemExit(f"Chinese release notes are required for version {version}.")
-    if "�" in notes or any(ord(char) < 32 and char not in "\r\n\t" for char in notes):
+    if "\ufffd" in notes or any(ord(char) < 32 and char not in "\r\n\t" for char in notes):
         raise SystemExit("Release notes contain invalid or garbled characters.")
     if not any("一" <= char <= "鿿" for char in notes):
         raise SystemExit("Release notes must include a Chinese description.")
