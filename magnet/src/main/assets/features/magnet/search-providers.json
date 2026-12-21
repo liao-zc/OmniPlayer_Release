@@ -1,12 +1,13 @@
 {
-  "revision": 2,
-  "retiredHomepages": ["https://www.mjf2020.com/"],
+  "revision": 3,
+  "retiredHomepages": ["https://www.mjf2020.com/", "https://www.bdflixs.com/", "https://pomo.mom/", "https://hdzu.org/"],
   "providers": [
     {
-      "name": "clg.im",
+      "name": "磁力狗",
       "homepage": "https://clg.im/",
       "hosts": ["clg.im", "clg*.top"],
       "alwaysInclude": true,
+      "default": true,
       "legacyHomepages": ["https://clg63.top/"],
       "legacyNames": ["clg63.top"],
       "profile": {
@@ -15,7 +16,7 @@
       }
     },
     {
-      "name": "磁力狗",
+      "name": "磁力多",
       "homepage": "https://am.cilido.top/",
       "hosts": ["am.cilido.top", "ciliduo.org", "ciliduo.cyou", "ciliduo.de", "ar.dobt.cc", "*.dobt.cc"],
       "legacyHomepages": ["https://ciliduo.org/", "https://mg.dobt.cc/"],
@@ -35,51 +36,19 @@
       }
     },
     {
-      "name": "BD电影首发站",
-      "homepage": "https://www.bdflixs.com/",
-      "queryUrl": "https://www.bdflixs.com/?s=%s",
-      "default": true,
-      "hosts": ["bdflixs.com", "*.bdflixs.com"],
-      "profile": {
-        "detailLinkSelectors": ["article.post-item-list h2.entry-title a[href]", "article.post-item-list h2 a[href]"]
-      }
-    },
-    {
-      "name": "Pomo",
-      "homepage": "https://pomo.mom/",
-      "queryUrl": "https://pomo.mom/?keyword=%s",
-      "hosts": ["pomo.mom", "*.pomo.mom"],
-      "profile": {
-        "detailLinkSelectors": [".topic-item .topic-title a[href]", ".topic-item h2 a[href]", "main h1 a[href]", "main a[href]"],
-        "detailLinksMustMatchQuery": true
-      }
-    },
-    {
-      "name": "高清族",
-      "homepage": "https://hdzu.org/",
-      "queryUrl": "https://hdzu.org/movie/filter?act=title&wd=%s",
-      "hosts": ["hdzu.org", "*.hdzu.org"],
-      "profile": {
-        "detailLinkSelectors": ["a[href^='/t/']", "a[href*='/t/']"],
-        "retryPolicies": [
-          { "statuses": [403], "attempts": 2, "delayMs": 2000, "submitSearchAgain": true }
-        ]
-      }
-    },
-    {
-      "name": "0mag",
+      "name": "磁力库",
       "homepage": "https://0mag.biz/",
       "hosts": ["0mag.biz", "10mag.cc"],
       "introducedRevision": 2
     },
     {
-      "name": "cilibao",
+      "name": "磁力宝",
       "homepage": "https://cilibao.top/",
       "hosts": ["cilibao.top", "clb30.top"],
       "introducedRevision": 2
     },
     {
-      "name": "BTFox",
+      "name": "磁力狐",
       "homepage": "https://btfox.xyz/",
       "hosts": ["btfox.xyz", "btfox20.vip"],
       "introducedRevision": 2

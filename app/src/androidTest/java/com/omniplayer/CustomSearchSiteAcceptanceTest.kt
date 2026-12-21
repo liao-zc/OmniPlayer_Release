@@ -28,17 +28,18 @@ class CustomSearchSiteAcceptanceTest {
             InstrumentationRegistry.getArguments().getString("customSearchAcceptance") == "true"
         )
         // Older live-site acceptance runs may leave a process-wide HTTP selector behind.
-        // These five-engine checks must exercise the emulator's real network route.
+        // The app accepts an explicit proxy only for this debuggable acceptance activity.
         java.net.ProxySelector.setDefault(null)
         val context = instrumentation.targetContext
         val prefs = SettingsStore.prefs(context)
         val original = SearchEngineStore.load(context)
         val originalSelection = prefs.getString("search-name", SearchEngineStore.defaultName(context))
         val requestedSite = InstrumentationRegistry.getArguments().getString("customSearchSite")
+        val proxyPort = InstrumentationRegistry.getArguments().getString("customSearchProxyPort")?.toIntOrNull() ?: 0
         val cases = listOf(
-            "磁力多" to "https://clg.im/",
-            "磁力狗" to "https://am.cilido.top/",
-            "0mag" to "https://0mag.biz/",
+            "磁力狗" to "https://clg.im/",
+            "磁力多" to "https://am.cilido.top/",
+            "磁力库" to "https://0mag.biz/",
             "磁力宝" to "https://cilibao.top/",
             "磁力狐" to "https://btfox.xyz/"
         ).filter { requestedSite.isNullOrBlank() || it.first == requestedSite }
@@ -58,6 +59,7 @@ class CustomSearchSiteAcceptanceTest {
                 val scenario = ActivityScenario.launch<MagnetHomeActivity>(
                     Intent(context, MagnetHomeActivity::class.java)
                         .putExtra("test-engine", name)
+                        .putExtra("test-webview-proxy-port", proxyPort)
                         .putExtra("test-query", "SW 中文")
                 )
                 try {
@@ -82,6 +84,12 @@ class CustomSearchSiteAcceptanceTest {
                     if (state.optString("next").isNotBlank() && (state.optJSONArray("results")?.length() ?: 0) > 0) {
                         assertTrue("${name} exposed next page but not its page count: $state", state.optInt("totalPages") > state.optInt("page"))
                     }
+                    val landedHost = android.net.Uri.parse(state.optString("webUrl")).host
+                    val configuredProvider = SearchEngineStore.load(context).first { it.homepage == url }
+                    assertTrue(
+                        "$url did not retain its successful HTTPS route host $landedHost",
+                        SearchEngineStore.profile(context, configuredProvider)?.matchesHost(landedHost) == true
+                    )
                     reports += case
                 } finally {
                     scenario.close()

@@ -20,14 +20,14 @@ object PublishedSearchRouteResolver {
     ): String? {
         if (!profile.resolvePublishedRoute) return null
         var current = entryUrl
-        repeat(5) {
+        val visited = linkedSetOf<String>()
+        repeat(8) {
+            if (!visited.add(current)) return current.takeUnless { it == entryUrl }
             val page = fetch(current) ?: return current.takeUnless { it == entryUrl }
             val next = nextAddress(current, page, profile.intermediateHosts, profile.encodedAddressVariable)
                 ?: return current.takeUnless { it == entryUrl }
-            if (next == current) return current.takeUnless { it == entryUrl }
+            if (next == current || next in visited) return current.takeUnless { it == entryUrl }
             current = next
-            val host = URI(current).host.orEmpty().lowercase().removePrefix("www.")
-            if (host !in profile.intermediateHosts) return current
         }
         return current.takeUnless { it == entryUrl }
     }

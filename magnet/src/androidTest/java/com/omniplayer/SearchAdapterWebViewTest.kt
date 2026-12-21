@@ -285,24 +285,6 @@ class SearchAdapterWebViewTest {
                 """<div class="pagination"><a class="active" href="?wd=demo&page=1">1</a><a href="?wd=demo&page=2">2</a><a rel="next" href="?wd=demo&page=2">下一页</a></div><div class="result-card"><h3 class="file-title">Example.Movie.2026.1080p.mkv</h3><span>大小：1.4GB</span><a href="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">磁力链接</a></div>""",
                 "", listOf(Expected("Example.Movie.2026.1080p.mkv", "1.4GB")), expectedNextPage = "page=2"
             ),
-            Fixture(
-                "www.bdflixs.com", "https://www.bdflixs.com/?s=%E8%9C%98%E8%9B%9B%E4%BE%A0",
-                """<article class="post-item-list"><h2 class="entry-title"><a href="/2002.html">2002《蜘蛛侠》那篇文章标题</a></h2></article>""",
-                """<table><tr><td>磁力链接 Spider.Man.2002.4K.BluRay.mkv</td><td>大小：1.80GB</td><td><a href="magnet:?xt=urn:btih:2222222222222222222222222222222222222222">复制</a></td></tr><tr><td>磁力链接 Spider.Man.2002.720p.WEB-DL.mp4</td><td>大小：740MB</td><td><a href="magnet:?xt=urn:btih:3333333333333333333333333333333333333333">复制</a></td></tr></table>""",
-                listOf(Expected("Spider.Man.2002.4K.BluRay.mkv", "1.80GB"), Expected("Spider.Man.2002.720p.WEB-DL.mp4", "740MB"))
-            ),
-            Fixture(
-                "pomo.mom", "https://pomo.mom/?keyword=%E8%9C%98%E8%9B%9B%E4%BE%A0",
-                """<div class="topic-item"><h2 class="topic-title"><a href="/spider-man">蜘蛛侠相关资源</a></h2></div>""",
-                """<div class="download-links"><div class="download-item"><a href="javascript:;" class="x-dbjs-download-link" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">Spider-Man.Brand.New.Day.2026.2160p.WEB-DL.mkv</a><div class="download-info"><span class="file-size">[15.27GB]</span><button class="x-dbjs-copy-btn" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">复制</button><a class="x-dbjs-download-btn" data-url="magnet:?xt=urn:btih:4444444444444444444444444444444444444444">下载</a></div></div><div class="download-item"><a href="javascript:;" data-url="magnet:?xt=urn:btih:5555555555555555555555555555555555555555">Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.mp4</a><div class="download-info"><span class="file-size">[7.53GB]</span><button onclick="copy('magnet:?xt=urn:btih:5555555555555555555555555555555555555555')">复制</button></div></div></div>""",
-                listOf(Expected("Spider-Man.Brand.New.Day.2026.2160p.WEB-DL.mkv", "15.27GB"), Expected("Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.mp4", "7.53GB"))
-            ),
-            Fixture(
-                "hdzu.org", "https://hdzu.org/movie/filter?act=title&wd=%E8%9C%98%E8%9B%9B%E4%BE%A0",
-                """<div class="result-list"><div class="row"><a href="/t/1004633">蜘蛛侠：崭新之日</a></div><div class="pagination"><a href="/t/999999">2</a></div></div>""",
-                """<table><tbody><tr><td class="url-label">4K</td><td><a class="open-url" href="magnet:?xt=urn:btih:6666666666666666666666666666666666666666" title="蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中">[93.76GB]蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:6666666666666666666666666666666666666666">复制</button></td></tr><tr><td class="url-label">1080P</td><td><a class="open-url" href="magnet:?xt=urn:btih:7777777777777777777777777777777777777777" title="蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕">[7.42GB]蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕</a></td><td class="url-opt"><button class="copy-url" data-clipboard-text="magnet:?xt=urn:btih:7777777777777777777777777777777777777777">复制</button></td></tr></tbody></table>""",
-                listOf(Expected("蜘蛛侠：崭新之日（2026）iT 4K DV HDR 内封官中", "93.76GB"), Expected("蜘蛛侠：崭新之日（2026）1080p WEB-DL 中文字幕", "7.42GB"))
-            )
         )
         fixtures.forEach { fixture ->
             val rows = scan(fixture)

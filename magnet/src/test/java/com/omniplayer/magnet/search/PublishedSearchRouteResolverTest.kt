@@ -26,8 +26,23 @@ class PublishedSearchRouteResolverTest {
             fetched += url
             pages[url]
         }
-        assertEquals(listOf("https://entry.example/", "https://next.example/"), fetched)
+        assertEquals(listOf("https://entry.example/", "https://next.example/", "https://search.example"), fetched)
         assertEquals("https://search.example", result)
+    }
+
+    @Test fun followsNewUnlistedHttpsHopsUntilRoutePageStopsPublishingAddresses() {
+        val pages = mapOf(
+            "https://entry.example/" to """<a href="https://rotated.example/">https://rotated.example</a>""",
+            "https://rotated.example/" to """<a href="https://search.example/">https://search.example</a>""",
+            "https://search.example/" to """<main>Search results</main>"""
+        )
+        val fetched = mutableListOf<String>()
+        val result = PublishedSearchRouteResolver.resolve("https://entry.example/", profile) { url ->
+            fetched += url
+            pages[url]
+        }
+        assertEquals(listOf("https://entry.example/", "https://rotated.example/", "https://search.example/"), fetched)
+        assertEquals("https://search.example/", result)
     }
 
     @Test fun rejectsInsecureOrLocalPublishedDestinations() {

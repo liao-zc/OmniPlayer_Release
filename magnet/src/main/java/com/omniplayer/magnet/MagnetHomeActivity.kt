@@ -135,7 +135,7 @@ class MagnetHomeActivity : ComponentActivity() {
     private fun isPublishedRoutePage(url: String?): Boolean {
         val host = Uri.parse(url.orEmpty()).host
         return activeSearchProfile?.let { profile ->
-            profile.resolvePublishedRoute && profile.routeHosts.any { it.equals(host, true) }
+            profile.resolvePublishedRoute && profile.matchesRouteHost(host)
         } == true
     }
 
@@ -653,7 +653,7 @@ class MagnetHomeActivity : ComponentActivity() {
                                             val link=normalizeP2pResourceUri(row.optString("source"))
                                             val identity=magnetIdentity(link.orEmpty())
                                             val index=results.indexOfFirst { magnetIdentity(it.magnet)==identity }
-                                            if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf(::isUsefulMagnetResultTitle); val oldTitle=old.title.takeIf(::isUsefulMagnetResultTitle); results[index]=old.copy(title=oldTitle ?: scrapedTitle ?: magnetTitle(old.magnet), bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=row.optString("type","视频"), heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
+                                            if(index>=0) { val old=results[index]; val foundBytes=row.optLong("bytes"); val foundSize=row.optString("sizeText"); val scrapedTitle=row.optString("title").takeIf(::isUsefulMagnetResultTitle); val oldTitle=old.title.takeIf(::isUsefulMagnetResultTitle); val foundType=row.optString("type").takeIf { it.isNotBlank() && it != "视频" }; results[index]=old.copy(title=scrapedTitle ?: oldTitle ?: magnetTitle(old.magnet), bytes=foundBytes.takeIf { it>0L } ?: old.bytes, sizeText=foundSize.takeIf { it.isNotBlank() } ?: old.sizeText, type=foundType ?: old.type, heat=row.optString("heat").ifBlank { old.heat }, publishedAt=row.optString("publishedAt").ifBlank { old.publishedAt }, format=row.optString("format").ifBlank { old.format }, fileCount=row.optInt("fileCount").takeIf { it > 0 } ?: old.fileCount) }
                                         }
                                     } }, onPagination={ pageUrl, row -> runOnUiThread {
                                         if(pageUrl == magnetWebView?.url && debug) java.io.File(filesDir,"search-scan.json").writeText(row.toString())
@@ -678,8 +678,13 @@ class MagnetHomeActivity : ComponentActivity() {
                                                 "MagnetSearchCandidate",
                                                 "title=$title sourceMatched=$sourceMatched useful=${isUsefulMagnetResultTitle(title)} relevant=${isRelevantSearchTitle(activeQuery, title)} page=$resultPage current=$pageNumber urlMatches=${pageUrl == magnetWebView?.url}"
                                             )
-                                            if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果" && isUsefulMagnetResultTitle(title) && isRelevantSearchTitle(activeQuery, title)) {
+                                            if (pageUrl == magnetWebView?.url && !isPendingPreSearchPage(pageUrl) && (!searchNavigationPending || resultPage == pageNumber) && !searchComplete && selectedTab == "搜索结果") {
                                                 if (searchNavigationPending) { searchNavigationPending = false; pendingSearchUrl = "" }
+                                                searchProviders.firstOrNull { it.name == activeProvider }?.let { provider ->
+                                                    if (SearchEngineStore.rememberReachableHost(this@MagnetHomeActivity, provider, pageUrl)) {
+                                                        activeSearchProfile = SearchEngineStore.profile(this@MagnetHomeActivity, provider)
+                                                    }
+                                                }
                                                 val name = title.takeIf(::isUsefulMagnetResultTitle) ?: magnetTitle(link)
                                                 if (results.none { magnetIdentity(it.magnet) == magnetIdentity(link) }) {
                                                     completionTicket++
@@ -868,6 +873,13 @@ class MagnetHomeActivity : ComponentActivity() {
                                 } else requestedUrl
                                 if (requestedUrl != searchPageUrl) return@LaunchedEffect
                                 if (target != requestedUrl) {
+                                    val targetHost = Uri.parse(target).host
+                                    if (routeProfile?.resolvePublishedRoute == true && !targetHost.isNullOrBlank()) {
+                                        activeSearchProfile = routeProfile.copy(
+                                            hosts = routeProfile.hosts + targetHost,
+                                            routeHosts = routeProfile.routeHosts + targetHost
+                                        )
+                                    }
                                     searchPageUrl = target
                                     currentSearchUrl = target
                                 }
@@ -969,13 +981,19 @@ class MagnetHomeActivity : ComponentActivity() {
 
     private suspend fun clearSearchWebViewProxy() {
         val supported = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
-        android.util.Log.i("MagnetSearchProxy", "direct route requested; overrideSupported=$supported")
+        val debugBuild = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val testProxyPort = intent.getIntExtra("test-webview-proxy-port", 0)
+            .takeIf { debugBuild && it in 1..65535 }
+        android.util.Log.i("MagnetSearchProxy", "route requested; testProxyPort=$testProxyPort overrideSupported=$supported")
         if (!supported) return
         withTimeoutOrNull(1_500L) {
             suspendCancellableCoroutine { continuation ->
                 runCatching {
+                    val proxy = ProxyConfig.Builder().apply {
+                        if (testProxyPort != null) addProxyRule("127.0.0.1:$testProxyPort") else addDirect()
+                    }.build()
                     ProxyController.getInstance().setProxyOverride(
-                        ProxyConfig.Builder().addDirect().build(),
+                        proxy,
                         java.util.concurrent.Executor { it.run() },
                         Runnable {
                             android.util.Log.i("MagnetSearchProxy", "direct route callback completed")

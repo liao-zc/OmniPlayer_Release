@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 
 object SearchEngineStore {
     private const val KEY = "search-engines-v1"
+    private const val LEARNED_HOSTS_KEY = "search-engine-learned-hosts-v1"
     private const val NAME_MIGRATION_KEY = "search-engine-names-canonicalized-v1"
     private const val CATALOG_REVISION_KEY = "search-engine-catalog-revision"
     private const val MAX_ENGINES = 20
@@ -46,8 +47,68 @@ object SearchEngineStore {
     fun selectable(context: Context, providers: List<SearchProvider> = load(context)): List<SearchProvider> =
         providers.filter { it.enabled && it.available != false }
 
-    fun profile(context: Context, provider: SearchProvider): SearchProviderProfile? =
-        SearchProviderCatalog.load(context).profileFor(provider)
+    fun profile(context: Context, provider: SearchProvider): SearchProviderProfile? {
+        val catalogProfile = SearchProviderCatalog.load(context).profileFor(provider)
+        val learned = learnedHosts(context, provider)
+        if (catalogProfile == null && learned.isEmpty()) return null
+        val base = catalogProfile ?: SearchProviderProfile(provider)
+        return base.copy(
+            hosts = base.hosts + learned,
+            routeHosts = if (base.resolvePublishedRoute) base.routeHosts + learned else base.routeHosts
+        )
+    }
+
+    /** Remember only HTTPS hosts that returned an actual magnet for this provider. */
+    fun rememberReachableHost(context: Context, provider: SearchProvider, pageUrl: String): Boolean {
+        val uri = runCatching { Uri.parse(pageUrl) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", true) || !uri.userInfo.isNullOrBlank()) return false
+        val host = normalizeLearnedHost(uri.host) ?: return false
+        val homepageHost = normalizeLearnedHost(Uri.parse(provider.homepage).host) ?: return false
+        if (host == homepageHost || profile(context, provider)?.matchesHost(host) == true) return false
+
+        val prefs = MagnetSettingsStore.prefs(context)
+        val root = runCatching { JSONObject(prefs.getString(LEARNED_HOSTS_KEY, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val key = canonicalHomepage(provider.homepage)
+        val previous = root.optJSONArray(key) ?: JSONArray()
+        val values = LinkedHashSet<String>()
+        for (index in 0 until previous.length()) normalizeLearnedHost(previous.optString(index))?.let(values::add)
+        values.remove(host)
+        values.add(host)
+        while (values.size > MAX_LEARNED_HOSTS_PER_PROVIDER) values.remove(values.first())
+        root.put(key, JSONArray(values.toList()))
+        prefs.edit().putString(LEARNED_HOSTS_KEY, root.toString()).apply()
+        return true
+    }
+
+    fun learnedHosts(context: Context, provider: SearchProvider): Set<String> {
+        val root = runCatching {
+            JSONObject(MagnetSettingsStore.prefs(context).getString(LEARNED_HOSTS_KEY, "{}") ?: "{}")
+        }.getOrDefault(JSONObject())
+        val hosts = root.optJSONArray(canonicalHomepage(provider.homepage)) ?: return emptySet()
+        return buildSet {
+            for (index in 0 until hosts.length()) normalizeLearnedHost(hosts.optString(index))?.let(::add)
+        }
+    }
+
+    fun clearLearnedHosts(context: Context, provider: SearchProvider) {
+        val prefs = MagnetSettingsStore.prefs(context)
+        val root = runCatching { JSONObject(prefs.getString(LEARNED_HOSTS_KEY, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        root.remove(canonicalHomepage(provider.homepage))
+        prefs.edit().putString(LEARNED_HOSTS_KEY, root.toString()).apply()
+    }
+
+    private fun normalizeLearnedHost(rawHost: String?): String? {
+        val host = rawHost.orEmpty().trim().lowercase().removePrefix("www.").removeSuffix(".")
+        if (host.length !in 1..253 || '.' !in host || host == "localhost" ||
+            host.matches(Regex("\\d{1,3}(?:\\.\\d{1,3}){3}"))) return null
+        if (host.split('.').any { label ->
+                label.isEmpty() || label.length > 63 || label.first() == '-' || label.last() == '-' ||
+                    label.any { !it.isLetterOrDigit() && it != '-' }
+            }) return null
+        return host
+    }
+
+    private const val MAX_LEARNED_HOSTS_PER_PROVIDER = 8
 
     @Synchronized
     fun load(context: Context): List<SearchProvider> {
@@ -129,7 +190,11 @@ object SearchEngineStore {
         engines.forEach { rows.put(JSONObject().put("name", it.name.trim()).put("homepage", it.homepage.trim()).put("queryUrl", it.queryUrl?.trim().orEmpty()).put("enabled", it.enabled).put("available", it.available ?: JSONObject.NULL).put("checkMessage", it.checkMessage)) }
         val selected = engines.firstOrNull { it.name == defaultName && it.enabled && it.available != false }
             ?: engines.firstOrNull { it.enabled && it.available != false } ?: engines.first()
-        MagnetSettingsStore.prefs(context).edit().putString(KEY, rows.toString())
+        val prefs = MagnetSettingsStore.prefs(context)
+        val learned = runCatching { JSONObject(prefs.getString(LEARNED_HOSTS_KEY, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val retainedKeys = engines.mapTo(hashSetOf()) { canonicalHomepage(it.homepage) }
+        learned.keys().asSequence().toList().filterNot(retainedKeys::contains).forEach(learned::remove)
+        prefs.edit().putString(KEY, rows.toString()).putString(LEARNED_HOSTS_KEY, learned.toString())
             .putString("search-name", selected.name).putString("search-url", selected.homepage)
             .putBoolean(NAME_MIGRATION_KEY, true)
             .putInt(CATALOG_REVISION_KEY, SearchProviderCatalog.load(context).revision)

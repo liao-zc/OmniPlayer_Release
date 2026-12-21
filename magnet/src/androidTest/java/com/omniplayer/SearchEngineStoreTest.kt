@@ -6,11 +6,34 @@ import com.omniplayer.magnet.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SearchEngineStoreTest {
+    @Test fun learnsVerifiedHttpsAliasPerProviderAndAppliesItToGenericProfile() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val provider = SearchEngineStore.load(context).single { it.homepage == "https://am.cilido.top/" }
+        val other = SearchEngineStore.load(context).first { it.homepage != provider.homepage }
+        val alias = "https://rotated-learning-fixture.example/search"
+        val saved = SearchEngineStore.learnedHosts(context, provider)
+        try {
+            SearchEngineStore.clearLearnedHosts(context, provider)
+            assertTrue(SearchEngineStore.rememberReachableHost(context, provider, alias))
+            assertEquals(setOf("rotated-learning-fixture.example"), SearchEngineStore.learnedHosts(context, provider))
+            assertTrue(SearchEngineStore.profile(context, provider)!!.matchesHost("rotated-learning-fixture.example"))
+            assertTrue(SearchEngineStore.profile(context, provider)!!.matchesRouteHost("rotated-learning-fixture.example"))
+            assertFalse(SearchEngineStore.profile(context, other)?.matchesHost("rotated-learning-fixture.example") == true)
+            assertFalse(SearchEngineStore.rememberReachableHost(context, provider, "http://insecure.example/"))
+            assertFalse(SearchEngineStore.rememberReachableHost(context, provider, "https://localhost/"))
+        } finally {
+            SearchEngineStore.clearLearnedHosts(context, provider)
+            saved.forEach { SearchEngineStore.rememberReachableHost(context, provider, "https://$it/") }
+        }
+    }
+
     @Test fun persistsAvailabilityAndHidesDisabledEnginesFromPicker() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = MagnetSettingsStore.prefs(context)
@@ -61,13 +84,13 @@ class SearchEngineStoreTest {
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
-            val legacy = original.mapNotNull { it.takeUnless { engine -> engine.name == "clg.im" } } +
+            val legacy = original.mapNotNull { it.takeUnless { engine -> engine.homepage == "https://clg.im/" } } +
                 SearchProvider("clg63.top", "https://clg63.top/")
             SearchEngineStore.save(context, legacy, "clg63.top")
             val upgraded = SearchEngineStore.load(context)
-            val migrated = upgraded.single { it.name == "clg.im" }
+            val migrated = upgraded.single { it.homepage == "https://clg.im/" }
             assertEquals("https://clg.im/", migrated.homepage)
-            assertEquals("clg.im", prefs.getString("search-name", null))
+            assertEquals(migrated.name, prefs.getString("search-name", null))
             assertEquals("https://clg.im/", prefs.getString("search-url", null))
             org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("clg63.top", true) })
         } finally {
@@ -81,12 +104,12 @@ class SearchEngineStoreTest {
         val original = SearchEngineStore.load(context)
         val originalDefault = prefs.getString("search-name", SearchEngineStore.defaultName(context)) ?: SearchEngineStore.defaultName(context)
         try {
-            val legacy = original.filterNot { it.name == "磁力狗" } + SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/")
+            val legacy = original.filterNot { it.homepage == "https://am.cilido.top/" } + SearchProvider("BT搜索（dobt）", "https://mg.dobt.cc/")
             SearchEngineStore.save(context, legacy, "BT搜索（dobt）")
             val upgraded = SearchEngineStore.load(context)
-            val migrated = upgraded.single { it.name == "磁力狗" }
+            val migrated = upgraded.single { it.homepage == "https://am.cilido.top/" }
             assertEquals("https://am.cilido.top/", migrated.homepage)
-            assertEquals("磁力狗", prefs.getString("search-name", null))
+            assertEquals(migrated.name, prefs.getString("search-name", null))
             assertEquals("https://am.cilido.top/", prefs.getString("search-url", null))
             org.junit.Assert.assertTrue(upgraded.none { it.homepage.contains("mg.dobt.cc", true) })
         } finally {
@@ -109,11 +132,12 @@ class SearchEngineStoreTest {
             listOf("https://0mag.biz/", "https://cilibao.top/", "https://btfox.xyz/").forEach { homepage ->
                 org.junit.Assert.assertTrue("Missing bundled provider $homepage", original.any { it.homepage == homepage })
             }
-            assertEquals("BD电影首发站", SearchEngineStore.defaultName(context))
-            val edited = original.map { if (it.name == "clg.im") it.copy(name = "clg edited") else it }
+            assertEquals("磁力狗", SearchEngineStore.defaultName(context))
+            val clg = original.single { it.homepage == "https://clg.im/" }
+            val edited = original.map { if (it.homepage == clg.homepage) it.copy(name = "clg edited") else it }
             val engineToDelete = edited.first { it.name != SearchEngineStore.defaultName(context) && it.name != "clg edited" }
             val withoutOne = edited.filterNot { it.name == engineToDelete.name }
-            SearchEngineStore.save(context, withoutOne, "BD电影首发站")
+            SearchEngineStore.save(context, withoutOne, "磁力狗")
             assertEquals(original.size - 1, SearchEngineStore.load(context).size)
             org.junit.Assert.assertTrue(SearchEngineStore.load(context).any { it.name == "clg edited" })
             var rejectedTooMany = false

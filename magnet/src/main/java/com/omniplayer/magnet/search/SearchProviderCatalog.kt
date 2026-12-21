@@ -55,6 +55,13 @@ data class SearchProviderProfile(
         }
     }
 
+    fun matchesRouteHost(rawHost: String?): Boolean {
+        val host = rawHost.orEmpty().lowercase().removePrefix("www.")
+        return host.isNotBlank() && routeHosts.any { pattern ->
+            providerHostMatches(pattern.lowercase().removePrefix("www."), host)
+        }
+    }
+
     fun retryFor(status: Int): SearchRetryPolicy? = retryPolicies.firstOrNull { status in it.statuses }
 
     fun toScannerJson(): JSONObject = JSONObject()
