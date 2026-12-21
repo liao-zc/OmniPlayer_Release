@@ -94,7 +94,6 @@ object TorrentTasks {
     fun initialize(c: Context) {
         context = c.applicationContext
         acquireMulticastLock()
-        Ed2kDownloadBackend.initialize(context)
         initialized = true
         restorePersistedTasks(c)
         refreshPublicTrackers(context)
@@ -881,6 +880,7 @@ object TorrentTasks {
         task.job = scope.launch {
             try {
                 val link = requireNotNull(Ed2kLink.parse(task.source))
+                withContext(Dispatchers.IO) { Ed2kDownloadBackend.initialize(context) }
                 task.unplayableReason = ""
                 task.selected = setOf(0)
                 task.playingIndex = 0

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import com.omniplayer.core.ui.OmniPageHeader
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -85,13 +85,13 @@ class LocalMediaActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     Column(Modifier.fillMaxSize().background(Color.Black)) {
-                        if (!fullscreen) Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF15191D)).padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White) }
-                            Text(displayName, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        if (!fullscreen) OmniPageHeader(
+                            title = displayName,
+                            onBack = { finish() },
+                            containerColor = Color(0xFF15191D),
+                            contentColor = Color.White,
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+                        )
 
                         val videoHeight = if (landscape) {
                             minOf(configuration.screenHeightDp - 110, configuration.screenWidthDp * 9 / 16).coerceAtLeast(120).dp

@@ -9,6 +9,7 @@ import com.omniplayer.live.source.IptvProgrammeInfo
 import com.omniplayer.live.source.IptvM3uParser
 import com.omniplayer.live.source.formatProgrammeTime
 import com.omniplayer.live.channels.IptvChannelLogo
+import com.omniplayer.core.ui.OmniPageHeader
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -568,15 +569,12 @@ if (!pipMode && (!fullScreen || fullScreenControls)) Row(Modifier.align(Alignmen
                             shape = RoundedCornerShape(22.dp), shadowElevation = 18.dp
                         ) {
                             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { showChannels = false }, modifier = Modifier.size(48.dp)) {
-                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回播放器", tint = Color.Black)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text("选择频道", style = MaterialTheme.typography.titleLarge, color = Color.Black)
-                                        Text("${filteredChannelChoices.size} 个频道 · ${channelGroup}", style = MaterialTheme.typography.bodySmall, color = Color.Black)
-                                    }
-                                }
+                                OmniPageHeader(
+                                    title = "选择频道",
+                                    onBack = { showChannels = false },
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = Color.Black
+                                )
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     channelGroups.forEach { item -> FilterChip(
                                         selected = channelGroup == item,

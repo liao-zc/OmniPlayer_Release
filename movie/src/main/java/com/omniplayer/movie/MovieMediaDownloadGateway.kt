@@ -10,7 +10,16 @@ import com.omniplayer.media.MediaDownloadRequest as EngineRequest
 import com.omniplayer.media.MediaDownloads
 
 object MovieMediaDownloadGateway : MediaDownloadGateway {
-    fun install() = MediaDownloadGatewayRegistry.register("movie", this)
+    fun install(context: Context) {
+        // Older movie tasks lived in NetworkDownloads under category="movie".
+        MediaDownloads.importLegacyStore(
+            context = context,
+            legacyPreferencesName = "network-player-downloads",
+            featureId = "movie",
+            category = "movie"
+        )
+        MediaDownloadGatewayRegistry.register("movie", this)
+    }
 
     override fun enqueue(context: Context, request: MediaDownloadRequest): String {
         val id = MediaDownloads.enqueue(context, EngineRequest(
@@ -30,17 +39,12 @@ object MovieMediaDownloadGateway : MediaDownloadGateway {
     }
 
     override fun resumePending(context: Context, group: String) {
-        val recorded = downloadKeys(context)
-        MediaDownloads.list(context).filter { it.featureId == "movie" && it.category == group }
-            .filter { (it.title to it.url) !in recorded && it.status in setOf("queued", "downloading") }
-            .forEach { MediaDownloads.pause(context, it.id) }
         MediaDownloads.resumePending(context, group, "movie")
     }
 
     override fun tasks(context: Context, group: String): List<MediaDownloadTask> {
-        val recorded = downloadKeys(context)
         return MediaDownloads.list(context)
-            .filter { it.featureId == "movie" && it.category == group && (it.title to it.url) in recorded }
+            .filter { it.featureId == "movie" && it.category == group }
             .map { it.toGatewayTask() }
     }
 
@@ -63,9 +67,6 @@ object MovieMediaDownloadGateway : MediaDownloadGateway {
         MoviePlayerActivity.launch(context, task)
         return true
     }
-
-    private fun downloadKeys(context: Context): Set<Pair<String, String>> =
-        MovieLibrary.downloadRecords(context).mapTo(HashSet()) { it.title to it.url }
 
     private fun com.omniplayer.media.MediaDownloadRecord.toGatewayTask() = MediaDownloadTask(
         id = id, title = title, url = url, bytes = bytes, total = total, speed = speed,

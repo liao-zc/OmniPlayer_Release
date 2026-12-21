@@ -214,7 +214,7 @@ class NetworkHomeActivity : ComponentActivity() {
                             ) { Icon(Icons.Default.Settings, "\u7f51\u64ad\u8bbe\u7f6e", tint = MaterialTheme.colorScheme.onSurface) }
                         }
                     )
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f).heightIn(min = 58.dp), singleLine = true,
                             placeholder = { Text("\u641c\u7d22${site.name}\u89c6\u9891") },
@@ -357,7 +357,7 @@ class NetworkHomeActivity : ComponentActivity() {
                     if (tab == NetworkTab.Browse && query.isNotBlank() && !loading &&
                         (error.isBlank() || currentSearchPage > 1)) {
                         Row(
-                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 4.dp),
+                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {

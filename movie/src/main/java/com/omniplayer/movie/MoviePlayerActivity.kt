@@ -11,7 +11,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -36,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.omniplayer.core.DisplaySettings
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.media.PlaybackCommands
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerControlButton
@@ -157,13 +157,13 @@ class MoviePlayerActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     Column(Modifier.fillMaxSize().background(Color.Black)) {
-                        if (!fullscreen) Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF15191D)).padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White) }
-                            Text(mediaTitle, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        if (!fullscreen) OmniPageHeader(
+                            title = mediaTitle,
+                            onBack = { finish() },
+                            containerColor = Color(0xFF15191D),
+                            contentColor = Color.White,
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+                        )
                         val height = if (landscape) minOf(configuration.screenHeightDp - 100, configuration.screenWidthDp * 9 / 16).coerceAtLeast(120).dp
                             else (configuration.screenWidthDp * 9 / 16).coerceAtLeast(160).dp
                         Box(

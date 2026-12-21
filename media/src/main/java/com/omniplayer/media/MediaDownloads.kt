@@ -117,10 +117,15 @@ object MediaDownloads {
         return readRows(context, TRASH_KEY)
     }
 
-    fun importLegacyStore(context: Context, legacyPreferencesName: String, featureId: String) {
+    fun importLegacyStore(
+        context: Context,
+        legacyPreferencesName: String,
+        featureId: String,
+        category: String? = null
+    ) {
         require(featureId.isNotBlank())
         val current = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val migrationKey = "legacy-store-migrated-$featureId"
+        val migrationKey = "legacy-store-migrated-$featureId${category?.let { "-category-$it" }.orEmpty()}"
         if (current.getBoolean(migrationKey, false)) return
         val legacy = context.getSharedPreferences(legacyPreferencesName, Context.MODE_PRIVATE)
         val edit = current.edit()
@@ -130,9 +135,21 @@ object MediaDownloads {
             val imported = runCatching { JSONArray(legacy.getString(key, "[]")) }.getOrNull() ?: return@forEach
             for (index in 0 until imported.length()) {
                 val row = imported.optJSONObject(index) ?: continue
-                if (row.optString("featureId").isBlank()) row.put("featureId", featureId)
+                if (category != null && row.optString("category") != category) continue
+                if (row.optString("featureId").isBlank() || category != null) row.put("featureId", featureId)
                 val id = row.optString("id")
-                if (id.isNotBlank() && knownIds.add(id)) rows.put(row)
+                if (id.isBlank()) continue
+                if (knownIds.add(id)) {
+                    rows.put(row)
+                } else if (category != null) {
+                    for (currentIndex in 0 until rows.length()) {
+                        val existing = rows.optJSONObject(currentIndex) ?: continue
+                        if (existing.optString("id") == id && existing.optString("featureId") != featureId) {
+                            existing.put("featureId", featureId)
+                            break
+                        }
+                    }
+                }
             }
             if (rows.length() > 0 || current.contains(key)) edit.putString(key, rows.toString())
         }

@@ -12,6 +12,7 @@ import com.omniplayer.core.media.PlaybackControlsPolicy
 import com.omniplayer.core.media.PlayerControlsLayoutPolicy
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerControlsOverlay
+import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.media.PlayerGestureLayer
 import com.omniplayer.core.media.DownloadTaskEstimate
 import android.app.PictureInPictureParams
@@ -535,13 +536,15 @@ class PlayerActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize().background(Color.Black))
                 } else {
                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回上一级") }
-                        Text(activeFileName, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) }) {
-                            Icon(Icons.Default.Settings, "设置", tint = Color.Black)
+                    com.omniplayer.core.ui.OmniPageHeader(
+                        title = activeFileName,
+                        onBack = { finish() },
+                        actions = {
+                            IconButton(onClick = { startActivity(Intent().setClassName(packageName, "com.omniplayer.settings.SettingsActivity").putExtra("section", "magnet")) }) {
+                                Icon(Icons.Default.Settings, "设置", tint = Color.Black)
+                            }
                         }
-                    }
+                    )
                     val compact = LocalConfiguration.current.screenHeightDp < 720
                     val bodyScroll = rememberScrollState()
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(bodyScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -569,12 +572,11 @@ class PlayerActivity : ComponentActivity() {
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("电驴搜索", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                    IconButton(onClick = resumeMagnetSearch) {
-                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回磁力搜索")
-                                    }
-                                }
+                                OmniPageHeader(
+                                    title = "电驴搜索",
+                                    onBack = resumeMagnetSearch,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
                                 Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
                                 LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(ed2kSearchResults, key = { it.link }) { result ->
@@ -859,10 +861,12 @@ class PlayerActivity : ComponentActivity() {
                             }, enabled = torrentFavoriteName.isNotBlank()) { Text("保存收藏") } },
                             dismissButton = { TextButton(onClick = { showTorrentFavoriteDialog = false }) { Text("取消") } }
                         )
-                        if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = { Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { fileDialog = false }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回播放器") }
-                            Text("选择下载 / 切换视频")
-                        } }, text = {
+                        if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = {
+                            OmniPageHeader(
+                                title = "选择下载 / 切换视频",
+                                onBack = { fileDialog = false }
+                            )
+                        }, text = {
                             Column {
                                 Text("已下载的视频（含未完成）")
                                 LazyColumn(Modifier.heightIn(max = 140.dp)) {

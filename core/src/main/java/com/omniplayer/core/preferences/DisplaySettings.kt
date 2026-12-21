@@ -15,7 +15,7 @@ import java.io.File
 
 object DisplaySettings {
     fun backgroundColor(argb: Long) = androidx.compose.ui.graphics.Color(argb.toInt())
-    fun cardColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.72f)
+    fun cardColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.52f)
     fun cardVariantColor(background: androidx.compose.ui.graphics.Color) = mixWithWhite(background, 0.42f)
     fun primaryColor(background: androidx.compose.ui.graphics.Color, brand: androidx.compose.ui.graphics.Color) =
         mixColors(brand, background, 0.035f)

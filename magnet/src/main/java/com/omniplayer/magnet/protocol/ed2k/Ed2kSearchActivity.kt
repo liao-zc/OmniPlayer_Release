@@ -73,7 +73,12 @@ class Ed2kSearchActivity : ComponentActivity() {
                         return@LaunchedEffect
                     }
                     if (beginSearchOnCreate) {
-                        runCatching { withContext(Dispatchers.IO) { Ed2kTransferEngine.startSearch(query) } }
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                Ed2kDownloadBackend.initialize(applicationContext)
+                                Ed2kTransferEngine.startSearch(query)
+                            }
+                        }
                             .onFailure { error = it.message.orEmpty() }
                         beginSearchOnCreate = false
                     }

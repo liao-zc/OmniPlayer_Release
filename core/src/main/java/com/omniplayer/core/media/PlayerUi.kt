@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import com.omniplayer.core.ui.OmniPageHeader
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
@@ -371,16 +371,14 @@ fun PlayerControlsOverlay(
     val position = if (scrubbing) preview else snapshot.positionMs.takeIf { player != null || it > 0L } ?: positionHintMs.coerceAtLeast(0L)
     val duration = snapshot.durationMs.takeIf { it > 0L } ?: durationHintMs.coerceAtLeast(0L)
     Box(modifier.fillMaxSize()) {
-        if (onBack != null || title.isNotBlank()) androidx.compose.foundation.layout.Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onBack != null) androidx.compose.material3.IconButton(onClick = { onUserInteraction?.invoke(); onBack() }) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", tint = Color.White)
-            }
-            Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-        }
+        if (onBack != null || title.isNotBlank()) OmniPageHeader(
+            title = title,
+            onBack = onBack?.let { callback -> { onUserInteraction?.invoke(); callback() } },
+            modifier = Modifier.align(Alignment.TopStart),
+            containerColor = Color(0x99000000),
+            contentColor = Color.White,
+            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+        )
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB8000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
             if (infoText.isNotBlank()) Surface(
                 color = Color(0x66333B44), shape = RoundedCornerShape(8.dp),

@@ -119,8 +119,8 @@ data class OmniNavigationItem(
 fun OmniBottomNavigation(items: List<OmniNavigationItem>, modifier: Modifier = Modifier) {
     NavigationBar(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp
     ) {
         items.forEach { item ->
             NavigationBarItem(
