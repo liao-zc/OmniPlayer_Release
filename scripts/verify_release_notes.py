@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from write_release_notes import NOTES
 
 BAD_TEXT = re.compile("\\ufffd|\\u951f\\u65a4\\u62f7|\\u70eb\\u70eb\\u70eb|\\u5c6f\\u5c6f\\u5c6f|\\u00ef\\u00bf\\u00bd|(?:\\u00c3.|\\u00c2.)|(?:\\u00e4|\\u00e5|\\u00e6|\\u00e7)[\\u0080-\\u00ff]")
 
@@ -18,6 +19,9 @@ def validate(text: str, label: str) -> None:
         raise SystemExit(f"Release notes must be in Chinese: {label}")
 
 def main() -> None:
+    for version, notes in NOTES.items():
+        validate(notes, f"source version {version}")
+
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as temp_dir:
             generated = Path(temp_dir) / "release-notes.txt"
