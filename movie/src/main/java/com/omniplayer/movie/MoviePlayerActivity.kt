@@ -10,11 +10,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,15 +32,19 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TrackSelectionDialogBuilder
 import com.omniplayer.core.DisplaySettings
 import com.omniplayer.core.ui.OmniPageHeader
 import com.omniplayer.core.media.PlaybackCommands
+import com.omniplayer.core.media.PlaybackControlsPolicy
+import com.omniplayer.core.media.CachedContentTimelineView
 import com.omniplayer.core.media.PlayerControlsOverlay
 import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerGestureLayer
@@ -66,7 +74,7 @@ class MoviePlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         playbackUrl = intent.getStringExtra(EXTRA_URL).orEmpty()
-        mediaTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "影视播放" }
+        mediaTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "\u5f71\u89c6\u64ad\u653e" }
         if (playbackUrl.isBlank()) { finish(); return }
         savedPosition = savedInstanceState?.getLong(STATE_POSITION)
             ?: intent.getLongExtra(EXTRA_POSITION, MovieLibrary.history(this).firstOrNull { it.url == playbackUrl }?.positionMs ?: 0L)
@@ -133,23 +141,81 @@ class MoviePlayerActivity : ComponentActivity() {
                     delay(1_000L)
                 }
             }
+            var controlsVisible by remember { mutableStateOf(true) }
+            var controlsRevision by remember { mutableIntStateOf(0) }
+            var resourceLength by remember(playbackUrl) { mutableLongStateOf(0L) }
+            var adaptiveStream by remember(playbackUrl) { mutableStateOf(AdaptiveMediaDownload.isAdaptiveUrl(playbackUrl)) }
+            var timelineRanges by remember(playbackUrl) { mutableStateOf(emptyList<Pair<Long, Long>>()) }
+            var timelineLength by remember(playbackUrl) { mutableLongStateOf(0L) }
+            var showTracks by remember { mutableStateOf(false) }
+            var showPlaylist by remember { mutableStateOf(false) }
+            var playlistRows by remember { mutableStateOf(MovieLibrary.playlist(this@MoviePlayerActivity)) }
+            fun startOrToggleDownload() {
+                val task = downloadTask
+                when {
+                    task == null -> MediaDownloadGatewayRegistry.enqueue(this@MoviePlayerActivity, MediaDownloadRequest(
+                        id = libraryRecord.id, title = mediaTitle, url = playbackUrl,
+                        sourceName = libraryRecord.sourceName, group = "movie", headers = headers
+                    ))
+                    task.status in setOf("downloading", "queued") -> MediaDownloadGatewayRegistry.pause(this@MoviePlayerActivity, "movie", task.id)
+                    task.status != "completed" -> MediaDownloadGatewayRegistry.resume(this@MoviePlayerActivity, "movie", task.id)
+                }
+            }
+            fun revealControls() {
+                controlsVisible = true
+                controlsRevision++
+            }
+            LaunchedEffect(fullscreen, controlsRevision) {
+                if (fullscreen) {
+                    delay(PlaybackControlsPolicy.FULLSCREEN_AUTO_HIDE_DELAY_MS)
+                    controlsVisible = false
+                }
+            }
+            LaunchedEffect(playbackUrl, local) {
+                val result = withContext(Dispatchers.IO) {
+                    if (local) MediaLengthProbe(localMediaLength(playbackUrl), false)
+                    else probeMediaLength(playbackUrl, headers)
+                }
+                resourceLength = result.length
+                adaptiveStream = adaptiveStream || result.adaptive
+            }
             var cacheSummary by remember(playbackUrl) { mutableStateOf("") }
-            LaunchedEffect(playbackUrl, cacheTaskId, autoCacheId) {
-                if (local && cacheTaskId.isBlank()) return@LaunchedEffect
+            LaunchedEffect(playbackUrl, cacheTaskId, autoCacheId, local) {
                 while (true) {
-                    val coverage = withContext(Dispatchers.IO) {
+                    val coverage = if (local) null else withContext(Dispatchers.IO) {
                         AdaptiveMediaDownload.cachedMediaCoverage(
-                            this@MoviePlayerActivity,
-                            cacheTaskId.ifBlank { autoCacheId },
-                            cacheRoot,
-                            "movie",
-                            playbackUrl,
-                            autoPlayback = cacheTaskId.isBlank() && !local
+                            this@MoviePlayerActivity, cacheTaskId.ifBlank { autoCacheId }, cacheRoot,
+                            "movie", playbackUrl, autoPlayback = cacheTaskId.isBlank() && !local
                         )
                     }
-                    val bytes = coverage.ranges.sumOf { (start, end) -> (end - start).coerceAtLeast(0L) }
-                    cacheSummary = if (bytes <= 0L) "" else "已缓存 ${formatCacheBytes(bytes)}" +
-                        if (coverage.contentLength > 0L) " / ${formatCacheBytes(coverage.contentLength)}" else ""
+                    val storedBytes = if (local) localMediaLength(playbackUrl) else withContext(Dispatchers.IO) {
+                        AdaptiveMediaDownload.cachedByteCount(
+                            this@MoviePlayerActivity, cacheTaskId.ifBlank { autoCacheId }, cacheRoot,
+                            "movie", autoPlayback = cacheTaskId.isBlank()
+                        )
+                    }
+                    val task = downloadTask
+                    val cachedBytes = maxOf(storedBytes, task?.bytes ?: 0L)
+                    val totalBytes = when {
+                        local -> storedBytes
+                        (task?.total ?: 0L) > 0L -> task!!.total
+                        resourceLength > 0L -> resourceLength
+                        else -> coverage?.contentLength?.takeIf { it > 0L } ?: 0L
+                    }
+                    cacheSummary = "\u5df2\u7f13\u5b58 ${formatCacheBytes(cachedBytes)} / " +
+                        if (totalBytes > 0L) formatCacheBytes(totalBytes) else "\u5b8c\u6574\u5927\u5c0f\u83b7\u53d6\u4e2d"
+                    timelineRanges = when {
+                        local && totalBytes > 0L -> listOf(0L to totalBytes)
+                        task != null && !adaptiveStream && totalBytes > 0L && task.bytes > 0L -> listOf(0L to task.bytes.coerceAtMost(totalBytes))
+                        !adaptiveStream && coverage != null -> coverage.ranges
+                        else -> emptyList()
+                    }
+                    timelineLength = when {
+                        totalBytes > 0L && (local || task != null) -> totalBytes
+                        !adaptiveStream && resourceLength > 0L -> resourceLength
+                        !adaptiveStream -> coverage?.contentLength?.takeIf { it > 0L } ?: 0L
+                        else -> 0L
+                    }
                     delay(1_000L)
                 }
             }
@@ -162,7 +228,11 @@ class MoviePlayerActivity : ComponentActivity() {
                             onBack = { finish() },
                             containerColor = Color(0xFF15191D),
                             contentColor = Color.White,
-                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+                            actions = {
+                                IconButton(onClick = { startOrToggleDownload() }) {
+                                    Icon(Icons.Default.Download, contentDescription = "\u4e0b\u8f7d\u5f71\u7247", tint = Color.White)
+                                }
+                            }
                         )
                         val height = if (landscape) minOf(configuration.screenHeightDp - 100, configuration.screenWidthDp * 9 / 16).coerceAtLeast(120).dp
                             else (configuration.screenWidthDp * 9 / 16).coerceAtLeast(160).dp
@@ -174,7 +244,8 @@ class MoviePlayerActivity : ComponentActivity() {
                             PlayerGestureLayer(
                                 player = exo,
                                 modifier = Modifier.fillMaxSize(),
-                                onTogglePlay = { PlaybackCommands.toggle(exo) },
+                                onInteraction = ::revealControls,
+                                onTogglePlay = { PlaybackCommands.toggle(exo); revealControls() },
                                 onSeekTo = { PlaybackCommands.seekTo(exo, it) },
                                 onVolumeChange = { exo.volume = it },
                                 volumeProvider = { exo.volume }
@@ -193,49 +264,43 @@ class MoviePlayerActivity : ComponentActivity() {
                                     PlayerControlsOverlay(
                                         player = exo,
                                         title = if (fullscreen) mediaTitle else "",
-                                        visible = true,
+                                        visible = !fullscreen || controlsVisible,
                                         fullscreen = fullscreen,
                                         infoText = cacheSummary,
-                                        onToggleFullscreen = { applyFullscreen(!fullscreen) },
-                                        onPlayPause = { PlaybackCommands.toggle(exo) },
+                                        onToggleFullscreen = { applyFullscreen(!fullscreen); revealControls() },
+                                        onUserInteraction = ::revealControls,
+                                        onPrev = { playHistoryNeighbor(-1); revealControls() },
+                                        onNext = { playHistoryNeighbor(1); revealControls() },
+                                        onPlayPause = { PlaybackCommands.toggle(exo); revealControls() },
                                         speed = speed,
-                                        onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(exo, it) },
+                                        onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(exo, it); revealControls() },
+                                        headerActions = {
+                                            IconButton(onClick = { startOrToggleDownload(); revealControls() }) {
+                                                Icon(Icons.Default.Download, contentDescription = "\u4e0b\u8f7d\u5f71\u7247", tint = Color.White)
+                                            }
+                                        },
                                         actionContent = {
-                                            PlayerControlButton({
+                                            PlayerControlButton({ revealControls(); showTrackSelection(C.TRACK_TYPE_VIDEO, "\u753b\u8d28") }, Icons.Default.HighQuality, "\u753b\u8d28\u9009\u62e9", Modifier.weight(1f))
+                                            PlayerControlButton({ revealControls(); showTracks = true }, Icons.Default.Subtitles, "\u97f3\u8f68\u4e0e\u5b57\u5e55", Modifier.weight(1f))
+                                        },
+                                        controlsContent = {
+                                            PlayerControlButton({ revealControls(); playlistRows = MovieLibrary.playlist(this@MoviePlayerActivity); showPlaylist = true }, Icons.Default.PlaylistPlay, "\u5207\u6362\u89c6\u9891", Modifier.weight(1f))
+                                            PlayerControlButton({ revealControls();
                                                 val matches = MovieLibrary.favorites(this@MoviePlayerActivity)
                                                     .filter { it.url == playbackUrl || it.id == libraryRecord.id }
                                                 if (matches.isEmpty()) MovieLibrary.addFavorite(this@MoviePlayerActivity, libraryRecord)
                                                 else matches.forEach { MovieLibrary.remove(this@MoviePlayerActivity, MovieLibrary.FAVORITES_KEY, it.recordKey) }
                                                 favorite = matches.isEmpty()
                                             }, if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                                if (favorite) "取消收藏" else "收藏", Modifier.weight(1f),
+                                                if (favorite) "\u53d6\u6d88\u6536\u85cf" else "\u6536\u85cf", Modifier.weight(1f),
                                                 if (favorite) Color(0xFFE53935) else Color.White)
-                                            PlayerControlButton({
-                                                MovieLibrary.addToPlaylist(this@MoviePlayerActivity, libraryRecord)
-                                                android.widget.Toast.makeText(this@MoviePlayerActivity, "已添加到播放列表", android.widget.Toast.LENGTH_SHORT).show()
-                                            }, Icons.Default.PlaylistAdd, "添加到播放列表", Modifier.weight(1f))
                                         },
-                                        controlsContent = {
-                                            val task = downloadTask
-                                            val downloading = task?.status in setOf("downloading", "queued")
-                                            PlayerControlButton({
-                                                if (task == null) {
-                                                    MediaDownloadGatewayRegistry.enqueue(this@MoviePlayerActivity, MediaDownloadRequest(
-                                                        id = libraryRecord.id,
-                                                        title = mediaTitle,
-                                                        url = playbackUrl,
-                                                        sourceName = libraryRecord.sourceName,
-                                                        group = "movie",
-                                                        headers = headers
-                                                    ))
-                                                } else if (downloading) {
-                                                    MediaDownloadGatewayRegistry.pause(this@MoviePlayerActivity, "movie", task.id)
-                                                } else if (task.status != "completed") {
-                                                    MediaDownloadGatewayRegistry.resume(this@MoviePlayerActivity, "movie", task.id)
-                                                }
-                                            }, Icons.Default.Download,
-                                                if (task?.status == "completed") "已下载" else if (downloading) "暂停下载" else if (task == null) "下载" else "继续下载",
-                                                Modifier.weight(1f), if (downloading) Color(0xFFE53935) else Color.White)
+                                        timelineOverlay = {
+                                            AndroidView(
+                                                factory = { context -> CachedContentTimelineView(context) },
+                                                update = { it.submit(timelineRanges, timelineLength, "\u5f71\u7247\u7f13\u5b58\u6216\u4e0b\u8f7d\u4f4d\u7f6e") },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                         },
                                         modifier = Modifier.fillMaxWidth().then(if (fullscreen) Modifier.fillMaxHeight() else Modifier.height(92.dp)).align(Alignment.BottomCenter)
                                     )
@@ -246,8 +311,110 @@ class MoviePlayerActivity : ComponentActivity() {
                         if (!fullscreen && landscape) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (showTracks) AlertDialog(
+                    onDismissRequest = { showTracks = false },
+                    title = { Text("\u97f3\u8f68\u4e0e\u5b57\u5e55") },
+                    text = {
+                        Column {
+                            TextButton(onClick = { showTracks = false; showTrackSelection(C.TRACK_TYPE_AUDIO, "\u97f3\u8f68") }) { Text("\u9009\u62e9\u97f3\u8f68") }
+                            TextButton(onClick = { showTracks = false; showTrackSelection(C.TRACK_TYPE_TEXT, "\u5b57\u5e55") }) { Text("\u9009\u62e9\u5b57\u5e55") }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showTracks = false }) { Text("\u5173\u95ed") } }
+                )
+                if (showPlaylist) AlertDialog(
+                    onDismissRequest = { showPlaylist = false },
+                    title = { Text("\u97f3\u8f68\u4e0e\u5b57\u5e55") },
+                    text = {
+                        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                            if (playlistRows.isEmpty()) Text("\u64ad\u653e\u5217\u8868\u4e3a\u7a7a", modifier = Modifier.padding(12.dp))
+                            playlistRows.forEach { row ->
+                                TextButton(onClick = {
+                                    startActivity(android.content.Intent(this@MoviePlayerActivity, MoviePlayerActivity::class.java)
+                                        .putExtra(EXTRA_URL, row.url).putExtra(EXTRA_TITLE, row.title)
+                                        .putExtra(EXTRA_HEADERS, JSONObject(row.headers).toString())
+                                        .putExtra(EXTRA_SOURCE_NAME, row.sourceName).putExtra(EXTRA_POSTER, row.poster)
+                                        .putExtra(EXTRA_POSITION, row.positionMs))
+                                    finish()
+                                }) { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showPlaylist = false }) { Text("\u5173\u95ed") } }
+                )
             }
         }
+    }
+
+    private fun showTrackSelection(trackType: Int, label: String) {
+        val available = player?.currentTracks?.groups.orEmpty().filter { it.type == trackType }
+            .any { group -> (0 until group.length).any(group::isTrackSupported) }
+        if (!available) {
+            android.widget.Toast.makeText(this, "\u5f53\u524d\u5f71\u7247\u6ca1\u6709\u53ef\u9009\u7684$label", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { TrackSelectionDialogBuilder(this, label, checkNotNull(player), trackType).build().show() }
+            .onFailure { android.widget.Toast.makeText(this, "\u65e0\u6cd5\u6253\u5f00$label\u9009\u62e9", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun playHistoryNeighbor(offset: Int) {
+        val rows = MovieLibrary.history(this).filter { it.kind == MovieRecord.KIND_PLAY }
+        val index = rows.indexOfFirst { it.url == playbackUrl }
+        val target = rows.getOrNull(index + offset)
+        if (target == null) {
+            android.widget.Toast.makeText(this, "\u6ca1\u6709\u66f4\u591a\u5f71\u7247", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(android.content.Intent(this, MoviePlayerActivity::class.java)
+            .putExtra(EXTRA_URL, target.url).putExtra(EXTRA_TITLE, target.title)
+            .putExtra(EXTRA_HEADERS, JSONObject(target.headers).toString())
+            .putExtra(EXTRA_SOURCE_NAME, target.sourceName).putExtra(EXTRA_POSTER, target.poster)
+            .putExtra(EXTRA_POSITION, target.positionMs))
+        finish()
+    }
+
+    private fun localMediaLength(value: String): Long = runCatching {
+        if (value.startsWith("content://", true)) {
+            contentResolver.openFileDescriptor(Uri.parse(value), "r")?.use { it.statSize } ?: 0L
+        } else {
+            val path = if (value.startsWith("file://", true)) Uri.parse(value).path.orEmpty() else value
+            File(path).takeIf(File::isFile)?.length() ?: 0L
+        }
+    }.getOrDefault(0L).coerceAtLeast(0L)
+
+    private data class MediaLengthProbe(val length: Long, val adaptive: Boolean)
+
+    private fun probeMediaLength(value: String, headers: Map<String, String>): MediaLengthProbe {
+        if (AdaptiveMediaDownload.isAdaptiveUrl(value)) return MediaLengthProbe(0L, true)
+        val url = runCatching { java.net.URL(value) }.getOrNull() ?: return MediaLengthProbe(0L, false)
+        fun probe(method: String, range: String? = null): MediaLengthProbe {
+            val connection = url.openConnection() as? java.net.HttpURLConnection ?: return MediaLengthProbe(0L, false)
+            return try {
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 8_000
+                connection.requestMethod = method
+                headers.forEach(connection::setRequestProperty)
+                if (range != null) connection.setRequestProperty("Range", range)
+                val status = connection.responseCode
+                val contentType = connection.contentType.orEmpty().lowercase()
+                val adaptive = contentType.contains("mpegurl") || contentType.contains("dash+xml")
+                val rangeTotal = Regex("/(\\d+)$").find(connection.getHeaderField("Content-Range").orEmpty())
+                    ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                val length = when {
+                    adaptive -> 0L
+                    rangeTotal > 0L -> rangeTotal
+                    method == "HEAD" && status in 200..299 -> connection.contentLengthLong
+                    status == 200 -> connection.contentLengthLong
+                    else -> 0L
+                }.coerceAtLeast(0L)
+                MediaLengthProbe(length, adaptive)
+            } catch (_: Exception) {
+                MediaLengthProbe(0L, false)
+            } finally { connection.disconnect() }
+        }
+        val head = probe("HEAD")
+        return if (head.length > 0L || head.adaptive) head else probe("GET", "bytes=0-0")
     }
 
     private fun applyFullscreen(enabled: Boolean) {
@@ -262,9 +429,9 @@ class MoviePlayerActivity : ComponentActivity() {
     }
 
     private fun formatCacheBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
-        bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
-        else -> "$bytes B"
+        bytes.coerceAtLeast(0L) >= 1024L * 1024 -> "%.1f MB".format(bytes.coerceAtLeast(0L) / 1024.0 / 1024.0)
+        bytes.coerceAtLeast(0L) >= 1024L -> "%.0f KB".format(bytes.coerceAtLeast(0L) / 1024.0)
+        else -> "${bytes.coerceAtLeast(0L)} B"
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

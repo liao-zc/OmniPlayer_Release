@@ -361,6 +361,7 @@ fun PlayerControlsOverlay(
     showBufferedProgress: Boolean = true,
     actionContent: (@Composable RowScope.() -> Unit)? = null,
     controlsContent: (@Composable RowScope.() -> Unit)? = null,
+    headerActions: @Composable RowScope.() -> Unit = {},
     timelineOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     if (!visible) return
@@ -377,7 +378,8 @@ fun PlayerControlsOverlay(
             modifier = Modifier.align(Alignment.TopStart),
             containerColor = Color(0x99000000),
             contentColor = Color.White,
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp)
+            windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
+            actions = headerActions
         )
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xB8000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
             if (infoText.isNotBlank()) Surface(

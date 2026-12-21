@@ -323,6 +323,17 @@ object AdaptiveMediaDownload {
         CachedMediaCoverage(contentLength, ranges)
     }.getOrDefault(CachedMediaCoverage(-1L, emptyList()))
 
+    /** Total bytes cached for every URL belonging to this media item. */
+    fun cachedByteCount(
+        context: Context,
+        id: String,
+        rootPath: String,
+        category: String,
+        autoPlayback: Boolean
+    ): Long = runCatching {
+        openCache(context, id, rootPath, category, durableDownload = !autoPlayback, autoPlayback = autoPlayback).cacheSpace
+    }.getOrDefault(0L)
+
     fun finishAutoPlayback(context: Context, id: String, feature: String, retain: Boolean) {
         val key = cacheKey("auto:$id", feature)
         synchronized(lock) {
