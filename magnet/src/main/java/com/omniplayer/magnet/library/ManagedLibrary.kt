@@ -33,7 +33,7 @@ fun ManagedLibrary(title: String, entries: List<LibraryEntry>, kind: String,
     var fallbackEntry by remember { mutableStateOf<LibraryEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
     val displayedEntries = if (kind == "下载" && showingTrash) StoredVideos.trash(context) else entries.toList()
-    // MainActivity passes a long-lived SnapshotStateList. Key sorting by its
+    // MagnetHomeActivity passes a long-lived SnapshotStateList. Key sorting by its
     // contents so deletes cannot keep rendering a stale list snapshot.
     val entrySnapshot = displayedEntries
     val sortedEntries = remember(entrySnapshot, sortField, descending) {

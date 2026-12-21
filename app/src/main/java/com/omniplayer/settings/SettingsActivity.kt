@@ -399,11 +399,6 @@ class SettingsActivity : ComponentActivity() {
                 )
             }
         }
-        lifecycleScope.launch {
-            (application as com.omniplayer.OmniPlayerApplication).awaitStorageBootstrap()
-            TorrentTasks.initialize(this@SettingsActivity)
-            TorrentTasks.migrateStorageRoots(this@SettingsActivity)
-        }
     }
 
     override fun onResume() {
@@ -412,15 +407,13 @@ class SettingsActivity : ComponentActivity() {
         val hasAccess = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         if (hasAccess && !hadAllFilesAccess) {
             lifecycleScope.launch {
-                (application as com.omniplayer.OmniPlayerApplication).awaitStorageBootstrap()
+                (application as com.omniplayer.core.AppStartupBarrier).awaitReady()
                 SettingsStore.resetFailedRootMoves()
                 withContext(Dispatchers.IO) {
                     UserDataBackup.restoreIfNeeded(this@SettingsActivity)
                     SettingsStore.root(this@SettingsActivity, download = true)
                     SettingsStore.root(this@SettingsActivity, download = false)
                 }
-                TorrentTasks.initialize(this@SettingsActivity)
-                TorrentTasks.migrateStorageRoots(this@SettingsActivity)
             }
         }
         hadAllFilesAccess = hasAccess

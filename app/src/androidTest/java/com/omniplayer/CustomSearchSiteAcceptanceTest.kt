@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.magnet.SearchEngineStore
+import com.omniplayer.magnet.MagnetHomeActivity
 import com.omniplayer.magnet.SearchProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,8 +55,8 @@ class CustomSearchSiteAcceptanceTest {
                 stateFile.delete()
                 scanFile.delete()
                 webErrorFile.delete()
-                val scenario = ActivityScenario.launch<MainActivity>(
-                    Intent(context, MainActivity::class.java)
+                val scenario = ActivityScenario.launch<MagnetHomeActivity>(
+                    Intent(context, MagnetHomeActivity::class.java)
                         .putExtra("test-engine", name)
                         .putExtra("test-query", "SW 中文")
                 )

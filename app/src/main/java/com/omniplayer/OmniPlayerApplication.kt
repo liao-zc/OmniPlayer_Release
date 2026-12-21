@@ -4,12 +4,11 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.omniplayer.core.AppUpdater
+import com.omniplayer.core.AppStartupBarrier
 import com.omniplayer.core.SettingsStore
 import com.omniplayer.core.UserDataBackup
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.FeatureCacheRegistry
-import com.omniplayer.core.FeatureLifecycleRegistry
-import com.omniplayer.magnet.MagnetLifecycleParticipant
 import com.omniplayer.media.MediaDownloads
 import com.omniplayer.network.NetworkMediaDownloadGateway
 import com.omniplayer.movie.MovieMediaDownloadGateway
@@ -20,7 +19,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
-class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallbacks {
+class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallbacks, AppStartupBarrier {
     private val dispatcher = Executors.newSingleThreadExecutor { task ->
         Thread(task, "omni-storage-maintenance").apply { isDaemon = true }
     }.asCoroutineDispatcher()
@@ -28,7 +27,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
     private val storageBootstrap = CompletableDeferred<Unit>()
     private var startedActivities = 0
 
-    suspend fun awaitStorageBootstrap() = storageBootstrap.await()
+    override suspend fun awaitReady() = storageBootstrap.await()
 
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +35,6 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
         FeatureCacheRegistry.register(com.omniplayer.live.LiveFeatureCacheHandler)
         FeatureCacheRegistry.register(com.omniplayer.movie.MovieFeatureCacheHandler)
         FeatureCacheRegistry.register(com.omniplayer.network.NetworkFeatureCacheHandler)
-        FeatureLifecycleRegistry.register(MagnetLifecycleParticipant)
         MovieMediaDownloadGateway.install()
         NetworkMediaDownloadGateway.install()
         runCatching { UserDataBackup.restorePreferencesIfNeeded(this) }
@@ -69,7 +67,7 @@ class OmniPlayerApplication : Application(), Application.ActivityLifecycleCallba
 
     override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
     override fun onActivityStarted(activity: Activity) {
-        if (startedActivities++ == 0) FeatureLifecycleRegistry.onAppForeground(this)
+        startedActivities++
     }
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit

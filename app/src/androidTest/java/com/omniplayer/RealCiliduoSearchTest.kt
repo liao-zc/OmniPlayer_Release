@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.omniplayer.magnet.MagnetHomeActivity
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -24,8 +25,8 @@ class RealCiliduoSearchTest {
         val context = instrumentation.targetContext
         val stateFile = File(context.filesDir, "search-check.json")
         stateFile.delete()
-        val scenario = ActivityScenario.launch<MainActivity>(
-            Intent(context, MainActivity::class.java)
+        val scenario = ActivityScenario.launch<MagnetHomeActivity>(
+            Intent(context, MagnetHomeActivity::class.java)
                 .putExtra("test-engine", "磁力狗")
                 .putExtra("test-query", "SW 中文")
         )

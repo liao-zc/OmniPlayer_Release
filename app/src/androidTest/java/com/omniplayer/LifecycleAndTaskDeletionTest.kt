@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.runBlocking
 import com.omniplayer.core.SettingsStore
+import com.omniplayer.settings.SettingsActivity
 import com.omniplayer.magnet.PlayerActivity
 import com.omniplayer.magnet.VlcTorrentPlayer
 import com.omniplayer.magnet.TorrentTasks
@@ -44,6 +45,7 @@ import com.omniplayer.magnet.LibraryEntry
 import com.omniplayer.magnet.StoredVideos
 import com.omniplayer.magnet.HistoryEntry
 import com.omniplayer.magnet.HistoryStore
+import com.omniplayer.magnet.MagnetHomeActivity
 import com.omniplayer.magnet.TorrentHttpStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -177,8 +179,14 @@ class LifecycleAndTaskDeletionTest {
                 assertTrue("backing task folder remains absent", !missingFolder.exists())
 
                 main.close()
-                val magnet = ActivityScenario.launch<MainActivity>(
-                    Intent(context, MainActivity::class.java).putExtra("open-tab", "搜索")
+                val settings = ActivityScenario.launch<SettingsActivity>(Intent(context, SettingsActivity::class.java))
+                try {
+                    assertTrue("opening App settings must not initialize Magnet task state", !TorrentTasks.tasks.containsKey(hash))
+                } finally {
+                    settings.close()
+                }
+                val magnet = ActivityScenario.launch<MagnetHomeActivity>(
+                    Intent(context, MagnetHomeActivity::class.java).putExtra("open-tab", "搜索")
                 )
                 try {
                     assertEventually("Magnet initializes its own stored tasks when opened") {
@@ -197,7 +205,7 @@ class LifecycleAndTaskDeletionTest {
 
     @Test fun repeatedPlayerExitAndHomeRecreationRemainInteractive() {
             val app = InstrumentationRegistry.getInstrumentation().targetContext
-            runBlocking { (app.applicationContext as OmniPlayerApplication).awaitStorageBootstrap() }
+            runBlocking { (app.applicationContext as com.omniplayer.core.AppStartupBarrier).awaitReady() }
             if (Build.VERSION.SDK_INT >= 33) {
                 InstrumentationRegistry.getInstrumentation().uiAutomation
                     .grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
@@ -212,9 +220,9 @@ class LifecycleAndTaskDeletionTest {
                 override fun onActivityResumed(activity: Activity) {
                     lifecycleTrace += "resumed:${activity.javaClass.simpleName}:task=${activity.taskId}"
                     if (activity is PlayerActivity) resumedPlayer.set(activity)
-                    if (activity is MainActivity) resumedHome.set(true)
+                    if (activity is MainActivity || activity is MagnetHomeActivity) resumedHome.set(true)
                 }
-                override fun onActivityPaused(activity: Activity) { lifecycleTrace += "paused:${activity.javaClass.simpleName}:task=${activity.taskId}"; if (activity is MainActivity) resumedHome.set(false) }
+                override fun onActivityPaused(activity: Activity) { lifecycleTrace += "paused:${activity.javaClass.simpleName}:task=${activity.taskId}"; if (activity is MainActivity || activity is MagnetHomeActivity) resumedHome.set(false) }
                 override fun onActivityStopped(activity: Activity) { lifecycleTrace += "stopped:${activity.javaClass.simpleName}:task=${activity.taskId}" }
                 override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
                 override fun onActivityDestroyed(activity: Activity) { lifecycleTrace += "destroyed:${activity.javaClass.simpleName}:task=${activity.taskId}"; if (activity is PlayerActivity) resumedPlayer.compareAndSet(activity, null) }
