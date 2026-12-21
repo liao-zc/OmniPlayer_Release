@@ -5,17 +5,26 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = ("magnet", "live", "network", "movie")
+FEATURE_DEPENDENCIES = {"core", "media"}
 FEATURE_PACKAGE = re.compile(r"^\s*import\s+(?:static\s+)?com\.omniplayer\.(magnet|live|network|movie)(?:\.|\s|$)", re.MULTILINE)
 PROJECT_DEPENDENCY = re.compile(r'project\(\s*":([a-zA-Z0-9_-]+)"\s*\)')
 TEST_TERMS = ("少年包青天", "我是歌手", "中国好声音", "蜘蛛侠", "Spider-Man")
 
 failures = []
+shared_dependencies = set(PROJECT_DEPENDENCY.findall((ROOT / "media" / "build.gradle.kts").read_text(encoding="utf-8")))
+if shared_dependencies != {"core"}:
+    failures.append(f"media: shared module dependencies must be core only; found {sorted(shared_dependencies)}")
+for source in (ROOT / "media" / "src/main").rglob("*.kt"):
+    imported_features = set(FEATURE_PACKAGE.findall(source.read_text(encoding="utf-8")))
+    if imported_features:
+        failures.append(f"{source.relative_to(ROOT)}: shared module imports feature code {sorted(imported_features)}")
+
 for feature in FEATURES:
     module = ROOT / feature
     gradle_file = module / "build.gradle.kts"
     dependencies = set(PROJECT_DEPENDENCY.findall(gradle_file.read_text(encoding="utf-8")))
-    if dependencies != {"core"}:
-        failures.append(f"{feature}: feature module dependencies must be core only; found {sorted(dependencies)}")
+    if "core" not in dependencies or not dependencies.issubset(FEATURE_DEPENDENCIES):
+        failures.append(f"{feature}: feature modules may depend only on core and shared media; found {sorted(dependencies)}")
 
     for source in (module / "src/main").rglob("*"):
         if not source.is_file():
@@ -34,4 +43,4 @@ for feature in FEATURES:
 
 if failures:
     raise SystemExit("Feature boundary check failed:\n" + "\n".join(failures))
-print("Feature boundary check passed: feature modules depend only on core and test phrases stay in tests.")
+print("Feature boundary check passed: features use only core/shared media, media depends only on core, and test phrases stay in tests.")
