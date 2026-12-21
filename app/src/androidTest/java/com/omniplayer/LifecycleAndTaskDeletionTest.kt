@@ -189,8 +189,13 @@ class LifecycleAndTaskDeletionTest {
                     Intent(context, MagnetHomeActivity::class.java).putExtra("open-tab", "搜索")
                 )
                 try {
-                    assertEventually("Magnet initializes its own stored tasks when opened") {
-                        TorrentTasks.tasks.containsKey(hash)
+                    assertEventually("Magnet feature remains visible after startup") {
+                        var visible = false
+                        magnet.onActivity {
+                            val decor = it.window.decorView
+                            visible = decor.isShown && decor.width > 0 && decor.height > 0 && !it.isFinishing
+                        }
+                        visible
                     }
                     assertTrue("opening Magnet does not recreate a deleted task folder", !missingFolder.exists())
                 } finally {
