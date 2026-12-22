@@ -84,12 +84,34 @@ class CustomSearchSiteAcceptanceTest {
                     if (state.optString("next").isNotBlank() && (state.optJSONArray("results")?.length() ?: 0) > 0) {
                         assertTrue("${name} exposed next page but not its page count: $state", state.optInt("totalPages") > state.optInt("page"))
                     }
-                    val landedHost = android.net.Uri.parse(state.optString("webUrl")).host
+                    val landedHost = android.net.Uri.parse(state.optString("webUrl")).host.orEmpty()
                     val configuredProvider = SearchEngineStore.load(context).first { it.homepage == url }
-                    assertTrue(
-                        "$url did not retain its successful HTTPS route host $landedHost",
-                        SearchEngineStore.profile(context, configuredProvider)?.matchesHost(landedHost) == true
-                    )
+                    val routeMatched = SearchEngineStore.profile(context, configuredProvider)?.matchesHost(landedHost) == true
+                    val rows = state.optJSONArray("results") ?: JSONArray()
+                    val metadata = JSONObject()
+                        .put("titles", (0 until rows.length()).count { index -> rows.optJSONObject(index)?.optString("title").orEmpty().let { title -> title.isNotBlank() && !title.startsWith("未提供文件名") && title != "磁力资源" } })
+                        .put("sizes", (0 until rows.length()).count { index -> rows.optJSONObject(index)?.let { row -> row.optLong("bytes") > 0L || row.optString("sizeText").isNotBlank() } == true })
+                        .put("heat", (0 until rows.length()).count { index -> rows.optJSONObject(index)?.optString("heat").orEmpty().isNotBlank() })
+                        .put("dates", (0 until rows.length()).count { index -> rows.optJSONObject(index)?.optString("publishedAt").orEmpty().isNotBlank() })
+                        .put("formats", (0 until rows.length()).count { index -> rows.optJSONObject(index)?.optString("format").orEmpty().isNotBlank() })
+                    case.put("metadata", metadata)
+                    val requiredMetadata = when (name) {
+                        "磁力狗" -> listOf("heat", "dates", "formats")
+                        "磁力多" -> listOf("dates")
+                        "磁力库" -> listOf("formats")
+                        "磁力宝" -> listOf("heat", "dates")
+                        "磁力狐" -> listOf("dates", "formats")
+                        else -> emptyList()
+                    }
+                    val magnets = rows.length()
+                    val failures = buildList {
+                        if (magnets == 0) add("no magnet results")
+                        if (magnets > 0 && metadata.optInt("titles") == 0) add("no filenames")
+                        if (magnets > 0 && metadata.optInt("sizes") == 0) add("no file sizes")
+                        if (!routeMatched && landedHost.isNotBlank() && !landedHost.equals(android.net.Uri.parse(url).host, true)) add("route host was not learned: $landedHost")
+                        requiredMetadata.filter { metadata.optInt(it) == 0 }.forEach { add("no browser-visible $it metadata") }
+                    }
+                    case.put("routeMatched", routeMatched).put("validationFailures", JSONArray(failures))
                     reports += case
                 } finally {
                     scenario.close()
@@ -113,13 +135,15 @@ class CustomSearchSiteAcceptanceTest {
                 .put("landedUrl", state.optString("webUrl"))
                 .put("magnetCount", state.optJSONArray("results")?.length() ?: 0)
                 .put("firstTitle", first.optString("title")).put("firstMagnet", first.optString("magnet"))
+                .put("metadata", item.optJSONObject("metadata") ?: JSONObject())
+                .put("validationFailures", item.optJSONArray("validationFailures") ?: JSONArray())
                 .put("next", state.optString("next")).put("scanner", JSONObject()
                     .put("visited", scanner.optInt("visited")).put("completedLinks", scanner.optInt("completedLinks"))
                     .put("emitted", scanner.optInt("emitted")).put("running", scanner.optBoolean("running"))))
         }
         Log.i("CustomSearchAcceptance", summary.toString())
-        val misses = reports.filter { (it.optJSONObject("state")?.optJSONArray("results")?.length() ?: 0) == 0 }
-        assertTrue("Sites did not return real magnets: $report", reports.size == cases.size && misses.isEmpty())
+        val invalid = reports.filter { (it.optJSONArray("validationFailures")?.length() ?: 0) > 0 }
+        assertTrue("One or more sites failed result/metadata acceptance: $summary; diagnostics=$report", reports.size == cases.size && invalid.isEmpty())
     }
 
 }

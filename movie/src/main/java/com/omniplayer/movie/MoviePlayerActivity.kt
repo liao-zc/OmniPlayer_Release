@@ -50,6 +50,7 @@ import com.omniplayer.core.media.PlayerControlButton
 import com.omniplayer.core.media.PlayerGestureLayer
 import com.omniplayer.core.media.MediaDownloadGatewayRegistry
 import com.omniplayer.core.media.MediaDownloadRequest
+import com.omniplayer.core.media.MediaDownloadTask
 import com.omniplayer.media.AdaptiveMediaDownload
 import com.omniplayer.media.MediaDownloadRecord
 import kotlinx.coroutines.Dispatchers
@@ -128,16 +129,17 @@ class MoviePlayerActivity : ComponentActivity() {
                 mutableStateOf(MovieLibrary.favorites(this@MoviePlayerActivity).any { it.url == playbackUrl })
             }
             var downloadTask by remember(playbackUrl) { mutableStateOf<MediaDownloadRecord?>(null) }
+            var downloadTasks by remember(playbackUrl) { mutableStateOf(emptyList<MediaDownloadTask>()) }
             LaunchedEffect(playbackUrl) {
                 while (true) {
-                    downloadTask = withContext(Dispatchers.IO) {
+                    downloadTasks = withContext(Dispatchers.IO) {
                         MediaDownloadGatewayRegistry.tasks(this@MoviePlayerActivity, "movie")
-                            .firstOrNull { it.url == playbackUrl }
-                            ?.let { row -> MediaDownloadRecord(
+                    }
+                    downloadTask = downloadTasks.firstOrNull { it.url == playbackUrl }
+                        ?.let { row -> MediaDownloadRecord(
                                 row.id, row.title, row.url, "", "", row.createdAt,
                                 row.bytes, row.total, row.speed, row.status
                             ) }
-                    }
                     delay(1_000L)
                 }
             }
@@ -149,7 +151,6 @@ class MoviePlayerActivity : ComponentActivity() {
             var timelineLength by remember(playbackUrl) { mutableLongStateOf(0L) }
             var showTracks by remember { mutableStateOf(false) }
             var showPlaylist by remember { mutableStateOf(false) }
-            var playlistRows by remember { mutableStateOf(MovieLibrary.playlist(this@MoviePlayerActivity)) }
             fun startOrToggleDownload() {
                 val task = downloadTask
                 when {
@@ -227,12 +228,7 @@ class MoviePlayerActivity : ComponentActivity() {
                             title = mediaTitle,
                             onBack = { finish() },
                             containerColor = Color(0xFF15191D),
-                            contentColor = Color.White,
-                            actions = {
-                                IconButton(onClick = { startOrToggleDownload() }) {
-                                    Icon(Icons.Default.Download, contentDescription = "\u4e0b\u8f7d\u5f71\u7247", tint = Color.White)
-                                }
-                            }
+                            contentColor = Color.White
                         )
                         val height = if (landscape) minOf(configuration.screenHeightDp - 100, configuration.screenWidthDp * 9 / 16).coerceAtLeast(120).dp
                             else (configuration.screenWidthDp * 9 / 16).coerceAtLeast(160).dp
@@ -274,17 +270,12 @@ class MoviePlayerActivity : ComponentActivity() {
                                         onPlayPause = { PlaybackCommands.toggle(exo); revealControls() },
                                         speed = speed,
                                         onSpeedSelected = { speed = it; PlaybackCommands.setSpeed(exo, it); revealControls() },
-                                        headerActions = {
-                                            IconButton(onClick = { startOrToggleDownload(); revealControls() }) {
-                                                Icon(Icons.Default.Download, contentDescription = "\u4e0b\u8f7d\u5f71\u7247", tint = Color.White)
-                                            }
-                                        },
                                         actionContent = {
                                             PlayerControlButton({ revealControls(); showTrackSelection(C.TRACK_TYPE_VIDEO, "\u753b\u8d28") }, Icons.Default.HighQuality, "\u753b\u8d28\u9009\u62e9", Modifier.weight(1f))
                                             PlayerControlButton({ revealControls(); showTracks = true }, Icons.Default.Subtitles, "\u97f3\u8f68\u4e0e\u5b57\u5e55", Modifier.weight(1f))
                                         },
                                         controlsContent = {
-                                            PlayerControlButton({ revealControls(); playlistRows = MovieLibrary.playlist(this@MoviePlayerActivity); showPlaylist = true }, Icons.Default.PlaylistPlay, "\u5207\u6362\u89c6\u9891", Modifier.weight(1f))
+                                            PlayerControlButton({ revealControls(); showPlaylist = true }, Icons.Default.PlaylistPlay, "\u6587\u4ef6\u5217\u8868", Modifier.weight(1f))
                                             PlayerControlButton({ revealControls();
                                                 val matches = MovieLibrary.favorites(this@MoviePlayerActivity)
                                                     .filter { it.url == playbackUrl || it.id == libraryRecord.id }
@@ -307,6 +298,36 @@ class MoviePlayerActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        if (!fullscreen) Card(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text("文件列表", style = MaterialTheme.typography.bodyMedium)
+                                val currentTasks = downloadTasks.filter { it.url == playbackUrl }
+                                if (currentTasks.isEmpty()) {
+                                    Text("当前播放内容尚未加入下载任务", style = MaterialTheme.typography.bodySmall)
+                                }
+                                currentTasks.forEach { task ->
+                                    Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    IconButton(onClick = {
+                                        startOrToggleDownload()
+                                        revealControls()
+                                    }, enabled = downloadTask?.status != "completed") {
+                                        Icon(
+                                            Icons.Default.Download,
+                                            contentDescription = when (downloadTask?.status) {
+                                                "downloading", "queued" -> "暂停影视下载"
+                                                else -> "下载影视"
+                                            },
+                                            tint = if (downloadTask?.status in setOf("downloading", "queued")) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (!fullscreen && !landscape) Spacer(Modifier.weight(1f))
                         if (!fullscreen && landscape) Spacer(Modifier.weight(1f))
                     }
@@ -324,19 +345,13 @@ class MoviePlayerActivity : ComponentActivity() {
                 )
                 if (showPlaylist) AlertDialog(
                     onDismissRequest = { showPlaylist = false },
-                    title = { Text("\u97f3\u8f68\u4e0e\u5b57\u5e55") },
+                    title = { Text("\u6587\u4ef6\u5217\u8868") },
                     text = {
                         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                            if (playlistRows.isEmpty()) Text("\u64ad\u653e\u5217\u8868\u4e3a\u7a7a", modifier = Modifier.padding(12.dp))
-                            playlistRows.forEach { row ->
-                                TextButton(onClick = {
-                                    startActivity(android.content.Intent(this@MoviePlayerActivity, MoviePlayerActivity::class.java)
-                                        .putExtra(EXTRA_URL, row.url).putExtra(EXTRA_TITLE, row.title)
-                                        .putExtra(EXTRA_HEADERS, JSONObject(row.headers).toString())
-                                        .putExtra(EXTRA_SOURCE_NAME, row.sourceName).putExtra(EXTRA_POSTER, row.poster)
-                                        .putExtra(EXTRA_POSITION, row.positionMs))
-                                    finish()
-                                }) { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            val currentTasks = downloadTasks.filter { it.url == playbackUrl }
+                            if (currentTasks.isEmpty()) Text("当前播放内容没有下载任务", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                            currentTasks.forEach { task ->
+                                Text(task.title, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     },
@@ -449,7 +464,12 @@ class MoviePlayerActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        player?.let { MovieLibrary.updateProgress(this, playbackUrl, it.currentPosition, it.duration.coerceAtLeast(0L)) }
+        player?.let {
+            savedPosition = it.currentPosition
+            playWhenReadyOnSave = it.playWhenReady
+            MovieLibrary.updateProgress(this, playbackUrl, savedPosition, it.duration.coerceAtLeast(0L))
+            if (!isChangingConfigurations) it.pause()
+        }
         super.onPause()
     }
 

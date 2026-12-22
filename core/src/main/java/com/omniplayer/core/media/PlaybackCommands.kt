@@ -13,7 +13,9 @@ object PlaybackCommands {
     fun seekTo(player: Player, positionMs: Long): Long {
         val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
         val target = positionMs.coerceIn(0L, duration)
+        val shouldResume = player.playWhenReady
         player.seekTo(target)
+        if (shouldResume) player.play()
         return target
     }
 

@@ -7,6 +7,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TorrentFileManagementPolicyTest {
+    @Test fun checkedFileFollowsCurrentPlaybackBeforeDownloadSelection() {
+        assertEquals(
+            5,
+            TorrentFileManagementPolicy.checkedPlaybackFileIndex(
+                playingIndex = 5,
+                pendingSelection = null,
+                selectedFiles = setOf(0),
+                playableVideoFiles = setOf(0, 5)
+            )
+        )
+    }
+
+    @Test fun pendingVideoSelectionOverridesPlaybackUntilApplied() {
+        assertEquals(
+            3,
+            TorrentFileManagementPolicy.checkedPlaybackFileIndex(
+                playingIndex = 5,
+                pendingSelection = setOf(3),
+                selectedFiles = setOf(0),
+                playableVideoFiles = setOf(0, 3, 5)
+            )
+        )
+    }
+
+    @Test fun audioOrDeletedFileCannotShowAsCheckedVideo() {
+        assertEquals(
+            0,
+            TorrentFileManagementPolicy.checkedPlaybackFileIndex(
+                playingIndex = 4,
+                pendingSelection = null,
+                selectedFiles = setOf(0),
+                playableVideoFiles = setOf(0)
+            )
+        )
+    }
+
     @Test fun choosingAnotherFileDoesNotChangeRunningDownloadUntilApplied() {
         val changed = TorrentFileManagementPolicy.selectionRequest(
             isDownloading = true,

@@ -683,11 +683,18 @@ class MagnetHomeActivity : ComponentActivity() {
                                     addJavascriptInterface(searchBridge!!, "FreeMagnetResults")
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
-                                            if (!message.isNullOrBlank()) searchMessage = message
                                             result.confirm()
                                             return true
                                         }
                                         override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                                            val prompt = message.orEmpty()
+                                            val continuation = Regex("继续|访问|前往|打开|进入|跳转|网站|页面|链接|continue|proceed|visit|access|open|leave|external|website|page|link", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+                                            val destructive = Regex("删除|清空|移除|delete|remove|erase|clear", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+                                            if (continuation && !destructive) result.confirm() else result.cancel()
+                                            view?.post { scanForMagnets(view, activeQuery, activeSearchProfile, force = true) }
+                                            return true
+                                        }
+                                        override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
                                             result.cancel()
                                             return true
                                         }
@@ -945,7 +952,7 @@ class MagnetHomeActivity : ComponentActivity() {
             suspendCancellableCoroutine { continuation ->
                 runCatching {
                     val proxy = ProxyConfig.Builder().apply {
-                        if (testProxyPort != null) addProxyRule("127.0.0.1:$testProxyPort") else addDirect()
+                        if (testProxyPort != null) addProxyRule("10.0.2.2:$testProxyPort") else addDirect()
                     }.build()
                     ProxyController.getInstance().setProxyOverride(
                         proxy,

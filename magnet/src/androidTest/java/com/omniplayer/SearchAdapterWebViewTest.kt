@@ -1,5 +1,6 @@
 package com.omniplayer
 
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -23,7 +24,13 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class SearchAdapterWebViewTest {
-    private data class Expected(val title: String, val size: String?)
+    private data class Expected(
+        val title: String,
+        val size: String?,
+        val heat: String? = null,
+        val publishedAt: String? = null,
+        val format: String? = null
+    )
     private data class Fixture(
         val provider: String,
         val baseUrl: String,
@@ -215,6 +222,59 @@ class SearchAdapterWebViewTest {
         }
     }
 
+    @Test fun genericDetailScanFollowsConfirmationAndKeepsUnmatchedFilenameAndMetadata() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val received = CountDownLatch(1)
+        val web = arrayOfNulls<WebView>(1)
+        val result = java.util.concurrent.atomic.AtomicReference<JSONObject>()
+        val bridge = object {
+            @JavascriptInterface fun onResultsFrom(pageUrl: String, json: String) {
+                result.set(JSONArray(json).optJSONObject(0))
+                received.countDown()
+            }
+            @JavascriptInterface fun onPageInfoFrom(pageUrl: String, json: String) = Unit
+        }
+        val scanner = context.assets.open("magnet-search.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            .replace("__QUERY_JSON__", JSONObject.quote("SW 中文"))
+            .replace("__PROFILE_JSON__", SearchProviderProfile(SearchProvider("Custom", "https://custom.example/")).toScannerJson().toString())
+            .replace("__SESSION_JSON__", "1")
+        val confirmation = """<html><body><h2>Verification</h2><p>Please click the button below to continue to the site</p><form action="/continue"><button name="continue" value="1">Continue</button></form></body></html>"""
+        val detail = """<html><body><h1>Completely.Unmatched.Movie.2024.mkv</h1><p>File size: 2.22 GB</p><p>Created time: 2018-05-06</p><p>Hit count: 901</p><textarea>magnet:?xt=urn:btih:2020202020202020202020202020202020202020</textarea></body></html>"""
+        val fetchStub = """window.fetch=function(url){var value=String(url);var body=value.indexOf('/continue')>=0?${JSONObject.quote(detail)}:${JSONObject.quote(confirmation)};return Promise.resolve({ok:true,text:function(){return Promise.resolve(body)}})};"""
+        val page = """<html><body><article><a href="https://custom.example/item">Completely unmatched result</a></article></body></html>"""
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.addJavascriptInterface(bridge, "FreeMagnetResults")
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(fetchStub + scanner, null) }
+                }
+                view.loadDataWithBaseURL("https://custom.example/search?q=SW", page, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("detail page after generic confirmation was not scanned", received.await(8, TimeUnit.SECONDS))
+            val row = result.get()
+            assertEquals("Completely.Unmatched.Movie.2024.mkv", row.optString("title"))
+            assertEquals("2.22GB", row.optString("sizeText"))
+            assertEquals("901", row.optString("heat"))
+            assertEquals("2018-05-06", row.optString("publishedAt"))
+            assertEquals(".MKV", row.optString("format"))
+            assertFalse("query mismatch must not discard a source result", row.optBoolean("sourceMatched"))
+        } finally {
+            instrumentation.runOnMainSync {
+                web[0]?.apply {
+                    evaluateJavascript("window.__fmpStopped=true", null)
+                    stopLoading()
+                    removeJavascriptInterface("FreeMagnetResults")
+                    destroy()
+                }
+            }
+        }
+    }
+
     @Test fun allConfiguredEnginesExtractPerMagnetFilenameAndSize() {
         val fixtures = listOf(
             Fixture(
@@ -256,6 +316,26 @@ class SearchAdapterWebViewTest {
                 listOf(Expected("SW-303 \u4e2d\u6587 subtitle.mkv", "1GB")), query = "SW \u4e2d\u6587", expectedSourceMatched = true
             ),
             Fixture(
+                "Generic metadata", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<article><h3>Other.Movie.2024.mkv</h3><span>文件大小：1.01 GB</span><span>创建时间：2018-05-02</span><span>访问次数：329</span><a href="magnet:?xt=urn:btih:1919191919191919191919191919191919191919">磁力链接</a></article>""",
+                "", listOf(Expected("Other.Movie.2024.mkv", "1.01GB", "329", "2018-05-02", ".MKV")),
+                query = "SW 中文"
+            ),
+            Fixture(
+                "Generic detail metadata merge", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<article class="result"><a href="https://custom.example/item">SW-301 中文结果</a><span>文件大小：2.22 GB</span><span>创建时间：2018-05-06</span><span>下载热度：901</span><span>文件格式：.mkv</span></article>""",
+                """<h1>SW-301 中文结果</h1><textarea>magnet:?xt=urn:btih:2121212121212121212121212121212121212121</textarea>""",
+                listOf(Expected("SW-301 中文结果", "2.22GB", "901", "2018-05-06", ".MKV")),
+                query = "SW 中文"
+            ),
+            Fixture(
+                "Generic nested metric metadata", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<article class="result"><div class="identity"><a href="https://custom.example/item"><span>SW-130 subtitle</span></a></div><div class="resource-size">文件大小：1.47 GB</div><div class="resource-heat"><span>928</span></div><div class="resource-format">文件格式：AVI</div><time datetime="2017-09-14"></time></article>""",
+                """<h1>SW-130 subtitle</h1><textarea>magnet:?xt=urn:btih:2222222222222222222222222222222222222222</textarea>""",
+                listOf(Expected("SW-130 subtitle", "1.47GB", "928", "2017-09-14", ".AVI")),
+                query = "SW 中文", expectedScanComplete = true
+            ),
+            Fixture(
                 "Generic noisy results", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
                 """<div class="result-card"><h3>链接已被屏蔽</h3><span>Size: 1 GB</span><a href="magnet:?xt=urn:btih:1515151515151515151515151515151515151515">复制链接</a></div><div class="result-card"><h3>ØMagnet</h3><span>Size: 2 GB</span><a href="magnet:?xt=urn:btih:1616161616161616161616161616161616161616">Magnet</a></div><div class="result-card"><h3>SW-130 中文字幕.mkv</h3><span>Size: 3 GB</span><a href="magnet:?xt=urn:btih:1717171717171717171717171717171717171717">Magnet</a></div>""",
                 "", listOf(Expected("未提供文件名 - 15151515", null), Expected("未提供文件名 - 16161616", null), Expected("SW-130 中文字幕.mkv", "3GB")), query = "SW 中文"
@@ -293,9 +373,12 @@ class SearchAdapterWebViewTest {
                 val actual = rows.firstOrNull { it.optString("title") == expected.title }
                 assertTrue("${fixture.provider} missing filename ${expected.title}; rows=$rows", actual != null)
                 expected.size?.let { size ->
-                    assertEquals("${fixture.provider} size for ${expected.title}", size, actual!!.optString("sizeText"))
+                    assertEquals("${fixture.provider} size for ${expected.title}; row=$actual", size, actual!!.optString("sizeText"))
                     assertTrue("${fixture.provider} parsed size bytes", actual.optLong("bytes") > 0L)
                 }
+                expected.heat?.let { value -> assertEquals("${fixture.provider} heat for ${expected.title}", value, actual!!.optString("heat")) }
+                expected.publishedAt?.let { value -> assertEquals("${fixture.provider} date for ${expected.title}", value, actual!!.optString("publishedAt")) }
+                expected.format?.let { value -> assertEquals("${fixture.provider} format for ${expected.title}", value, actual!!.optString("format")) }
             }
             fixture.expectedSourceMatched?.let { expected ->
                 assertEquals("${fixture.provider} query tokens must match across title separators", expected, rows.firstOrNull()?.optBoolean("sourceMatched"))
@@ -496,10 +579,11 @@ class SearchAdapterWebViewTest {
                 for (index in 0 until array.length()) {
                     val row = array.optJSONObject(index) ?: continue
                     synchronized(rows) {
-                        if (rows.none { it.optString("source") == row.optString("source") }) {
+                        val existing = rows.indexOfFirst { it.optString("source") == row.optString("source") }
+                        if (existing < 0) {
                             rows.add(row)
                             done.countDown()
-                        }
+                        } else rows[existing] = row
                     }
                 }
             }
@@ -532,6 +616,8 @@ class SearchAdapterWebViewTest {
             assertTrue("${fixture.provider} WebView parser timed out; got=$rows, page=${pageInfo.get()}", done.await(12, TimeUnit.SECONDS))
             if (fixture.expectedScanComplete) {
                 assertTrue("${fixture.provider} page diagnostics timed out", pageInfoDone.await(3, TimeUnit.SECONDS))
+                val scannerDeadline = SystemClock.elapsedRealtime() + 8_000L
+                while (SystemClock.elapsedRealtime() < scannerDeadline && pageInfo.get()?.optBoolean("complete") != true) SystemClock.sleep(100L)
                 assertTrue("${fixture.provider} search page stayed loading after its results arrived", pageInfo.get()?.optBoolean("complete") == true)
             }
             fixture.expectedNextPage?.let { expected ->

@@ -4,6 +4,7 @@ import com.omniplayer.magnet.protocol.ed2k.Ed2kFileDataSource
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.protocol.ed2k.Ed2kTransferEngine
 import com.omniplayer.magnet.player.MagnetPlayerMessagePolicy
+import com.omniplayer.magnet.engine.TorrentFileManagementPolicy
 import com.omniplayer.magnet.model.*
 import com.omniplayer.core.*
 import com.omniplayer.core.media.FullscreenPlaybackPolicy
@@ -213,6 +214,18 @@ class PlayerActivity : ComponentActivity() {
         setContent {
             AppTheme(colorScheme = lightColorScheme(primary = Color(0xFF087F79), background = Color(0xFFF3F8FA)), harmonizeBrandColors = false) {
                 val current = task
+                val checkedPlaybackFileIndex = current?.let { torrent ->
+                    TorrentFileManagementPolicy.checkedPlaybackFileIndex(
+                        playingIndex = torrent.playingIndex,
+                        pendingSelection = torrent.pendingFileSelection,
+                        selectedFiles = torrent.selected,
+                        playableVideoFiles = torrent.files
+                            .asSequence()
+                            .filter { it.video && it.index !in torrent.deletedFiles }
+                            .map { it.index }
+                            .toSet()
+                    )
+                }
                 val configuration = LocalConfiguration.current
                 val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 val inlineVideoHeight = if (landscape) {
@@ -572,11 +585,7 @@ class PlayerActivity : ComponentActivity() {
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OmniPageHeader(
-                                    title = "电驴搜索",
-                                    onBack = resumeMagnetSearch,
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                )
+                                Text("电驴搜索", style = MaterialTheme.typography.bodyMedium)
                                 Text(ed2kSearchState, style = MaterialTheme.typography.bodySmall)
                                 LazyColumn(Modifier.heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(ed2kSearchResults, key = { it.link }) { result ->
@@ -586,8 +595,8 @@ class PlayerActivity : ComponentActivity() {
                                             switchToEd2kResult(result.link, result.name)
                                         }) {
                                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(result.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                                Text("${bytes(result.size)} · 来源 ${result.sources} · 完整来源 ${result.completeSources}", style = MaterialTheme.typography.bodySmall)
+                                                Text(result.name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                                Text("${bytes(result.size)} · 来源 ${result.sources} · 完整来源 ${result.completeSources}", style = MaterialTheme.typography.labelSmall)
                                             }
                                         }
                                     }
@@ -682,10 +691,6 @@ class PlayerActivity : ComponentActivity() {
                         }
                         if (current.files.isNotEmpty()) {
                             val visibleFiles = current.files.filter { it.index !in current.deletedFiles }.let { if (videoOnly) it.filter { file -> file.video } else it }
-                            val chosenFileIndex = current.pendingFileSelection?.singleOrNull()
-                                ?: current.selected.singleOrNull()
-                                ?: current.playingIndex.takeIf { it in current.selected }
-                                ?: current.selected.firstOrNull()
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("文件 ${current.files.size} 项 · 视频 ${current.files.count { it.video }} 项", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 IconButton(onClick = { copyTaskMagnet(current) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力链接", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
@@ -721,8 +726,10 @@ class PlayerActivity : ComponentActivity() {
                                             val fileFavorite = fileSource in favoriteSources
                                             Row(Modifier.fillMaxWidth().heightIn(min = FILE_LIST_ROW_MIN_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
                                                 // 每行文件独立：点选只切换正在播放的文件，不改动其他文件的下载选择。
-                                                RadioButton(selected = file.index == chosenFileIndex, enabled = file.video, onClick = { switchVideo(current, file.index) })
-                                                Column(Modifier.weight(1f)) {
+                                                RadioButton(selected = file.index == checkedPlaybackFileIndex, enabled = file.video, onClick = { if (file.video) switchVideo(current, file.index) })
+                                                Column(Modifier.weight(1f).clickable(enabled = file.video) {
+                                                    if (current.playingIndex != file.index) switchVideo(current, file.index)
+                                                }) {
                                                     Text(fileName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                                                     Text("${bytes(file.done)} / ${bytes(file.size)}", style = MaterialTheme.typography.labelSmall)
                                                 }
@@ -862,10 +869,12 @@ class PlayerActivity : ComponentActivity() {
                             dismissButton = { TextButton(onClick = { showTorrentFavoriteDialog = false }) { Text("取消") } }
                         )
                         if (fileDialog) AlertDialog(onDismissRequest = { fileDialog = false }, title = {
-                            OmniPageHeader(
-                                title = "选择下载 / 切换视频",
-                                onBack = { fileDialog = false }
-                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("文件列表", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { fileDialog = false }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                    Text("返回", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }, text = {
                             Column {
                                 Text("已下载的视频（含未完成）")
@@ -879,12 +888,11 @@ class PlayerActivity : ComponentActivity() {
                                     items(current.files.filter { it.index !in current.deletedFiles }) { file ->
                                         val fileName = file.path.substringAfterLast('/')
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            val chosenFileIndex = current.pendingFileSelection?.singleOrNull()
-                                                ?: current.selected.singleOrNull()
-                                                ?: current.playingIndex.takeIf { it in current.selected }
-                                                ?: current.selected.firstOrNull()
-                                            RadioButton(selected = file.index == chosenFileIndex, enabled = file.video, onClick = { if (file.video) { switchVideo(current, file.index); fileDialog = false } })
-                                            Text(fileName, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            RadioButton(selected = file.index == checkedPlaybackFileIndex, enabled = file.video, onClick = { if (file.video) { switchVideo(current, file.index); fileDialog = false } })
+                                            Text(fileName, Modifier.weight(1f).clickable(enabled = file.video) {
+                                                if (current.playingIndex != file.index) switchVideo(current, file.index)
+                                                fileDialog = false
+                                            }, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                             IconButton(onClick = { copyFileMagnet(current, file) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.ContentCopy, "复制磁力：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(20.dp)) }
                                             if (file.video) IconButton(onClick = { switchVideo(current, file.index); fileDialog = false }, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.PlayArrow, "切换播放：$fileName", tint = Color(0xFF263238), modifier = Modifier.size(22.dp)) }
                                             val fileDownloading = current.selected.contains(file.index) && TorrentTasks.isDownloading(current)
@@ -1483,7 +1491,7 @@ class PlayerActivity : ComponentActivity() {
     }
     private fun seekWithPriority(active: Player, targetMs: Long) {
         val before = active.currentPosition
-        active.seekTo(targetMs)
+        PlaybackCommands.seekTo(active, targetMs)
         lastEmbeddedControl = "seek:$before->$targetMs"
         val duration = maxOf(active.duration.coerceAtLeast(0L), stableDurationMs)
         task?.let { TorrentTasks.prioritizeSeek(it, targetMs, duration) }

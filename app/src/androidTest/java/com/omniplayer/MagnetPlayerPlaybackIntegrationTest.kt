@@ -30,6 +30,53 @@ import java.util.UUID
 class MagnetPlayerPlaybackIntegrationTest {
 
 
+    @Test fun seekingMagnetPlaybackKeepsPlayingAndAdvancesPastTarget() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val id = UUID.randomUUID().toString().replace("-", "").padEnd(40, 'c').take(40)
+        val source = "magnet:?xt=urn:btih:$id&so=0"
+        val folder = File(context.cacheDir, "seek-playback-$id").apply { mkdirs() }
+        val mediaFile = File(folder, "fixture_h264.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("fixture_h264.mp4").use { input ->
+            mediaFile.outputStream().use { input.copyTo(it) }
+        }
+        TorrentTasks.initialize(context)
+        val file = TaskFile(0, mediaFile.name, mediaFile.length(), mediaFile.length())
+        TorrentTasks.tasks[id] = TorrentTask(id, source, "Seek playback fixture", folder, false).apply {
+            files = listOf(file)
+            selected = setOf(0)
+            playingIndex = 0
+            complete = true
+            queued = false
+        }
+        val scenario = ActivityScenario.launch<PlayerActivity>(Intent(context, PlayerActivity::class.java)
+            .putExtra("source", source).putExtra("title", "Seek playback fixture").putExtra("mode", "play"))
+        try {
+            var activePlayer: Player? = null
+            assertTrue("The local MP4 must render before seeking", waitForVideoFrame(scenario) { _, current ->
+                activePlayer = current
+            })
+            scenario.onActivity { activity ->
+                val current = activePlayer!!
+                current.setPlaybackSpeed(0.5f)
+                PlayerActivity::class.java.getDeclaredMethod(
+                    "seekWithPriority", Player::class.java, Long::class.javaPrimitiveType
+                ).apply { isAccessible = true }.invoke(activity, current, 500L)
+                assertTrue("Seeking must preserve the active play intent", current.playWhenReady)
+            }
+
+            val deadline = System.currentTimeMillis() + 4_000L
+            var advanced = false
+            while (System.currentTimeMillis() < deadline && !advanced) {
+                scenario.onActivity { advanced = activePlayer!!.currentPosition >= 650L }
+                if (!advanced) Thread.sleep(50L)
+            }
+            assertTrue("Playback must continue past the seek target", advanced)
+        } finally {
+            scenario.close()
+            TorrentTasks.tasks.remove(id)
+            folder.deleteRecursively()
+        }
+    }
 
     @Test fun fullscreenControlTimerResetsOnInputAndEmbeddedControlsStayVisible() {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()

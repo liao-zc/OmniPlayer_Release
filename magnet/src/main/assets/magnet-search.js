@@ -102,6 +102,7 @@
       .replace(/(?:\d+\s*(?:\u4e2a|\u9879)?\s*(?:\u6587\u4ef6|files?)|(?:\u6587\u4ef6\u6570|\u6587\u4ef6\u6570\u91cf|file\s*count)\s*[:\uff1a]?\s*\d+)/ig,' ')
       .replace(/(?:\u70ed\u5ea6|\u4eba\u6c14|\u6d4f\u89c8\u91cf|\u4e0b\u8f7d\u6b21\u6570)\s*[:\uff1a]\s*\d+(?:[.,]\d+)?/ig,' ')
       .replace(/(?:\u70ed\u5ea6|\u4eba\u6c14|\u6d4f\u89c8\u91cf|\u4e0b\u8f7d\u6b21\u6570)\s+\d+(?:[.,]\d+)?/ig,' ')
+      .replace(/(?:^|\s)U\s+\d+(?:[.,]\d+)?(?=\s|$)/ig,' ')
       .replace(/\b(?:heat|popularity|views|downloads)\s*:\s*\d+(?:[.,]\d+)?/ig,' ')
       .replace(/(?:\u683c\u5f0f|format)\s*[:\uff1a]?\s*[-\u2014\u2013]/ig,' ')
       .replace(/\bDMCA\b|\u8fdd\u89c4\u4e3e\u62a5|\u683c\u5f0f\s*[-\u2014\u2013]|\u6587\u4ef6\u6570\s*[-\u2014\u2013]|\u70ed\u5ea6\s*[-\u2014\u2013]/ig,' ')
@@ -116,16 +117,18 @@
     if(!element)return null;
     let node=element,best=null,bestScore=-Infinity;
     for(let depth=0;node&&node!==node.ownerDocument.body&&depth<10;depth++,node=node.parentElement){
-      const text=clean(node.textContent||'');
+      const text=clean(node.innerText||node.textContent||'');
       if(text.length>1800)break;
       const count=magnetCount(node);
       if(count>1)break;
       const candidate=filenameText(text);
       if(candidate){
         const hasSize=/(?:大小|文件大小|size|file\s*size)\s*[:：]?\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB|字节|B|T|G|M|K)(?![a-z0-9])|[\[(（]\s*\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\s*[\])）]|\b\d+(?:[.,]\d+)?\s*(?:TiB|GiB|MiB|KiB|TB|GB|MB|KB)\b/i.test(text);
-        const score=(hasSize?100:0)-depth+Math.min(candidate.length,240)/240;
+        const hasHeat=/(?:下载热度|热度(?:值|指数)?|人气(?:值|指数)?|浏览量|访问量|访问次数|点击量|点击次数|播放量|做种(?:数)?|下载次数|heat|hot|popularity|views|downloads|seeds|hits|score)\s*[:：]?\s*\d/i.test(text);
+        const hasDate=/(?:19|20)\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}/.test(text);
+        const hasFormat=/\.(?:mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|vob|flv|wmv|rmvb?|ogv|3gp|h264|h265|hevc|zip|rar|7z|iso|pdf|srt|ass|ssa|vtt|mp3|flac|wav|aac|m4a)\b/i.test(text);
+        const score=(hasSize?100:0)+(hasHeat?36:0)+(hasDate?28:0)+(hasFormat?16:0)-depth*2-Math.max(0,text.length-300)/300+Math.min(candidate.length,240)/240;
         if(score>bestScore){best=node;bestScore=score;}
-        if(hasSize)return node;
       }
     }
     if(best)return best;
@@ -158,7 +161,7 @@
       .map(el=>filenameText(el.textContent)).find(value=>value&&filename.test(value));
     return leafName||uriName;
   }
-  const MAX_DETAIL_LINKS=120, DETAIL_REQUEST_TIMEOUT_MS=12000;
+  const MAX_DETAIL_LINKS=240, DETAIL_REQUEST_TIMEOUT_MS=12000;
   let running = false, pending = 0, completedLinks = 0, generation = 0; const linkErrors=[]; const metadata = new Map(), activeControllers = new Set();
   async function fetchDetailPage(url, signal) {
     let response = await fetch(url, {credentials:'include', signal:signal});
@@ -319,17 +322,13 @@
   function configuredDetailLinks(doc){
     const selectors=profile.detailLinkSelectors||[];
     if(!selectors.length)return [];
-    const query=clean(searchQuery).toLowerCase();
     const links=[...new Set(selectors.flatMap(selector=>[...doc.querySelectorAll(selector)]))];
-    return [...new Map(links.filter(link=>{
-      const text=clean([link.textContent,link.title,link.closest('article,.card,.movie-item,.topic-item,.result,.item,li')?.textContent].join(' '));
-      return !profile.detailLinksMustMatchQuery||!query||text.toLowerCase().includes(query);
-    }).map(link=>[new URL(link.href,doc.baseURI).href,link])).values()];
+    return [...new Map(links.map(link=>[new URL(link.href,doc.baseURI).href,link])).values()];
   }  function resourceTime(node, count) {
     if(!node)return '';
     const doc=node.ownerDocument;
-    const time=node.querySelector('time[datetime],time')||(doc&&doc.querySelector('time[datetime],time'));
-    let value=time&&(time.getAttribute('datetime')||time.textContent);
+    const time=(node.matches&&node.matches('time[datetime],time,[data-date],[data-time]')?node:null)||node.querySelector('time[datetime],time,[data-date],[data-time]');
+    let value=time&&(time.getAttribute('datetime')||time.getAttribute('data-date')||time.getAttribute('data-time')||time.textContent);
     if(!value&&doc!==document) {
       const meta=doc.querySelector('meta[property="article:published_time"],meta[itemprop="datePublished"],meta[name="date"]');
       value=meta&&meta.content;
@@ -354,7 +353,9 @@
   }
   function details(node, uri) {
     const chunks=[];if(node){const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);let part;while((part=walker.nextNode()))if(!part.parentElement.closest('script,style,noscript'))chunks.push(part.textContent);}
-    const attributes=node?[...node.querySelectorAll('[data-size],[data-filesize],[data-file-size],[aria-label],[title],[data-filename],[data-file-name],[data-name]')].map(x=>[x.getAttribute('data-size'),x.getAttribute('data-filesize'),x.getAttribute('data-file-size'),x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('data-filename'),x.getAttribute('data-file-name'),x.getAttribute('data-name')].filter(Boolean).join(' ')).join(' '):'';
+    const attributeSelector='[data-size],[data-filesize],[data-file-size],[data-date],[data-time],[data-heat],[data-seeds],[aria-label],[title],[data-filename],[data-file-name],[data-name],[class*="heat"],[class*="hot"],[class*="seed"],[class*="view"],[class*="count"],[class*="hit"],[class*="popularity"],[class*="browse"],[id*="heat"],[id*="hot"],[id*="seed"],[id*="view"],[id*="count"],[id*="hit"],[id*="popularity"],[id*="browse"]';
+    const attributeNodes=node?[(node.matches&&node.matches(attributeSelector)?node:null),...node.querySelectorAll(attributeSelector)].filter(Boolean):[];
+    const attributes=attributeNodes.map(x=>['data-size','data-filesize','data-file-size','data-date','data-time','data-heat','data-seeds','aria-label','title','data-filename','data-file-name','data-name','class','id'].map(key=>x.getAttribute(key)).filter(Boolean).join(' ')).join(' ');
     const text=clean(chunks.join(' ')+' '+attributes).replace(/magnet:\?[^\s<>]+/ig,'').replace(/ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\//ig,'').replace(/https?:\/\/[^\s<>]+/ig,'');
     const occurrences=node?(node.innerHTML.match(/magnet:\?/ig)||[]).length:0;
     const m=/(?:[?&])xl=(\d+)/i.exec(uri), labeled=/(?:\u5927\u5c0f|size|file\s*size|\u6587\u4ef6\u5927\u5c0f|length|content\s*size)\s*[:：]?\s*(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|T|G|M|K|\u5b57\u8282)(?![a-z0-9])/i.exec(text), generic=/(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|B|\u5b57\u8282)(?![a-z0-9])/i.exec(text), sizeMatch=labeled||(magnetCount(node)<=1?generic:null);
@@ -362,21 +363,35 @@
     if(sizeMatch){const unit=sizeMatch[2].toUpperCase();const power=unit.startsWith('T')?4:unit.startsWith('G')?3:unit.startsWith('M')?2:unit.startsWith('K')?1:0;
       sizeText=sizeMatch[1].replace(',','.')+sizeMatch[2];if(!bytes)bytes=Math.round(parseFloat(sizeMatch[1].replace(',','.'))*Math.pow(unit.includes('I')?1024:1000,power));}
     const category=/纪录片/.test(text)?'纪录片':/动漫|动画/.test(text)?'动漫':/剧集|电视剧|连续剧/.test(text)?'剧集':/电影/.test(text)?'电影':'视频';
-    const docText=node&&node.ownerDocument!==document?clean(node.ownerDocument.body&&node.ownerDocument.body.textContent):'';
-    const score=/(?:下载热度|热度|人气|浏览量|访问量|访问次数|点击量|点击次数|播放量|做种|下载次数|hit\s*count|hits|views|downloads|score)\s*[:：]?\s*(\d+(?:\.\d+)?)/i.exec(text)||/(?:下载热度|热度|人气|浏览量|访问量|访问次数|点击量|点击次数|播放量|做种|下载次数|hit\s*count|hits|views|downloads|score)\s*[:：]?\s*(\d+(?:\.\d+)?)/i.exec(docText);
+    const score=/(?:下载热度|热度(?:值|指数)?|人气(?:值|指数)?|浏览量|访问量|访问次数|点击量|点击次数|播放量|做种(?:数)?|下载次数|hit\s*count|hits|views|downloads|popularity|heat|hot|seeds|score|data-heat|data-seeds)\s*[:：]?\s*(\d+(?:[.,]\d+)?)/i.exec(text)||/(?:^|\s)U\s+(\d+(?:\.\d+)?)(?=\s|$)/.exec(text);
+    const semanticScore=attributeNodes.map(el=>{
+      const marker=[el.getAttribute('class'),el.id,el.getAttribute('aria-label'),el.getAttribute('title')].filter(Boolean).join(' ');
+      if(!/(?:heat|hot|seed|view|count|hit|popularity|browse)/i.test(marker))return '';
+      const value=clean(el.innerText||el.textContent);
+      const match=/^\D*(\d+(?:[.,]\d+)?)(?:\s*(?:万|亿|k|m))?\D*$/i.exec(value);
+      return match&&value.length<80?match[1]:'';
+    }).find(Boolean)||'';
     const formatSource=clean((node&&node.textContent||'')+' '+uri+' '+(node&&node.querySelector('h1,h2,h3,h4,.title,.name')?.textContent||''));
-    const formatMatch=/\.((?:mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|vob|flv|wmv|rmvb?|ogv|3gp|h264|h265|hevc|zip|rar|7z|tar|gz|bz2|xz|iso|pdf|srt|ass|ssa|vtt|mp3|flac|wav|aac|m4a|docx?|xlsx?|pptx?))\b/i.exec(formatSource);
+    const supportedFormat='(?:mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|vob|flv|wmv|rmvb?|ogv|3gp|h264|h265|hevc|zip|rar|7z|tar|gz|bz2|xz|iso|pdf|srt|ass|ssa|vtt|mp3|flac|wav|aac|m4a|docx?|xlsx?|pptx?)';
+    const formatMatch=new RegExp('\\.('+supportedFormat+')\\b','i').exec(formatSource)||new RegExp('(?:文件格式|格式|file\\s*format|format)\\s*[:：]?\\s*\\.?('+supportedFormat+')\\b','i').exec(text);
     const countMatch=/(?:文件数|文件数量|包含文件|共)\s*[:：]?\s*(\d+)\s*(?:个文件|个|files?)?/i.exec(text);
     const fileCount=countMatch?parseInt(countMatch[1],10):0;
-    return {bytes:bytes,sizeText:sizeText,type:category,heat:score?score[1]:'',publishedAt:resourceTime(node,occurrences),format:formatMatch?'.'+formatMatch[1].toUpperCase():'',fileCount:fileCount};
+    return {bytes:bytes,sizeText:sizeText,type:category,heat:score?score[1].replace(',','.'):semanticScore.replace(',','.'),publishedAt:resourceTime(node,occurrences),format:formatMatch?'.'+formatMatch[1].toUpperCase():'',fileCount:fileCount};
   }
-  function emit(uri, title, node) {
+  function emit(uri, title, node, inheritedDetails) {
     uri=decode(uri).trim().replace(/%7c/ig,'|'); if (!/^magnet:\?/i.test(uri) && !/^ed2k:\/\/\|file\|/i.test(uri)) return;
     let dn=''; const m=/(?:[?&])dn=([^&]+)/i.exec(uri);
     if(m)try{dn=decodeURIComponent(m[1].replace(/\+/g,' '));}catch(_){}
     const ed2k=/^ed2k:\/\/\|file\|([^|]*)\|(\d+)\|([a-f0-9]{32})\|(?:[^|]*\|)*\//i.exec(uri);
     if(ed2k&&!dn)try{dn=decodeURIComponent(ed2k[1].replace(/\+/g,'%2B'));}catch(_){}
-    const data=details(node,uri), old=metadata.get(uri);
+    const pageDetails=details(node,uri), data={...(inheritedDetails||{}),...pageDetails}, old=metadata.get(uri);
+    if(pageDetails.bytes<=0&&inheritedDetails?.bytes>0)data.bytes=inheritedDetails.bytes;
+    if(!pageDetails.sizeText&&inheritedDetails?.sizeText)data.sizeText=inheritedDetails.sizeText;
+    if(!pageDetails.heat&&inheritedDetails?.heat)data.heat=inheritedDetails.heat;
+    if(!pageDetails.publishedAt&&inheritedDetails?.publishedAt)data.publishedAt=inheritedDetails.publishedAt;
+    if(!pageDetails.format&&inheritedDetails?.format)data.format=inheritedDetails.format;
+    if(!pageDetails.fileCount&&inheritedDetails?.fileCount)data.fileCount=inheritedDetails.fileCount;
+    if(pageDetails.type==='视频'&&inheritedDetails?.type&&inheritedDetails.type!=='视频')data.type=inheritedDetails.type;
     const siteTitle=resourceFilename(node,uri);
     const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?descriptiveName(dn):'';
     const validTitle=magnetFilename||descriptiveName(siteTitle)||descriptiveName(dn)||descriptiveName(title);
@@ -399,7 +414,7 @@
     if(old && JSON.stringify(old)===JSON.stringify(value))return;
     emitted.add(uri);metadata.set(uri,value);window.FreeMagnetResults.onResultsFrom(location.href,JSON.stringify([value]));
   }
-  function parse(doc, fallback) {
+  function parse(doc, fallback, inheritedDetails) {
     [...doc.querySelectorAll('a[href],[data-magnet],[data-url],[data-clipboard-text],[data-clipboard],[onclick],input[value],textarea')].forEach(a=>{
       const values=['data-magnet','data-url','data-clipboard-text','data-clipboard','href','onclick','value'].map(key=>a.getAttribute&&a.getAttribute(key)).filter(Boolean);
       if(a.value)values.push(a.value);
@@ -409,11 +424,11 @@
       const heading=row && row.querySelector('h1,h2,h3,h4,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.title,.name,.item-title,.result-title,.search-title');
       const detailHeading=doc!==document?doc.querySelector('main h1,article h1,#content h1,#wall h1,h1,h2,.entry-title,.detail-title,.magnet-title,.file-title,.filename,.file-name,.torrent-title,.resource-title'):null;
       const name=[heading && heading.textContent,a.getAttribute&&a.getAttribute('data-filename'),a.title,a.innerText||a.textContent,detailHeading&&detailHeading.textContent,(fallback&&fallback!==doc.title?'':fallback)].map(filenameText).find(Boolean)||'';
-      emit(uri,name,row || (doc!==document?doc.body:null));
+      emit(uri,name,row || (doc!==document?doc.body:null),inheritedDetails);
     });
     const pattern=/(?:magnet:\?[^"'<>\s]+|ed2k:\/\/\|file\|[^|]*\|\d+\|[a-f0-9]{32}\|(?:[^|]*\|)*\/)/ig; let m;
     const html=doc.documentElement?doc.documentElement.outerHTML:'';
-    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null));}}
+    while((m=pattern.exec(html))) {const uri=decode(m[0]);if(!emitted.has(uri)){const element=[...doc.querySelectorAll('a,button,[data-magnet],[data-url],[onclick],[data-clipboard-text],[data-clipboard]')].find(el=>['href','onclick','data-magnet','data-url','data-clipboard-text','data-clipboard'].some(key=>(el.getAttribute(key)||'').includes(m[0])));emit(uri,fallback,element?resourceRow(element):(doc!==document?doc.body:null),inheritedDetails);}}
   }
   window.__fmpScan=function(){
     if(window.__fmpStopped)return;
@@ -433,35 +448,56 @@
         }
       }catch(_){}
     });
-    const links=anchors.filter(a=>{
+    const linkElements=profile.detailLinkSelectors?.length?anchors:[...document.querySelectorAll('a[href],[data-href],[data-url],[onclick],[role="link"]')];
+    function detailAddress(element){
+      let raw=element.getAttribute('href')||element.getAttribute('data-href')||element.getAttribute('data-url')||'';
+      if(/^javascript:/i.test(raw))raw='';
+      if(!raw){
+        const source=element.getAttribute('onclick')||'';
+        const route=/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]|(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]|location\.assign\s*\(\s*['"]([^'"]+)['"]|location\.replace\s*\(\s*['"]([^'"]+)['"]/i.exec(source);
+        raw=route&&(route[1]||route[2]||route[3]||route[4])||'';
+      }
+      if(/^javascript:/i.test(raw)){
+        const route=/(?:window\.)?open\s*\(\s*['"]([^'"]+)['"]|(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]|location\.assign\s*\(\s*['"]([^'"]+)['"]|location\.replace\s*\(\s*['"]([^'"]+)['"]/i.exec(raw);
+        raw=route&&(route[1]||route[2]||route[3]||route[4])||'';
+      }
+      try{const target=new URL(raw,location.href);return /^https?:$/.test(target.protocol)?target.href:'';}catch(_){return '';}
+    }
+    const links=linkElements.map(anchor=>{
+      const href=detailAddress(anchor);
+      if(!href)return null;
+      const row=resourceRow(anchor)||anchor.closest('article,li,tr,[class*="result"],[class*="item"],[class*="torrent"],[class*="resource"],[class*="file"],.card');
+      return {anchor:anchor,href:href,row:row};
+    }).filter(Boolean).filter(candidate=>{
       try{
-        const row=a.closest('article,li,tr,[class*="result"],[class*="item"],[class*="torrent"],[class*="resource"],[class*="file"],.card');
-        const marker=clean([a.id,a.className,row&&row.id,row&&row.className,a.href].join(' '));
+        const a=candidate.anchor,row=candidate.row,href=candidate.href;
+        const marker=clean([a.id,a.className,row&&row.id,row&&row.className,href].join(' '));
         const action=clean(a.textContent||a.title||a.getAttribute('aria-label'));
-        const externalResultLink=a.origin===location.origin||Boolean(row&&action.length>2);
-        return /^https?:$/.test(a.protocol)&&externalResultLink&&a.href!==location.href&&!visited.has(a.href)&&
-          !/(?:banner|advert|tracking|analytics|popunder|sponsor|share|login|register)/i.test(marker)&&
+        const sameOrigin=new URL(href).origin===location.origin;
+        const resultContext=Boolean(row)||action.length>2;
+        const adMarker=/(?:banner|advert|tracking|analytics|popunder|sponsor)/i.test(marker);
+        return resultContext&&(sameOrigin||action.length>2)&&href!==location.href&&!visited.has(href)&&
+          !(adMarker&&!row)&&
           !a.closest('.pagination,.pager,.pages,.page-numbers')&&!inPager(a)&&a.rel!=='next'&&a.rel!=='prev'&&
-          !/^(?:首页|上一页|下一页|上页|下页|返回|登录|注册|next|previous|\d+)$/i.test(clean(a.textContent))&&
-          action.length>0;
+          !/^(?:首页|上一页|下一页|上页|下页|返回|登录|注册|next|previous|\d+)$/i.test(action);
       }catch(_){return false;}
     });
     const queryTerms=clean(searchQuery).toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const urls=[...new Map(links.map(a=>[a.href,a])).values()]
-      .map((anchor,index)=>{
-        const row=anchor.closest('article,li,tr,[class*="result"],[class*="item"],[class*="torrent"],[class*="resource"],[class*="file"]');
+      .map((candidate,index)=>{
+        const anchor=candidate.anchor,row=candidate.row;
         const text=clean([anchor.textContent,anchor.title,row&&row.textContent].join(' ')).toLocaleLowerCase();
         const matches=queryTerms.reduce((count,term)=>count+(text.includes(term)?1:0),0);
         const resultShape=row?40:0, heading=anchor.closest('h1,h2,h3,h4,h5')?20:0;
         const fileSignal=/\.(?:mp4|mkv|avi|webm|mov|ts|m2ts|mp3|flac|zip|rar|7z|iso|pdf)(?:\b|$)/i.test(text);
-        return {anchor:anchor,score:matches*100+resultShape+heading+(fileSignal?50:0),index:index};
+        return {anchor:anchor,href:candidate.href,row:row,score:matches*100+resultShape+heading+(fileSignal?50:0),index:index};
       })
       .sort((first,second)=>second.score-first.score||first.index-second.index)
       .slice(0,MAX_DETAIL_LINKS)
-      .map(candidate=>candidate.anchor);
+      ;
     pending=urls.length;
     linkErrors.push('detail-candidates='+urls.length);
-    urls.slice(0,12).forEach(link=>linkErrors.push('detail-candidate='+link.href+'|'+clean(link.textContent||link.title).slice(0,100)));
+    urls.slice(0,12).forEach(link=>linkErrors.push('detail-candidate='+link.href+'|'+clean(link.anchor.textContent||link.anchor.title).slice(0,100)));
     if(!pending){running=false;info();return;}
     info();
     async function worker(){
@@ -471,8 +507,10 @@
         try{
           const detailHtml=await fetchDetailPage(link.href,controller.signal);
           if(!detailHtml)throw Error('empty detail response');
-          const fallback=[link.title,link.innerText||link.textContent,link.closest('article,.result,.item,li,.card,tr')?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(descriptiveName).find(Boolean)||'';
-          if(!window.__fmpStopped&&workerGeneration===generation)parse(new DOMParser().parseFromString(detailHtml,'text/html'),fallback);
+          const fallback=[link.anchor.title,link.anchor.innerText||link.anchor.textContent,link.row?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(descriptiveName).find(Boolean)||'';
+          if(!window.__fmpStopped&&workerGeneration===generation)parse(
+            new DOMParser().parseFromString(detailHtml,'text/html'),fallback,details(link.row,'')
+          );
           failed.delete(link.href);
         }catch(_){if(workerGeneration===generation)failed.add(link.href);}
         finally{clearTimeout(timer);activeControllers.delete(controller);if(workerGeneration===generation){completedLinks++;pending--;info();}}
