@@ -147,7 +147,11 @@
       .map(el=>el.getAttribute('download')||el.textContent)
       .map(filenameText).map(descriptiveName).find(Boolean);
     if(semantic)return semantic;
-    const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.file-title,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.resource-name,.result-title,.title,.name,[class*="file-title"],[class*="file-name"],[class*="filename"],[class*="resource-title"]')]
+    const sampleFile=[...node.querySelectorAll('.sample,[class*="sample"]')]
+      .map(el=>filenameText(el.textContent)).map(descriptiveName)
+      .find(value=>value&&/\.(?:mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|flv|wmv|rmvb?|ogv|3gp|h264|h265|hevc|zip|rar|7z|iso|pdf|srt|ass|ssa|vtt|mp3|flac|wav|aac|m4a)\b/i.test(value));
+    if(sampleFile)return sampleFile;
+    const heading=[...node.querySelectorAll('h1,h2,h3,h4,h5,.sample,.file-title,.filename,.file-name,.magnet-title,.torrent-title,.resource-title,.resource-name,.result-title,.title,.name,[class*="sample"],[class*="file-title"],[class*="file-name"],[class*="filename"],[class*="resource-title"]')]
       .map(el=>descriptiveName(el.textContent)).find(Boolean);
     if(heading)return heading;
     const titled=[...node.querySelectorAll('[title]')]
@@ -394,7 +398,9 @@
     if(pageDetails.type==='视频'&&inheritedDetails?.type&&inheritedDetails.type!=='视频')data.type=inheritedDetails.type;
     const siteTitle=resourceFilename(node,uri);
     const magnetFilename=/\.[a-z0-9]{2,8}(?:$|\s)/i.test(dn)?descriptiveName(dn):'';
-    const validTitle=magnetFilename||descriptiveName(siteTitle)||descriptiveName(dn)||descriptiveName(title);
+    const inheritedFilename=descriptiveName(inheritedDetails?.filename);
+    const inheritedFileName=inheritedFilename&&/\.[a-z0-9]{2,8}(?:$|\s)/i.test(inheritedFilename)?inheritedFilename:'';
+    const validTitle=magnetFilename||inheritedFileName||descriptiveName(siteTitle)||descriptiveName(dn)||descriptiveName(title);
     const hash=(/(?:[?&])xt=urn:btih:([^&]+)/i.exec(uri)||ed2k||[])[1]||'';
     const unknownTitle='\u672a\u63d0\u4f9b\u6587\u4ef6\u540d'+(hash?' - '+hash.slice(0,8):'');
     const resourceTitle=validTitle||descriptiveName(dn)||unknownTitle;
@@ -508,9 +514,14 @@
           const detailHtml=await fetchDetailPage(link.href,controller.signal);
           if(!detailHtml)throw Error('empty detail response');
           const fallback=[link.anchor.title,link.anchor.innerText||link.anchor.textContent,link.row?.querySelector('h1,h2,h3,h4,.title,.entry-title,.sample')?.innerText].map(descriptiveName).find(Boolean)||'';
-          if(!window.__fmpStopped&&workerGeneration===generation)parse(
-            new DOMParser().parseFromString(detailHtml,'text/html'),fallback,details(link.row,'')
-          );
+          if(!window.__fmpStopped&&workerGeneration===generation){
+            const inherited=details(link.row,'');
+            const sampleElements=link.row?[...link.row.querySelectorAll('.sample,[class*="sample"]')]:[];
+            inherited.filename=sampleElements
+              .map(el=>filenameText(el.textContent)).map(descriptiveName)
+              .find(value=>value&&/\.(?:mp4|m4v|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|flv|wmv|rmvb?|ogv|3gp|h264|h265|hevc|zip|rar|7z|iso|pdf|srt|ass|ssa|vtt|mp3|flac|wav|aac|m4a)\b/i.test(value))||'';
+            parse(new DOMParser().parseFromString(detailHtml,'text/html'),fallback,inherited);
+          }
           failed.delete(link.href);
         }catch(_){if(workerGeneration===generation)failed.add(link.href);}
         finally{clearTimeout(timer);activeControllers.delete(controller);if(workerGeneration===generation){completedLinks++;pending--;info();}}

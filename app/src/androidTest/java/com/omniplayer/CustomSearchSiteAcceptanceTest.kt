@@ -129,7 +129,8 @@ class CustomSearchSiteAcceptanceTest {
         reports.forEach { item ->
             val state = item.optJSONObject("state") ?: JSONObject()
             val scanner = item.optJSONObject("scanner") ?: JSONObject()
-            val first = state.optJSONArray("results")?.optJSONObject(0) ?: JSONObject()
+            val summaryRows = state.optJSONArray("results") ?: JSONArray()
+            val first = summaryRows.optJSONObject(0) ?: JSONObject()
             summary.put(JSONObject().put("site", item.optString("site"))
                 .put("state", state.optString("state")).put("page", state.optInt("page"))
                 .put("landedUrl", state.optString("webUrl"))

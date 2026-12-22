@@ -336,6 +336,13 @@ class SearchAdapterWebViewTest {
                 query = "SW 中文", expectedScanComplete = true
             ),
             Fixture(
+                "Generic sample filename inheritance", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
+                """<li><a href="https://custom.example/item"><b>SW</b>-247(中文字幕)<p class="sample">SW-247R.mp4</p></a><span>1.03 GB</span></li>""",
+                """<h1>SW-247(中文字幕)</h1><textarea>magnet:?xt=urn:btih:2323232323232323232323232323232323232323</textarea>""",
+                listOf(Expected("SW-247R.mp4", "1.03GB", null, null, ".MP4")),
+                query = "SW 中文", expectedScanComplete = true
+            ),
+            Fixture(
                 "Generic noisy results", "https://custom.example/search?q=SW%20%E4%B8%AD%E6%96%87",
                 """<div class="result-card"><h3>链接已被屏蔽</h3><span>Size: 1 GB</span><a href="magnet:?xt=urn:btih:1515151515151515151515151515151515151515">复制链接</a></div><div class="result-card"><h3>ØMagnet</h3><span>Size: 2 GB</span><a href="magnet:?xt=urn:btih:1616161616161616161616161616161616161616">Magnet</a></div><div class="result-card"><h3>SW-130 中文字幕.mkv</h3><span>Size: 3 GB</span><a href="magnet:?xt=urn:btih:1717171717171717171717171717171717171717">Magnet</a></div>""",
                 "", listOf(Expected("未提供文件名 - 15151515", null), Expected("未提供文件名 - 16161616", null), Expected("SW-130 中文字幕.mkv", "3GB")), query = "SW 中文"
