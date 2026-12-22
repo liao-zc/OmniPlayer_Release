@@ -8,6 +8,7 @@ import com.omniplayer.core.ui.useDarkSystemBarIconsOnEdgeToEdge
 import com.omniplayer.magnet.*
 import com.omniplayer.magnet.search.PublishedSearchRouteResolver
 import com.omniplayer.magnet.search.MagnetSearchWebController
+import com.omniplayer.magnet.search.SearchWebResourceFallback
 import com.omniplayer.magnet.protocol.ed2k.Ed2kLink
 import com.omniplayer.magnet.settings.MagnetSettingsActivity
 
@@ -17,6 +18,7 @@ import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -713,6 +715,10 @@ class MagnetHomeActivity : ComponentActivity() {
                                         }
                                     }
                                     webViewClient = object : WebViewClient() {
+                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                                            SearchWebResourceFallback.intercept(this@MagnetHomeActivity, request)
+                                                ?: super.shouldInterceptRequest(view, request)
+
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                             super.onPageStarted(view, url, favicon)
                                             if (matchesExpectedSearchNavigation(url)) {
@@ -880,6 +886,10 @@ class MagnetHomeActivity : ComponentActivity() {
                                                 searchState = "results"
                                             } }), "FreeMagnetResults")
                                             webViewClient = object : WebViewClient() {
+                                                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                                                    SearchWebResourceFallback.intercept(this@MagnetHomeActivity, request)
+                                                        ?: super.shouldInterceptRequest(view, request)
+
                                                 override fun onPageFinished(view: WebView?, url: String?) {
                                                     scanForMagnets(view, activeQuery, activeSearchProfile, force = true)
                                                     if (searchNeedsFormSubmit && !isPublishedRoutePage(url)) view?.evaluateJavascript(searchInputPresenceScript()) { present ->

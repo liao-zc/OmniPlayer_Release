@@ -8,6 +8,7 @@ js = (ROOT / "magnet/src/main/assets/magnet-search.js").read_text(encoding="utf-
 main = (ROOT / "app/src/main/java/com/omniplayer/MainActivity.kt").read_text(encoding="utf-8")
 magnet_home = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/MagnetHomeActivity.kt").read_text(encoding="utf-8")
 web_controller = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/MagnetSearchWebController.kt").read_text(encoding="utf-8")
+resource_fallback = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/SearchWebResourceFallback.kt").read_text(encoding="utf-8")
 catalog_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/search/SearchProviderCatalog.kt").read_text(encoding="utf-8")
 settings_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineSettings.kt").read_text(encoding="utf-8")
 availability_source = (ROOT / "magnet/src/main/java/com/omniplayer/magnet/settings/SearchEngineAvailability.kt").read_text(encoding="utf-8")
@@ -27,6 +28,7 @@ checks = {
     "shared WebView core contains no provider identities": not site_names.search(main) and not site_names.search(js),
     "custom search submits through a query template or detected form": "provider?.queryUrl" in magnet_home and "searchInputPresenceScript()" in magnet_home and "injectSearch(view, activeQuery" in magnet_home and "form.requestSubmit()" in web_controller,
     "provider behavior is passed as profile data to shared scanner": 'replace("__PROFILE_JSON__", profileJson)' in web_controller and "const requestedProfile = __PROFILE_JSON__" in js,
+    "failed common jQuery CDNs use a bundled fallback without provider identities": "jqueryFile" in resource_fallback and 'assets.open("search-vendor/jquery-1.12.4.min.js")' in resource_fallback and not site_names.search(resource_fallback) and "blockedJqueryCdnUsesBundledSearchPageCompatibilityLibrary" in adapter_test,
     "generic scanner extracts magnets from common DOM attributes": all(key in js for key in ("data-magnet", "data-url", "data-clipboard-text", "data-clipboard", "onclick", "input[value]")),
     "detail crawling ranks query matches, result cards, headings, and file signals": "const queryTerms=clean(searchQuery)" in js and "matches*100+resultShape+heading+(fileSignal?50:0)" in js,
     "same-host HTTP detail links upgrade to HTTPS while cross-host links stay excluded": "address.hostname===location.hostname" in js and "address.protocol='https:'" in js and "new URL(href).origin===location.origin" in js,

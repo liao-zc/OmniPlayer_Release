@@ -10,6 +10,7 @@ import com.omniplayer.magnet.SearchProvider
 import com.omniplayer.magnet.SearchProviderCatalog
 import com.omniplayer.magnet.SearchProviderProfile
 import com.omniplayer.magnet.search.MagnetSearchWebController
+import com.omniplayer.magnet.search.SearchWebResourceFallback
 import com.omniplayer.magnet.isUsefulMagnetResultTitle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,6 +45,43 @@ class SearchAdapterWebViewTest {
         val query: String = "蜘蛛侠",
         val expectedSourceMatched: Boolean? = null
     )
+
+    @Test fun blockedJqueryCdnUsesBundledSearchPageCompatibilityLibrary() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val finished = CountDownLatch(1)
+        val value = java.util.concurrent.atomic.AtomicReference<String>()
+        val web = arrayOfNulls<WebView>(1)
+        val html = """<html><body><script src="https://cdn.example/jquery/1.12.4/jquery.min.js"></script>
+            <script>$('body').attr('data-jquery', 'ready');</script></body></html>"""
+        instrumentation.runOnMainSync {
+            WebView(context).also { view ->
+                web[0] = view
+                view.settings.javaScriptEnabled = true
+                view.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? =
+                        SearchWebResourceFallback.intercept(context, request)
+                            ?: super.shouldInterceptRequest(view, request)
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript("document.body.getAttribute('data-jquery')") {
+                            if (it == "\"ready\"") {
+                                value.set(it)
+                                finished.countDown()
+                            }
+                        }
+                    }
+                }
+                view.loadDataWithBaseURL("https://search.example/", html, "text/html", "UTF-8", null)
+            }
+        }
+        try {
+            assertTrue("bundled jQuery did not run after external CDN interception", finished.await(5, TimeUnit.SECONDS))
+            assertEquals("\"ready\"", value.get())
+        } finally {
+            instrumentation.runOnMainSync { web[0]?.apply { stopLoading(); destroy() } }
+        }
+    }
 
     @Test fun featureSearchControllerSubmitsQueryThroughGenericSearchForm() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
