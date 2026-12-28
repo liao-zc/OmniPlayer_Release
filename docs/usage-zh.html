@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="OmniPlayer 电视直播、磁力播放、网站视频与影视播放使用指南。">
+  <title>OmniPlayer 使用指南</title>
+  <style>
+    :root { color-scheme: light; --ink: #183248; --muted: #5f7485; --accent: #087f79; --page: #f2f7fc; --card: #fff; --line: #dbe5ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.8 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { width: min(920px, calc(100% - 32px)); margin: 32px auto; }
+    header, section { padding: 28px; margin: 18px 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px; }
+    header { padding: 36px; background: linear-gradient(135deg, #e4f3f2, #eef3fc 70%); }
+    h1, h2, h3 { line-height: 1.35; }
+    h1 { margin: 0 0 10px; font-size: clamp(30px, 6vw, 42px); }
+    h2 { margin: 0 0 16px; font-size: 24px; }
+    h3 { margin: 20px 0 6px; font-size: 18px; }
+    p { margin: 10px 0; }
+    .muted { color: var(--muted); }
+    nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+    nav a, .tag { display: inline-block; padding: 7px 13px; border-radius: 999px; background: #fff; color: var(--accent); text-decoration: none; font-weight: 650; }
+    a { color: var(--accent); }
+    .note { margin: 16px 0 0; padding: 14px 16px; border-left: 4px solid var(--accent); border-radius: 8px; background: #edf7f6; }
+    ol, ul { padding-left: 24px; }
+    li { margin: 7px 0; }
+    footer { padding: 20px 8px 36px; color: var(--muted); text-align: center; }
+    @media (max-width: 600px) { main { width: min(100% - 20px, 920px); margin: 10px auto; } header, section { padding: 20px; border-radius: 16px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="tag">OmniPlayer 使用指南</span>
+    <h1>从首页开始，找到你想看的内容</h1>
+    <p class="muted">电视直播、磁力播放、网站视频和影视播放各有入口。收藏、历史和下载任务也能在对应功能中找到。</p>
+    <nav aria-label="指南目录">
+      <a href="#live">电视直播</a><a href="#magnet">磁力播放</a><a href="#website">网站播放</a><a href="#movie">影视播放</a><a href="#settings">设置与任务</a>
+    </nav>
+  </header>
+
+  <section id="live">
+    <h2>📺 电视直播</h2>
+    <ol>
+      <li>在首页打开“电视直播”。点页面上方的来源名称，可以切换已添加的直播源。</li>
+      <li>打开直播设置，添加本地列表或在线地址。支持常见的 M3U 列表，也支持 TXT 或在线文档中的频道文本。</li>
+      <li>返回频道页，可搜索频道、按分类浏览、收藏频道，或点刷新更新所选直播源。</li>
+      <li>打开频道开始播放。若一个频道有多条线路，可在播放器中切换；频道带有节目单时，播放器页面会显示节目安排。</li>
+    </ol>
+    <p class="note">每个直播源单独保存自己的频道和刷新结果。某个源更新失败时，可以切换到其他源，或稍后重试。</p>
+  </section>
+
+  <section id="magnet">
+    <h2>🧲 磁力播放</h2>
+    <ol>
+      <li>在首页打开“磁力播放”。可以输入片名并搜索，也可以粘贴磁力链接后解析。</li>
+      <li>搜索时，点搜索栏旁的搜索引擎菜单选择来源。需要管理来源时，打开磁播设置，可添加、编辑或刷新搜索引擎。</li>
+      <li>打开搜索结果后，选择要播放或下载的文件。任务页可查看进度、暂停、继续、播放或删除任务。</li>
+      <li>删除任务时，按提示选择是否保留已经下载到本机的文件。</li>
+    </ol>
+    <p class="note">磁力资源需要其他用户提供对应内容。资源没有做种或可用线路时，App 无法保证下载完成或立即播放；可以稍后重试或换一个资源。</p>
+  </section>
+
+  <section id="website">
+    <h2>🌐 网站播放</h2>
+    <ol>
+      <li>在首页打开“网站播放”，从当前站点浏览内容，或搜索片名。</li>
+      <li>选择搜索结果，再选剧集开始播放。搜索结果较多时，可使用页面上的翻页操作。</li>
+      <li>常看的内容可收藏；已看过的内容和下载任务可在页面底部的对应入口中查看。</li>
+    </ol>
+    <p>需要更换站点时，打开网播设置管理站点。某个站点暂时打不开或没有播放线路，可以切换站点再试。</p>
+  </section>
+
+  <section id="movie">
+    <h2>🎬 影视播放</h2>
+    <ol>
+      <li>在首页打开“影视播放”，浏览推荐内容，或输入片名搜索。</li>
+      <li>选择影片和剧集后，选择可用线路开始播放。</li>
+      <li>打开影播设置，可刷新、启用或停用接口源，也可管理自己的来源。</li>
+      <li>收藏、观看历史和下载任务可从影视页面底部的入口查看。</li>
+    </ol>
+    <p>如果首页没有推荐内容，可尝试搜索片名或切换接口源。能否找到内容和播放，取决于所选来源当前提供的内容。</p>
+  </section>
+
+  <section id="settings">
+    <h2>⚙️ 设置、播放和任务</h2>
+    <ul>
+      <li>直播源、磁力搜索引擎、视频站点和影视接口分别在各自的设置页管理。添加或关闭其中一项，不会改动其他功能的来源。</li>
+      <li>通用设置可调整应用外观等偏好；调整后会保存在本机。</li>
+      <li>播放时可使用屏幕上的控制按钮。支持手势的播放页面也可轻点暂停或继续、左右滑动调整进度、上下滑动调节音量。</li>
+      <li>长时间下载可在任务页查看。删除任务时，按提示决定是否保留本地文件。</li>
+    </ul>
+    <p class="note">如果内容加载失败，先检查网络和当前来源，再刷新来源或切换线路。App 不托管视频内容；内容可用性由所选来源和网络状况决定。</p>
+  </section>
+
+  <footer>
+    <a href="https://github.com/liao-zc/OmniPlayer/releases">查看版本与更新</a>
+    <span> · </span>
+    <a href="https://github.com/liao-zc/OmniPlayer/issues">反馈问题或建议</a>
+  </footer>
+</main>
+</body>
+</html>
