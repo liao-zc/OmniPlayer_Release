@@ -24,6 +24,9 @@
 
 <p align="center">
   <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vbBA73tojbgicZWlgySD2wgLU09zPQicrOSRcUkypCFkVHMWB9dxa5ZaBicAcTKVfttSZN4uwuiaTBrGTJFcWBae4sYHsF3ELoAaB4/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=1" alt="电视直播页面，展示频道分类、频道列表和节目单入口" width="720">
+  <img src="docs/images/tv-source-editor.png" alt="直播源管理与编辑界面，可添加在线地址或导入本地文件" width="720">
+  <img src="docs/images/tv-route-picker.png" alt="电视直播频道线路选择界面，展示线路及响应时间" width="720">
+  <img src="docs/images/tv-live-player.png" alt="电视直播播放器、频道列表与分类浏览界面" width="720">
 </p>
 
 ## 影视播放：浏览海报，搜索片名，选择剧集
