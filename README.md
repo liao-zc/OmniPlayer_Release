@@ -40,7 +40,9 @@
 输入关键词搜索资源，也可粘贴磁力链接或电驴链接。结果会展示文件名、格式、大小等信息，可按需播放、收藏或加入下载任务。一个资源含多个文件时，可以选择要下载的文件。
 
 <p align="center">
-  <img src="https://mmbiz.qpic.cn/mmbiz_png/icYHlkoca4vYUK1CmjNvSFjKChYm8MN58L7lRCBPickK84iaSuzcKPZ1AScZMQqdibVErUEzgUgq0CWuFYmPUoL1ZvCW7q1l7eoJGYib0X4moIFw/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=9" alt="磁力搜索与下载界面" width="720">
+  <img src="docs/images/magnet-search-results.jpg" alt="磁力搜索结果，可查看资源并选择播放或下载" width="720">
+  <img src="docs/images/magnet-player-controls.png" alt="磁力资源播放器界面与播放控制" width="720">
+  <img src="docs/images/magnet-task-list.jpg" alt="磁力下载任务列表与任务状态管理" width="720">
 </p>
 
 ## 网络视频：浏览站点，集中搜索
