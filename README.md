@@ -2,7 +2,7 @@
 
 # OmniPlayer
 
-### 电视直播、磁力播放、网站视频与影视资源，一站浏览、播放和管理
+### 电视直播、影视播放、磁力播放和网络视频，一站浏览、播放与管理
 
 [![Latest release](https://img.shields.io/github/v/release/liao-zc/OmniPlayer_Release?display_name=tag&label=最新版)](https://github.com/liao-zc/OmniPlayer_Release/releases)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/liao-zc/OmniPlayer)
@@ -10,70 +10,62 @@
 
 **当前版本：v0.7.3** · 支持 Android 7.0 及以上
 
-从直播频道到磁力资源，从影视海报到网页视频。用熟悉的卡片界面发现内容，再用统一的播放器和任务入口继续观看、下载与整理。
+找频道、搜视频、看剧集、管理下载……OmniPlayer 将电视直播、影视内容、磁力资源和网络视频入口整合在一个 Android App 中。从内容浏览、视频播放到收藏、历史记录和下载任务管理，都可在应用内完成。
 
 </div>
 
 <p align="center">
-  <img src="docs/images/overview.svg" alt="OmniPlayer 四种内容入口和播放管理功能" width="100%">
+  <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vZ6WcMvWoYjjq1K7OECicC2JUvTvEkUbFNjHhNVxR0HjkY24FoexndU36ibt27eia7QFnoCnJDCT5ffF1CaeiaZXkpVLwFngF4YdAs/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=0" alt="OmniPlayer 首页，按内容类型进入电视直播、影视、磁力和网络视频" width="720">
 </p>
 
-## 打开 App，想看的内容一眼找到
+## 电视直播：导入频道列表，分类浏览
 
-OmniPlayer 把常用内容入口放在首页。电视、磁力、网站和影视分区清楚，打开后直接进入对应功能。
+添加在线直播列表，或导入设备中的直播源文件。频道可按分类浏览和搜索，也能切换不同直播源。若直播源提供台标或节目单，应用会在频道列表或播放页面显示相应信息。
 
 <p align="center">
-  <img src="docs/images/home-v0.6.25.png" alt="OmniPlayer 首页，展示电视直播、磁力播放、网站播放和影视播放卡片" width="300">
+  <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vbBA73tojbgicZWlgySD2wgLU09zPQicrOSRcUkypCFkVHMWB9dxa5ZaBicAcTKVfttSZN4uwuiaTBrGTJFcWBae4sYHsF3ELoAaB4/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=1" alt="电视直播页面，展示频道分类、频道列表和节目单入口" width="720">
 </p>
 
-## 四种播放体验
+## 影视播放：浏览海报，搜索片名，选择剧集
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🎬 影视播放：海报卡片与片源浏览</h3>
-      <p>从推荐海报进入影片，也可搜索片名、查看详情、选择剧集和播放线路。收藏与观看记录方便接着看。</p>
-      <img src="docs/images/movie-home.jpg" alt="影视播放首页，以海报卡片展示推荐影片" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <h3>🧲 磁力搜索：信息清楚，操作直接</h3>
-      <p>结果卡片展示文件名、格式、大小、热度等信息。可直接播放、加入下载或收藏，也能翻页和调整排序。</p>
-      <img src="docs/images/magnet-results.jpg" alt="磁力搜索结果卡片，显示文件信息和播放、下载、收藏操作" width="100%">
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>⬇️ 下载任务：集中查看与管理</h3>
-      <p>在任务页查看下载状态，批量选择、排序、暂停或继续任务；已完成内容可从回收站恢复或清理。</p>
-      <img src="docs/images/tasks-current.jpg" alt="下载任务管理页，展示批量管理、排序和回收站入口" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <h3>▶️ 视频播放：常用控制随手可用</h3>
-      <p>播放器提供进度拖动、快退快进、播放暂停、倍速、字幕、选集、收藏和全屏控制。</p>
-      <img src="docs/images/video-player.jpg" alt="OmniPlayer 视频播放页面，显示视频画面、进度与播放控制" width="100%">
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>📺 电视直播：频道、台标与节目单</h3>
-      <p>导入在线或本地直播列表，按分类浏览频道。直播源提供台标或节目单时，可在播放界面查看。</p>
-      <img src="docs/images/live-full-screen.png" alt="电视直播完整手机屏幕，展示分类、频道台标、频道列表和页面底部" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <h3>🌐 网站播放：浏览、搜索、追剧</h3>
-      <p>浏览配置的网站内容，搜索影片并选择剧集；收藏、历史记录与下载任务集中管理。</p>
-      <img src="docs/images/network-home.jpg" alt="网站播放内容首页" width="100%">
-    </td>
-  </tr>
-</table>
+影视首页以海报展示推荐内容，可手动刷新推荐列表，也可搜索片名、查看影片详情并选择剧集和播放线路。收藏和观看记录方便之后继续查找。
 
-## 不止播放，也方便日常管理
+<p align="center">
+  <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vavgS8LrXuymXxTgdmq7tWRwaAbUBelJ2wFugTib1Pd8REMlAl3uXiaXufhvEU7P3WkEgN3gF4H2C34ntxia7bahicQRSjkl6D84Pg/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=3" alt="影视播放首页，以海报展示推荐影片" width="720">
+  <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4va4cLyVH0hZia8J0tdPjGgpnAqOtPkUwCS0JlkriaADh53CPIGMQDXCG2ML1PxO4lTgcEDvtP5yTIWDTaQa53OyNic9n6OFTsjUR8/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=4" alt="影视播放中的剧集选择界面" width="720">
+</p>
 
-- **内容入口分区：** 电视、磁力、网站与影视各自独立，按需进入。
-- **任务集中管理：** 下载进度、任务操作、排序与回收站集中在任务页。
-- **播放记录与收藏：** 收藏喜欢的内容，也能从历史继续观看。
-- **界面随习惯调整：** 可配置应用背景、字体等外观偏好。
-- **适配手机和平板：** 支持横竖屏布局和常用触控播放操作。
+## 磁力播放：搜索资源，选择播放或下载
+
+输入关键词搜索资源，也可粘贴磁力链接或电驴链接。结果会展示文件名、格式、大小等信息，可按需播放、收藏或加入下载任务。一个资源含多个文件时，可以选择要下载的文件。
+
+<p align="center">
+  <img src="https://mmbiz.qpic.cn/mmbiz_png/icYHlkoca4vYUK1CmjNvSFjKChYm8MN58L7lRCBPickK84iaSuzcKPZ1AScZMQqdibVErUEzgUgq0CWuFYmPUoL1ZvCW7q1l7eoJGYib0X4moIFw/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=9" alt="磁力搜索与下载界面" width="720">
+</p>
+
+## 网络视频：浏览站点，集中搜索
+
+浏览已配置的网站内容，搜索视频并选择剧集。搜索结果以海报展示，剧集和播放线路可在详情及播放器中选择；收藏、历史记录和下载任务也可在应用内管理。
+
+<p align="center">
+  <img src="https://mmbiz.qpic.cn/mmbiz_png/icYHlkoca4vYo6huZvzXVICe9na8ONZ9Sia9BNKHsOxR6J9n6BDHqKKqa5avm1ibJibc7PQU79rbrQaay1vgZWw7t0RjiaRgsVN97zmb6kU5NZg8/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=5" alt="网络视频搜索入口与结果浏览" width="720">
+  <img src="https://mmbiz.qpic.cn/mmbiz_png/icYHlkoca4vZsQiahbIicX48zTILbs2DB3UuGTacVFHz414aAvv5DgWeuw8EzeEQhffjfSnOI0ZoRIFdRx46jn6o9h2Pjqay4TzKPlCv2Eiaf3A/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=8" alt="网络视频搜索结果页面" width="720">
+</p>
+
+## 播放器与下载任务：常用操作集中处理
+
+播放器提供播放暂停、进度拖动、快退快进、倍速、字幕或音轨选择、选集和全屏控制。下载任务页集中显示任务状态，可暂停、继续、排序和批量管理；历史记录与收藏便于找回内容。
+
+<p align="center">
+  <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vaJXLVgcX8ccZ1yebPr8CVbLNW0HImx6V5dzzLBEXO3kBRTutLbqf6icd3UiazcVibtzhwCvBtiaqg7FQLa4PO7GDNdk3KLvZGVdXc/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=14" alt="播放器中的播放控制和选集" width="720">
+  <img src="https://mmbiz.qpic.cn/mmbiz_jpg/icYHlkoca4vYyKqq7ibiaYYaF2ZkKprmNkvXQI8nt7oAVMjZcsHFmU2ib09Z8oDEE0Vp3EzY7PFxfMCtmnxVmwfQWlgKKUhcsMVSNJ1v0icMoiaBk/640?wx_fmt=jpeg&amp;from=appmsg&amp;watermark=1#imgIndex=15" alt="OmniPlayer 功能与设备使用说明图片" width="720">
+</p>
+
+## 手机、平板与 Android TV
+
+OmniPlayer 支持 Android 7.0 及以上设备，并提供手机、平板和 Android TV 启动入口。实际显示和遥控操作会因设备及系统版本而异。
+
+不同来源提供的频道、影片、剧集和播放线路各有差异。部分播放或下载操作会按应用当前使用规则要求激活，具体以应用内提示为准；电视直播不受此限制。
 
 ## 开始使用
 
