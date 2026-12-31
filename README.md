@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/liao-zc/OmniPlayer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**当前版本：v0.7.4** · 支持 Android 7.0 及以上
+**当前版本：v0.7.5** · 支持 Android 7.0 及以上
 
 找频道、搜视频、看剧集、管理下载……OmniPlayer 将电视直播、影视内容、磁力资源和网络视频入口整合在一个 Android App 中。从内容浏览、视频播放到收藏、历史记录和下载任务管理，都可在应用内完成。
 
@@ -50,7 +50,7 @@
 
 ## 网络视频：浏览站点，集中搜索
 
-浏览已配置的网站内容，搜索视频并选择剧集。搜索结果以海报展示，剧集和播放线路可在详情及播放器中选择；收藏、历史记录和下载任务也可在应用内管理。
+浏览已配置的网站内容，搜索视频并选择剧集。优酷、爱奇艺、腾讯视频、芒果TV、哔哩哔哩分别按各自官网返回搜索结果，站内无结果时不填充其他来源；全网视频入口使用自身站点结果，与五个视频站点互不影响。剧集列表与官网保持一致，任意剧集均可在应用内播放；收藏、历史记录和下载任务也可在应用内管理。
 
 <p align="center">
   <img src="https://mmbiz.qpic.cn/mmbiz_png/icYHlkoca4vYo6huZvzXVICe9na8ONZ9Sia9BNKHsOxR6J9n6BDHqKKqa5avm1ibJibc7PQU79rbrQaay1vgZWw7t0RjiaRgsVN97zmb6kU5NZg8/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=5" alt="网络视频搜索入口与结果浏览" width="720">
