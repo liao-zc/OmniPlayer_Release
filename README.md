@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/liao-zc/OmniPlayer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**当前版本：v0.7.12** · 支持 Android 7.0 及以上
+**当前版本：v0.7.13** · 支持 Android 7.0 及以上
 
 找频道、搜视频、看剧集、管理下载……OmniPlayer 将电视直播、影视内容、磁力资源和网络视频入口整合在一个 Android App 中。从内容浏览、视频播放到收藏、历史记录和下载任务管理，都可在应用内完成。
 
@@ -20,7 +20,7 @@
 
 ## 电视直播：导入频道列表，分类浏览
 
-添加在线直播列表，或导入设备中的直播源文件。频道可按分类浏览和搜索，也能切换不同直播源。若直播源提供台标或节目单，应用会在频道列表或播放页面显示相应信息。切换频道时会复用播放器并及时释放卡顿线路，避免播放卡住影响操作。
+添加在线直播列表，或导入设备中的直播源文件。频道可按分类浏览和搜索，也能切换不同直播源。若直播源提供台标或节目单，应用会在频道列表或播放页面显示相应信息。切换频道时会复用播放器并及时释放卡顿线路，避免播放卡住影响操作。默认直播源的原地址无法访问时会自动并发切换到可用镜像，提升刷新成功率。
 
 <p align="center">
   <img src="https://mmbiz.qpic.cn/sz_mmbiz_png/icYHlkoca4vbBA73tojbgicZWlgySD2wgLU09zPQicrOSRcUkypCFkVHMWB9dxa5ZaBicAcTKVfttSZN4uwuiaTBrGTJFcWBae4sYHsF3ELoAaB4/640?wx_fmt=png&amp;from=appmsg&amp;watermark=1#imgIndex=1" alt="电视直播页面，展示频道分类、频道列表和节目单入口" width="720">
