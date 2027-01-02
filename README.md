@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/liao-zc/OmniPlayer)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**当前版本：v0.7.10** · 支持 Android 7.0 及以上
+**当前版本：v0.7.11** · 支持 Android 7.0 及以上
 
 找频道、搜视频、看剧集、管理下载……OmniPlayer 将电视直播、影视内容、磁力资源和网络视频入口整合在一个 Android App 中。从内容浏览、视频播放到收藏、历史记录和下载任务管理，都可在应用内完成。
 
@@ -40,7 +40,7 @@
 
 ## 磁力播放：搜索资源，选择播放或下载
 
-输入关键词搜索资源，也可粘贴磁力链接或电驴链接。结果会展示文件名、格式、大小等信息，可按需播放、收藏或加入下载任务。一个资源含多个文件时，可以选择要下载的文件。
+输入关键词搜索资源，也可粘贴磁力链接或电驴链接。结果会展示文件名、格式、大小等信息，可按需播放、收藏或加入下载任务；排序选择会在翻页、切换引擎和下次搜索时保留。播放器实时诊断信息支持一键复制，播放页不再提供磁力与电驴互相跳转搜索入口。一个资源含多个文件时，可以选择要下载的文件。
 
 <p align="center">
   <img src="docs/images/magnet-search-results.jpg" alt="磁力搜索结果，可查看资源并选择播放或下载" width="720">
